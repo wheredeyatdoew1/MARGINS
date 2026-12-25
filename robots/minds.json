@@ -1,0 +1,19 @@
+{
+  "about": "What a pilot's face does. The game calls a slot, never an event; the pilot's set says which expression that slot shows. A call beats the one showing if its rank is as high or higher; after `hold` seconds without a new call the face goes back to `waiting`.",
+  "slots": [
+    { "id": "waiting", "name": "Waiting", "rank": 0, "hold": 0, "when": "Nothing is asked of them: between plays, walking back." },
+    { "id": "locked", "name": "Locked in", "rank": 1, "hold": 0.4, "when": "Lined up before the snap, reading, following a man." },
+    { "id": "straining", "name": "Straining", "rank": 2, "hold": 0.5, "when": "A trait is near its ceiling: flat out, driving, shedding." },
+    { "id": "danger", "name": "In danger", "rank": 3, "hold": 0.6, "when": "Somebody is about to hit them, or they are losing balance." },
+    { "id": "hit", "name": "Hit", "rank": 5, "hold": 1.6, "when": "The robot took a hard hit or is on the ground." },
+    { "id": "good", "name": "Good play", "rank": 4, "hold": 2.5, "when": "It went their way: a catch, a tackle, a first down." },
+    { "id": "bad", "name": "Bad play", "rank": 4, "hold": 2.5, "when": "It went against them: a drop, a missed tackle, a score allowed." },
+    { "id": "riled", "name": "Riled up", "rank": 4, "hold": 2, "when": "Shoving after the whistle, or paying somebody back." }
+  ],
+  "sets": {
+    "COOL": { "waiting": "bored", "locked": "calm", "straining": "focus", "danger": "focus", "hit": "wince", "good": "smirk", "bad": "sulk", "riled": "glare" },
+    "GRITTY": { "waiting": "calm", "locked": "focus", "straining": "grit", "danger": "glare", "hit": "squeeze", "good": "grin", "bad": "grit", "riled": "glare" },
+    "SHOWY": { "waiting": "smirk", "locked": "focus", "straining": "squeeze", "danger": "gasp", "hit": "dazed", "good": "laugh", "bad": "sad", "riled": "sulk" },
+    "HOT": { "waiting": "sulk", "locked": "glare", "straining": "shout", "danger": "worry", "hit": "wince", "good": "grin", "bad": "grit", "riled": "shout" }
+  }
+}

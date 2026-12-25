@@ -73,3 +73,5 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `scenes/field.ron` is written by `tools/gen_field.py` (needs Pillow): edit that. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players (a design, not in the game yet): parts, poses and club paint. It writes
   `scenes/robots.ron` and `robots/parts.json`; `robots/index.html` is the garage where parts are swapped (needs a web server).
+- Pilots (design, not in the game yet): bodies in `robots/pilot.js`, the 16 drawn faces in `robots/face.js`, expression slots and each
+  personality's set in `robots/minds.json`. `node tools/gen_pilots.js` writes `scenes/pilots.ron` and the face sheets for RUSSET.

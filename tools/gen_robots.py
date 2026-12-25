@@ -16,9 +16,9 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 CLUBS = {c["id"]: c for c in json.loads((HERE / "clubs/clubs.json").read_text())["clubs"]}
-PAINT, FRAME, METAL, EYE, TRIM, SOLE = range(6)  # what a block is made of
+PAINT, FRAME, METAL, GLASS, TRIM, SOLE = range(6)  # what a block is made of
 INSIDE = 50  # kg: battery and motors, the same in everyone, in the core
-DENSITY = {PAINT: 330, FRAME: 560, METAL: 760, EYE: 300, TRIM: 330, SOLE: 520}  # kg/m^3: shells, not solid
+DENSITY = {PAINT: 330, FRAME: 560, METAL: 760, GLASS: 300, TRIM: 330, SOLE: 520}  # kg/m^3: shells, not solid
 
 
 # ---- Blocks -------------------------------------------------------------------------------
@@ -334,101 +334,95 @@ def neck(k, y0, y, r=0.040):
     k.add("chest", FRAME, disc((-0.005, 0.5 * (y0 + y) + 0.012, 0), r, 0.5 * (y - y0) + 0.022, "y", 8), 0.003)
 
 
-def eyes(k, x, y, z, h, w, t=0.014):
-    x -= 0.007
-    for s in (1, -1):
-        k.add("head", EYE, front([(z - w, y - h), (z + w, y - h * 0.4), (z + w, y + h), (z - w, y + h * 0.4)], x - t, x), 0, s)
-
-
 def head_ram(k, y):
-    """A long brow that shades the face, like a bill."""
-    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.066, -0.056, 0.056), y + 0.120, (-0.086, 0.084, -0.074, 0.074)), 0.006)
-    k.add("head", PAINT, side([(-0.110, y + 0.112), (0.120, y + 0.092), (0.206, y + 0.110), (0.200, y + 0.150), (0.040, y + 0.226), (-0.090, y + 0.226), (-0.130, y + 0.180)], -0.092, 0.092), 0.012)
-    k.add("head", TRIM, side([(0.040, y - 0.010), (0.096, y + 0.004), (0.104, y + 0.050), (0.050, y + 0.050)], -0.046, 0.046), 0.007)
+    """A long brow over a face that is only shade."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.060, -0.054, 0.054), y + 0.120, (-0.086, 0.076, -0.072, 0.072)), 0.006)
+    k.add("head", PAINT, side([(-0.110, y + 0.104), (0.110, y + 0.080), (0.214, y + 0.092), (0.206, y + 0.140), (0.050, y + 0.226), (-0.090, y + 0.230), (-0.136, y + 0.180)], -0.092, 0.092), 0.012)
+    k.add("head", TRIM, side([(0.034, y - 0.014), (0.088, y - 0.004), (0.112, y + 0.052), (0.040, y + 0.056)], -0.046, 0.046), 0.007)
     for s in (1, -1):
-        k.add("head", PAINT, side([(-0.100, y + 0.020), (-0.010, y + 0.012), (0.016, y + 0.070), (-0.010, y + 0.106), (-0.110, y + 0.106)], 0.060, 0.098, 0.12), 0.007, s)
-    eyes(k, 0.092, y + 0.078, 0.036, 0.013, 0.022)
+        k.add("head", PAINT, side([(-0.104, y + 0.016), (-0.010, y + 0.006), (0.040, y + 0.070), (0.020, y + 0.100), (-0.114, y + 0.100)], 0.058, 0.098, 0.12), 0.007, s)
 
 
 def head_cage(k, y):
-    """The old game's helmet, squared off, bars and all."""
-    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.070, -0.060, 0.060), y + 0.150, (-0.080, 0.086, -0.080, 0.080)), 0.006)
-    k.add("head", PAINT, side([(-0.128, y + 0.130), (0.110, y + 0.138), (0.112, y + 0.180), (0.060, y + 0.236), (-0.080, y + 0.240), (-0.140, y + 0.190)], -0.104, 0.104), 0.020)
+    """The old game's helmet, squared off, bars and all, and nobody in it."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.066, -0.060, 0.060), y + 0.150, (-0.080, 0.080, -0.080, 0.080)), 0.006)
+    k.add("head", PAINT, side([(-0.128, y + 0.120), (0.118, y + 0.124), (0.122, y + 0.170), (0.060, y + 0.236), (-0.080, y + 0.240), (-0.140, y + 0.190)], -0.104, 0.104), 0.020)
     for s in (1, -1):
-        k.add("head", PAINT, side([(-0.128, y + 0.030), (0.010, y + 0.010), (0.040, y + 0.060), (0.034, y + 0.140), (-0.138, y + 0.140)], 0.070, 0.112, 0.10), 0.012, s)
+        k.add("head", PAINT, side([(-0.128, y + 0.030), (0.010, y + 0.010), (0.040, y + 0.060), (0.034, y + 0.130), (-0.138, y + 0.130)], 0.070, 0.112, 0.10), 0.012, s)
         k.add("head", TRIM, side([(0.030, y + 0.022), (0.147, y - 0.001), (0.150, y + 0.013), (0.030, y + 0.042)], 0.074, 0.094), 0.004, s)
         k.add("head", TRIM, side([(0.030, y + 0.070), (0.150, y + 0.053), (0.153, y + 0.067), (0.030, y + 0.090)], 0.074, 0.094), 0.004, s)
-        k.add("head", TRIM, side([(0.137, y + 0.002), (0.151, y + 0.002), (0.155, y + 0.064), (0.141, y + 0.064)], 0.020, 0.036), 0.003, s)
-    for v in (-0.004, 0.050):
-        k.add("head", TRIM, side([(0.134, y + v), (0.156, y + v), (0.158, y + v + 0.020), (0.136, y + v + 0.020)], -0.090, 0.090), 0.004)
-    eyes(k, 0.096, y + 0.108, 0.036, 0.013, 0.024)
-    k.add("head", TRIM, side([(-0.120, y + 0.238), (0.050, y + 0.234), (0.110, y + 0.184), (0.128, y + 0.190), (0.066, y + 0.256), (-0.110, y + 0.258)], -0.020, 0.020), 0.005)
+        k.add("head", TRIM, side([(0.137, y + 0.002), (0.151, y + 0.002), (0.155, y + 0.112), (0.141, y + 0.112)], 0.020, 0.036), 0.003, s)
+    for v in (-0.004, 0.050, 0.100):
+        k.add("head", TRIM, side([(0.134, y + v), (0.156, y + v), (0.158, y + v + 0.018), (0.136, y + v + 0.018)], -0.090, 0.090), 0.004)
+    k.add("head", TRIM, side([(-0.120, y + 0.238), (0.050, y + 0.234), (0.116, y + 0.178), (0.134, y + 0.184), (0.066, y + 0.256), (-0.110, y + 0.258)], -0.020, 0.020), 0.005)
 
 
-def head_lens(k, y):
-    """One big round eye in a drum."""
+def head_drum(k, y):
+    """A drum with a grille for a face: five slats and the dark behind them."""
     k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.060, -0.050, 0.050), y + 0.070, (-0.086, 0.076, -0.070, 0.070)), 0.006)
-    k.add("head", PAINT, front([(-0.062, y + 0.046), (0.062, y + 0.046), (0.108, y + 0.092), (0.108, y + 0.172), (0.062, y + 0.218), (-0.062, y + 0.218), (-0.108, y + 0.172), (-0.108, y + 0.092)], -0.110, 0.080), 0.012)
-    k.add("head", METAL, disc((0.094, y + 0.130, 0), 0.066, 0.026, "x", 14), 0.004)
-    k.add("head", EYE, disc((0.118, y + 0.130, 0), 0.046, 0.010, "x", 14), 0)
-    k.add("head", PAINT, side([(-0.020, y + 0.214), (0.150, y + 0.190), (0.146, y + 0.214), (0.040, y + 0.244), (-0.100, y + 0.244)], -0.074, 0.074), 0.007)
+    k.add("head", PAINT, front([(-0.062, y + 0.046), (0.062, y + 0.046), (0.108, y + 0.092), (0.108, y + 0.172), (0.062, y + 0.218), (-0.062, y + 0.218), (-0.108, y + 0.172), (-0.108, y + 0.092)], -0.110, 0.076), 0.012)
+    k.add("head", FRAME, front([(-0.056, y + 0.056), (0.056, y + 0.056), (0.096, y + 0.096), (0.096, y + 0.168), (0.056, y + 0.208), (-0.056, y + 0.208), (-0.096, y + 0.168), (-0.096, y + 0.096)], 0.070, 0.096), 0.005)
+    for i, w in enumerate((0.050, 0.078, 0.090, 0.078, 0.050)):
+        v = y + 0.066 + 0.029 * i
+        k.add("head", METAL, side([(0.090, v), (0.114, v - 0.006), (0.120, v + 0.004), (0.090, v + 0.016)], -w, w), 0.003)
+    k.add("head", PAINT, side([(-0.020, y + 0.214), (0.150, y + 0.196), (0.146, y + 0.216), (0.040, y + 0.246), (-0.100, y + 0.246)], -0.074, 0.074), 0.007)
     for s in (1, -1):
         k.add("head", TRIM, disc((-0.024, y + 0.130, 0.116), 0.044, 0.016, "z", 8), 0.005, s)
 
 
 def head_crest(k, y):
-    """A narrow face under a tall fin."""
-    k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.064, -0.046, 0.046), y + 0.150, (-0.080, 0.080, -0.062, 0.062)), 0.006)
-    k.add("head", TRIM, side([(-0.190, y + 0.210), (-0.120, y + 0.100), (0.060, y + 0.170), (0.104, y + 0.160), (0.060, y + 0.256), (-0.120, y + 0.310)], -0.016, 0.016), 0.005, free=True)
+    """Two cheeks that close into a beak under a tall fin."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.060, -0.046, 0.046), y + 0.150, (-0.080, 0.080, -0.062, 0.062)), 0.006)
+    k.add("head", TRIM, side([(-0.190, y + 0.216), (-0.120, y + 0.100), (0.060, y + 0.120), (0.150, y + 0.074), (0.160, y + 0.092), (0.074, y + 0.250), (-0.120, y + 0.320)], -0.016, 0.016), 0.005, free=True)
     for s in (1, -1):
-        k.add("head", PAINT, side([(-0.110, y + 0.090), (0.030, y + 0.110), (0.112, y + 0.106), (0.100, y + 0.150), (0.020, y + 0.206), (-0.090, y + 0.200)], 0.016, 0.082, 0.14), 0.009, s)
-        k.add("head", PAINT, side([(-0.080, y + 0.016), (0.090, y - 0.010), (0.104, y + 0.036), (0.020, y + 0.076), (-0.090, y + 0.084)], 0.020, 0.070, 0.14), 0.008, s)
-    eyes(k, 0.092, y + 0.084, 0.034, 0.012, 0.026)
+        k.add("head", PAINT, side([(-0.110, y + 0.094), (0.030, y + 0.098), (0.134, y + 0.064), (0.112, y + 0.140), (0.020, y + 0.208), (-0.090, y + 0.202)], 0.018, 0.082, 0.16), 0.009, s)
+        k.add("head", PAINT, side([(-0.080, y + 0.016), (0.080, y - 0.016), (0.116, y + 0.040), (0.020, y + 0.072), (-0.090, y + 0.078)], 0.018, 0.070, 0.16), 0.008, s)
 
 
 def head_hare(k, y):
-    """Two tall aerials, laid back as it runs."""
-    k.add("head", FRAME, fr(y + 0.004, (-0.060, 0.064, -0.046, 0.046), y + 0.130, (-0.076, 0.080, -0.066, 0.066)), 0.006)
-    k.add("head", PAINT, side([(-0.110, y + 0.110), (0.110, y + 0.104), (0.114, y + 0.134), (0.040, y + 0.194), (-0.080, y + 0.198), (-0.120, y + 0.160)], -0.080, 0.080), 0.012)
-    k.add("head", PAINT, side([(0.010, y - 0.004), (0.098, y + 0.000), (0.106, y + 0.050), (0.010, y + 0.060)], -0.052, 0.052), 0.010)
+    """Two tall aerials, laid back as it runs, and a plain mask."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.060, 0.056, -0.046, 0.046), y + 0.130, (-0.076, 0.078, -0.066, 0.066)), 0.006)
+    k.add("head", PAINT, side([(-0.110, y + 0.110), (0.106, y + 0.112), (0.112, y + 0.136), (0.040, y + 0.196), (-0.080, y + 0.200), (-0.120, y + 0.160)], -0.080, 0.080), 0.012)
+    k.add("head", PAINT, side([(0.010, y - 0.010), (0.086, y - 0.008), (0.140, y + 0.050), (0.112, y + 0.096), (0.010, y + 0.098)], -0.052, 0.052), 0.010)
+    k.add("head", TRIM, side([(0.080, y - 0.004), (0.094, y - 0.004), (0.150, y + 0.052), (0.120, y + 0.102), (0.100, y + 0.096)], -0.013, 0.013), 0.004)
     for s in (1, -1):
         k.add("head", PAINT, [(x, v, z) for x, v in ((-0.040, y + 0.130), (0.030, y + 0.146)) for z in (0.078, 0.102)] + [(x, v, z) for x, v in ((-0.176, y + 0.330), (-0.110, y + 0.350)) for z in (0.092, 0.112)] + [(x, v, z) for x, v in ((-0.220, y + 0.396),) for z in (0.098, 0.110)], 0.005, s, free=True)
         k.add("head", TRIM, disc((-0.004, y + 0.126, 0.090), 0.034, 0.016, "z", 8), 0.004, s)
-    eyes(k, 0.092, y + 0.080, 0.036, 0.016, 0.022)
 
 
 def head_swept(k, y):
-    """A sleek mask with a tail of plates behind."""
-    k.add("head", FRAME, fr(y + 0.004, (-0.058, 0.046, -0.034, 0.034), y + 0.118, (-0.074, 0.086, -0.056, 0.056)), 0.006)
-    k.add("head", PAINT, [(0.112, y + 0.112, -0.030), (0.112, y + 0.112, 0.030), (0.060, y + 0.106, -0.078), (0.060, y + 0.106, 0.078), (-0.100, y + 0.096, -0.074), (-0.100, y + 0.096, 0.074), (0.030, y + 0.212, -0.040), (0.030, y + 0.212, 0.040), (-0.100, y + 0.206, -0.050), (-0.100, y + 0.206, 0.050), (-0.136, y + 0.160, -0.034), (-0.136, y + 0.160, 0.034)], 0.010)
-    k.add("head", PAINT, [(0.090, y - 0.016, -0.018), (0.090, y - 0.016, 0.018), (0.102, y + 0.048, -0.030), (0.102, y + 0.048, 0.030), (0.040, y + 0.058, -0.064), (0.040, y + 0.058, 0.064), (0.020, y + 0.004, -0.048), (0.020, y + 0.004, 0.048)], 0.008)
-    # (The tail: three plates on a dark cord.)
+    """A whole mask, creased down the middle, with a tail of plates behind."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.058, 0.040, -0.034, 0.034), y + 0.118, (-0.074, 0.076, -0.056, 0.056)), 0.006)
+    k.add("head", PAINT, [(0.120, y + 0.104, -0.030), (0.120, y + 0.104, 0.030), (0.060, y + 0.100, -0.078), (0.060, y + 0.100, 0.078), (-0.100, y + 0.092, -0.074), (-0.100, y + 0.092, 0.074), (0.030, y + 0.212, -0.040), (0.030, y + 0.212, 0.040), (-0.100, y + 0.206, -0.050), (-0.100, y + 0.206, 0.050), (-0.136, y + 0.160, -0.034), (-0.136, y + 0.160, 0.034)], 0.010)
     k.add("head", FRAME, side([(-0.120, y + 0.176), (-0.116, y + 0.146), (-0.250, y - 0.040), (-0.262, y - 0.030)], -0.014, 0.014), 0.003, free=True)
     for i, (x, v, w, h) in enumerate(((-0.172, y + 0.166, 0.052, 0.044), (-0.216, y + 0.086, 0.046, 0.046), (-0.254, y - 0.008, 0.034, 0.052))):
         k.add("head", TRIM if i % 2 else PAINT, side([(x - 0.030, v - h * 0.7), (x + 0.014, v - h), (x + 0.040, v + h * 0.6), (x - 0.006, v + h)], -w, w), 0.007, free=True)
     for s in (1, -1):
-        k.add("head", TRIM, side([(-0.060, y + 0.060), (0.014, y + 0.050), (0.030, y + 0.110), (-0.076, y + 0.130)], 0.060, 0.086, 0.16), 0.006, s)
-    eyes(k, 0.092, y + 0.082, 0.034, 0.011, 0.028)
+        # The mask: a cheek each side, meeting in the crease.
+        cheek = side([(0.026, y - 0.004), (0.104, y - 0.030), (0.132, y + 0.030), (0.120, y + 0.090), (0.030, y + 0.090)], 0.002, 0.062, 0.24)
+        k.add("head", PAINT, [(x - (0.022 if v > 0.01 else 0), h, v) for x, h, v in cheek], 0.006, s)
+        k.add("head", TRIM, side([(-0.060, y + 0.050), (0.014, y + 0.040), (0.030, y + 0.104), (-0.076, y + 0.124)], 0.060, 0.086, 0.16), 0.006, s)
 
 
 def head_block(k, y):
-    """Low and wide, with one long slit."""
-    k.add("head", FRAME, fr(y - 0.010, (-0.080, 0.084, -0.090, 0.090), y + 0.120, (-0.090, 0.100, -0.110, 0.110)), 0.006)
-    k.add("head", PAINT, side([(-0.130, y + 0.092), (0.128, y + 0.092), (0.134, y + 0.130), (0.090, y + 0.178), (-0.100, y + 0.186), (-0.140, y + 0.150)], -0.132, 0.132), 0.016)
-    k.add("head", PAINT, side([(0.000, y - 0.040), (0.128, y - 0.030), (0.136, y + 0.050), (0.000, y + 0.054)], -0.104, 0.104), 0.014)
-    k.add("head", EYE, fr(y + 0.060, (0.090, 0.108, -0.086, 0.086), y + 0.084, (0.090, 0.108, -0.086, 0.086)), 0)
+    """Low and wide: a brow and a jaw, shut like a vault."""
+    k.add("head", FRAME, fr(y - 0.010, (-0.080, 0.080, -0.090, 0.090), y + 0.120, (-0.090, 0.092, -0.110, 0.110)), 0.006)
+    k.add("head", PAINT, side([(-0.130, y + 0.078), (0.140, y + 0.066), (0.150, y + 0.112), (0.090, y + 0.178), (-0.100, y + 0.186), (-0.140, y + 0.150)], -0.132, 0.132), 0.016)
+    k.add("head", PAINT, side([(0.000, y - 0.040), (0.118, y - 0.034), (0.132, y + 0.044), (0.000, y + 0.048)], -0.104, 0.104), 0.014)
+    for z in (-0.050, 0, 0.050):
+        k.add("head", FRAME, fr(y - 0.022, (0.108, 0.134, z - 0.012, z + 0.012), y + 0.026, (0.112, 0.140, z - 0.012, z + 0.012)), 0.003)
     for s in (1, -1):
-        k.add("head", TRIM, side([(-0.110, y - 0.020), (-0.012, y - 0.020), (-0.012, y + 0.086), (-0.110, y + 0.086)], 0.090, 0.138, 0.12), 0.010, s)
+        k.add("head", TRIM, side([(-0.110, y - 0.020), (-0.012, y - 0.020), (-0.012, y + 0.070), (-0.110, y + 0.070)], 0.090, 0.138, 0.12), 0.010, s)
 
 
 def head_visor(k, y):
-    """A smooth dome of flats with a wraparound visor."""
+    """A dome of flats with dark glass right round the front."""
     k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.066, -0.050, 0.050), y + 0.080, (-0.084, 0.080, -0.072, 0.072)), 0.006)
-    k.add("head", PAINT, [(x, v, z) for v, a, b, z0, z1 in ((y + 0.124, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)) for x, w in ((a, z0), (a + 0.05, z1), (b - 0.05, z1), (b, z0)) for z in (-w, w)], 0.010)
-    k.add("head", EYE, [(x, v, z) for v in (y + 0.072, y + 0.118) for x, w in ((0.104, 0.050), (0.050, 0.094), (0.000, 0.094)) for z in (-w, w)], 0.003)
-    k.add("head", PAINT, [(x, v, z) for v, q in ((y - 0.006, 0.82), (y + 0.066, 1.0)) for x, w in ((0.108 * q, 0.044), (0.050, 0.096 * q), (-0.110, 0.092 * q), (-0.126, 0.050)) for z in (-w, w)], 0.010)
+    k.add("head", PAINT, [(x, v, z) for v, a, b, z0, z1 in ((y + 0.132, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)) for x, w in ((a, z0), (a + 0.05, z1), (b - 0.05, z1), (b, z0)) for z in (-w, w)], 0.010)
+    k.add("head", GLASS, [(x + (0.006 if v > y + 0.1 else 0), v, z) for v in (y + 0.048, y + 0.128) for x, w in ((0.110, 0.046), (0.052, 0.093), (-0.010, 0.093)) for z in (-w, w)], 0.003)
+    k.add("head", PAINT, [(x, v, z) for v, q in ((y - 0.012, 0.82), (y + 0.044, 1.0)) for x, w in ((0.112 * q, 0.044), (0.050, 0.096 * q), (-0.110, 0.092 * q), (-0.126, 0.050)) for z in (-w, w)], 0.010)
     for s in (1, -1):
-        k.add("head", TRIM, side([(-0.110, y + 0.050), (-0.030, y + 0.050), (-0.014, y + 0.150), (-0.130, y + 0.160)], 0.088, 0.112, 0.14), 0.006, s)
+        k.add("head", TRIM, side([(-0.110, y + 0.040), (-0.030, y + 0.040), (-0.014, y + 0.150), (-0.130, y + 0.160)], 0.088, 0.112, 0.14), 0.006, s)
 
 
 SLOTS = {
@@ -439,7 +433,7 @@ SLOTS = {
     "core": {"stock": (core_stock, 0.350, 0.225, 0.100), "slab": (core_slab, 0.360, 0.300, 0.110), "blade": (core_blade, 0.360, 0.180, 0.110), "curve": (core_curve, 0.330, 0.168, 0.110)},
     "shoulders": {"stock": (shoulder_stock,), "slab": (shoulder_slab,), "blade": (shoulder_blade,), "curve": (shoulder_curve,)},
     "arms": {"stock": (arm_stock, 0.265, 0.245), "slab": (arm_slab, 0.275, 0.260), "blade": (arm_blade, 0.290, 0.280), "curve": (arm_curve, 0.265, 0.250)},
-    "head": {"ram": (head_ram,), "cage": (head_cage,), "lens": (head_lens,), "crest": (head_crest,), "hare": (head_hare,), "swept": (head_swept,), "block": (head_block,), "visor": (head_visor,)},
+    "head": {"ram": (head_ram,), "cage": (head_cage,), "drum": (head_drum,), "crest": (head_crest,), "hare": (head_hare,), "swept": (head_swept,), "block": (head_block,), "visor": (head_visor,)},
 }
 R = math.sqrt(0.5)
 
@@ -555,7 +549,7 @@ def scheme(club, away=False):
     c, kit = CLUBS[club], CLUBS[club]["kits"]["away" if away else "home"]
     dark = c["colors"]["dark"]
     a, b, t = kit["jersey"], kit["secondary"], kit["trim"]
-    return dict(a=a, b=b, c=t, num=kit["number"], edge=kit["number_outline"], frame=mixed(mixed(dark, "#1c1b26", 0.62), "#000000", 0.05), metal=mixed("#8d90a8", dark, 0.28), eye="#eafcff" if club != "lanterns" else "#fff6c8", sole=mixed(dark, "#1c1b26", 0.35))
+    return dict(a=a, b=b, c=t, num=kit["number"], edge=kit["number_outline"], frame=mixed(mixed(dark, "#1c1b26", 0.62), "#000000", 0.05), metal=mixed("#8d90a8", dark, 0.28), glass=mixed("#2b3350", dark, 0.35), sole=mixed(dark, "#1c1b26", 0.35))
 
 
 def material(name, k, club, number, away=False):
@@ -592,7 +586,7 @@ def material(name, k, club, number, away=False):
     # (The Moths wear their eyespots there.)
     if club != "moths":
         digits("ns", "(q.x - (%s)) * sg" % (f % sx), "q.y - %s" % (f % (j["shoulder"] + sy)), ss, "step(0.6, abs(m.z)) * arm * step(%s, q.y)" % (f % (j["shoulder"] - 0.24)))
-    hy, hx, hs = {"ram": (0.170, -0.040, 0.085), "cage": (0.178, -0.036, 0.105), "lens": (0.150, -0.02, 0.001), "crest": (0.150, -0.030, 0.085), "hare": (0.156, -0.055, 0.060), "swept": (0.150, -0.030, 0.075), "block": (0.140, -0.030, 0.078), "visor": (0.150, -0.030, 0.070)}[k.spec["head"]]
+    hy, hx, hs = {"ram": (0.170, -0.040, 0.085), "cage": (0.178, -0.036, 0.105), "drum": (0.150, -0.02, 0.001), "crest": (0.150, -0.030, 0.085), "hare": (0.156, -0.055, 0.060), "swept": (0.150, -0.030, 0.075), "block": (0.140, -0.030, 0.078), "visor": (0.150, -0.030, 0.070)}[k.spec["head"]]
     vars_.append(("lo", "sheet(vec2<f32>(0.5 + (p.x - (%s)) * sg / %s, 0.5 + (y0 - %s) / %s), vec2<f32>(8.0, 8.0), %d.0)" % (f % hx, f % hs, f % (j["neck"] + 0.012 + hy), f % hs, 10 + ci)))
     marks.append(("lo", "step(0.45, abs(n.z)) * (1.0 - arm) * step(%s, y0)" % (f % (j["neck"] + 0.06)), "lo.rgb"))
     # (Written up the shin's outer side, as on the side of a car.)
@@ -603,12 +597,12 @@ def material(name, k, club, number, away=False):
     for v, when, c in marks:
         skin = "mix(%s, %s, %s.a * %s)" % (skin, c, v, when)
     # Trim plates take the second colour, or the third where the pattern has put the second.
-    pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % (s["sole"], "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), s["eye"], s["metal"], s["frame"])
+    pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % (s["sole"], "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), "mix(%s, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16))" % s["glass"], s["metal"], s["frame"])
     vars_ += [("skin", skin), ("flat0", pick),
               # What looks up is a little lighter, what looks down darker: three tones, still flat.
-              ("up", "step(0.55, m.y) * (1.0 - step(2.5, role) * step(role, 3.5))"), ("dn", "step(m.y, -0.45)")]
+              ("up", "step(0.55, m.y)"), ("dn", "step(m.y, -0.45)")]
     lit = "mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, %s, 0.30), dn)" % "#4a3a6e"
-    shade = "select(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, flat0, role > 2.5 && role < 3.5)"
+    shade = "mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up"
     return '(name: "%s", image: "tex/robots.png", vars: [%s], color: "%s", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (name, ", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
 
 
@@ -823,7 +817,7 @@ def whole(line, head, **other):
 
 MIX = [
     ("kites", 7, whole("stock", "ram", shoulders="slab"), "proud"), ("herons", 18, whole("curve", "visor", legs="blade", feet="blade"), "hip"),
-    ("moths", 31, whole("stock", "lens", arms="slab"), "stand"), ("hares", 14, whole("blade", "hare", hips="curve"), "stand"),
+    ("moths", 31, whole("stock", "drum", arms="slab"), "stand"), ("hares", 14, whole("blade", "hare", hips="curve"), "stand"),
     ("mantas", 9, whole("curve", "swept", shoulders="stock"), "hip"), ("lanterns", 55, whole("slab", "cage", legs="stock", feet="stock", hips="stock"), "proud"),
     ("salamanders", 80, whole("blade", "crest", shoulders="slab", arms="stock"), "stand"), ("yaks", 74, whole("slab", "block"), "proud"),
 ]
