@@ -1,9 +1,10 @@
 //! The interface: glass that floats where it is needed, and as little of it as will do. Beside the
 //! player hangs the one trait that is being asked for most, joined to them by a white line, and
-//! teeters as it wanders between its ceiling and the bottom of its gap.
+//! teeters as it wanders between its ceiling and the bottom of its gap: its number is made of dots,
+//! and the less there is to rely on, the worse they hold their places.
 
 use crate::eye::{Eye, limb};
-use crate::letters::{width, write};
+use crate::letters::{dot, scatter, width, write};
 use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, OPEN_FIELD, Play};
@@ -46,7 +47,7 @@ fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f
 const TEMPER: usize = traits::COUNT;
 
 /// A tag is this wide and high.
-const PANE: [f32; 2] = [214.0, 72.0];
+const PANE: [f32; 2] = [236.0, 86.0];
 
 /// The floating tag: it swings after its place like something on a thread.
 #[derive(Default)]
@@ -58,8 +59,11 @@ struct Tag {
     trait_: usize,
     /// Flashes when it turns to another trait.
     turned: f32,
+    /// How far it is out of balance, and how fast that changes.
     beam: f32,
     beam_goes: f32,
+    /// How long its dots have been on their way.
+    drift: f32,
     seen: bool,
     /// Whose it is (it fades out before it goes to somebody else).
     whose: Id,
@@ -149,7 +153,7 @@ impl Ui {
 
     /// The switch in the corner: whether the computer plays the person's player.
     fn switch(&mut self, out: &mut Vec<UiShape>, p: &Play, size: (f32, f32), k: f32, dt: f32) {
-        let (w, h) = (176.0 * k, 46.0 * k);
+        let (w, h) = (196.0 * k, 46.0 * k);
         let (x, y) = (size.0 - w - 28.0 * k, 28.0 * k);
         self.button = [x, y, w, h];
         if self.auto != p.auto {
@@ -159,18 +163,18 @@ impl Ui {
         self.lit += (to - self.lit) * (1.0 - (-9.0 * dt).exp());
         glass(out, x, y, w, h, k, 1.0);
         out.push(UiShape::panel(x, y, w, h, 14.0 * k, see(WHITE, 0.20 * self.lit)));
-        let (on, s) = (p.auto != 0, 14.0 * k);
+        let (on, s) = (p.auto != 0, 15.0 * k);
         let ty = y + (h - s) * 0.5;
-        write(out, "AI", x + 18.0 * k, ty, s, 2.4 * k, see(WHITE, 1.0));
+        write(out, "AI", x + 18.0 * k, ty, s, see(WHITE, 1.0));
         // A small slide with a knob: to the right and lit when it plays.
-        let (a, b, mid) = (x + 58.0 * k, x + 80.0 * k, y + h * 0.5);
+        let (a, b, mid) = (x + 64.0 * k, x + 86.0 * k, y + h * 0.5);
         let c = if on { blend(1.0) } else { WHITE };
         out.push(UiShape::line([a, mid], [b, mid], 16.0 * k, see(c, if on { 0.45 } else { 0.16 })));
         let knob = if on { [b, mid] } else { [a, mid] };
         out.push(UiShape::line(knob, knob, 12.0 * k, see(c, if on { 1.0 } else { 0.85 })));
-        write(out, if on { "ON" } else { "OFF" }, x + 98.0 * k, ty, s, 2.4 * k, see(c, if on { 1.0 } else { 0.75 }));
+        write(out, if on { "ON" } else { "OFF" }, x + 108.0 * k, ty, s, see(c, if on { 1.0 } else { 0.75 }));
         if self.keys {
-            write(out, "T", x + w - 26.0 * k, ty + 1.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.45));
+            write(out, "T", x + w - 28.0 * k, ty, s, see(WHITE, 0.45));
         }
     }
 
@@ -200,7 +204,7 @@ impl Ui {
                 // (The rim fills as the throw gets harder.)
                 let hard = if lit { (p.held / 0.40).clamp(0.0, 1.0) } else { 0.0 };
                 out.push(UiShape { rim: (2.0 + 4.0 * hard) * k, ..UiShape::line(at, at, d + 8.0 * hard * k, see(if lit { [255, 214, 130] } else { WHITE }, 0.9)) });
-                write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, 2.4 * k, see(if lit { INK } else { WHITE }, 1.0));
+                write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, see(if lit { INK } else { WHITE }, 1.0));
             }
         }
         if let Some((b, t)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0) {
@@ -237,15 +241,17 @@ impl Ui {
         let show = (p.clock * 6.0).min(1.0) * ((3.4 - p.clock) * 5.0).clamp(0.0, 1.0);
         let yards = (p.gain / 0.9144).round() as i32;
         let far = if matches!(p.result, play::TACKLED | play::AWAY_CLEAN | play::OUT) { format!("{}{} YD", if yards >= 0 { "+" } else { "" }, yards) } else { String::new() };
-        let (big, small) = (26.0 * k, 26.0 * k);
-        let gap = if far.is_empty() { 0.0 } else { 26.0 * k };
+        let (big, small) = (30.0 * k, 30.0 * k);
+        let gap = if far.is_empty() { 0.0 } else { 34.0 * k };
         let long = width(word, big) + gap + if far.is_empty() { 0.0 } else { width(&far, small) };
-        let (w, h) = (long + 60.0 * k, 66.0 * k);
+        let (w, h) = (long + 64.0 * k, 74.0 * k);
         let (x, y) = ((size.0 - w) * 0.5, 74.0 * k - (1.0 - show) * 14.0 * k);
         glass(out, x, y, w, h, k, show);
-        write(out, word, x + 30.0 * k, y + 20.0 * k, big, 3.6 * k, see(WHITE, show));
+        // The dots come together into the word, and fly apart again.
+        let loose = (1.0 - (p.clock * 3.2).min(1.0) * ((3.4 - p.clock) * 5.0).clamp(0.0, 1.0)).powi(2) * 90.0 * k;
+        scatter(out, word, x + 32.0 * k, y + 22.0 * k, big, see(WHITE, show), loose, 1.0);
         if !far.is_empty() {
-            write(out, &far, x + 30.0 * k + width(word, big) + gap, y + 20.0 * k, small, 3.6 * k, see([255, 224, 150], show));
+            scatter(out, &far, x + 32.0 * k + width(word, big) + gap, y + 22.0 * k, small, see([255, 224, 150], show), loose, 2.0);
         }
     }
 
@@ -270,20 +276,18 @@ impl Ui {
         if list.is_empty() {
             return;
         }
-        let size_ = 12.0 * k;
+        let size_ = 14.0 * k;
         let name = |x: &(&'static str, &'static str, &'static str)| if self.keys { x.1 } else { x.0 };
-        let total: f32 = list.iter().map(|x| width(name(x), size_) + 26.0 * k + width(x.2, size_) + 34.0 * k).sum::<f32>() - 34.0 * k;
-        let (mut x, y) = ((size.0 - total) * 0.5, size.1 - 54.0 * k);
+        let (edge, gap, apart) = (12.0 * k, 12.0 * k, 12.0 * k);
+        let long = |l: &(&'static str, &'static str, &'static str)| width(name(l), size_) + gap + width(l.2, size_) + 2.0 * edge;
+        let total: f32 = list.iter().map(|l| long(l) + apart).sum::<f32>() - apart;
+        let (mut x, y) = ((size.0 - total) * 0.5, size.1 - 58.0 * k);
         for l in list {
-            let n = name(l);
-            let w = width(n, size_) + 16.0 * k;
-            glass(out, x - 8.0 * k, y - 8.0 * k, w, size_ + 16.0 * k, k * 0.8, 0.9);
-            write(out, n, x, y, size_, 2.0 * k, see(WHITE, 0.95));
-            x += w + 2.0 * k;
-            // (Readable over grass and sky alike.)
-            write(out, l.2, x + 1.0 * k, y + 1.5 * k, size_, 2.2 * k, see(INK, 0.55));
-            write(out, l.2, x, y, size_, 2.0 * k, see(WHITE, 0.95));
-            x += width(l.2, size_) + 32.0 * k;
+            // (Button and what it does in one pane: dots want something dark behind them.)
+            glass(out, x, y - 11.0 * k, long(l), size_ + 22.0 * k, k * 0.8, 1.0);
+            write(out, name(l), x + edge, y, size_, see([255, 224, 150], 1.0));
+            write(out, l.2, x + edge + width(name(l), size_) + gap, y, size_, see(WHITE, 0.95));
+            x += long(l) + apart;
         }
     }
 
@@ -299,15 +303,15 @@ impl Ui {
             ("", "M", "SOUND ON OR OFF"),
             ("", "BACKSPACE", "QUIT"),
         ];
-        let (w, h) = (620.0 * k, (110.0 + 46.0 * rows.len() as f32) * k);
+        let (w, h) = (780.0 * k, (120.0 + 46.0 * rows.len() as f32) * k);
         let (x, y) = ((size.0 - w) * 0.5, (size.1 - h) * 0.5);
         glass(out, x, y, w, h, k * 1.4, 1.0);
-        write(out, "MARGINS", x + 40.0 * k, y + 36.0 * k, 30.0 * k, 4.0 * k, see(WHITE, 1.0));
+        scatter(out, "MARGINS", x + 40.0 * k, y + 38.0 * k, 36.0 * k, see(WHITE, 1.0), 2.4 * k, self.clock);
         for (i, r) in rows.iter().enumerate() {
-            let y = y + (100.0 + 46.0 * i as f32) * k;
-            write(out, r.0, x + 40.0 * k, y, 14.0 * k, 2.2 * k, see(blend(1.0), 1.0));
-            write(out, r.1, x + 160.0 * k, y, 14.0 * k, 2.2 * k, see([255, 224, 150], 1.0));
-            write(out, r.2, x + 320.0 * k, y, 14.0 * k, 2.2 * k, see(WHITE, 1.0));
+            let y = y + (112.0 + 46.0 * i as f32) * k;
+            write(out, r.0, x + 40.0 * k, y, 15.0 * k, see(blend(1.0), 1.0));
+            write(out, r.1, x + 210.0 * k, y, 15.0 * k, see([255, 224, 150], 1.0));
+            write(out, r.2, x + 385.0 * k, y, 15.0 * k, see(WHITE, 1.0));
         }
     }
 }
@@ -377,23 +381,24 @@ fn tag(t: &mut Tag, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, ey
         out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.45 * t.turned * s)));
     }
     let c = blend(up);
-    write(out, if after { "TEMPER" } else { traits::NAMES[now] }, x + 15.0 * k, y + 14.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.95 * s));
-    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 14.0 * k) } else { (format!("{:.0}", a.live[now]), 20.0 * k) };
-    write(out, &word, x + pw - 14.0 * k - width(&word, big), y + if after { 13.0 } else { 11.0 } * k, big, 3.0 * k, see(c, s));
-    // The beam: its right end is the ceiling, its left end the bottom of the gap. It rests on one point.
-    let mid = [x + pw * 0.5, y + ph * 0.70];
-    let half = pw * 0.5 - 24.0 * k;
-    let (sn, cs) = t.beam.clamp(-0.32, 0.32).sin_cos();
-    let on = |u: f32, lift: f32| [mid[0] + u * half * cs + lift * sn, mid[1] - u * half * sn * 0.9 - lift * cs];
-    out.push(UiShape::line(on(-1.0, 0.0), on(1.0, 0.0), 2.4 * k, see(WHITE, 0.55 * s)));
-    let ball = 2.0 * up - 1.0;
-    out.push(UiShape::line(on(-1.0, 0.0), on(ball, 0.0), 2.4 * k, see(c, 0.9 * s)));
-    out.push(UiShape::line(on(1.0, 5.0 * k), on(1.0, -5.0 * k), 2.4 * k, see(WHITE, 0.95 * s)));
-    for d in [-1.0, 1.0] {
-        out.push(UiShape::line([mid[0], mid[1] + 2.5 * k], [mid[0] + d * 6.0 * k, mid[1] + 11.0 * k], 2.0 * k, see(WHITE, 0.8 * s)));
+    let name = if after { "TEMPER" } else { traits::NAMES[now] };
+    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 22.0 * k) } else { (format!("{:.0}", a.live[now]), 32.0 * k) };
+    let edge = 16.0 * k;
+    let left = pw - 2.0 * edge - width(&word, big) - 14.0 * k;
+    // (A long name is written smaller.)
+    let small = (14.0 * k).min(14.0 * k * left / width(name, 14.0 * k));
+    write(out, name, x + edge, y + 17.0 * k, small, see(WHITE, 0.95 * s));
+    // The wider the gap, the further down it is and the more it sways, the less its number holds together.
+    let shaky = 0.8 + if after { 2.0 } else { 5.0 } * wide * wide.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 6.0 } else { 14.0 };
+    t.drift += dt * (0.7 + 0.8 * wide);
+    scatter(out, &word, x + pw - edge - width(&word, big), y + 17.0 * k, big, see(c, s), shaky * k, t.drift);
+    // The range: a dot for every so many points up to the ceiling, bright as far as it is now.
+    let n = 24;
+    for i in 0..n {
+        let u = i as f32 / (n - 1) as f32;
+        let on = up >= u;
+        let at = [x + edge + u * (pw - 2.0 * edge), y + ph - 17.0 * k];
+        let last = i == n - 1;
+        dot(out, at, if last { 7.0 } else if on { 5.2 } else { 2.6 } * k, if last { see(WHITE, 0.95 * s) } else if on { see(c, 0.95 * s) } else { see(WHITE, 0.45 * s) });
     }
-    let dot = on(ball, 6.5 * k);
-    out.push(UiShape { soft: 7.0 * k, ..UiShape::line(dot, dot, 13.0 * k, see(c, 0.55 * s)) });
-    out.push(UiShape::line(dot, dot, 10.0 * k, see(c, s)));
-    out.push(UiShape::line([dot[0] - 1.5 * k, dot[1] - 1.5 * k], [dot[0] - 1.5 * k, dot[1] - 1.5 * k], 3.4 * k, see(WHITE, 0.9 * s)));
 }

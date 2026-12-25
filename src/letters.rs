@@ -1,81 +1,115 @@
-//! Letters drawn as strokes with round ends, so that they are sharp at any size: made for this game.
+//! Letters made of dots, five across and seven down, each dot by itself: what is certain stands in
+//! rows, what isn't has dots that lose their places.
 
 use russet_render::UiShape;
 
-/// A letter's strokes, on a grid 4 wide and 6 high (y down): points as digit pairs, a space
-/// between strokes.
-fn strokes(c: char) -> &'static str {
-    match c {
-        'A' => "0602204246 0444",
-        'B' => "00063645443303 0030414233",
-        'C' => "4130100105163645",
-        'D' => "00062644422000",
-        'E' => "40000646 0333",
-        'F' => "400006 0333",
-        'G' => "41301001051636454323",
-        'H' => "0006 4046 0343",
-        'I' => "2026",
-        'J' => "4045361605",
-        'K' => "0006 4003 1346",
-        'L' => "000646",
-        'M' => "0600234046",
-        'N' => "06004640",
-        'O' => "100105163645413010",
-        'P' => "06003041423303",
-        'Q' => "100105163645413010 2546",
-        'R' => "06003041423303 2346",
-        'S' => "413010010213334445361605",
-        'T' => "0040 2026",
-        'U' => "000516364540",
-        'V' => "002640",
-        'W' => "0016233640",
-        'X' => "0046 4006",
-        'Y' => "002340 2326",
-        'Z' => "00400646",
-        '0' => "100105163645413010",
-        '1' => "112026",
-        '2' => "01103041420646",
-        '3' => "01103041423323 334445361605",
-        '4' => "36300444",
-        '5' => "400002324345361605",
-        '6' => "413010010516364544331304",
-        '7' => "004016",
-        '8' => "103041423313020110 1304051636454433",
-        '9' => "051636454130100102133342",
-        '+' => "2125 0343",
-        '-' => "0343",
-        '/' => "0640",
-        '.' => "1616",
-        ',' => "1607",
-        '\'' => "2021",
-        _ => "",
-    }
+/// The columns of a letter from the left, two hex digits each, the top dot in the lowest bit.
+fn columns(c: char) -> Option<u64> {
+    Some(match c {
+        'A' => 0x7E1111117E,
+        'B' => 0x7F49494936,
+        'C' => 0x3E41414122,
+        'D' => 0x7F4141221C,
+        'E' => 0x7F49494941,
+        'F' => 0x7F09090901,
+        'G' => 0x3E4149497A,
+        'H' => 0x7F0808087F,
+        'I' => 0x00417F4100,
+        'J' => 0x2040413F01,
+        'K' => 0x7F08142241,
+        'L' => 0x7F40404040,
+        'M' => 0x7F020C027F,
+        'N' => 0x7F0408107F,
+        'O' => 0x3E4141413E,
+        'P' => 0x7F09090906,
+        'Q' => 0x3E4151215E,
+        'R' => 0x7F09192946,
+        'S' => 0x4649494931,
+        'T' => 0x01017F0101,
+        'U' => 0x3F4040403F,
+        'V' => 0x1F2040201F,
+        'W' => 0x3F4038403F,
+        'X' => 0x6314081463,
+        'Y' => 0x0708700807,
+        'Z' => 0x6151494543,
+        '0' => 0x3E4141413E,
+        '1' => 0x00427F4000,
+        '2' => 0x4261514946,
+        '3' => 0x2141454B31,
+        '4' => 0x1814127F10,
+        '5' => 0x2745454539,
+        '6' => 0x3C4A494930,
+        '7' => 0x0171090503,
+        '8' => 0x3649494936,
+        '9' => 0x064949291E,
+        '+' => 0x08083E0808,
+        '-' => 0x0808080808,
+        '/' => 0x2010080402,
+        '.' => 0x0060600000,
+        ',' => 0x0050300000,
+        '\'' => 0x0005030000,
+        _ => return None,
+    })
+}
+
+/// From one dot to the next, in letters `size` high.
+pub fn pitch(size: f32) -> f32 {
+    size / 6.0
+}
+
+fn advance(c: char) -> f32 {
+    if columns(c).is_some() { 6.0 } else { 3.0 }
 }
 
 /// How wide `text` is at `size` (the height of a letter).
 pub fn width(text: &str, size: f32) -> f32 {
-    let u = size / 6.0;
-    text.chars().map(|c| advance(c) * u).sum::<f32>() - 1.9 * u
+    (text.chars().map(advance).sum::<f32>() - 2.0).max(0.0) * pitch(size)
 }
 
-fn advance(c: char) -> f32 {
-    match c {
-        ' ' => 3.6,
-        'I' | '.' | ',' | '\'' => 4.0,
-        _ => 5.9,
+/// Writes `text` with its top left dot at (x, y).
+pub fn write(out: &mut Vec<UiShape>, text: &str, x: f32, y: f32, size: f32, rgba: [u8; 4]) {
+    scatter(out, text, x, y, size, rgba, 0.0, 0.0);
+}
+
+/// The same with dots that drift round their places, up to `loose` pixels away, as time `t` goes on.
+#[allow(clippy::too_many_arguments)]
+pub fn scatter(out: &mut Vec<UiShape>, text: &str, x: f32, y: f32, size: f32, rgba: [u8; 4], loose: f32, t: f32) {
+    let p = pitch(size);
+    let (mut at, mut n) = (x, 0u32);
+    for c in text.chars() {
+        let bits = columns(c).unwrap_or(0);
+        for i in 0..5 {
+            let column = bits >> (8 * (4 - i)) & 0xFF;
+            for j in (0..7).filter(|j| column >> j & 1 == 1) {
+                // (Each has a way and a pace of its own; some hardly leave.)
+                let a = n as f32 * 2.4 + t * (1.7 + (n % 5) as f32 * 0.5);
+                let far = loose * (n * 37 % 11) as f32 / 11.0;
+                dot(out, [at + i as f32 * p + a.cos() * far, y + j as f32 * p + (a * 1.3).sin() * far], p * 0.88, rgba);
+                n += 1;
+            }
+        }
+        at += advance(c) * p;
     }
 }
 
-/// Writes `text` with its top left corner at (x, y).
-pub fn write(out: &mut Vec<UiShape>, text: &str, x: f32, y: f32, size: f32, thick: f32, rgba: [u8; 4]) {
-    let u = size / 6.0;
-    let mut x = x;
-    for c in text.chars() {
-        let off = if advance(c) == 4.0 { -1.0 } else { 0.0 };
-        for s in strokes(c).split(' ') {
-            let p: Vec<[f32; 2]> = s.as_bytes().as_chunks::<2>().0.iter().map(|d| [x + ((d[0] - b'0') as f32 + off) * u, y + (d[1] - b'0') as f32 * u]).collect();
-            out.extend(p.windows(2).map(|w| UiShape::line(w[0], w[1], thick, rgba)));
-        }
-        x += advance(c) * u;
+/// One dot, `wide` across.
+pub fn dot(out: &mut Vec<UiShape>, at: [f32; 2], wide: f32, rgba: [u8; 4]) {
+    out.push(UiShape::line(at, at, wide, rgba));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dots_stay_in_rows_until_they_are_loose() {
+        let (mut still, mut wild) = (Vec::new(), Vec::new());
+        write(&mut still, "88", 0.0, 0.0, 60.0, [255; 4]);
+        scatter(&mut wild, "88", 0.0, 0.0, 60.0, [255; 4], 20.0, 3.0);
+        assert_eq!(still.len(), wild.len());
+        assert!(still.iter().all(|s| s.at.iter().all(|x| (x / 10.0).fract() == 0.0)));
+        assert!(still.iter().all(|s| s.at[0] <= width("88", 60.0) && s.at[1] <= 60.0));
+        let far = still.iter().zip(&wild).map(|(a, b)| (a.at[0] - b.at[0]).hypot(a.at[1] - b.at[1])).fold(0.0f32, f32::max);
+        assert!((10.0..29.0).contains(&far), "{far}");
     }
 }
