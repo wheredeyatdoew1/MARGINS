@@ -40,7 +40,7 @@ function stroke(c, pts, w, ends = 1) { // a brush line that thins towards its en
 const curve = (f, n = 20) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 
 function eyes(c, p, s) {
-  const w = s.eyeW ?? .185, h = s.eyeH ?? .27, gap = s.gap ?? .40;
+  const w = s.eyeW ?? .225, h = s.eyeH ?? .32, gap = s.gap ?? .435;
   for (const side of [1, -1]) {
     c.save(); c.translate(side * gap, 0); c.scale(side, 1); // (+x is outward)
     const shutBy = side < 0 ? p.wink : 0, sq = Math.max(p.squeeze, 0), top = p.top * (1 - shutBy) ;
@@ -86,13 +86,16 @@ function eyes(c, p, s) {
     stroke(c, curve((k) => { const x = -w * .86 + w * 2.0 * k; return [x, up + p.slant * .42 * (k - .55) + p.bend * .22 * (1 - (2 * k - 1) ** 2) - .02]; }), s.browW ?? .062, .55);
     if (p.blush > .05) { c.globalAlpha = p.blush * .5; c.fillStyle = '#ee6a6a'; c.beginPath(); c.ellipse(w * .62, -h * 1.34, .115, .058, 0, 0, 7); c.fill(); c.globalAlpha = 1; }
     const drop = (x, y, r, a) => { c.globalAlpha = Math.min(1, a * 1.4); c.fillStyle = '#a9def8'; c.strokeStyle = '#4a7fb8'; c.lineWidth = .012; c.beginPath(); c.moveTo(x, y + r * 2.2); c.quadraticCurveTo(x + r * 1.5, y, x, y - r); c.quadraticCurveTo(x - r * 1.5, y, x, y + r * 2.2); c.fill(); c.stroke(); c.globalAlpha = 1; };
-    if (p.sweat > .05 && side < 0) drop(w * 2.0, h * .92, .046, p.sweat);
+    if (p.sweat > .05 && side < 0) drop(w * 1.62, h * .62, .046, p.sweat);
     if (p.tear > .05) drop(w * .72, -h * 1.10, .040, p.tear);
     c.restore();
   }
 }
 
-function mouth(c, p) {
+function mouth(c, p) { c.save(); c.scale(.72, .72); lips(c, p); c.restore(); }
+// The nose is a small bump on the head; this is only the shade under it.
+function nose(c) { c.strokeStyle = 'rgba(96,28,52,.50)'; stroke(c, curve((k) => [-.040 + .080 * k, -.215 - .022 * Math.sin(Math.PI * k)]), .026, .8); }
+function lips(c, p) {
   const w = p.wide, k = 1 - p.round;
   // Its corners, one of them higher when it is skewed, and lines from one to the other.
   const lip = (x) => p.curl * (x * x * k - .35) * 1.3 + (x > 0 ? 1 : -.25) * p.skew * .13 * Math.abs(x) ** 1.6 + p.wave * .024 * Math.sin(x * 9.4);
@@ -112,5 +115,5 @@ function mouth(c, p) {
   }
   c.restore(); c.strokeStyle = INK; stroke(c, up.concat(dn, [up[0]]), .036, 0);
 }
-root.PilotFace = { REST, FACES, mix, face, eyes, mouth };
+root.PilotFace = { REST, FACES, mix, face, eyes, nose, mouth };
 })(typeof window === 'undefined' ? globalThis : window);

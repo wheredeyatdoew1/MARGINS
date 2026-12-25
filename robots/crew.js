@@ -23,15 +23,15 @@ const FRAG = `
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
-varying vec3 vp, vn, wn, wq; uniform vec3 sunDir, base, B, C, dark, rim, glow; uniform sampler2D face, logos; uniform float role, cell, night, soft;
+varying vec3 vp, vn, wn, wq; uniform vec3 sunDir, base, B, C, rim, glow; uniform sampler2D face, logos; uniform float role, cell, night, soft, wide;
+vec3 badge(vec3 c, vec2 u, float on){ if (min(u.x, u.y) < 0. || max(u.x, u.y) > 1.) return c; vec4 l = textureGrad(logos, (vec2(mod(cell, 8.), floor(cell / 8.)) + clamp(u, .01, .99)) / 8., dFdx(u) / 8., dFdy(u) / 8.); return mix(c, l.rgb, l.a * on); }
 void main(){ vec3 n = normalize(wn), c = base, m = normalize(vn);
-  if (role > 1.5) { // the jacket: a yoke, a flap that crosses the chest, its piping, and the club's badge
-    float line = vp.z + .30 * (vp.y - .80) + .020, yoke = step(.915, vp.y);
-    float flap = step(0., line) * step(0., vp.x); c = mix(c, B, max(flap, yoke));
-    c = mix(c, C, max(step(abs(line), .0075) * step(0., vp.x) * (1. - yoke), step(abs(vp.y - .915), .0075)));
-    vec2 u = vec2(.5 + (vp.z + .090) / .076, .5 - (vp.y - .862) / .076); if (vp.x > 0. && min(u.x, u.y) > 0. && max(u.x, u.y) < 1.) { vec4 l = textureGrad(logos, (vec2(mod(cell, 8.), floor(cell / 8.)) + clamp(u, .01, .99)) / 8., dFdx(u) / 8., dFdy(u) / 8.); c = mix(c, l.rgb, l.a); }
-    if (night > .5) c = mix(c, dark, step(abs(abs(vp.z) - .082), .017) * step(0., vp.x));
-  } else if (role > .5) { vec2 u = vec2(.5 + vp.z / ${(2 * HALF).toFixed(3)}, .5 + (vp.y - ${(P.CY - .045).toFixed(4)}) / ${(2 * HALF).toFixed(3)}); vec4 f = texture2D(face, u); c = mix(c, f.rgb / max(f.a, .001), f.a * step(.12, m.x)); }
+  float fr = step(0., vp.x) * step(abs(vp.z), wide); // prints stay on the front of the body, off the arms
+  if (role > 4.5) { vec2 u = vec2(.5 + vp.z / .15, .5 - (vp.y - .80) / .15); c = badge(c, u, fr); } // big on the chest
+  else if (role > 3.5) { float line = vp.z * .42 + vp.y - .845; float b = step(line, 0.) * step(abs(vp.z), wide); c = mix(c, B, b); c = mix(c, C, step(abs(line), .008) * step(abs(vp.z), wide)); c = badge(c, vec2(.5 + (vp.z + .070) / .062, .5 - (vp.y - .915) / .062), fr); }
+  else if (role > 2.5) { c = mix(c, B, step(abs(vp.y - .815), .022)); c = mix(c, C, step(abs(vp.y - .772), .011)); }
+  else if (role > 1.5) c = badge(c, vec2(.5 + (vp.z + .118) / .050, .5 - (vp.y - .862) / .050), fr);
+  else if (role > .5) { vec2 u = vec2(.5 + vp.z / ${(2 * HALF).toFixed(3)}, .5 + (vp.y - ${(P.CY - .045).toFixed(4)}) / ${(2 * HALF).toFixed(3)}); vec4 f = texture2D(face, u); c = mix(c, f.rgb / max(f.a, .001), f.a * step(.12, m.x)); }
   if (night < .5) { float s = smoothstep(.0, .06 + soft, dot(n, sunDir)) * smoothstep(.35, .65, getShadowMask()), up = step(.62, n.y);
     c = mix(mix(c * vec3(.80, .69, .78), vec3(.29, .227, .431), .12), mix(c, vec3(1.), .18 * up), s); }
   else { vec3 e = normalize(cameraPosition - wq); float key = smoothstep(.30, .36, dot(n, normalize(vec3(.62, -.06, -.78)))), edge = smoothstep(.40, .47, 1. - max(0., dot(n, e))) * smoothstep(.05, .15, dot(n, normalize(vec3(-.55, .55, .75))));
@@ -43,21 +43,20 @@ const inkOf = (w) => new T.ShaderMaterial({ side: T.BackSide, vertexShader: `voi
 window.crew = function (spec, kit, cell, logos, pose, sunDir) {
   const night = pose === 'sit', all = new T.Group(), head = new T.Group(), canvas = document.createElement('canvas'), tex = new T.CanvasTexture(canvas), ink = inkOf(night ? '.0030' : '.0052');
   canvas.width = canvas.height = SIZE; tex.anisotropy = 4; tex.premultiplyAlpha = true; head.position.set(...P.NECK); all.add(head);
-  const col = (h) => new T.Color(h), dark = '#2b2638', skin = P.SKIN[spec.skin], tint = P.TINT[spec.tint];
-  const colour = { suit: kit.a, sleeve: kit.b, cuff: kit.c, collar: kit.c, belt: dark, pants: '#3a3550', boot: '#f4f1ea', sole: kit.a, glove: '#f4f1ea', skin, face: skin, hair: tint, gear: '#35304a', trim: kit.c };
-  // One mesh for each colour on the head and on the body.
-  const by = {}; for (const p of P.build(spec, pose)) (by[p.on + ' ' + p.role] ||= []).push(geometry(smooth(p.net, p.steps)));
-  for (const k in by) {
-    const [on, role] = k.split(' '), g = join(by[k]);
-    const mat = new T.ShaderMaterial({ lights: true, vertexShader: VERT, fragmentShader: FRAG, uniforms: T.UniformsUtils.merge([T.UniformsLib.lights, { sunDir: { value: sunDir || new T.Vector3(1, 0, 0) }, base: { value: col(colour[role]) }, B: { value: col(kit.b) }, C: { value: col(kit.c) }, dark: { value: col('#4a4560') }, rim: { value: col(kit.a).lerp(col('#ffffff'), .35) }, glow: { value: col('#e6fff6') }, role: { value: role === 'face' ? 1 : role === 'suit' ? 2 : 0 }, cell: { value: 10 + cell }, night: { value: night ? 1 : 0 }, soft: { value: role === 'face' ? .02 : 0 } }]) });
+  const col = (h) => new T.Color(h), tint = P.TINT[spec.tint], PRINT = { face: 1, badge: 2, stripe: 3, block: 4, chest: 5 };
+  // One mesh for each colour and print, on the head and on the body.
+  const by = {}; for (const p of P.build(spec, pose)) { const q = (by[[p.on, p.role, p.paint?.style]] ||= { p, list: [] }); q.list.push(geometry(smooth(p.net, p.steps))); }
+  for (const { p: { on, role, paint }, list } of Object.values(by)) {
+    const g = join(list), style = paint?.style;
+    const mat = new T.ShaderMaterial({ lights: true, vertexShader: VERT, fragmentShader: FRAG, uniforms: T.UniformsUtils.merge([T.UniformsLib.lights, { sunDir: { value: sunDir || new T.Vector3(1, 0, 0) }, base: { value: col(P.colour(role, kit, spec)) }, B: { value: col(kit.b) }, C: { value: col(kit.c) }, rim: { value: col(kit.a).lerp(col('#ffffff'), .35) }, glow: { value: col('#e6fff6') }, role: { value: PRINT[style] || 0 }, wide: { value: paint?.wide || 0 }, cell: { value: 10 + cell }, night: { value: night ? 1 : 0 }, soft: { value: style === 'face' ? .02 : 0 } }]) });
     mat.uniforms.face = { value: tex }; mat.uniforms.logos = { value: logos };
     const m = new T.Mesh(g, mat); m.castShadow = role !== 'gear'; m.receiveShadow = true; const o = on === 'head' ? head : all;
-    const at = new T.Group(); if (on === 'head') at.position.set(...P.NECK.map((v) => -v)); at.add(m, new T.Mesh(g, ink)); o.add(at);
+    const at = new T.Group(); if (on === 'head') at.position.set(...P.NECK.map((v) => -v)); at.add(m); if (style !== 'nose') at.add(new T.Mesh(g, ink)); o.add(at);
   }
   const [iris, irisLow] = P.EYE[spec.eye], w = spec.body === 'woman', brow = '#' + col(tint).lerp(col('#1c1428'), .38).getHexString(), c = canvas.getContext('2d');
   all.userData = { head, draw(p) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, SIZE, SIZE); const k = SIZE / 2 / HALF * P.UNIT; c.setTransform(k, 0, 0, -k, SIZE / 2, SIZE / 2 - (P.EYES - P.CY + .045) * SIZE / 2 / HALF);
-    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, irisLow, brow, lash: w, eyeH: w ? .27 : .245, browW: w ? .056 : .084 }); c.translate(0, -P.MOUTH); F.mouth(c, p); tex.needsUpdate = true;
+    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, irisLow, brow, lash: w, eyeH: w ? .325 : .295, browW: w ? .056 : .084 }); F.nose(c); c.translate(0, -P.MOUTH); F.mouth(c, p); tex.needsUpdate = true;
   }, free() { all.traverse((m) => { m.geometry?.dispose(); m.material?.dispose?.(); }); tex.dispose(); } };
   return all;
 };
