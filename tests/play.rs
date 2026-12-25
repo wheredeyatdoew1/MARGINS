@@ -140,6 +140,31 @@ fn hands_hold_only_what_they_touch() {
     assert!(on_men > 4 && on_ball > 4, "{on_men} on players, {on_ball} on the ball");
 }
 
+/// The ground carries whoever stands on it, and nobody whose feet have both left it.
+#[test]
+fn nobody_hangs_in_the_air() {
+    let (mut longest, mut stood) = (0u32, 0u32);
+    for seed in 1..=10 {
+        let mut app = field(seed, OPEN_FIELD, 0, 1);
+        let mut off = [0u32; 2];
+        for _ in 0..400 {
+            frames(&mut app, 1);
+            let parts = app.world.resource::<russet_core::grunge::Parts>();
+            for (e, a, s) in app.world.query_ref::<(Entity, &Athlete, &russet_core::rigid::Shape)>() {
+                let (d, mut b) = (parts.0[s.hull_index()].doll.as_ref().unwrap(), Vec::new());
+                let up = a.mode == margins::UP && body::gather(&app.world, d, e, &mut b);
+                let high = |k| russet_core::muscle::lowest(&d.limbs[body::foot(k)], &b[body::foot(k)]);
+                let off = &mut off[a.slot as usize % 2];
+                *off = if up && high(0).min(high(1)) > 0.06 { *off + 1 } else { 0 };
+                stood += up as u32;
+                longest = longest.max(*off);
+            }
+        }
+    }
+    assert!(stood > 1000, "{stood} frames on their feet");
+    assert!(longest <= 32, "{:.2} s upright with both feet off the ground", longest as f32 / 60.0);
+}
+
 /// The same hands make the same game, bit for bit, however many threads it runs on.
 #[test]
 fn the_same_hands_the_same_game() {

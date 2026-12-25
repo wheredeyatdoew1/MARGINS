@@ -68,6 +68,13 @@ pub struct Athlete {
     pub footing: f32,
     pub jolt: f32,
     pub expect: [f32; 3],
+    /// What its feet have of the ground (0 to 1): no more than they touch, and gone soon after both
+    /// have left it. How long they have been off it (s).
+    pub plant: f32,
+    pub air: f32,
+    /// Where each sole stands, and whether it does.
+    pub spot: [[f32; 2]; 2],
+    pub stands: [u32; 2],
     /// 1: it stays down.
     pub stays: u32,
     /// Seconds until each hand may take hold again.
@@ -99,7 +106,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, footing: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, ..Zeroable::zeroed() }
+        Athlete { mass: 90.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, ..Zeroable::zeroed() }
     }
 }
 

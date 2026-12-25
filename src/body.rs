@@ -196,20 +196,24 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     // A hit takes the footing: what changed its speed that it didn't do itself.
     let hit = ((vel - Vec3::from_array(a.expect)).length() - 0.015).max(0.0);
     if a.mode == UP {
-        a.footing = (a.footing - hit * (0.54 - 0.42 * str - 0.08 * quick)).max(0.0);
+        a.footing = (a.footing - hit * (0.50 - 0.50 * str - 0.08 * quick).max(0.05)).max(0.0);
         a.jolt += hit;
     }
     a.jolt *= 1.0 - 5.0 * dt;
     a.footing = (a.footing + dt * (0.55 + 0.65 * str + 0.35 * quick)).min(1.0);
-    let foothold = a.footing * (1.0 - 0.30 * n.legs_held.min(2.0) * (1.15 - 0.4 * str));
+    let (bears, feel) = ground(s, a, b, n, hips, dt);
+    let foothold = feel * a.footing * (1.0 - 0.30 * n.legs_held.min(2.0) * (1.15 - 0.4 * str));
     // Which of the two has it lost?
     let bottom = |b: &[Body], k: usize| russet_core::muscle::lowest(&s.limbs[k], &b[k]);
     let trunk = [PELVIS, CHEST, HEAD, thigh(0), thigh(1), fore(0), fore(1)].into_iter().map(|k| bottom(b, k)).fold(f32::MAX, f32::min);
     let next = match a.mode {
-        UP if tilt < 0.62 || spine.y < 0.40 || hips.y < 0.52 * tall => FALL,
+        // (Nothing holds up somebody whose feet have both left the ground.)
+        UP if feel < 0.05 || tilt < 0.62 || spine.y < 0.40 || hips.y < 0.52 * tall => FALL,
         LEAP if a.clock > 0.25 && (trunk < 0.05 || hips.y < 0.6 * tall) => FALL,
         // (A jump that comes down on its feet.)
         LEAP if a.clock > 0.2 && vel.y < 0.0 && hips.y < tall && up.y > 0.8 => UP,
+        // Set down on its feet again before it has tipped over.
+        FALL if a.clock > 0.08 && a.air == 0.0 && n.held < 1.5 && tilt > 0.88 && up.y > 0.80 && hips.y > 0.80 * tall && vel.y.abs() < 1.2 => UP,
         FALL if trunk < 0.03 => DOWN,
         FALL if a.clock > 2.5 => DOWN,
         DOWN if a.stays == 0 && a.clock > 0.75 && n.held < 0.5 => RISE,
@@ -218,9 +222,11 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         m => m,
     };
     if next != a.mode {
+        let fell = a.mode == FALL;
         (a.mode, a.clock) = (next, 0.0);
         if next == UP {
-            a.footing = 0.7;
+            a.footing = if fell { 0.35 } else { 0.7 };
+            a.plant = 1.0;
         }
         // Feet only meet the ground when they don't carry it.
         for k in [foot(0), foot(1)] {
@@ -251,7 +257,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         // Pushing off: quick feet when free, strong legs against whoever holds on.
         // (At speed a foot has less time on the ground to turn on.)
         let free = (5.4 + 4.6 * quick) * (1.0 - 0.032 * level(vel).length());
-        let strong = (2.6 + 7.6 * str) * if n.churn { 1.25 } else { 0.85 };
+        let strong = (2.6 + 9.5 * str) * if n.churn { 1.25 } else { 0.85 };
         let most = if n.held + (n.hangs > 60.0) as u32 as f32 > 0.0 { strong } else { free } * foothold * if a.mode == RISE { 0.3 } else { 1.0 };
         push = capped(err * 9.0, most) + n.kick * foothold;
         // Bearing its weight: hips back up to where they belong, never by more than its legs have.
@@ -259,7 +265,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         let high = tall * (0.965 - 0.30 * low);
         // (Down no quicker than it falls: feet don't pull.)
         let most = G * (1.15 + 1.35 * str) * if a.mode == RISE { 1.0 } else { 0.35 + 0.65 * foothold };
-        let rise = (G + 130.0 * (high - hips.y) - 19.0 * vel.y).clamp(0.0, most);
+        let rise = (G + 130.0 * (high - hips.y) - 19.0 * vel.y).clamp(0.0, most * bears);
         push.y = if hips.y < high + 0.10 { rise } else { 0.0 };
         a.expect = (vel + (push - Vec3::Y * G) * dt).to_array();
         // Leaning into it.
@@ -286,7 +292,13 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
             x.v.ang += spin * dt;
         }
     }
+    if !feet {
+        a.stands = [0; 2];
+    }
     pose(s, a, b, n, want, (to, ahead, side, vel, hips, tall), dt);
+    if feet {
+        stick(s, a, b, foothold * (1.0 - (level(vel).length() / 5.0).min(1.0)), dt);
+    }
     // (A limb never whips round faster than this, whatever it is caught in.)
     for x in b.iter_mut() {
         x.v.ang = capped(x.v.ang, 45.0);
@@ -296,6 +308,82 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     }
     russet_core::muscle::drive(w, s, b, want, dt);
 }
+
+/// What the feet have of the ground. A foot counts as far as its sole is down and the leg stands
+/// under the hip. In a run both are off it for a moment, one ahead and one behind; swept off the
+/// same way, or for longer than a step takes, they carry nobody. Gives how far they bear its
+/// weight, and how far they keep it upright.
+fn ground(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, hips: Vec3, dt: f32) -> (f32, f32) {
+    if a.mode == RISE {
+        // (Getting up starts from the ground.)
+        (a.plant, a.air) = (1.0, 0.0);
+        return (1.0, 1.0);
+    }
+    let smooth = |x: f32| x.clamp(0.0, 1.0) * x.clamp(0.0, 1.0) * (3.0 - 2.0 * x.clamp(0.0, 1.0));
+    let mut on = 0.0f32;
+    let mut out = [Vec3::ZERO; 2];
+    for k in 0..2 {
+        let f = &b[foot(k)];
+        let high = russet_core::muscle::lowest(&s.limbs[foot(k)], f);
+        let leg = (hips - f.x.pos).normalize_or(Vec3::Y).y;
+        on = on.max((1.0 - smooth((high - 0.03) / 0.045)) * smooth((leg - 0.40) / 0.25));
+        out[k] = level(f.x.pos - hips);
+    }
+    // (Whoever nobody touches is running, and gets the time a stride needs.)
+    let busy = (n.held + n.legs_held + a.jolt).min(1.0);
+    if on > 0.35 {
+        a.air = 0.0;
+        let on = (2.0 * on).min(1.0).max(1.0 - busy);
+        a.plant = if a.plant < on { (a.plant + 9.0 * dt).min(on) } else { (a.plant - 9.0 * dt).max(on) };
+        return (a.plant, a.plant);
+    }
+    a.air += dt;
+    let far = out[0].length().min(out[1].length());
+    let same = if far > 0.15 { out[0].normalize().dot(out[1].normalize()).max(0.0) } else { 0.0 };
+    let same = same * busy;
+    let hit = HIT_FLIGHT + 0.06 * a.live[STRENGTH] / 99.0;
+    if a.air > (FREE_FLIGHT + (hit - FREE_FLIGHT) * busy) * (1.0 - same) {
+        a.plant = (a.plant - dt / (FADE * (1.0 - 0.67 * same))).max(0.0);
+    }
+    // Out of a stride of its own it sinks until its feet find the ground, but it doesn't topple yet.
+    (a.plant, a.plant.max(if a.air < TOPPLE { 1.0 - busy } else { 0.0 }))
+}
+
+/// Soles that stand hold on to their spot, as hard as a studded shoe does.
+fn stick(s: &DollShape, a: &Athlete, b: &mut [Body], foothold: f32, dt: f32) {
+    for (k, g) in [0, 1].into_iter().map(|k| (k, &s.legs[if s.legs[0].hip.z > 0.0 { k } else { 1 - k }])) {
+        if a.stands[k] == 0 {
+            continue;
+        }
+        let l = &s.limbs[foot(k)];
+        let (com, _) = weight(s, b);
+        let f = &mut b[foot(k)];
+        let at = f.x.pos + f.r * (g.ankle - l.mid);
+        let off = Vec3::new(a.spot[k][0] - at.x, 0.0, a.spot[k][1] - at.z);
+        let most = STUDS * foothold * dt / l.mass;
+        if off.length() > 0.30 {
+            continue;
+        }
+        let pull = capped(off * 25.0 - level(f.v.lin), most) * l.mass;
+        f.v.lin += pull / l.mass;
+        // The leg does it: what holds the shoe back sends the rest of the body on, and turns it over
+        // no more than `drive` already allowed for.
+        let back = pull / a.mass;
+        let turn = (at - com).cross(pull) / (0.25 * a.mass);
+        for x in b.iter_mut() {
+            x.v.lin -= back + turn.cross(x.x.pos - com);
+        }
+    }
+}
+/// The most a sole holds on with, standing (N).
+const STUDS: f32 = 1200.0;
+/// How long both feet may be off the ground (s) before it stops carrying: nobody near, and held or
+/// just hit. Then how long it takes to be gone.
+const FREE_FLIGHT: f32 = 0.18;
+const HIT_FLIGHT: f32 = 0.07;
+const FADE: f32 = 0.08;
+/// And how long until somebody nobody touches falls over for it.
+const TOPPLE: f32 = 0.5;
 
 /// What the muscles go for: legs that run, a chest that turns against them, arms that swing, carry
 /// or reach.
@@ -336,6 +424,18 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
             let still = ahead * sign(k) * 0.10 * (1.0 - going);
             ankle = under + way * x + still + Vec3::Y * (lift - g.sole.y);
             toe = -1.6 * lift;
+            // A sole that carries stays on its spot while the body goes on over it.
+            let bottom = russet_core::muscle::lowest(&s.limbs[foot(k)], &b[foot(k)]);
+            let at = Vec3::new(a.spot[k][0], 0.0, a.spot[k][1]);
+            let off = level(at - ankle);
+            if p >= duty || a.mode != UP || a.stands[k] == 1 && off.length() > 0.16 + 0.55 * half {
+                a.stands[k] = 0;
+            } else if a.stands[k] == 1 {
+                ankle += off;
+            } else if bottom < 0.03 {
+                // (Where the step was meant to land; the shoe gets there or lets go.)
+                (a.stands[k], a.spot[k]) = (1, [ankle.x, ankle.z]);
+            }
         } else {
             // Off its feet: knees drawn up a little, legs trailing.
             let r = b[PELVIS].r;

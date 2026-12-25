@@ -124,12 +124,14 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             let mut pair = [Athlete::default(); 2];
             let mut odds = Vec::new();
             let mut frames = 0u64;
+            let mut soles = Soles::default();
             while left > 0 && frames < 60 * 30 * chunk as u64 {
                 app.frame(app.cfg.frame_ns);
                 frames += 1;
                 let (_, p) = game(&app);
                 held += app.world.query_ref::<&grip::Grip>().any(|g| g.kind == grip::ON_PLAYER) as u32;
                 worst_ms = worst_ms.max(app.recorder.samples.last().map_or(0.0, |s| s.total_ns as f64 / 1e6));
+                soles.look(&app);
                 if let Some(b) = broken(&app)
                     && bad.last().is_none_or(|x: &(u64, u32, String)| x.1 != p.count)
                 {
@@ -158,7 +160,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                 }
                 last = p.phase;
             }
-            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds))
+            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles))
         })
         .collect::<Result<_, _>>()?;
     let mut ends = [0u32; 8];
@@ -190,12 +192,87 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         "longest_m": all.iter().map(|x| x.2).fold(0.0, f32::max),
         "per_play": per,
         "seconds_held_per_play": all.iter().map(|x| x.5).sum::<u32>() as f64 / 60.0 / n.max(1) as f64,
+        "feet": {
+            "floating_percent": all.iter().map(|x| x.10.floats).sum::<u32>() as f64 * 100.0 / all.iter().map(|x| x.10.up).sum::<u32>().max(1) as f64,
+            "longest_float_s": all.iter().map(|x| x.10.longest).max().unwrap_or(0) as f64 / 60.0,
+            "longest_in_a_tackle_s": all.iter().map(|x| x.10.tangled).max().unwrap_or(0) as f64 / 60.0,
+            "trips_per_play": all.iter().map(|x| x.10.trips).sum::<u32>() as f64 / n.max(1) as f64,
+            "slide_m_per_s": all.iter().map(|x| x.10.slid).sum::<f64>() * 60.0 / all.iter().map(|x| x.10.on).sum::<u32>().max(1) as f64,
+        },
         "seconds_per_play": all.iter().map(|x| x.6).sum::<u64>() as f64 / 60.0 / n.max(1) as f64,
         "worst_frame_ms": all.iter().map(|x| x.7).fold(0.0, f64::max),
         "broken": bad.len(),
         "broken_first": bad.iter().take(6).collect::<Vec<_>>(),
         "hash": format!("{hash:016x}"),
     }))
+}
+
+/// Both feet of everyone who is held up by them: seconds since the lower one was on the ground.
+#[derive(Default)]
+struct Soles {
+    off: std::collections::BTreeMap<u32, u32>,
+    /// Frames somebody was up in all, and those with both feet long off the ground; the longest stretch.
+    up: u32,
+    floats: u32,
+    longest: u32,
+    /// How far soles on the ground slide under somebody slower than 3 m/s (m), and how long they did (frames).
+    slid: f64,
+    on: u32,
+    was: std::collections::BTreeMap<(u32, usize), glam::Vec3>,
+    /// Falls with nobody within reach.
+    trips: u32,
+    /// The longest with both feet off the ground beside somebody else.
+    tangled: u32,
+    stood: Vec<(u32, u32, glam::Vec3)>,
+}
+
+impl Soles {
+    /// A foot this high is off the ground (m), and a step in a run is off it no longer than this (frames).
+    const HIGH: f32 = 0.06;
+    const STEP: u32 = 8;
+
+    fn look(&mut self, app: &App) {
+        let Some(parts) = app.world.try_resource::<russet_core::grunge::Parts>() else { return };
+        let now: Vec<_> = app.world.query_ref::<(&Athlete, &russet_core::components::Transform)>().map(|(a, x)| (a.slot, a.mode, x.pos)).collect();
+        for &(slot, mode, at) in now.iter().filter(|x| x.1 == margins::FALL) {
+            let fell = self.stood.iter().any(|x| x.0 == slot && x.1 == margins::UP) && mode != margins::UP;
+            self.trips += (fell && now.iter().all(|x| x.0 == slot || eye::level(x.2 - at).length() > 1.5)) as u32;
+        }
+
+        for (e, a, s) in app.world.query_ref::<(Entity, &Athlete, &russet_core::rigid::Shape)>() {
+            let Some(d) = parts.0.get(s.hull_index()).and_then(|p| p.doll.as_ref()) else { continue };
+            let mut b = Vec::new();
+            if a.mode != margins::UP || !body::gather(&app.world, d, e, &mut b) {
+                self.off.remove(&a.slot);
+                self.was.retain(|k, _| k.0 != a.slot);
+                continue;
+            }
+            let high = [0, 1].map(|k| russet_core::muscle::lowest(&d.limbs[body::foot(k)], &b[body::foot(k)]));
+            for (k, h) in high.into_iter().enumerate() {
+                let at = b[body::foot(k)].x.pos;
+                if a.stands[k] == 1 && h < 0.03 && eye::level(russet_core::muscle::weight(d, &b).1).length() < 3.0 {
+                    if let Some(w) = self.was.insert((a.slot, k), at) {
+                        // (Further than that in a frame is the next play being set up.)
+                        let d = eye::level(at - w).length() as f64;
+                        if d < 0.3 {
+                            (self.slid, self.on) = (self.slid + d, self.on + 1);
+                        }
+                    }
+                } else {
+                    self.was.remove(&(a.slot, k));
+                }
+            }
+            let off = self.off.entry(a.slot).or_default();
+            *off = if high[0].min(high[1]) > Soles::HIGH { *off + 1 } else { 0 };
+            self.up += 1;
+            self.floats += (*off > Soles::STEP) as u32;
+            self.longest = self.longest.max(*off);
+            if now.iter().any(|x| x.0 != a.slot && x.2.distance(b[0].x.pos) < 1.2) {
+                self.tangled = self.tangled.max(*off);
+            }
+        }
+        self.stood = now;
+    }
 }
 
 /// Fourteen players in one heap: what a frame costs from the first touch until they lie still.
