@@ -148,7 +148,7 @@ def sheets():
         def draw(im, text=f["number"]):
             p = toon_faces.Pen(im)
             for k, c in enumerate(text):
-                for w, fill in ((46, rgba(f["edge"])), (28, rgba(f["digits"]))):
+                for w, fill in ((50, rgba(f["edge"])), (38, rgba(f["digits"]))):
                     pts = [(x * 0.92 + (k - 0.5 * (len(text) - 1)) * 118, y * 1.12) for x, y in DIGITS[c]]
                     for a, b in zip(pts, pts[1:]):
                         n = math.dist(a, b)

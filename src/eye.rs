@@ -19,6 +19,7 @@ pub struct Eye {
     whose: Id,
     /// Given a knock by hits near by.
     knock: f32,
+    fov: f32,
     pub view: View,
 }
 
@@ -34,7 +35,7 @@ pub fn limb(w: &World, who: Id, k: usize) -> Option<(Vec3, Vec3)> {
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: 400.0 };
-        Eye { at: view.eye, to: view.target, way: Vec3::X, play: 0, whose: margins::NOBODY, knock: 0.0, view }
+        Eye { at: view.eye, to: view.target, way: Vec3::X, play: 0, whose: margins::NOBODY, knock: 0.0, fov: view.fov_y_deg, view }
     }
 
     pub fn follow(&mut self, w: &World, p: &Play, dt: f32) {
@@ -47,8 +48,11 @@ impl Eye {
         // Behind them, looking the way that matters to them.
         let mut way = if a.team == 0 { Vec3::X } else { Vec3::NEG_X };
         let (mut back, mut up, mut ahead) = (4.1, 1.95, 4.5);
+        // (Both receivers belong in a passer's picture.)
+        let mut wide = 50.0;
         if passer && a.carries != 0 {
-            (back, up, ahead) = (6.4, 3.7, 9.0);
+            (back, up, ahead) = (7.6, 3.9, 9.0);
+            wide = 64.0;
         } else if let Some((c, _)) = carrier.filter(|c| c.1 != a.team && c.0 != p.human) {
             // Somebody to bring down: they stay in the picture.
             if let Some((at, _)) = limb(w, c, body::PELVIS) {
@@ -84,7 +88,8 @@ impl Eye {
         let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.022;
         self.view.eye = self.at + shake;
         self.view.target = self.to + shake * 0.5;
-        self.view.fov_y_deg = 50.0 + 6.0 * quick;
+        self.fov += (wide + 6.0 * quick - self.fov) * ease(4.0);
+        self.view.fov_y_deg = self.fov;
     }
 
     /// The stick on the field: `x` to the right, `y` away.
