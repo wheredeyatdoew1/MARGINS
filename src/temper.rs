@@ -2,7 +2,7 @@
 //! up and who shoves people off, who walks away and who has something to settle.
 
 use crate::body::{CHEST, HEAD, hand};
-use crate::grip::{TOUCH, between, line};
+use crate::grip::{TOUCH, line, touch};
 use crate::mind::Order;
 use crate::play::{AFTER, AWAY_CLEAN, LONGER, Man, NO_TIME, Play};
 use crate::traits::STRENGTH;
@@ -51,7 +51,7 @@ pub fn shoves(men: &mut [Man], parts: &[Part], dt: f32) {
         let (m, f) = (&men[i], &men[k]);
         let on = (0..2).filter(|side| {
             let h = line(&mine.limbs[hand(*side)], &m.b[hand(*side)]);
-            theirs.limbs.iter().zip(&f.b).any(|(l, b)| between(h, line(l, b)).2 < TOUCH)
+            theirs.limbs.iter().zip(&f.b).any(|(l, b)| touch(h, l, b).2 < TOUCH)
         }).count();
         if on == 0 {
             continue;

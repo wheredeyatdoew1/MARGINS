@@ -144,10 +144,18 @@ pub fn standing(s: &DollShape) -> f32 {
     (g.hip.distance(g.knee) + g.knee.distance(g.ankle)) * 0.985 - g.sole.y
 }
 
+/// What a body of this weight and with legs this long makes of the same strength: how fast it runs flat
+/// out, how hard it pushes off when free, and how hard against somebody. Each is 1 for 90 kg on legs
+/// of a metre. A heavy one gets going later and never as fast, and carries more into whoever it hits.
+pub fn heft(mass: f32, leg: f32) -> [f32; 3] {
+    let light = 90.0 / mass;
+    [libm::powf(light, 0.16) * libm::powf(leg, 0.35), libm::powf(light, 0.38), libm::powf(light, 0.22)]
+}
+
 /// How fast it could go now (m/s), flat out.
 pub fn top_speed(a: &Athlete) -> f32 {
     // (With a ball under the arm a little less.)
-    (6.2 + 3.1 * a.live[SPEED] / 99.0) * if a.carries != 0 { 0.965 } else { 1.0 }
+    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.965 } else { 1.0 }
 }
 
 /// Where an arm is to be: its hand at `at`, with so much of its strength.
@@ -299,8 +307,8 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     if feet {
         // Pushing off: quick feet when free, strong legs against whoever holds on.
         // (At speed a foot has less time on the ground to turn on.)
-        let free = (5.4 + 4.6 * quick) * (1.0 - 0.032 * level(vel).length());
-        let strong = (2.6 + 9.5 * str) * if n.churn { 1.25 } else { 0.85 };
+        let free = a.spring * (5.4 + 4.6 * quick) * (1.0 - 0.032 * level(vel).length());
+        let strong = a.drive * (2.6 + 9.5 * str) * if n.churn { 1.25 } else { 0.85 };
         let most = if n.held + (n.hangs > 60.0) as u32 as f32 > 0.0 { strong } else { free } * foothold * if a.mode == RISE { 0.3 } else { 1.0 };
         push = capped(err * 9.0, most) + n.kick * foothold;
         // Bearing its weight: hips back up to where they belong, never by more than its legs have.
@@ -560,11 +568,10 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
     for k in 0..2 {
         let z = sign(k);
         let l = [&s.limbs[arm(k)], &s.limbs[fore(k)], &s.limbs[hand(k)]];
-        // (Joints as the limbs' own ends say: shoulder, elbow, wrist.)
-        let ends = |i: usize| l[i].mid - l[i].way * (l[i].long + l[i].wide);
-        let joints = [ends(0), ends(1), ends(2)];
+        // Shoulder, elbow, wrist.
+        let joints = [l[0].at, l[1].at, l[2].at];
         let shoulder = b[CHEST].x.pos + r * (joints[0] - s.limbs[CHEST].mid);
-        let palm = l[2].long + l[2].wide;
+        let palm = l[2].mid.distance(l[2].at);
         let to = n.arms[k];
         let (at, tone, firm) = match to.at {
             Some(p) => (p, to.tone, to.firm),

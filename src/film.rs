@@ -12,6 +12,8 @@ pub struct Film {
     pub shots: Vec<u64>,
     pub size: (u32, u32),
     pub out: String,
+    /// Seen from the sideline, without the interface.
+    pub beside: bool,
 }
 
 /// Runs `app` and draws the frames asked for as the window would show them.
@@ -27,8 +29,13 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         each(app, n, &eye);
         app.frame(app.cfg.frame_ns);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
-        eye.follow(&app.world, &p, dt);
-        let shapes = ui.draw(&app.world, &p, &eye, size, dt, false);
+        let shapes = if f.beside {
+            eye.beside(&app.world, &p, dt);
+            Vec::new()
+        } else {
+            eye.follow(&app.world, &p, dt);
+            ui.draw(&app.world, &p, &eye, size, dt, false)
+        };
         if !f.shots.contains(&n) {
             continue;
         }

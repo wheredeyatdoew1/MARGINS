@@ -1,164 +1,35 @@
-"""Writes scenes/field.ron and the faces in scenes/tex: the two teams, the ball and a marked field.
-Edit and re-run (needs Pillow, and a built russet for the model check).
+"""Writes scenes/field.ron: the two teams, the ball and a marked field.
+Edit and re-run (needs numpy and scipy, and a built russet for the model check).
 
-The figures are RUSSET's drawn football player (tools/gen_toon.py there) in our colours: a woman and a
-man for each team, with hands of their own so that they can take hold of things. +x is ahead,
-+z right, sizes in metres."""
-import copy
+The teams are the robots of tools/gen_robots.py, seven each, in club paint (scenes/tex/robots.png is
+written there). +x is ahead, +z right, sizes in metres."""
 import json
-import math
 import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE.parent.parent / "tools"))
-import gen_toon as toon  # noqa: E402
+import gen_robots as robots  # noqa: E402
 import grunge_lint  # noqa: E402
-import toon_faces  # noqa: E402
-
-DIGITS = {
-    "0": [(-34, 74), (34, 74), (34, -74), (-34, -74), (-34, 74)], "1": [(-20, 52), (6, 74), (6, -74)],
-    "2": [(-34, 74), (34, 74), (34, 8), (-34, -6), (-34, -74), (34, -74)], "4": [(20, -74), (20, 74), (-36, -24), (40, -24)],
-    "7": [(-34, 74), (36, 74), (36, 40), (-4, -74)], "8": [(-34, 74), (34, 74), (34, -74), (-34, -74), (-34, 74), (-34, 4), (34, 4)],
-}
-
-
-def tone(c, k, to=(74, 58, 110)):
-    """A colour's shadow: towards violet, as in the drawings."""
-    c = c.lstrip("#")
-    rgb = [int(c[i:i + 2], 16) for i in (0, 2, 4)]
-    return "#%02x%02x%02x" % tuple(round(a + (b - a) * k) for a, b in zip(rgb, to))
-
-
-def rgba(c):
-    return (*(int(c[i:i + 2], 16) for i in (1, 3, 5)), 255)
-
-
-def athlete(name, woman, kit, skin, number):
-    f = copy.deepcopy(toon.PLAYER)
-    colours = dict(skin=skin, top=kit["jersey"], trim=kit["trim"], low=kit["pants"], shoe=kit["shoes"], sole="#ffffff", hair=kit["helmet"], hair_low=kit["helmet"], sock=kit["socks"], glove=kit["gloves"], shine="#ffffff")
-    for k, c in colours.items():
-        f[k] = c
-        f[k + "_dark"] = tone(c, 0.36)
-    f["shine"] = "#ffffff"
-    f.update(digits=kit["number"], edge=kit["number_outline"], sheet_of=name, number=number, woman=woman, mass=70 if woman else 96)
-    if woman:
-        # Not as tall, slimmer above and at the waist, the hips as wide.
-        k, w, hip = 0.925, 0.86, 0.95
-        for key in ("tall", "hip", "knee", "ankle", "waist", "chest", "neck", "chin", "arm", "fore"):
-            f[key] *= k
-        f["shoulder"] = (0.0, f["shoulder"][1] * k, f["shoulder"][2] * w)
-        f["pelvis"] = [(y * k, a * hip, b * hip, z * hip) for y, a, b, z in f["pelvis"]]
-        f["top_rings"] = [(y * k, a * w, b * w, z * w) for y, a, b, z in f["top_rings"]]
-        f["waist_r"] = tuple(x * w for x in f["waist_r"])
-        f["neck_r"] = tuple(x * w for x in f["neck_r"])
-        f["leg_low"] = (f["leg_low"][0] * k, *(x * hip for x in f["leg_low"][1:]))
-        f["sleeve"] = tuple(x * w for x in f["sleeve"])
-        for key in ("arm_r", "thigh", "knee_r", "ankle_r", "hand"):
-            f[key] = tuple(x * 0.9 for x in f[key])
-        f["hip_z"] *= 0.95
-    return f
-
 
 CLUBS = json.loads((HERE / "clubs/clubs.json").read_text())
 CLUB = {c["id"]: c for c in CLUBS["clubs"]}
-HOME, AWAY = (CLUB[i] for i in CLUBS["test_match"])
-KIT, OTHER = HOME["kits"]["home"], AWAY["kits"]["away"]
-TEAMS = [
-    athlete("home_m", False, KIT, "#c98a66", "7"), athlete("home_w", True, KIT, "#f3cdb4", "12"),
-    athlete("away_m", False, OTHER, "#e6b592", "4"), athlete("away_w", True, OTHER, "#9a6a50", "28"),
-]
+HOME = CLUB[CLUBS["test_match"][0]]
 
 
-def limbs(f):
-    """What each is to physics: capsules along its bones, hands and feet by themselves."""
-    p = lambda v: "(%s)" % ", ".join("%.4f" % x for x in v)  # noqa: E731
-    out = []
-
-    def limb(bone, a, b, wide, share, **more):
-        out.append('(bone: "%s", from: Some(%s), to: %s, wide: %.4f, share: %.4f%s)' % (bone, p(a), p(b), wide, share, "".join(", %s: %s" % x for x in more.items())))
-
-    slim = 0.88 if f["woman"] else 1.0
-    limb("pelvis", (0, f["hip"] - 0.085, 0), (0, f["waist"] + 0.07, 0), 0.128 * (0.95 if f["woman"] else 1), 0.22)
-    limb("chest", (0, f["waist"] + 0.01, 0), (0, f["neck"], 0), 0.158 * slim, 0.27, swing=34, twist=32, rub=5)
-    limb("head", (0.0, f["chin"] - 0.03, 0), (0.0, f["chin"] + 0.36, 0), 0.155, 0.065, swing=38, twist=50, rub=2)
-    sx, sy, sz = f["shoulder"]
-    for side, s in (("r", 1), ("l", -1)):
-        way = toon.unit((0, -1, s))
-        at = lambda t: tuple(a + t * w for a, w in zip((sx, sy, s * sz), way))  # noqa: E731
-        L, F = f["arm"], f["fore"]
-        limb("arm_" + side, at(0), at(L), 0.056 * slim, 0.030, cone="Some((0.62, -0.30, %.2f))" % (0.72 * s), swing=108, twist=80, rub=1.2)
-        limb("fore_" + side, at(L), at(L + F), 0.044 * slim, 0.020, hinge="Some((0, %.5f, %.5f))" % (0.70711 * s, 0.70711), least=-4, most=148, rub=0.6, apart="true")
-        limb("hand_" + side, at(L + F), at(L + F + 0.155), 0.047 * slim, 0.0085, swing=62, twist=30, rub=0.2, apart="true")
-        z, fz = s * f["hip_z"], s * (f["hip_z"] + 0.012)
-        limb("thigh_" + side, (0, f["hip"], z), (0, f["knee"], fz), 0.082 * slim, 0.125, cone="Some((0.62, -0.77, %.2f))" % (0.12 * s), swing=74, twist=34, rub=3)
-        limb("shin_" + side, (0, f["knee"], fz), (0, f["ankle"], fz), 0.056 * slim, 0.045, hinge="Some((0, 0, -1))", least=-2, most=145, rub=1.5, apart="true")
-        k = f["tall"] / 1.70
-        limb("foot_" + side, (-0.095 * k, 0.040, fz), (0.185 * k, 0.040, fz), 0.040, 0.015, swing=42, twist=22, rub=0.8, apart="true", sole="0.05")
-    return 'doll: Some((mass: %d, grip: (0, %.3f, 0), rise: ("calm", "calm"), limbs: [%s])),' % (f["mass"], f["neck"], ", ".join(out))
-
-
-FACES = [("calm", "open", "flat"), ("run", "keen", "smirk"), ("strain", "strain", "grit"), ("glad", "glad", "laugh"), ("ouch", "strain", "wavy"), ("shout", "cross", "shout"), ("wide", "wide", "oh"), ("down", "dizzy", "wavy")]
-
-
-def part(f):
-    body, hair, bones = toon.figure(f)
-    if f["woman"]:
-        # A tail of hair out of the back of the helmet.
-        c, r = f["chin"], toon.rings
-        tail = r([toon.level(c + 0.115, -0.235, -0.150, 0.045), toon.level(c + 0.020, -0.285, -0.185, 0.056), toon.level(c - 0.110, -0.275, -0.190, 0.044), toon.level(c - 0.215, -0.235, -0.205, 0.016)])
-        hair.append(toon.piece("tail", tail, "head", "tail", "#ffffff", "tail_" + f["sheet_of"]))
-    body.append('(name: "solid", box: (0.12, %.4f, 0.16), at: (0, %.4f, 0), render: false),' % (f["tall"] / 2, f["tall"] / 2))
-    rows = "\n            ".join(body + hair)
-    bl = ", ".join('(name: "%s", pivot: (%.4f, %.4f, %.4f), parent: "%s")' % (n, *p, up) for n, p, up in bones)
-    eyes, mouths = toon_faces.EYES.index, toon_faces.MOUTHS.index
-    fl = ", ".join('("%s", %d, %d)' % (n, eyes(e), mouths(m)) for n, e, m in FACES)
-    clips = ", ".join('(name: "%s", length: 1, loop: true, face: [(0, "%s")], tracks: [(bone: "head", turn: [(0, (0, 0, 0))])])' % (n, n) for n, _, _ in FACES)
-    text = """        (name: "player", pieces: [
-            %s
-        ], bones: [%s], bends: ["body"], faces: Some((looks: [%s], blink: Some((eyes: %d, every: 3.4, of: [%s])))),
-        %s
-        clips: [%s]),""" % (rows, bl, fl, eyes("shut"), ", ".join(str(eyes(e)) for e in ("open", "keen", "wide")), limbs(f), clips)
-    return text.replace("player", f["sheet_of"])
-
-
-def paint(f):
-    toon.PLAYER = f  # (what the paint knows a player by)
-    out = [m.replace("toon_player.png", f["sheet_of"] + ".png").replace("player", f["sheet_of"]) for m in toon.paint(f)]
-    if f["woman"]:
-        hair = {"home_w": "#ffd27a", "away_w": "#6b4a66"}[f["sheet_of"]]
-        out.append('(name: "tail_%s", color: "%s", cel: Some((shade: "%s", ink: "21", round: 0.05))),' % (f["sheet_of"], hair, tone(hair, 0.36)))
-    return out
-
-
-def sheets():
-    """Eyes, mouths and the number, for each."""
-    from PIL import Image
-    old = dict(toon_faces.STYLE)
-    number = toon_faces.number
-    for f in TEAMS:
-        name = f["sheet_of"]
-        style = dict(old["woman" if f["woman"] else "player"], paint=True)
-        if name == "away_m":
-            style.update(iris=(52, 74, 128, 255), low=(120, 170, 232, 255), brow=(70, 52, 60, 255))
-        if name == "away_w":
-            style.update(iris=(88, 54, 46, 255), low=(222, 160, 92, 255), brow=(58, 40, 52, 255))
-        toon_faces.STYLE[name] = style
-
-        def draw(im, text=f["number"]):
-            p = toon_faces.Pen(im)
-            for k, c in enumerate(text):
-                for w, fill in ((50, rgba(f["edge"])), (38, rgba(f["digits"]))):
-                    pts = [(x * 0.92 + (k - 0.5 * (len(text) - 1)) * 118, y * 1.12) for x, y in DIGITS[c]]
-                    for a, b in zip(pts, pts[1:]):
-                        n = math.dist(a, b)
-                        u = ((b[0] - a[0]) / n * w / 2, (b[1] - a[1]) / n * w / 2)
-                        p.poly([(a[0] - u[0] - u[1], a[1] - u[1] + u[0]), (a[0] - u[0] + u[1], a[1] - u[1] - u[0]), (b[0] + u[0] + u[1], b[1] + u[1] - u[0]), (b[0] + u[0] - u[1], b[1] + u[1] + u[0])], fill)
-        toon_faces.number = draw
-        im = toon_faces.sheet(name)
-        assert isinstance(im, Image.Image)
-        im.save(HERE / "scenes" / "tex" / (name + ".png"), optimize=True)
-    toon_faces.number = number
+# Seven robots to a side: a number, a head and a line of parts, with whatever is swapped in. The first
+# two of each are the heaviest and the lightest there is.
+SQUAD = {
+    "home": [
+        (72, robots.whole("slab", "block")), (11, robots.whole("blade", "crest")), (7, robots.whole("stock", "cage")), (24, robots.whole("curve", "swept")),
+        (66, robots.whole("slab", "ram", legs="stock", feet="stock")), (18, robots.whole("curve", "hare", legs="blade", feet="blade")), (55, robots.whole("stock", "drum", shoulders="slab", arms="slab")),
+    ],
+    "away": [
+        (74, robots.whole("slab", "block")), (80, robots.whole("blade", "hare")), (9, robots.whole("stock", "ram")), (3, robots.whole("curve", "visor")),
+        (90, robots.whole("stock", "cage", core="slab", shoulders="slab")), (21, robots.whole("blade", "crest", core="curve", hips="curve")), (34, robots.whole("stock", "drum", legs="blade", feet="curve")),
+    ],
+}
+TEAMS = [("%s_%d" % (side, n), robots.robot(club, n, **spec)) for (side, men), club in zip(SQUAD.items(), CLUBS["test_match"]) for n, spec in men]
 
 
 YARD = 0.9144
@@ -185,7 +56,7 @@ def marks():
 
 
 def scene():
-    mats = "\n        ".join(m for f in TEAMS for m in paint(f))
+    mats = "\n        ".join(m for m in (robots.material(n, r["k"], r["club"], r["number"], r["away"]) for n, r in TEAMS))
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
     turf = "mix(mix(#a9dc9a, #9bd392, %s), %s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
     posts = []
@@ -201,7 +72,7 @@ def scene():
     gravity: Some((0, -9.81, 0)),
     rigid: Some((later: 0.1)),
     systems: (fixed: ["margins", "rigid"]),
-    look: Some((sun: (dir: (-0.46, 0.70, 0.40)), sky: (zenith: (0.07, 0.30, 0.85), horizon: (0.27, 0.62, 0.98), clouds: 0.35), shadows: (ao: 0))),
+    look: Some((sun: (dir: (-0.46, 0.70, 0.40)), sky: (zenith: (0.07, 0.30, 0.85), horizon: (0.27, 0.62, 0.98), clouds: 0.35), shadows: (ao: 0), ink: (wide: 0.006, most: 5, color: (0.07, 0.05, 0.12)))),
     fx: Some((wind: (dir: (1.0, 0.0, 0.3), speed: 0.8))),
     sound: Some((wild: Some(0.3), crowd: Some(0.25))),
     materials: [
@@ -227,12 +98,10 @@ def scene():
         %s
     ],
 )
-""" % (mats, turf, "\n".join(part(f) for f in TEAMS), marks(), "\n        ".join(posts))
+""" % (mats, turf, "\n".join(robots.player(n, r) for n, r in TEAMS), marks(), "\n        ".join(posts))
 
 
 if __name__ == "__main__":
-    if "--no-sheets" not in sys.argv:
-        sheets()
     out = HERE / "scenes" / "field.ron"
     text = scene()
     # (The engine's own tool doesn't know the game's system and components.)

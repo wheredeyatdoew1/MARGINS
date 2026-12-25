@@ -418,9 +418,9 @@ def head_block(k, y):
 def head_visor(k, y):
     """A dome of flats with dark glass right round the front."""
     k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.066, -0.050, 0.050), y + 0.080, (-0.084, 0.080, -0.072, 0.072)), 0.006)
-    k.add("head", PAINT, [(x, v, z) for v, a, b, z0, z1 in ((y + 0.132, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)) for x, w in ((a, z0), (a + 0.05, z1), (b - 0.05, z1), (b, z0)) for z in (-w, w)], 0.010)
+    k.add("head", PAINT, [(x, v, z) for v, a, b, z0, z1 in ((y + 0.132, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)) for x, w in ((a, z0), (a + 0.05, z1), (b - 0.05, z1), (b, z0)) for z in (-w, w)], 0)
     k.add("head", GLASS, [(x + (0.006 if v > y + 0.1 else 0), v, z) for v in (y + 0.048, y + 0.128) for x, w in ((0.110, 0.046), (0.052, 0.093), (-0.010, 0.093)) for z in (-w, w)], 0.003)
-    k.add("head", PAINT, [(x, v, z) for v, q in ((y - 0.012, 0.82), (y + 0.044, 1.0)) for x, w in ((0.112 * q, 0.044), (0.050, 0.096 * q), (-0.110, 0.092 * q), (-0.126, 0.050)) for z in (-w, w)], 0.010)
+    k.add("head", PAINT, [(x, v, z) for v, q in ((y - 0.012, 0.82), (y + 0.044, 1.0)) for x, w in ((0.112 * q, 0.044), (0.050, 0.096 * q), (-0.110, 0.092 * q), (-0.126, 0.050)) for z in (-w, w)], 0)
     for s in (1, -1):
         k.add("head", TRIM, side([(-0.110, y + 0.040), (-0.030, y + 0.040), (-0.014, y + 0.150), (-0.130, y + 0.160)], 0.088, 0.112, 0.14), 0.006, s)
 
@@ -800,6 +800,101 @@ def scene(cast, camera, sun=(0.70, 0.62, 0.42)):
     ],
 )
 """ % (vec(sun), nl.join(mats), "\n".join(parts), vec(eye), vec(target), num(fov), nl.join(spawn))
+
+
+# ---- The body --------------------------------------------------------------------------------
+LIMBS = ["pelvis", "chest", "head"] + [b + "_" + n for n in "rl" for b in ("arm", "fore", "hand", "thigh", "shin", "foot")]
+# What a limb weighs at least, as a share of the whole: motors go down to the fingertips.
+LEAST = {"head": 0.030, "arm": 0.020, "fore": 0.015, "hand": 0.008, "thigh": 0.070, "shin": 0.040, "foot": 0.013}
+
+
+def filled(pts, n, rng):
+    """`n` points spread evenly inside a block."""
+    from scipy.spatial import ConvexHull
+    P = np.array(pts)
+    e = ConvexHull(P).equations
+    out = np.empty((0, 3))
+    while len(out) < n:
+        q = rng.uniform(P.min(0), P.max(0), (4 * n, 3))
+        out = np.vstack([out, q[(q @ e[:, :3].T + e[:, 3] <= 1e-9).all(1)]])
+    return out[:n]
+
+
+def boxes(k):
+    """The one box each limb is to physics, by bone: (low, high) corners in the limb's own frame, and
+    what it weighs. It holds what is drawn but for the last few percent, so that a spike doesn't make
+    a wall. Arms are measured along the arm: (ahead, up the arm, out)."""
+    rng = np.random.default_rng(7)
+    j, out = k.j, {}
+    for bone in LIMBS:
+        if bone.endswith("_l"):
+            continue
+        own = [b for b in k.blocks if b["bone"] == bone]
+        vol = [volume(b["pts"]) for b in own]
+        solid = [(b, v) for b, v in zip(own, vol) if not b["free"]]
+        whole = sum(v for _, v in solid)
+        q = np.vstack([filled(b["pts"], max(20, int(4000 * v / whole)), rng) for b, v in solid])
+        if bone[:3] in ("arm", "for", "han"):
+            y, z = q[:, 1] - j["shoulder"], q[:, 2] - j["shoulder_z"]
+            q = np.column_stack([q[:, 0], R * (y - z), R * (y + z)])
+        lo, hi = np.quantile(q, 0.03, 0), np.quantile(q, 0.97, 0)
+        lo, hi = lo - (hi - lo) * 0.032, hi + (hi - lo) * 0.032
+        out[bone] = (lo, hi, sum(v * DENSITY[b["what"]] for b, v in zip(own, vol)))
+    return out
+
+
+def body(k):
+    """`doll:` of a robot: boxes that hang together as its joints do, and its weight."""
+    j, box = k.j, boxes(k)
+    whole = sizes(k)["mass"]
+    kg = {b: v[2] for b, v in box.items()}
+    kg["chest"] += 0.6 * INSIDE
+    kg["pelvis"] += 0.4 * INSIDE
+    kg = {b: max(v, LEAST.get(b.split("_")[0], 0) * whole) for b, v in kg.items()}
+    out = []
+
+    def limb(bone, a, b, wide, **more):
+        share = kg[bone.replace("_l", "_r")] / whole
+        out.append('(bone: "%s", from: Some(%s), to: %s, wide: %s, share: %s%s)' % (bone, vec(a), vec(b), num(wide), num(share), "".join(", %s: %s" % x for x in more.items())))
+
+    def upright(bone, z=0.0, s=0, **more):
+        lo, hi, _ = box[bone.replace("_l", "_r")]
+        x, zm = (lo[0] + hi[0]) / 2, s * (lo[2] + hi[2]) / 2 if s else 0.0
+        half = ((hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2 if s else max(-lo[2], hi[2]))
+        ends = [(x, hi[1], zm), (x, lo[1], zm)]
+        limb(bone, *(ends if s else ends[::-1]), min(half), block="Some((%s, %s))" % tuple(num(v) for v in half), **more)
+
+    upright("pelvis")
+    upright("chest", swing=34, twist=32, rub=5)
+    upright("head", swing=38, twist=50, rub=2)
+    for n, s in (("r", 1), ("l", -1)):
+        def along(bone, **more):
+            lo, hi, _ = box[bone + "_r"]
+            x, o = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+            at = lambda t: (x, j["shoulder"] + R * (t + o), s * (j["shoulder_z"] + R * (o - t)))  # noqa: E731
+            half = ((hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2)
+            if bone == "hand":
+                # (Fingers and palm are round: that is what a ball is caught with.)
+                limb(bone + "_" + n, at(hi[1]), at(lo[1]), 0.5 * (hi[0] - lo[0]), **more)
+            else:
+                limb(bone + "_" + n, at(hi[1]), at(lo[1]), min(half), block="Some((%s, %s))" % tuple(num(v) for v in half), **more)
+        along("arm", cone="Some((0.62, -0.30, %.2f))" % (0.72 * s), swing=108, twist=80, rub=1.2)
+        along("fore", hinge="Some((0, %.5f, %.5f))" % (R * s, R), least=-4, most=148, rub=0.6, apart="true")
+        along("hand", swing=62, twist=30, rub=0.2, apart="true")
+        upright("thigh_" + n, s=s, cone="Some((0.62, -0.77, %.2f))" % (0.12 * s), swing=74, twist=34, rub=3)
+        upright("shin_" + n, s=s, hinge="Some((0, 0, -1))", least=-2, most=145, rub=1.5, apart="true")
+        lo, hi, _ = box["foot_r"]
+        z, h = s * (lo[2] + hi[2]) / 2, 0.5 * min(hi[1], 0.10)
+        limb("foot_" + n, (lo[0], h, z), (hi[0], h, z), h, swing=42, twist=22, rub=0.8, apart="true", sole=num((hi[2] - lo[2]) / 2))
+    return 'doll: Some((mass: %s, grip: (0, %s, 0), rise: ("still", "still"), limbs: [%s])),' % (num(whole), num(j["neck"]), ", ".join(out))
+
+
+def player(name, r):
+    """A robot that plays: drawn, with a body, and one clip that does nothing (physics moves it)."""
+    still = 'clips: [(name: "still", length: 1, loop: true, tracks: [(bone: "head", turn: [(0, (0, 0, 0))])])]'
+    text = part(name, r["k"], [])
+    assert text.count("clips: []") == 1
+    return text.replace("clips: []", body(r["k"]) + " " + still)
 
 
 FOUR = [

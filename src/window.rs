@@ -72,7 +72,7 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
     eprintln!("[margins] seed {}", scene.seed);
     let mut app = App::from_scene(scene)?;
     let (seat, mut p) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("field.ron: nothing in it has a Play")?;
-    (p.drill, p.side) = (drill, side);
+    (p.drill, p.side, p.opens) = (drill, side, 2);
     app.world.insert(seat, p);
     let mut g = Game {
         app,

@@ -47,6 +47,10 @@ pub struct Athlete {
     pub job: u32,
     pub woman: u32,
     pub mass: f32,
+    /// What its body makes of its strength ([`body::heft`]): flat out, pushing off, against somebody.
+    pub pace: f32,
+    pub spring: f32,
+    pub drive: f32,
     // The range: ceilings, gaps, and where in the gap each trait is, goes and is headed.
     pub top: Row,
     pub gap: Row,
@@ -123,7 +127,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 

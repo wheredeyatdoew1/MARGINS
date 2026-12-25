@@ -69,6 +69,10 @@ pub struct Play {
     pub human: Id,
     pub auto: u32,
     pub ball: Id,
+    /// Which robot runs and which one tackles (counted from 1 in its squad; 0: whoever it falls to), and
+    /// how many of the opening plays are still to come.
+    pub robots: [u32; 2],
+    pub opens: u32,
     /// How many plays there were, how the last one ended, how far it got (m), and by whom.
     pub count: u32,
     pub result: u32,
@@ -190,7 +194,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     }
     hands(w, men, &mut f.grips, &mut pig, &mut p, &parts, &mut rng, dt);
     for i in 0..men.len() {
-        bear(men, i, &f.grips, &pig, &p, dt);
+        bear(men, i, &f.grips, &pig, &p, &parts, dt);
     }
     temper::shoves(men, &parts, dt);
     for m in men.iter_mut() {
@@ -221,29 +225,54 @@ fn clear(w: &mut World) {
     }
 }
 
-/// The parts of a team: a man and a woman.
-const LOOKS: [[&str; 2]; 2] = [["home_m", "home_w"], ["away_m", "away_w"]];
+/// What the robots of a team are called (tools/gen_field.py), before their number.
+const SIDES_OF: [&str; 2] = ["home_", "away_"];
+
+/// The robots of `team`, by the number of their part. The first is the heaviest there is, the second the
+/// lightest.
+pub fn squad(parts: &[Part], team: u32) -> impl Iterator<Item = usize> + '_ {
+    parts.iter().enumerate().filter(move |(_, p)| p.doll.is_some() && p.name.starts_with(SIDES_OF[team as usize % 2])).map(|x| x.0)
+}
+
+fn weighs(p: &Part) -> f32 {
+    p.doll.as_ref().map_or(0.0, |d| d.limbs.iter().map(|l| l.mass).sum())
+}
+
+/// Which robot plays: `asked` for (counted from 1), or one that isn't on the field yet. Nobody is made
+/// for one job only, but whoever runs a lot is more often a light one.
+fn pick(w: &World, parts: &[Part], rng: &mut Rng, team: u32, job: Job, asked: u32) -> usize {
+    let taken: Vec<usize> = w.query_ref::<(&Athlete, &Shape)>().filter(|(a, _)| a.team == team).map(|(_, s)| s.hull_index()).collect();
+    let all: Vec<usize> = squad(parts, team).collect();
+    let free: Vec<usize> = all.iter().copied().filter(|k| !taken.contains(k)).collect();
+    // (Two are drawn whether or not that is asked for: what comes after stays the same.)
+    let n = if free.is_empty() { &all } else { &free };
+    let mut one = || n.get((rng.next_u64() % n.len().max(1) as u64) as usize).copied().unwrap_or(0);
+    let (a, b) = (one(), one());
+    if let Some(k) = (asked > 0).then(|| all.get(asked as usize - 1)).flatten() {
+        return *k;
+    }
+    if matches!(job, Job::Receiver | Job::Cover) && weighs(&parts[b]) < weighs(&parts[a]) { b } else { a }
+}
 
 #[allow(clippy::too_many_arguments)]
-fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job: Job, at: Vec3, ahead: Vec3) -> Entity {
+fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job: Job, at: Vec3, ahead: Vec3, robot: u32) -> Entity {
     let woman = rng.next_u64() >> 63 == 1;
     let (top, gap) = traits::draw(rng, woman, job);
-    let look = LOOKS[team as usize][woman as usize];
-    let part = parts.iter().position(|p| p.name == look).unwrap_or(0);
-    // Those who live by strength weigh more, those who live by quickness less.
-    let mass = if woman { 72.0 } else { 90.0 } + 0.45 * (top[traits::STRENGTH] - top[traits::AGILITY]).clamp(-30.0, 40.0) + rng.range(-4.0, 4.0);
-    let mut a = Athlete { team, slot, job: job as u32, woman: woman as u32, mass, top, gap, form: rng.range(-0.5, 0.6), ahead: [ahead.x, ahead.z], gait: rng.f32(), bend: if rng.f32() < 0.5 { -1.0 } else { 1.0 }, plan: rng.f32(), ..Default::default() };
+    let part = pick(w, parts, rng, team, job, robot);
+    let Some(s) = parts.get(part).and_then(|p| p.doll.as_ref()) else { return Entity { index: 0, generation: u32::MAX } };
+    let mass = weighs(&parts[part]);
+    let [pace, spring, drive] = body::heft(mass, body::standing(s));
+    let mut a = Athlete { pace, spring, drive, team, slot, job: job as u32, woman: woman as u32, mass, top, gap, form: rng.range(-0.5, 0.6), ahead: [ahead.x, ahead.z], gait: rng.f32(), bend: if rng.f32() < 0.5 { -1.0 } else { 1.0 }, plan: rng.f32(), ..Default::default() };
     for k in 0..traits::COUNT {
         let u = rng.f32();
         (a.at[k], a.to[k]) = (u * u, u * u);
         a.live[k] = traits::live(&a.top, &a.gap, &a.at, a.form, k);
     }
     (a.temper, a.heat) = temper::draw(rng);
-    let Some(s) = parts.get(part).and_then(|p| p.doll.as_ref()) else { return Entity { index: 0, generation: u32::MAX } };
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
     let e = w.spawn((a, Transform { pos: at + Vec3::Y * s.high, rot: turn, scale: 1.0 }, Velocity::default(), Shape::part(part as u32), Doll { mix: 1.0, ..Default::default() }, Animator { clip: 1, ..Default::default() }));
-    w.insert(e, Name(format!("{look}_{slot}")));
+    w.insert(e, Name(parts[part].name.clone()));
     body::embody(w, e, &a, s, at, ahead);
     e
 }
@@ -267,32 +296,39 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             a.path[..places.len()].copy_from_slice(places);
         }
     };
+    // The first two plays of a game show what bodies do: the lightest against the heaviest, then the other way.
+    let robots = match p.opens {
+        2 => [2, 1],
+        1 => [1, 2],
+        _ => p.robots,
+    };
+    p.opens = p.opens.saturating_sub(1);
     let first;
     let mut human;
     if p.drill == OPEN_FIELD {
         p.start = -8.0;
         let z = side(rng, 1.0);
-        first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::new(p.start, 0.0, z), Vec3::X);
+        first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::new(p.start, 0.0, z), Vec3::X, robots[0]);
         let (x, z) = (5.0 + side(rng, 1.5), side(rng, 3.0));
-        let t = join(w, parts, rng, 1, 1, Job::Tackler, Vec3::new(x, 0.0, z), Vec3::NEG_X);
+        let t = join(w, parts, rng, 1, 1, Job::Tackler, Vec3::new(x, 0.0, z), Vec3::NEG_X, robots[1]);
         human = [first, t][p.side.min(1) as usize];
     } else if p.drill == PILE {
         p.start = 0.0;
-        first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::ZERO, Vec3::X);
+        first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::ZERO, Vec3::X, robots[0]);
         human = first;
         for k in 0..13u32 {
             let (sn, cs) = libm::sincosf(k as f32 / 13.0 * std::f32::consts::TAU);
             let out = Vec3::new(cs, 0.0, sn);
             let far = rng.range(3.0, 5.0);
-            join(w, parts, rng, 1, 1 + k, Job::Tackler, out * far, -out);
+            join(w, parts, rng, 1, 1 + k, Job::Tackler, out * far, -out, robots[1]);
         }
     } else {
         p.start = -5.0;
-        first = join(w, parts, rng, 0, 0, Job::Passer, Vec3::new(p.start, 0.0, 0.0), Vec3::X);
+        first = join(w, parts, rng, 0, 0, Job::Passer, Vec3::new(p.start, 0.0, 0.0), Vec3::X, 0);
         human = first;
         for k in 0..2u32 {
             let z = [1.0, -1.0][k as usize] * rng.range(6.5, 11.0);
-            let r = join(w, parts, rng, 0, 1 + k, Job::Receiver, Vec3::new(-0.6, 0.0, z), Vec3::X);
+            let r = join(w, parts, rng, 0, 1 + k, Job::Receiver, Vec3::new(-0.6, 0.0, z), Vec3::X, 0);
             let deep = rng.range(-1.0, 2.0);
             let inside = -z.signum();
             // Go, slant, out, curl, post.
@@ -304,7 +340,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
                 _ => path(w, r, &[[10.0 + deep, z], [30.0, z + inside * 13.0]]),
             }
             let at = Vec3::new(rng.range(3.5, 7.0), 0.0, z + side(rng, 1.0));
-            let d = join(w, parts, rng, 1, 3 + k, Job::Cover, at, Vec3::NEG_X);
+            let d = join(w, parts, rng, 1, 3 + k, Job::Cover, at, Vec3::NEG_X, 0);
             if let Some(a) = w.get_mut::<Athlete>(d) {
                 a.mark = id(r);
             }
@@ -589,10 +625,12 @@ pub fn wind_up(a: &Athlete) -> f32 {
 }
 
 /// What the order means for the body: feet, lean, and where the hands go.
-fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, dt: f32) {
+fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &[Part], dt: f32) {
     let me = id(men[i].e);
+    let half = |k: usize, limb: usize| parts[k].doll.as_ref().map_or(glam::Vec2::splat(0.158), |d| d.limbs[limb].block.unwrap_or(glam::Vec2::splat(d.limbs[limb].wide)));
+    let own = half(men[i].part, CHEST).x;
     let (held, legs) = grip::on(grips, me);
-    let foe = men[i].o.wrap.map(|k| (men[k].b[PELVIS].x.pos, men[k].b[CHEST].x.pos, men[k].vel));
+    let foe = men[i].o.wrap.map(|k| (men[k].b[PELVIS].x.pos, men[k].b[CHEST].x.pos, men[k].vel, half(men[k].part, PELVIS).y, half(men[k].part, CHEST).y));
     let shoved = men[i].o.shove.map(|k| men[k].chest());
     let m = &mut men[i];
     let o = m.o;
@@ -636,7 +674,8 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, dt: f32)
     let speed = m.vel.length();
     for k in 0..2 {
         let z = sign(k);
-        let from = m.chest() + r * Vec3::new(0.0, 0.20, 0.19 * z);
+        // (Just above the shoulder.)
+        let from = parts[m.part].doll.as_ref().map_or(m.chest(), |s| grip::shoulder(s, &m.b, k)) + r * Vec3::Y * 0.096;
         let mine = grips.iter().find(|x| x.g.by == me && x.g.side == k as u32 && x.g.kind != CRADLE);
         let on_man = mine.filter(|x| x.g.kind == ON_PLAYER);
         let carrying = m.a.carries != 0 && m.a.side == k as u32;
@@ -651,30 +690,32 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, dt: f32)
         } else if let Some(x) = on_man {
             // Pulls in what it has, to its own chest.
             n.hangs += x.h.load;
-            Arm { at: Some(m.chest() + ahead * 0.34 + right * z * 0.14 + Vec3::Y * if o.low > 0.3 { -0.18 } else { -0.05 }), tone: 1.0, firm: 1.2 }
+            Arm { at: Some(m.chest() + ahead * (own + 0.18) + right * z * 0.14 + Vec3::Y * if o.low > 0.3 { -0.18 } else { -0.05 }), tone: 1.0, firm: 1.2 }
         } else if mine.is_some() {
             // Has the ball, or part of it: draws it in.
-            Arm { at: Some(m.chest() + r * Vec3::new(0.30, 0.02, 0.07 * z)), tone: 0.9, firm: 1.0 }
+            Arm { at: Some(m.chest() + r * Vec3::new(own + 0.14, 0.02, 0.07 * z)), tone: 0.9, firm: 1.0 }
         } else if let Some(at) = catching(m, pig, k, dt) {
             Arm { at: Some(at), tone: 1.25, firm: 1.8 }
         } else if let Some(at) = shoved {
             // Hands to the chest, then out against theirs, and through.
             let d = (at - m.chest()).normalize_or(ahead);
             let across = d.cross(Vec3::Y).normalize_or(right) * z * 0.12;
-            if out { Arm { at: Some(at + d * 0.30 + across), tone: 2.2, firm: 2.6 } } else { Arm { at: Some(m.chest() + d * 0.26 + across), tone: 1.3, firm: 1.5 } }
+            if out { Arm { at: Some(at + d * 0.30 + across), tone: 2.2, firm: 2.6 } } else { Arm { at: Some(m.chest() + d * (own + 0.10) + across), tone: 1.3, firm: 1.5 } }
         } else if o.shows_off {
             Arm { at: Some(from + Vec3::Y * 0.50 + right * z * 0.22), tone: 1.0, firm: 1.0 }
         } else if m.a.shook > 0.0 && m.feet() {
             // Arms loose, hands flung out by it.
             let s = body::wave(m.a.shook * 2.8 + 0.25 * k as f32);
             Arm { at: Some(from - Vec3::Y * (0.44 - 0.06 * s.abs()) + right * z * (0.16 + 0.10 * s) + ahead * 0.08), tone: 0.7, firm: 0.8 }
-        } else if let Some((hips, chest, v)) = foe {
-            let c = hips.lerp(chest, if o.low > 0.3 { 0.15 } else { 0.55 }) + v * 0.05;
+        } else if let Some((hips, chest, v, low, high)) = foe {
+            let u = if o.low > 0.3 { 0.15 } else { 0.55 };
+            let c = hips.lerp(chest, u) + v * 0.05;
+            let broad = low + (high - low) * u;
             let d = level(c - m.com).normalize_or(ahead);
             let across = Vec3::new(-d.z, 0.0, d.x) * z;
             if c.distance(from) < 1.25 {
                 // Round both sides of them, closing on the way.
-                Arm { at: Some(c + across * 0.19 + d * 0.10), tone: 1.2, firm: 1.5 }
+                Arm { at: Some(c + across * (broad + 0.03) + d * 0.10), tone: 1.2, firm: 1.5 }
             } else {
                 Arm { at: Some(from + ahead * 0.36 + across * 0.14 - Vec3::Y * 0.22), tone: 0.7, firm: 0.9 }
             }
