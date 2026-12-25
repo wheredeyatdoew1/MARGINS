@@ -64,6 +64,8 @@ function subdivide({ pts, faces }) { // one step of Catmull and Clark's rule
 const BODIES = { man: 'Man', woman: 'Woman' }, BUILDS = { slim: 'Slim', regular: 'Regular', stocky: 'Stocky' };
 const FACE = { round: 'Round', square: 'Square', heart: 'Heart' };
 const HAIR = { crop: 'Crop', sweep: 'Sweep', spikes: 'Spikes', curls: 'Curls', bob: 'Bob', long: 'Long', tail: 'Ponytail', buns: 'Buns' };
+const LASH = { none: 'None', flick: 'Flick', wing: 'Wing', full: 'Full', doll: 'Doll' }, NOSE = { button: 'Button', round: 'Round', wide: 'Wide', long: 'Long', pointy: 'Pointy' };
+const STACHE = { none: 'None', classic: 'Classic', walrus: 'Walrus', handlebar: 'Handlebar', pencil: 'Pencil', horseshoe: 'Horseshoe' }, GLOVES = { on: 'On', off: 'Off' };
 const EYEWEAR = { none: 'None', round: 'Round', square: 'Square' };
 const SKIN = ['#fbe0c8', '#f2c49c', '#dda274', '#b97a4e', '#8a5434', '#5d3826'];
 const TINT = ['#2a2230', '#5a3524', '#a5562c', '#e3b04b', '#c9c4d6', '#b8405a', '#4f7fd0'];
@@ -115,11 +117,11 @@ const STYLES = {
 // Where the arms go: elbow, hand, and which way the hand points, for the right and the left; `sit` is in the cockpit.
 const trousersLegs = (leg, list) => { const l = leg(list), one = (s) => rings(l.map(([c, a, b]) => Array.from({ length: 12 }, (_, i) => [c[0] + a * cos(i * 30 * D), c[1], s * (c[2] + b * sin(i * 30 * D))]))), p = one(1), q = one(-1); return { pts: [...p.pts, ...q.pts], faces: [...p.faces, ...q.faces.map((f) => f.map((i) => i + p.pts.length))] }; };
 const STAND = {
-  sit: [[[.02, .74, .27], [.215, .74, .165], [.5, .5, -.3]], [[.02, .74, -.27], [.215, .74, -.165], [.5, .5, .3]]],
-  COOL: [[[-.03, .76, .264], [.03, .585, .266], [.1, -1, 0]], [[-.07, .75, -.31], [.06, .665, -.185], [.6, -.2, .6]]],
-  GRITTY: [[[-.03, .75, .29], [.07, .61, .30], [.5, -1, -.1]], [[-.03, .75, -.29], [.07, .61, -.30], [.5, -1, .1]]],
-  SHOWY: [[[.03, .92, .35], [.07, 1.13, .345], [.1, 1, .05]], [[-.07, .75, -.31], [.06, .665, -.185], [.6, -.2, .6]]],
-  HOT: [[[-.10, .76, .27], [.10, .72, .275], [1, .15, -.1]], [[-.10, .76, -.27], [.10, .72, -.275], [1, .15, .1]]],
+  sit: [[[.02, .715, .240], [.215, .725, .165], [.5, .5, -.3]], [[.02, .715, -.240], [.215, .725, -.165], [.5, .5, .3]]],
+  COOL: [[[-.015, .735, .232], [.035, .570, .236], [.1, -1, 0]], [[-.060, .735, -.275], [.065, .655, -.185], [.6, -.2, .6]]],
+  GRITTY: [[[-.015, .735, .246], [.060, .580, .256], [.5, -1, -.1]], [[-.015, .735, -.246], [.060, .580, -.256], [.5, -1, .1]]],
+  SHOWY: [[[.020, .778, .300], [.100, .955, .385], [.1, 1, .05]], [[-.060, .735, -.275], [.065, .655, -.185], [.6, -.2, .6]]],
+  HOT: [[[-.080, .735, .246], [.090, .680, .250], [1, .15, -.1]], [[-.080, .735, -.246], [.090, .680, -.250], [1, .15, .1]]],
 };
 // How wide the feet stand, by the same names.
 const FEET = { COOL: .075, GRITTY: .115, SHOWY: .085, HOT: .120 };
@@ -173,20 +175,20 @@ const colour = (key, kit, spec) => ({ ...kit, white: '#f6f2ea', dark: '#2f2a3d',
 
 /** The pilot as pieces: which cage, on the head or the body, its colour's name, and `paint` for those with a print on them. */
 function build(spec, pose = 'COOL') {
-  const { body = 'man', build: heavy = 'regular', face = 'round', hair = 'crop', wear = 'none' } = spec, out = [];
+  const { body = 'man', build: heavy = 'regular', face = 'round', hair = 'crop', wear = 'none', nose = 'button', stache = 'none', gloves = 'on' } = spec, out = [];
   const put = (role, net, on = 'body', steps = 2, paint) => { if (on === 'head') net.pts = net.pts.map(([x, y, z]) => [x, y - DROP, z]); out.push({ role, net, on, steps, paint }); }, g = { slim: .90, regular: 1, stocky: 1.16 }[heavy], w = body === 'woman', sit = pose === 'sit';
   // The body under the clothes: half deep, half wide and shift forward, by height.
-  const T = w ? [[.50, .092, .138, 0], [.56, .100, .146, 0], [.62, .092, .132, 0], [.70, .080, .106, 0], [.78, .088, .112, .005], [.845, .098, .124, .008], [.90, .092, .124, .005], [.955, .074, .100, 0], [1.0, .054, .066, -.004], [1.05, .044, .050, -.004]]
-    : [[.50, .092, .126, 0], [.56, .098, .130, 0], [.62, .096, .128, 0], [.70, .098, .130, 0], [.78, .106, .142, .002], [.845, .110, .152, .003], [.90, .102, .152, .002], [.955, .082, .124, 0], [1.0, .058, .076, -.004], [1.05, .048, .055, -.004]];
-  const at = (k) => T.map((r) => [r[0], r[k]]), A = at(1), B = at(2), X = at(3), belly = (y) => (heavy === 'stocky' ? 1 + .12 * Math.exp(-(((y - .68) / .11) ** 2)) : 1);
-  const size = (y) => { const k = 1 + (g - 1) * min(1, max(0, (1.04 - y) / .12)), b = belly(y); return [line(A, y) * k * b, line(B, y) * k * b, line(X, y) + (b - 1) * .06]; };
+  const T = w ? [[.50, .092, .138, 0], [.56, .100, .146, 0], [.62, .092, .132, 0], [.70, .080, .106, 0], [.78, .087, .108, .005], [.845, .096, .115, .008], [.90, .090, .117, .005], [.955, .071, .087, 0], [1.0, .052, .060, -.004], [1.05, .044, .050, -.004]]
+    : [[.50, .092, .126, 0], [.56, .098, .130, 0], [.62, .096, .128, 0], [.70, .098, .130, 0], [.78, .104, .134, .002], [.845, .107, .140, .003], [.90, .100, .143, .002], [.955, .078, .106, 0], [1.0, .056, .066, -.004], [1.05, .048, .055, -.004]];
+  const at = (k) => T.map((r) => [r[0], r[k]]), A = at(1), B = at(2), X = at(3), belly = (y) => 1 + ({ stocky: .12, slim: -.13 }[heavy] || 0) * Math.exp(-(((y - .69) / .10) ** 2));
+  const size = (y) => { const k = 1 + (g - 1) * min(1, max(0, (1.04 - y) / .12)), b = belly(y); return [line(A, y) * k * b, line(B, y) * k * b, line(X, y) + max(0, b - 1) * .06]; };
   // The arms' line: from the shoulder over the elbow to the wrist, and the hand on its end.
   const r0 = (w ? .040 : .047) * g ** .7, arms = STAND[pose].map(([elbow, hand, aim], i) => {
-    const s = i ? -1 : 1, S = [.002, .902, s * (size(.90)[1] + .028)], E = [elbow[0], elbow[1], elbow[2] + s * (g - 1) * .12], H = [hand[0], hand[1], hand[2] + s * (g - 1) * .10];
+    const s = i ? -1 : 1, S = [.002, .888, s * (size(.90)[1] + .032)], E = [elbow[0], elbow[1], elbow[2] + s * (.010 + (g - 1) * .20)], H = [hand[0], hand[1], hand[2] + s * (sit ? 0 : .008 + (g - 1) * .18)];
     return { s, S, E, H, a: unit(aim), along: unit(add(H, E, -1)), near: (p, q, k) => p.map((v, c) => lerp(v, q[c], k)) };
   });
   const sleeve = (loose, end = 1, flare = 0) => arms.map(({ s, S, E, H, near, along }) => { // `end`: 1 is the wrist, less is short of it
-    const way = [[S, 1.18], [add(near(S, E, .28), [0, .008, s * .022]), 1.10], [near(S, E, .62), 1.02], [E, .98], [near(E, H, .5), .90], [add(H, along, -.030), .80]];
+    const way = [[S, 1.10], [add(near(S, E, .28), [0, .004, s * .015]), 1.06], [near(S, E, .62), 1.02], [E, .98], [near(E, H, .5), .90], [add(H, along, -.030), .80]];
     const part = end < 1 ? [way[0], way[1], [near(S, E, end * 1.7), 1.06]] : way; return { path: part.map((q) => q[0]), radii: part.map((q, i) => r0 * q[1] + loose + (end < 1 ? flare * i / 2 : 0)) };
   });
   const wrap = (role, rows, more = {}, paint, steps) => put(role, garment({ rows, size, ...more }), 'body', steps, paint);
@@ -195,15 +197,19 @@ function build(spec, pose = 'COOL') {
   // club's colour with white sides, and on the outside long gloves, boots and a slim pack.
   const shoulders = .030; // how far the shell stands off the chest, for the harness
   wrap('dark', [[.700, -.010], [.78, .002], [.845, .003], [.90, .003], [.955, .004], [.988, .004], [.998, -.002]], { sleeves: sleeve(.002) });
-  const shell = { style: 'suit', wide: size(.78)[1] + .026 };
+  const shell = { style: 'suit', wide: size(.78)[1] + .024 };
   wrap('a', [[.585, -.012], [.605, .004], [.635, .013], [.70, .020], [.78, .021], [.845, .019], [.90, .017], [.955, .014], [.982, .012], [.990, .004]], { sleeves: sleeve(.008, .40, .004) }, shell);
   put('c', garment({ rows: [[.964, .020], [.972, .030], [.992, .030], [1.000, .020]], size: () => [.054, .064, -.004], open: 16, thick: .016 })); // the neck ring, split at the throat
   put('b', garment({ rows: [[.700, -.010], [.712, .004], [.80, .006], [.885, .004], [.900, -.010]], size: (y) => { const [a, b, x] = size(y); return [.026, b * .56, x - a - .034]; } })); // a slim pack on the back
-  arms.forEach(({ s, S, E, H, near, along }) => {
+  if (gloves === 'on') arms.forEach(({ E, H, near, along }) => {
     put('b', tube([near(E, H, .30), near(E, H, .33), near(E, H, .66), add(H, along, -.008), add(H, along, -.004)], [.86, 1.16, 1.04, .94, .74].map((q) => r0 * q)));
     put('c', tube([.27, .285, .37, .385].map((t) => near(E, H, t)), [1.0, 1.24, 1.24, 1.0].map((q) => r0 * q)), 'body', 1);
   });
-  arms.forEach(({ H, along }) => put('white', ball(add(H, along, .026), [1, 1, 1].map(() => r0 * 1.12)))); // hands are balls, a little wider than the wrists
+  else arms.forEach(({ E, H, near, along }) => put('dark', tube([near(E, H, .30), near(E, H, .34), near(E, H, .70), add(H, along, -.004), add(H, along, .002)], [.84, 1.04, 1.0, .96, .80].map((q) => r0 * q)))); // the cuffs of the under-suit
+  arms.forEach(({ s, H, a, along }) => { // hands are balls, with a smaller one sunk in where the thumb would be, so that only its top shows
+    const R = r0 * 1.27, c = add(H, along, .022), up = a[1] > .7 ? [.35, .25, -s] : unit(cross([0, 0, s], a)), role = gloves === 'on' ? 'white' : 'skin', q = unit(add(add(up, along, .55), [0, 0, -s], .25));
+    put(role, ball(c, [R, R, R])); put(role, ball(add(c, q, R * .92), [1, 1, 1].map(() => R * .34), 8));
+  });
   if (sit) for (const s of [1, -1]) { // the harness
     const over = (y, c) => { const [p, q, x] = size(y); return [x + (p + shoulders + .012) * pw(cos(c * D), .85), y, s * (q + shoulders + .012) * pw(sin(c * D), .85)]; };
     put('gear', tube([over(.60, 30), over(.70, 34), over(.80, 32), over(.88, 33), over(.945, 42), [.012, .992, s * .092], [-.07, .965, s * .088]], Array(7).fill([.005, .016]), 8), 'body', 2);
@@ -224,18 +230,33 @@ function build(spec, pose = 'COOL') {
   }
   // Head.
   put('skin', headNet(face), 'head', 2, { style: 'face' });
-const nose = skull(face, 0, -14, 1); put('skin', ball([nose[0] - .003, nose[1], 0], w ? [.013, .010, .011] : [.015, .012, .014], 8), 'head', 2, { style: 'nose' });
+  const on = (y, z, o = 0) => { const t = (y - CY) / HY, x = HX * max(0, (1 - t * t) ** .911 - (abs(z) / SHAPE[face].w) ** 2.222) ** .45; return [x + o, y, z]; }, Y = CY - .020; // the face's front at a height and a width; the eyes' height
+  const N = Y - .050, big = w ? .90 : 1, snout = (list) => put('skin', tube(list.map(([y, o]) => on(N + y, 0, o)), list.map(([, , a, b]) => [a * big * 1.2, b * big * 1.25]), 8), 'head', 2, { style: 'nose' });
+  if (nose === 'button') put('skin', ball(on(N, 0, .010), [.031 * big, .027 * big, .032 * big]), 'head', 2, { style: 'nose' });
+  else if (nose === 'round') put('skin', ball(on(N, 0, .018), [.044 * big, .040 * big, .044 * big]), 'head', 2, { style: 'nose' });
+  else if (nose === 'wide') { put('skin', ball(on(N, 0, .014), [.038 * big, .030 * big, .035 * big]), 'head', 2, { style: 'nose' }); for (const s of [1, -1]) put('skin', ball(on(N - .004, s * .034 * big, .008), [.024 * big, .021 * big, .023 * big]), 'head', 2, { style: 'nose' }); }
+  else if (nose === 'long') snout([[.066, -.004, .008, .009], [.050, .004, .014, .013], [.016, .016, .020, .018], [-.012, .024, .026, .025], [-.030, .008, .016, .018]]);
+  else put('skin', tube([on(N, 0, -.012), on(N, 0, .006), on(N + .003, 0, .030), on(N + .006, 0, .050), on(N + .007, 0, .058)], [[.038, .036], [.035, .033], [.021, .020], [.008, .008], [.004, .004]].map((q) => q.map((v) => v * big)), 8, [0, 1, 0]), 'head', 2, { style: 'nose' });
+  // What grows under the nose: a line from its middle outwards (down, out, off the skin, half its height, half its depth), on both sides.
+  const HAIRS = {
+    classic: [[0, -.004, .006, .014, .012], [.001, .018, .009, .017, .014], [.008, .042, .008, .014, .012], [.018, .062, .004, .005, .005]],
+    walrus: [[.006, -.006, .008, .022, .016], [.008, .020, .012, .026, .019], [.016, .046, .010, .025, .017], [.032, .066, .006, .016, .012], [.046, .072, .002, .005, .005]],
+    handlebar: [[0, -.004, -.006, .011, .018], [.004, .022, .008, .014, .013], [.012, .050, .010, .011, .011], [.008, .078, .008, .008, .008], [-.010, .092, .008, .006, .006], [-.024, .086, .010, .003, .003]],
+    pencil: [[-.002, -.004, .002, .008, .010], [-.001, .022, .005, .009, .009], [.003, .046, .005, .007, .008], [.006, .066, .003, .003, .004]],
+    horseshoe: [[0, -.004, .006, .012, .011], [.001, .024, .009, .014, .013], [.012, .048, .008, .014, .013], [.042, .058, .006, .012, .012], [.074, .054, .004, .011, .011], [.086, .052, .002, .005, .005]],
+  };
+  for (const s of HAIRS[stache] ? [1, -1] : []) put('hair', tube(HAIRS[stache].map(([y, z, o]) => on(N - .036 * ({ round: 1.35, button: 1.05, wide: 1.1, long: 1.15 }[nose] || 1) - y, s * z, o)), HAIRS[stache].map((q) => [q[3], q[4]]), 8, [0, 1, 0]), 'head');
   for (const s of [1, -1]) put('skin', ball(add(skull(face, s * 94, -8, .99), [0, 0, 0]), [.030, .040, .020]), 'head');
   for (const net of STYLES[hair](face)) put('hair', net, 'head');
   if (hair === 'tail') put('c', tube([[-.168, 1.405, 0], [-.170, 1.406, 0], [-.196, 1.418, 0], [-.198, 1.419, 0]], [.030, .042, .042, .030], 8, [0, 1, 0]), 'head', 1);
   if (wear !== 'none') { // thin black frames, bent a little round the face
-    const Y = CY - .020, at = (y, z) => [.013 + max(HX * sqrt(max(0, 1 - (z / .208) ** 2 - ((y - CY) / HY) ** 2)), .55 * HX * sqrt(max(0, 1 - (z / .208) ** 2)) + .078), y, z];
+    const at = (y, z) => [.013 + max(HX * sqrt(max(0, 1 - (z / .208) ** 2 - ((y - CY) / HY) ** 2)), .55 * HX * sqrt(max(0, 1 - (z / .208) ** 2)) + .078), y, z];
     for (const s of [1, -1]) {
-      const rim = Array.from({ length: 20 }, (_, i) => { const t = 2 * PI * i / 20, e = wear === 'round' ? 1 : .42; return at(Y + (wear === 'round' ? .068 : .056) * pw(sin(t), e), s * (.087 + (wear === 'round' ? .068 : .070) * pw(cos(t), e))); });
+      const rim = Array.from({ length: 20 }, (_, i) => { const t = 2 * PI * i / 20, e = wear === 'round' ? 1 : .42; return at(Y + (wear === 'round' ? .077 : .066) * pw(sin(t), e), s * (.092 + (wear === 'round' ? .077 : .077) * pw(cos(t), e))); });
       put('black', hoop(rim, .0030), 'head', 1);
-      const side = at(Y + .012, s * .156), ear = skull(face, s * 88, 2, 1.05); put('black', tube([side, [side[0] - .03, side[1], s * .185], ear], [.0030, .0030, .0030], 6), 'head', 1);
+      const side = at(Y + .012, s * .168), ear = skull(face, s * 88, 2, 1.05); put('black', tube([side, [side[0] - .03, side[1], s * .190], ear], [.0030, .0030, .0030], 6), 'head', 1);
     }
-    put('black', tube([-.024, -.008, .008, .024].map((z) => at(Y + .012 - z * z * 6, z)), Array(4).fill(.0030), 6), 'head', 1);
+    put('black', tube([-.016, -.006, .006, .016].map((z) => at(Y + .012 - z * z * 6, z)), Array(4).fill(.0030), 6), 'head', 1);
   }
   // Headset: a band over the crown, a cup on each ear and a microphone.
   const puff = { curls: .10, long: .04, bob: .05, sweep: .06, buns: .02 }[hair] || 0, ear = (s, o) => skull(face, s * 94, -8, o), arc = [-94, -60, -30, 0, 30, 60, 94];
@@ -244,5 +265,5 @@ const nose = skull(face, 0, -14, 1); put('skin', ball([nose[0] - .003, nose[1], 
   const m = ear(-1, 1.12); put('gear', tube([add(m, [.03, -.03, 0]), add(m, [.085, -.085, .012]), [HX * .80, CY - .150, -.140]], [.007, .007, .007], 6), 'head', 1); put('gear', ball([HX * .84, CY - .151, -.132], [.012, .012, .018], 6), 'head', 1);
   return out;
 }
-root.Pilot = { build, colour, EYEWEAR, subdivide, skull, BODIES, BUILDS, FACE, HAIR, SKIN, TINT, EYE, CY: CY - DROP, HX, HY, NECK: [0, 1.045, 0], EYES: CY - DROP - .020, UNIT: .196, MOUTH: .50 };
+root.Pilot = { build, colour, LASH, NOSE, STACHE, GLOVES, EYEWEAR, subdivide, skull, BODIES, BUILDS, FACE, HAIR, SKIN, TINT, EYE, CY: CY - DROP, HX, HY, NECK: [0, 1.045, 0], EYES: CY - DROP - .020, UNIT: .196 };
 })(typeof window === 'undefined' ? globalThis : window);

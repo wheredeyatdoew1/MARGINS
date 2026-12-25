@@ -47,13 +47,13 @@ window.crew = function (spec, kit, cell, logos, pose, sunDir) {
     const g = join(list), style = paint?.style;
     const mat = new T.ShaderMaterial({ lights: true, vertexShader: VERT, fragmentShader: FRAG, uniforms: T.UniformsUtils.merge([T.UniformsLib.lights, { sunDir: { value: sunDir || new T.Vector3(1, 0, 0) }, base: { value: col(P.colour(role, kit, spec)) }, B: { value: col(kit.b) }, C: { value: col(kit.c) }, rim: { value: col(kit.a).lerp(col('#ffffff'), .35) }, glow: { value: col('#e6fff6') }, role: { value: PRINT[style] || 0 }, wide: { value: paint?.wide || 0 }, cell: { value: 10 + cell }, night: { value: night ? 1 : 0 }, soft: { value: style === 'face' ? .02 : 0 } }]) });
     mat.uniforms.face = { value: tex }; mat.uniforms.logos = { value: logos };
-    const m = new T.Mesh(g, mat); m.castShadow = role !== 'gear' && role !== 'black'; m.receiveShadow = true; const o = on === 'head' ? head : all;
-    const at = new T.Group(); if (on === 'head') at.position.set(...P.NECK.map((v) => -v)); at.add(m); if (style !== 'nose' && role !== 'black') at.add(new T.Mesh(g, ink)); o.add(at);
+    const m = new T.Mesh(g, mat); m.castShadow = role !== 'gear' && role !== 'black' && style !== 'nose'; m.receiveShadow = true; const o = on === 'head' ? head : all;
+    const at = new T.Group(); if (on === 'head') at.position.set(...P.NECK.map((v) => -v)); at.add(m); if (role !== 'black') at.add(new T.Mesh(g, ink)); o.add(at);
   }
   const iris = P.EYE[spec.eye], w = spec.body === 'woman', brow = '#' + col(tint).lerp(col('#1c1428'), .38).getHexString(), c = canvas.getContext('2d');
   all.userData = { head, draw(p) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, SIZE, SIZE); const k = SIZE / 2 / HALF * P.UNIT; c.setTransform(k, 0, 0, -k, SIZE / 2, SIZE / 2 - (P.EYES - P.CY + .045) * SIZE / 2 / HALF);
-    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, brow, lash: w, eyeH: w ? .325 : .295, browW: w ? .056 : .084 }); F.nose(c); c.translate(0, -P.MOUTH); F.mouth(c, p); tex.needsUpdate = true;
+    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, brow, lash: spec.lash, eyeH: w ? .365 : .335, browW: w ? .056 : .084 }); tex.needsUpdate = true;
   }, free() { all.traverse((m) => { m.geometry?.dispose(); m.material?.dispose?.(); }); tex.dispose(); } };
   return all;
 };
