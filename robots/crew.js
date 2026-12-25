@@ -53,7 +53,7 @@ window.crew = function (spec, kit, cell, logos, pose, sunDir) {
   const iris = P.EYE[spec.eye], w = spec.body === 'woman', brow = '#' + col(tint).lerp(col('#1c1428'), .38).getHexString(), c = canvas.getContext('2d');
   all.userData = { head, draw(p) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, SIZE, SIZE); const k = SIZE / 2 / HALF * P.UNIT; c.setTransform(k, 0, 0, -k, SIZE / 2, SIZE / 2 - (P.EYES - P.CY + .045) * SIZE / 2 / HALF);
-    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, brow, lash: spec.lash, eyeH: w ? .365 : .335, browW: w ? .056 : .084 }); tex.needsUpdate = true;
+    c.lineCap = c.lineJoin = 'round'; F.draw(c, p, { ...spec, iris, brow, skin: P.SKIN[spec.skin], down: P.down(spec), eyeH: w ? .365 : .335, browW: w ? .056 : .084 }); tex.needsUpdate = true;
   }, free() { all.traverse((m) => { m.geometry?.dispose(); m.material?.dispose?.(); }); tex.dispose(); } };
   return all;
 };
