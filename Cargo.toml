@@ -1,0 +1,47 @@
+[package]
+name = "margins"
+version = "0.1.0"
+edition = "2024"
+description = "American football where a player is a range, not a number. On the RUSSET engine."
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "margins"
+path = "src/lib.rs"
+
+[[bin]]
+name = "margins"
+path = "src/main.rs"
+
+[dependencies]
+russet_core = { path = "../../crates/russet_core" }
+russet_ecs = { path = "../../crates/russet_ecs" }
+russet_render = { path = "../../crates/russet_render" }
+russet_audio = { path = "../../crates/russet_audio" }
+glam = { version = "0.30", features = ["serde", "bytemuck", "libm"] }
+bytemuck = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libm = "0.2"
+rayon = "1.10"
+winit = "0.30"
+
+# Controllers. (On Linux it wants libudev; there the keyboard does.)
+[target.'cfg(windows)'.dependencies]
+gilrs = "0.11"
+
+[workspace]
+
+# The engine's own settings (a workspace of its own doesn't take them over).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 0
+
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

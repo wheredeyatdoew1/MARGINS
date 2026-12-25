@@ -1,0 +1,5 @@
+target/
+.russet/
+shots/
+__pycache__/
+scenes/check.ron

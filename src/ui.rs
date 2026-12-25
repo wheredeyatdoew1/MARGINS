@@ -1,0 +1,280 @@
+//! The interface: glass that floats where it is needed, and as little of it as will do. Beside the
+//! player hangs the one trait that is being asked for most, joined to them by a white line, and
+//! teeters as it wanders between its ceiling and the bottom of its gap.
+
+use crate::eye::{Eye, limb};
+use crate::letters::{width, write};
+use glam::Vec3;
+use margins::flight::{Ball, THROWN};
+use margins::play::{self, OPEN_FIELD, Play};
+use margins::traits::{self, Job};
+use margins::{Athlete, body};
+use russet_core::components::Transform;
+use russet_ecs::{Entity, World};
+use russet_render::UiShape;
+
+const WHITE: [u8; 3] = [255, 255, 255];
+/// Near the ceiling, in the middle, far down.
+const MINT: [f32; 3] = [150.0, 245.0, 205.0];
+const CREAM: [f32; 3] = [255.0, 244.0, 200.0];
+const ROSE: [f32; 3] = [255.0, 168.0, 160.0];
+
+fn see(c: [u8; 3], a: f32) -> [u8; 4] {
+    [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
+}
+
+fn blend(u: f32) -> [u8; 3] {
+    let (a, b, k) = if u < 0.5 { (ROSE, CREAM, u * 2.0) } else { (CREAM, MINT, u * 2.0 - 1.0) };
+    [0, 1, 2].map(|i| (a[i] + (b[i] - a[i]) * k.clamp(0.0, 1.0)) as u8)
+}
+
+/// A pane: a soft shadow, clear glass, a bright rim and a light along its upper edge.
+fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
+    let round = (h * 0.30).min(16.0 * k);
+    out.push(UiShape { soft: 16.0 * k, ..UiShape::panel(x + 2.0 * k, y + 6.0 * k, w - 4.0 * k, h - 4.0 * k, round, see([70, 60, 120], 0.26 * show)) });
+    out.push(UiShape::panel(x, y, w, h, round, see([104, 112, 172], 0.72 * show)));
+    out.push(UiShape::panel(x, y, w, h * 0.46, round, see(WHITE, 0.10 * show)));
+    out.push(UiShape { rim: 1.6 * k, ..UiShape::panel(x, y, w, h, round, see(WHITE, 0.80 * show)) });
+}
+
+/// The floating tag: it swings after its place like something on a thread.
+#[derive(Default)]
+struct Tag {
+    at: [f32; 2],
+    goes: [f32; 2],
+    /// 0 to 1: there.
+    show: f32,
+    trait_: usize,
+    /// Flashes when it turns to another trait.
+    turned: f32,
+    beam: f32,
+    beam_goes: f32,
+    seen: bool,
+}
+
+pub struct Ui {
+    tag: Tag,
+    /// The last result, and how long it has been there.
+    pub keys: bool,
+    pub hints: bool,
+    clock: f32,
+}
+
+impl Ui {
+    pub fn new() -> Ui {
+        Ui { tag: Tag::default(), keys: true, hints: true, clock: 0.0 }
+    }
+
+    pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Vec<UiShape> {
+        let mut out = Vec::new();
+        let k = (size.1 / 1080.0).max(0.45);
+        self.clock += dt;
+        let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
+        if let Some(a) = &me {
+            self.places(&mut out, w, p, a, eye, size, k);
+            self.tag(&mut out, w, p, a, eye, size, k, dt);
+        }
+        self.ending(&mut out, p, size, k);
+        if self.hints && let Some(a) = &me {
+            self.help(&mut out, p, a, size, k);
+        }
+        if paused {
+            self.pause(&mut out, size, k);
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tag(&mut self, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
+        let t = &mut self.tag;
+        let now = a.shows as usize % traits::COUNT;
+        let asked = a.effort[now] > 0.30 && p.phase != play::SET;
+        t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked { 10.0 } else { 3.0 }).exp());
+        if now != t.trait_ {
+            (t.trait_, t.turned) = (now, 1.0);
+        }
+        t.turned *= (-5.0 * dt).exp();
+        let (Some((chest, _)), Some((head, _))) = (limb(w, p.human, body::CHEST), limb(w, p.human, body::HEAD)) else { return };
+        let right = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z);
+        let (Some(from), Some(top)) = (eye.on_screen(chest + right * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + right * 0.30, size)) else { return };
+        let (pw, ph) = (214.0 * k, 72.0 * k);
+        let goal = [(top[0] + 92.0 * k).min(size.0 - pw - 20.0 * k), (top[1] - 88.0 * k).max(20.0 * k)];
+        if !t.seen || t.show < 0.02 {
+            (t.at, t.goes, t.seen) = (goal, [0.0; 2], true);
+        }
+        // (A spring, a little slack: in small steps, so that it can't run away.)
+        for _ in 0..4 {
+            let h = dt.min(0.05) / 4.0;
+            for i in 0..2 {
+                t.goes[i] += ((goal[i] - t.at[i]) * 95.0 - t.goes[i] * 13.0) * h;
+                t.at[i] += t.goes[i] * h;
+            }
+        }
+        // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
+        let up = 1.0 - a.at[now].clamp(0.0, 1.0);
+        let wide = (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2);
+        let lean = ((0.5 - up) * 0.55 - a.goes[now] * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
+        for _ in 0..4 {
+            let h = dt.min(0.05) / 4.0;
+            t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
+            t.beam += t.beam_goes * h;
+        }
+        let s = t.show;
+        if s < 0.02 {
+            return;
+        }
+        let (x, y) = (t.at[0], t.at[1] + (1.0 - s) * 10.0 * k);
+        // The line: from the player, up, and along into the pane.
+        let (hook, end) = ([x - 26.0 * k, y + ph * 0.62], [x, y + ph * 0.62]);
+        out.push(UiShape::line(from, hook, 2.0 * k, see(WHITE, 0.92 * s)));
+        out.push(UiShape::line(hook, end, 2.0 * k, see(WHITE, 0.92 * s)));
+        out.push(UiShape { rim: 2.0 * k, ..UiShape::line(from, from, 11.0 * k, see(WHITE, 0.95 * s)) });
+        glass(out, x, y, pw, ph, k, s);
+        if t.turned > 0.02 {
+            out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.45 * t.turned * s)));
+        }
+        let c = blend(up);
+        write(out, traits::NAMES[now], x + 15.0 * k, y + 14.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.95 * s));
+        let number = format!("{:.0}", a.live[now]);
+        write(out, &number, x + pw - 14.0 * k - width(&number, 20.0 * k), y + 11.0 * k, 20.0 * k, 3.0 * k, see(c, s));
+        // The beam: its right end is the ceiling, its left end the bottom of the gap. It rests on one point.
+        let mid = [x + pw * 0.5, y + ph * 0.70];
+        let half = pw * 0.5 - 24.0 * k;
+        let (sn, cs) = t.beam.clamp(-0.32, 0.32).sin_cos();
+        let on = |u: f32, lift: f32| [mid[0] + u * half * cs + lift * sn, mid[1] - u * half * sn * 0.9 - lift * cs];
+        out.push(UiShape::line(on(-1.0, 0.0), on(1.0, 0.0), 2.4 * k, see(WHITE, 0.55 * s)));
+        let ball = 2.0 * up - 1.0;
+        out.push(UiShape::line(on(-1.0, 0.0), on(ball, 0.0), 2.4 * k, see(c, 0.9 * s)));
+        out.push(UiShape::line(on(1.0, 5.0 * k), on(1.0, -5.0 * k), 2.4 * k, see(WHITE, 0.95 * s)));
+        for d in [-1.0, 1.0] {
+            out.push(UiShape::line([mid[0], mid[1] + 2.5 * k], [mid[0] + d * 6.0 * k, mid[1] + 11.0 * k], 2.0 * k, see(WHITE, 0.8 * s)));
+        }
+        let dot = on(ball, 6.5 * k);
+        out.push(UiShape { soft: 7.0 * k, ..UiShape::line(dot, dot, 13.0 * k, see(c, 0.55 * s)) });
+        out.push(UiShape::line(dot, dot, 10.0 * k, see(c, s)));
+        out.push(UiShape::line([dot[0] - 1.5 * k, dot[1] - 1.5 * k], [dot[0] - 1.5 * k, dot[1] - 1.5 * k], 3.4 * k, see(WHITE, 0.9 * s)));
+    }
+
+    /// What hangs in the field itself: whom a button throws to, and where a pass comes down.
+    #[allow(clippy::too_many_arguments)]
+    fn places(&self, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
+        if a.job == Job::Passer as u32 && a.carries != 0 && p.drill == play::PASSING && p.phase != play::OVER {
+            for (button, slot) in play::TO {
+                let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
+                let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
+                let name = match (self.keys, button == margins::A) {
+                    (true, true) => "1",
+                    (true, false) => "2",
+                    (false, true) => "A",
+                    (false, false) => "X",
+                };
+                let lit = p.button == button && p.held > 0.0;
+                let d = 34.0 * k;
+                out.push(UiShape { soft: 10.0 * k, ..UiShape::line(at, at, d, see([70, 60, 120], 0.25)) });
+                out.push(UiShape::line(at, at, d, see(if lit { WHITE } else { [116, 124, 178] }, if lit { 0.85 } else { 0.5 })));
+                // (The rim fills as the throw gets harder.)
+                let hard = if lit { (p.held / 0.40).clamp(0.0, 1.0) } else { 0.0 };
+                out.push(UiShape { rim: (2.0 + 4.0 * hard) * k, ..UiShape::line(at, at, d + 8.0 * hard * k, see(if lit { [255, 214, 130] } else { WHITE }, 0.9)) });
+                write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, 2.4 * k, see(if lit { [84, 78, 140] } else { WHITE }, 1.0));
+            }
+        }
+        if let Some((b, t)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0) {
+            // A ring on the grass that closes as the ball comes.
+            let aim = Vec3::new(b.aim[0], 0.02, b.aim[2]);
+            let left = (1.0 - b.clock / b.after.max(0.1)).clamp(0.0, 1.0);
+            let ring = |r: f32, thick: f32, c: [u8; 4], out: &mut Vec<UiShape>| {
+                let p: Vec<Option<[f32; 2]>> = (0..=28).map(|i| { let (s, c) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); eye.on_screen(aim + Vec3::new(c * r, 0.0, s * r), size) }).collect();
+                for q in p.windows(2) {
+                    if let [Some(a), Some(b)] = q {
+                        out.push(UiShape::line(*a, *b, thick, c));
+                    }
+                }
+            };
+            ring(0.55, 2.4 * k, see(WHITE, 0.85), out);
+            ring(0.55 + 1.5 * left, 1.8 * k, see([255, 224, 150], 0.8), out);
+            let _ = t;
+        }
+    }
+
+    fn ending(&self, out: &mut Vec<UiShape>, p: &Play, size: (f32, f32), k: f32) {
+        if p.phase != play::OVER {
+            return;
+        }
+        let word = match p.result {
+            play::TACKLED => "TACKLED",
+            play::AWAY_CLEAN => "CLEAN AWAY",
+            play::OUT => "OUT OF BOUNDS",
+            play::INCOMPLETE => "INCOMPLETE",
+            play::FUMBLE => "FUMBLE",
+            play::INTERCEPTED => "INTERCEPTED",
+            _ => "TIME",
+        };
+        let show = (p.clock * 6.0).min(1.0) * ((2.4 - p.clock) * 5.0).clamp(0.0, 1.0);
+        let yards = (p.gain / 0.9144).round() as i32;
+        let far = if matches!(p.result, play::TACKLED | play::AWAY_CLEAN | play::OUT) { format!("{}{} YD", if yards >= 0 { "+" } else { "" }, yards) } else { String::new() };
+        let (big, small) = (26.0 * k, 26.0 * k);
+        let gap = if far.is_empty() { 0.0 } else { 26.0 * k };
+        let long = width(word, big) + gap + if far.is_empty() { 0.0 } else { width(&far, small) };
+        let (w, h) = (long + 60.0 * k, 66.0 * k);
+        let (x, y) = ((size.0 - w) * 0.5, 74.0 * k - (1.0 - show) * 14.0 * k);
+        glass(out, x, y, w, h, k, show);
+        write(out, word, x + 30.0 * k, y + 20.0 * k, big, 3.6 * k, see(WHITE, show));
+        if !far.is_empty() {
+            write(out, &far, x + 30.0 * k + width(word, big) + gap, y + 20.0 * k, small, 3.6 * k, see([255, 224, 150], show));
+        }
+    }
+
+    /// What the buttons do just now, in one quiet line.
+    fn help(&self, out: &mut Vec<UiShape>, p: &Play, a: &Athlete, size: (f32, f32), k: f32) {
+        let pocket = a.job == Job::Passer as u32 && p.drill == play::PASSING;
+        let list: &[(&str, &str, &str)] = if pocket && p.phase == play::SET {
+            &[("A", "SPACE", "SNAP")]
+        } else if pocket && a.carries != 0 {
+            &[("A X", "1 2", "THROW, HOLD FOR HARD"), ("RT", "SHIFT", "RUN")]
+        } else if a.carries != 0 {
+            &[("RT", "SHIFT", "SPRINT, CHURN"), ("RS", "ARROWS", "CUT, SHED"), ("X", "R", "STIFF ARM"), ("RB", "E", "COVER UP"), ("A", "SPACE", "DIVE")]
+        } else if a.team == 1 && p.drill == OPEN_FIELD || a.team == 1 && p.phase == play::LIVE {
+            &[("RT", "SHIFT", "SPRINT"), ("RB", "E", "WRAP UP"), ("X", "R", "DIVE"), ("Y", "F", "JUMP FOR IT")]
+        } else {
+            &[("Y", "F", "JUMP FOR IT"), ("LS", "WASD", "RUN UNDER IT")]
+        };
+        let size_ = 12.0 * k;
+        let name = |x: &(&'static str, &'static str, &'static str)| if self.keys { x.1 } else { x.0 };
+        let total: f32 = list.iter().map(|x| width(name(x), size_) + 26.0 * k + width(x.2, size_) + 34.0 * k).sum::<f32>() - 34.0 * k;
+        let (mut x, y) = ((size.0 - total) * 0.5, size.1 - 54.0 * k);
+        for l in list {
+            let n = name(l);
+            let w = width(n, size_) + 16.0 * k;
+            glass(out, x - 8.0 * k, y - 8.0 * k, w, size_ + 16.0 * k, k * 0.8, 0.9);
+            write(out, n, x, y, size_, 2.0 * k, see(WHITE, 0.95));
+            x += w + 2.0 * k;
+            // (Readable over grass and sky alike.)
+            write(out, l.2, x + 1.0 * k, y + 1.5 * k, size_, 2.2 * k, see([70, 60, 120], 0.45));
+            write(out, l.2, x, y, size_, 2.0 * k, see(WHITE, 0.95));
+            x += width(l.2, size_) + 32.0 * k;
+        }
+    }
+
+    fn pause(&self, out: &mut Vec<UiShape>, size: (f32, f32), k: f32) {
+        out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, see([88, 84, 140], 0.35)));
+        let rows: &[(&str, &str, &str)] = &[
+            ("MENU", "ESC", "GO ON"),
+            ("VIEW", "TAB", "OTHER DRILL"),
+            ("LB", "G", "OTHER SIDE OF THE BALL"),
+            ("PAD UP", "ENTER", "PLAY AGAIN"),
+            ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
+            ("", "M", "SOUND ON OR OFF"),
+            ("", "BACKSPACE", "QUIT"),
+        ];
+        let (w, h) = (620.0 * k, (110.0 + 46.0 * rows.len() as f32) * k);
+        let (x, y) = ((size.0 - w) * 0.5, (size.1 - h) * 0.5);
+        glass(out, x, y, w, h, k * 1.4, 1.0);
+        write(out, "MARGINS", x + 40.0 * k, y + 36.0 * k, 30.0 * k, 4.0 * k, see(WHITE, 1.0));
+        for (i, r) in rows.iter().enumerate() {
+            let y = y + (100.0 + 46.0 * i as f32) * k;
+            write(out, r.0, x + 40.0 * k, y, 14.0 * k, 2.2 * k, see(blend(1.0), 1.0));
+            write(out, r.1, x + 160.0 * k, y, 14.0 * k, 2.2 * k, see([255, 224, 150], 1.0));
+            write(out, r.2, x + 320.0 * k, y, 14.0 * k, 2.2 * k, see(WHITE, 1.0));
+        }
+    }
+}

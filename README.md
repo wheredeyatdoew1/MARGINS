@@ -1,0 +1,57 @@
+# MARGINS
+
+American football where a player is a range, not a number. Every trait has a ceiling and a floor, wanders between them,
+and drives a body that is physics from head to foot. Made on the [RUSSET](https://github.com/wheredeyatdoew1/RUSSET-ENGINE)
+engine.
+
+What there is so far: a runner against a tackler, and a passer with two receivers against cover. Nothing is pulled into a
+hand. A hand that touches takes hold with the strength it has, and whatever pulls harder gets away.
+
+## Build
+
+It is a project of the engine, so it lives inside the engine's folder and shares its build folder:
+
+    git clone https://github.com/wheredeyatdoew1/RUSSET-ENGINE
+    cd RUSSET-ENGINE
+    git clone https://github.com/wheredeyatdoew1/MARGINS projects/MARGINS
+    cd projects/MARGINS
+    cargo run --release
+
+A program that is handed on needs the `scenes` folder beside it.
+
+## Play
+
+| | Xbox | Keyboard |
+|---|---|---|
+| Run | left stick | W A S D |
+| Sprint, churn through a tackle | right trigger | Shift |
+| Cut, shake off a hand | right stick | arrows |
+| Snap, dive with the ball | A | Space |
+| Throw (tap: high, hold: hard) | A, X | 1, 2 |
+| Stiff arm, dive at the runner | X | R |
+| Spin out of a grip | B | Q |
+| Wrap up, cover the ball | RB | E |
+| Jump for the ball | Y | F |
+| The other drill, the other side | View, LB | Tab, G |
+| Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
+| Sound, full screen, quit (paused) | | M, F11, Backspace |
+
+The tag beside your player shows the one trait that is asked for most. Its beam tips with how far the trait is from its
+ceiling, and the wider the gap, the more it swings.
+
+## Check
+
+    cargo test --profile quick
+    cargo run --profile quick -- trials --plays 1000             # tackles by themselves: how they end, no broken bodies
+    cargo run --profile quick -- trials --plays 200 --drill 1    # passes
+    cargo run --profile quick -- pile                            # fourteen in one heap: milliseconds a frame
+    cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window
+
+The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
+
+## Where things are
+
+- `src/traits.rs` the sixteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/grip.rs` hands;
+  `src/flight.rs` the ball; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules.
+- `src/window.rs`, `pads.rs`, `eye.rs`, `ui.rs`, `letters.rs`, `chime.rs` what a person sees, hears and holds.
+- `scenes/field.ron` is written by `tools/gen_field.py` (needs Pillow): edit that. Kits come from `clubs/clubs.json`.

@@ -1,0 +1,122 @@
+//! The ball in the air: how it is thrown so that it comes down where it should, and how it flies.
+
+use crate::traits::{ACCURACY, POWER};
+use crate::{Athlete, Id, NOBODY};
+use bytemuck::{Pod, Zeroable};
+use glam::{Quat, Vec3};
+use russet_core::components::Rng;
+use russet_core::muscle::{capped, turned, vector};
+use russet_core::turn::Turn;
+use serde::{Deserialize, Serialize};
+
+pub const HELD: u32 = 0;
+pub const THROWN: u32 = 1;
+/// Dropped, tipped or knocked out.
+pub const LOOSE: u32 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
+#[repr(C)]
+#[serde(default)]
+pub struct Ball {
+    pub state: u32,
+    /// Seconds in it.
+    pub clock: f32,
+    /// Who threw it, and to whom.
+    pub from: Id,
+    pub to: Id,
+    /// Where it was meant to come down, and how long after the throw.
+    pub aim: [f32; 3],
+    pub after: f32,
+    /// How many hands touched it since.
+    pub touched: u32,
+    /// It has been on the ground.
+    pub dead: u32,
+}
+
+impl Default for Ball {
+    fn default() -> Self {
+        Ball { from: NOBODY, to: NOBODY, ..Zeroable::zeroed() }
+    }
+}
+
+/// Where it is after `t` seconds of nothing but its weight (in steps of `dt`, as the engine does it).
+pub fn at(p: Vec3, v: Vec3, t: f32, dt: f32) -> Vec3 {
+    p + v * t - Vec3::Y * (0.5 * crate::body::G * t * (t + dt))
+}
+
+/// The speed that takes it from `p` to `q` in `t` seconds.
+pub fn throw(p: Vec3, q: Vec3, t: f32, dt: f32) -> Vec3 {
+    (q - p) / t + Vec3::Y * (0.5 * crate::body::G * (t + dt))
+}
+
+/// The hardest a player can throw now (m/s): 14 to 27, from 31 to 60 miles an hour.
+pub fn arm(a: &Athlete) -> f32 {
+    14.0 + 13.0 * a.live[POWER] / 99.0
+}
+
+/// How long a pass over `far` metres is in the air: `zip` 0 is a lob, 1 as hard as it goes.
+pub fn time(a: &Athlete, far: f32, zip: f32) -> f32 {
+    let most = arm(a);
+    let lob = 0.45 + far / (0.72 * most);
+    let hard = far / (0.95 * most);
+    (lob + (hard - lob) * zip).max(0.22)
+}
+
+/// The throw that leaves the hand: aimed at `q`, as well as this player can.
+pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, dt: f32, rng: &mut Rng) -> Vec3 {
+    let mut t = t;
+    let mut v = throw(p, q, t, dt);
+    let most = arm(a);
+    // Too far for that: higher, then short.
+    while v.length() > most && t < 4.0 {
+        t += 0.05;
+        v = throw(p, q, t, dt);
+    }
+    let v = capped(v, most);
+    let wild = (0.007 + 0.060 * (1.0 - a.live[ACCURACY] / 99.0)) * (1.0 + unsettled);
+    let mut bell = || rng.f32() + rng.f32() - 1.0;
+    let (yaw, pitch, pace) = (bell() * wild * 1.4, bell() * wild, 1.0 + bell() * wild * 0.5);
+    let side = v.cross(Vec3::Y).normalize_or(Vec3::Z);
+    turned(Vec3::Y, yaw) * (turned(side, pitch) * v) * pace
+}
+
+/// How it turns in the air: its nose follows the way it goes, spinning about it.
+pub fn spiral(rot: Quat, v: Vec3) -> Vec3 {
+    let way = v.normalize_or(Vec3::X);
+    let nose = rot * Vec3::X;
+    vector(Quat::arc(nose, way)) * 9.0 + way * 38.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_comes_down_where_it_was_meant_to() {
+        let dt = 1.0 / 120.0;
+        let (p, q) = (Vec3::new(0.0, 1.9, 0.0), Vec3::new(22.0, 1.4, -6.0));
+        let n = 150;
+        let v = throw(p, q, n as f32 * dt, dt);
+        let (mut x, mut u) = (p, v);
+        for _ in 0..n {
+            u.y -= crate::body::G * dt;
+            x += u * dt;
+        }
+        assert!(x.distance(q) < 1e-3, "{x}");
+        assert!(at(p, v, n as f32 * dt, dt).distance(q) < 1e-3);
+    }
+
+    #[test]
+    fn a_better_arm_misses_by_less() {
+        let mean = |acc: f32| {
+            let mut a = Athlete::default();
+            (a.live[POWER], a.live[ACCURACY]) = (80.0, acc);
+            let mut rng = Rng(5);
+            let (p, q) = (Vec3::Y * 1.9, Vec3::new(18.0, 1.3, 4.0));
+            let t = time(&a, 18.4, 0.5);
+            (0..500).map(|_| at(p, release(&a, p, q, t, 0.0, 1.0 / 120.0, &mut rng), t, 1.0 / 120.0).distance(q)).sum::<f32>() / 500.0
+        };
+        let (good, bad) = (mean(95.0), mean(45.0));
+        assert!(good < 0.35 && bad > 2.0 * good, "{good} {bad}");
+    }
+}

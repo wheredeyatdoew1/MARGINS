@@ -1,0 +1,562 @@
+{
+ "version": 1,
+ "test_match": ["kites", "salamanders"],
+ "clubs": [
+  {
+   "id": "kites",
+   "town": "Clayfield",
+   "name": "Kites",
+   "short": "CLF",
+   "about": "Home side of the first stadium. Blue from the grandstand and track, clay from the infield.",
+   "colors": {"primary": "#6FB1F0", "secondary": "#EE7F62", "trim": "#FFE3A3", "dark": "#243763", "light": "#FFFAEC"},
+   "turf": {"grass": "#7CCB74", "grass_alt": "#8BD681", "endzone": "#6FB1F0", "lines": "#FFFAEC"},
+   "logo": {
+    "turn": 20,
+    "layers": [
+     {"fill": "dark", "d": "M100 126C100 150 66 146 64 166C62 186 92 180 98 198", "stroke": 5},
+     {"fill": "secondary", "d": "M89 146L78 132L100 134ZM89 146L82 160L102 156Z"},
+     {"fill": "secondary", "d": "M64 168L48 158V178ZM64 168L80 158V178Z"},
+     {"fill": "light", "d": "M100 0L48 54H100Z"},
+     {"fill": "secondary", "d": "M100 0L152 54H100Z"},
+     {"fill": "primary", "d": "M48 54H100V130Z"},
+     {"fill": "light", "d": "M100 130L152 54H100Z"},
+     {"fill": "dark", "d": "M100 0V130M48 54H152", "stroke": 5}
+    ]
+   },
+   "pattern": {
+    "name": "Split diamond yoke",
+    "layers": [{"fill": "secondary", "d": "M-130 -14H130V22L66 62L0 24L-66 62L-130 22Z"}, {"fill": "trim", "d": "M-130 22L-66 62L0 24L66 62L130 22V31L66 71L0 33L-66 71L-130 31Z"}]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#6FB1F0",
+     "secondary": "#EE7F62",
+     "trim": "#FFFAEC",
+     "number": "#FFFAEC",
+     "number_outline": "#243763",
+     "helmet": "#6FB1F0",
+     "helmet_stripe": "#EE7F62",
+     "facemask": "#FFFAEC",
+     "fittings": "#243763",
+     "pants": "#FFFAEC",
+     "pants_stripe": "#EE7F62",
+     "belt": "#243763",
+     "socks": "#EE7F62",
+     "sock_band": "#FFFAEC",
+     "shoes": "#FFFAEC",
+     "gloves": "#EE7F62"
+    },
+    "away": {
+     "jersey": "#FFFAEC",
+     "secondary": "#6FB1F0",
+     "trim": "#EE7F62",
+     "number": "#243763",
+     "number_outline": "#FFFAEC",
+     "helmet": "#FFFAEC",
+     "helmet_stripe": "#EE7F62",
+     "facemask": "#243763",
+     "fittings": "#EE7F62",
+     "pants": "#6FB1F0",
+     "pants_stripe": "#FFFAEC",
+     "belt": "#243763",
+     "socks": "#FFFAEC",
+     "sock_band": "#EE7F62",
+     "shoes": "#243763",
+     "gloves": "#6FB1F0"
+    }
+   }
+  },
+  {
+   "id": "herons",
+   "town": "Saltmarsh",
+   "name": "Herons",
+   "short": "SMH",
+   "about": "A patient tidal-flat club. Peach beaks over seafoam, sleeves cut like flight feathers.",
+   "colors": {"primary": "#3DB8A9", "secondary": "#FFB07C", "trim": "#E8895A", "dark": "#14474C", "light": "#F0FFFA"},
+   "turf": {"grass": "#6FC98F", "grass_alt": "#7FD49C", "endzone": "#3DB8A9", "lines": "#F0FFFA"},
+   "logo": {
+    "layers": [
+     {"fill": "dark", "d": "M98 34C74 14 38 18 8 40C34 37 52 42 66 56Z"},
+     {"fill": "dark", "d": "M88 42C62 40 38 50 22 74C42 62 56 60 68 66Z"},
+     {
+      "fill": "light",
+      "d": "M58 64C62 36 92 26 116 38L120 74C104 84 94 88 92 100C90 114 122 128 118 158C116 178 102 192 102 192L30 192C56 178 74 164 72 148C70 130 44 122 46 94C47 80 54 74 58 64Z"
+     },
+     {"fill": "primary", "d": "M46 94C44 122 70 130 72 148C74 164 56 178 30 192H62C88 176 98 160 92 142C86 126 58 116 62 86C64 76 58 64 58 64C54 74 47 80 46 94Z"},
+     {"fill": "secondary", "d": "M112 36L196 68L112 78Z"},
+     {"fill": "trim", "d": "M112 62L196 68L112 78Z"},
+     {"fill": "dark", "d": "M62 58C78 44 100 44 126 56C108 62 86 64 62 58Z"},
+     {"fill": "light", "d": "M97.4 54.0a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0Z"}
+    ]
+   },
+   "pattern": {
+    "name": "Three wing feathers",
+    "layers": [
+     {"fill": "secondary", "d": "M122 -6C84 -4 52 14 34 46C64 28 92 20 126 24Z", "mirror": true},
+     {"fill": "trim", "d": "M126 28C94 26 64 40 46 66C72 52 98 46 128 52Z", "mirror": true},
+     {"fill": "secondary", "d": "M128 57C100 52 76 62 60 84C84 74 104 70 128 78Z", "mirror": true}
+    ]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#3DB8A9",
+     "secondary": "#F0FFFA",
+     "trim": "#FFB07C",
+     "number": "#F0FFFA",
+     "number_outline": "#14474C",
+     "helmet": "#F0FFFA",
+     "helmet_stripe": "#3DB8A9",
+     "facemask": "#FFB07C",
+     "fittings": "#14474C",
+     "pants": "#F0FFFA",
+     "pants_stripe": "#3DB8A9",
+     "belt": "#FFB07C",
+     "socks": "#3DB8A9",
+     "sock_band": "#F0FFFA",
+     "shoes": "#FFB07C",
+     "gloves": "#F0FFFA"
+    },
+    "away": {
+     "jersey": "#FFEBDC",
+     "secondary": "#3DB8A9",
+     "trim": "#14474C",
+     "number": "#14474C",
+     "number_outline": "#FFF6EE",
+     "helmet": "#3DB8A9",
+     "helmet_stripe": "#FFD3B3",
+     "facemask": "#F0FFFA",
+     "fittings": "#14474C",
+     "pants": "#3DB8A9",
+     "pants_stripe": "#FFD3B3",
+     "belt": "#14474C",
+     "socks": "#FFD3B3",
+     "sock_band": "#3DB8A9",
+     "shoes": "#14474C",
+     "gloves": "#3DB8A9"
+    }
+   }
+  },
+  {
+   "id": "moths",
+   "town": "Vesper",
+   "name": "Moths",
+   "short": "VSP",
+   "about": "The night-game club. Violet dusk, moon yellow, and eyespots staring off both shoulders.",
+   "colors": {"primary": "#9A84E0", "secondary": "#FFE27A", "trim": "#FFF4C4", "dark": "#35265E", "light": "#F4EFFF"},
+   "turf": {"grass": "#6DBE9A", "grass_alt": "#7BCAA6", "endzone": "#9A84E0", "lines": "#FFF4C4"},
+   "logo": {
+    "layers": [
+     {"fill": "dark", "d": "M103 74C106 48 118 34 136 24", "mirror": true, "stroke": 6},
+     {"fill": "dark", "d": "M131.0 23.0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z", "mirror": true},
+     {"fill": "primary", "d": "M102 104C126 106 154 112 160 132C162 156 144 180 128 190C124 164 108 146 102 132Z", "mirror": true},
+     {"fill": "secondary", "d": "M108 116C126 118 142 124 145 136C146 150 138 162 132 168C128 150 116 138 108 130Z", "mirror": true},
+     {"fill": "primary", "d": "M102 82C118 42 160 24 197 32C200 66 186 100 152 112C132 118 110 114 102 104Z", "mirror": true},
+     {"fill": "light", "d": "M197 32C200 66 186 100 152 112C172 92 182 64 180 32C186 31 192 31 197 32Z", "mirror": true},
+     {"fill": "secondary", "d": "M130.0 70.0a20 20 0 1 0 40 0a20 20 0 1 0 -40 0Z", "mirror": true},
+     {"fill": "dark", "d": "M138.0 70.0a12 12 0 1 0 24 0a12 12 0 1 0 -24 0Z", "mirror": true},
+     {"fill": "light", "d": "M150.5 65.0a4.5 4.5 0 1 0 9.0 0a4.5 4.5 0 1 0 -9.0 0Z", "mirror": true},
+     {"fill": "dark", "d": "M100 68C112 68 114 82 112 96C112 124 108 146 100 160Z", "mirror": true},
+     {"fill": "secondary", "d": "M100 98H112V106H100ZM100 116H111V124H100ZM100 134H108V141H100Z", "mirror": true}
+    ]
+   },
+   "pattern": {
+    "name": "Eyespots on the pads",
+    "layers": [
+     {"fill": "trim", "d": "M128 60C112 52 104 66 92 54C80 62 70 46 62 36C46 34 48 14 36 -14H128Z", "mirror": true},
+     {"fill": "secondary", "d": "M65.0 24.0a17 17 0 1 0 34 0a17 17 0 1 0 -34 0Z", "mirror": true},
+     {"fill": "trim", "d": "M73.0 24.0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z", "mirror": true},
+     {"fill": "secondary", "d": "M77.0 24.0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z", "mirror": true}
+    ]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#9A84E0",
+     "secondary": "#35265E",
+     "trim": "#FFE27A",
+     "number": "#FFF4C4",
+     "number_outline": "#35265E",
+     "helmet": "#35265E",
+     "helmet_stripe": "#FFE27A",
+     "facemask": "#FFE27A",
+     "fittings": "#9A84E0",
+     "pants": "#9A84E0",
+     "pants_stripe": "#FFE27A",
+     "belt": "#35265E",
+     "socks": "#35265E",
+     "sock_band": "#FFE27A",
+     "shoes": "#FFE27A",
+     "gloves": "#35265E"
+    },
+    "away": {
+     "jersey": "#F4EFFF",
+     "secondary": "#9A84E0",
+     "trim": "#FFE27A",
+     "number": "#35265E",
+     "number_outline": "#FFE27A",
+     "helmet": "#9A84E0",
+     "helmet_stripe": "#F4EFFF",
+     "facemask": "#35265E",
+     "fittings": "#FFE27A",
+     "pants": "#F4EFFF",
+     "pants_stripe": "#9A84E0",
+     "belt": "#35265E",
+     "socks": "#9A84E0",
+     "sock_band": "#FFE27A",
+     "shoes": "#35265E",
+     "gloves": "#9A84E0"
+    }
+   }
+  },
+  {
+   "id": "hares",
+   "town": "Juniper",
+   "name": "Hares",
+   "short": "JUN",
+   "about": "Speed first. Ear stripes run the whole jersey and the helmet ears lie flat in the wind.",
+   "colors": {"primary": "#86CF6C", "secondary": "#FFB3C4", "trim": "#FF8FA9", "dark": "#28533A", "light": "#FBFFEE"},
+   "turf": {"grass": "#8ED47E", "grass_alt": "#9DDE8C", "endzone": "#FFB3C4", "lines": "#FBFFEE"},
+   "logo": {
+    "layers": [
+     {"fill": "primary", "d": "M104 88C98 54 82 26 62 6C104 14 138 48 138 92Z"},
+     {"fill": "dark", "d": "M104 88C98 54 82 26 62 6C88 26 112 54 118 90Z"},
+     {"fill": "light", "d": "M66 100C82 76 116 72 140 90C160 104 186 114 187 130C188 142 170 150 152 150C132 152 124 168 108 186C80 186 50 166 50 136C50 120 57 110 66 100Z"},
+     {"fill": "light", "d": "M76 100C48 78 20 38 6 16C44 20 98 48 116 88Z"},
+     {"fill": "secondary", "d": "M80 86C60 68 38 44 26 30C56 38 86 58 100 82Z"},
+     {"fill": "primary", "d": "M50 136C50 166 80 186 108 186C116 176 122 166 130 158C104 164 74 158 50 136Z"},
+     {"fill": "dark", "d": "M118 104C130 100 142 106 148 116C136 122 122 118 118 104Z"},
+     {"fill": "light", "d": "M133.0 110.0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z"},
+     {"fill": "secondary", "d": "M174 114C182 116 188 122 187 130C180 130 174 124 174 114Z"},
+     {"fill": "dark", "d": "M150 138C162 140 174 138 184 134", "stroke": 4}
+    ]
+   },
+   "pattern": {
+    "name": "Ear stripes, collar to hem",
+    "layers": [
+     {"fill": "secondary", "d": "M26 128C40 96 44 44 30 -10H58C72 40 60 98 44 128Z", "mirror": true},
+     {"fill": "trim", "d": "M34 122C46 92 50 46 40 8C56 40 56 92 40 122Z", "mirror": true}
+    ]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#86CF6C",
+     "secondary": "#28533A",
+     "trim": "#FFB3C4",
+     "number": "#FBFFEE",
+     "number_outline": "#28533A",
+     "helmet": "#28533A",
+     "helmet_stripe": "#FFB3C4",
+     "facemask": "#FBFFEE",
+     "fittings": "#FFB3C4",
+     "pants": "#FBFFEE",
+     "pants_stripe": "#86CF6C",
+     "belt": "#28533A",
+     "socks": "#86CF6C",
+     "sock_band": "#FFB3C4",
+     "shoes": "#FFB3C4",
+     "gloves": "#28533A"
+    },
+    "away": {
+     "jersey": "#FBFFEE",
+     "secondary": "#FFB3C4",
+     "trim": "#86CF6C",
+     "number": "#28533A",
+     "number_outline": "#FFB3C4",
+     "helmet": "#FBFFEE",
+     "helmet_stripe": "#86CF6C",
+     "facemask": "#28533A",
+     "fittings": "#FFB3C4",
+     "pants": "#86CF6C",
+     "pants_stripe": "#FBFFEE",
+     "belt": "#28533A",
+     "socks": "#FBFFEE",
+     "sock_band": "#86CF6C",
+     "shoes": "#28533A",
+     "gloves": "#FFB3C4"
+    }
+   }
+  },
+  {
+   "id": "mantas",
+   "town": "Rosewater",
+   "name": "Mantas",
+   "short": "RWM",
+   "about": "Pink above, pale below, like the ray. Navy wings sweep across the whole back.",
+   "colors": {"primary": "#FF7FAC", "secondary": "#2F3F86", "trim": "#9FE6F2", "dark": "#26306B", "light": "#F1FCFF"},
+   "turf": {"grass": "#74CBA6", "grass_alt": "#83D6B2", "endzone": "#FF7FAC", "lines": "#F1FCFF"},
+   "logo": {
+    "layers": [
+     {"fill": "dark", "d": "M100 150C96 168 110 174 104 197", "stroke": 5},
+     {
+      "fill": "primary",
+      "d": "M100 56C108 56 113 54 115 47C116 34 113 22 104 13C124 14 138 32 134 53C158 62 184 82 199 116C176 108 152 116 136 132C126 144 114 158 100 164Z",
+      "mirror": true
+     },
+     {"fill": "dark", "d": "M104 13C124 14 138 32 134 53L122 52C126 36 120 22 104 13Z", "mirror": true},
+     {"fill": "dark", "d": "M199 116C176 108 152 116 136 132C126 144 114 158 100 164V150C114 144 122 130 134 118C152 102 178 100 199 116Z", "mirror": true},
+     {"fill": "light", "d": "M108 78C128 70 152 82 164 96C146 92 128 98 112 100C104 94 104 84 108 78Z", "mirror": true},
+     {"fill": "dark", "d": "M124.4 64.0a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0Z", "mirror": true},
+     {"fill": "light", "d": "M106 110H120L118 115H106ZM106 121H116L114 126H106Z", "mirror": true}
+    ]
+   },
+   "pattern": {
+    "name": "Wing yoke, pale belly",
+    "layers": [
+     {"fill": "secondary", "d": "M0 26C34 10 74 26 130 78V-14H0Z", "mirror": true},
+     {"fill": "trim", "d": "M0 26C34 10 74 26 130 78V88C76 38 34 20 0 34Z", "mirror": true},
+     {"fill": "trim", "d": "M0 112C22 104 40 104 70 118V140H0Z", "mirror": true}
+    ]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#FF7FAC",
+     "secondary": "#2F3F86",
+     "trim": "#9FE6F2",
+     "number": "#F1FCFF",
+     "number_outline": "#2F3F86",
+     "helmet": "#2F3F86",
+     "helmet_stripe": "#FF7FAC",
+     "facemask": "#9FE6F2",
+     "fittings": "#FF7FAC",
+     "pants": "#2F3F86",
+     "pants_stripe": "#FF7FAC",
+     "belt": "#9FE6F2",
+     "socks": "#FF7FAC",
+     "sock_band": "#9FE6F2",
+     "shoes": "#F1FCFF",
+     "gloves": "#2F3F86"
+    },
+    "away": {
+     "jersey": "#DDF7FC",
+     "secondary": "#FF7FAC",
+     "trim": "#F1FCFF",
+     "number": "#2F3F86",
+     "number_outline": "#F1FCFF",
+     "helmet": "#FF7FAC",
+     "helmet_stripe": "#2F3F86",
+     "facemask": "#F1FCFF",
+     "fittings": "#2F3F86",
+     "pants": "#F1FCFF",
+     "pants_stripe": "#FF7FAC",
+     "belt": "#2F3F86",
+     "socks": "#2F3F86",
+     "sock_band": "#FF7FAC",
+     "shoes": "#2F3F86",
+     "gloves": "#FF7FAC"
+    }
+   }
+  },
+  {
+   "id": "lanterns",
+   "town": "Wharfside",
+   "name": "Lanterns",
+   "short": "WHF",
+   "about": "Dockers and lamplighters. Butter yellow at home, and lamps in the dark on the road.",
+   "colors": {"primary": "#FFC02E", "secondary": "#FF9A4A", "trim": "#FFF0B8", "dark": "#46384F", "light": "#FFFBE6"},
+   "turf": {"grass": "#84C878", "grass_alt": "#93D386", "endzone": "#46384F", "lines": "#FFC02E"},
+   "logo": {
+    "layers": [
+     {"fill": "dark", "d": "M66 50C62 0 138 0 134 50", "stroke": 9},
+     {"fill": "primary", "d": "M58 62H142L150 140H50Z"},
+     {"fill": "light", "d": "M72 66H128L133 136H67Z"},
+     {"fill": "secondary", "d": "M102 68C132 92 134 124 100 134C68 126 72 100 88 92C90 102 98 98 102 68Z"},
+     {"fill": "light", "d": "M101 98C114 110 114 126 100 130C88 126 88 114 95 110C97 114 101 110 101 98Z"},
+     {"fill": "dark", "d": "M50 64L74 36H126L150 64Z"},
+     {"fill": "dark", "d": "M44 138H156L164 160H36Z"},
+     {"fill": "dark", "d": "M60 160H140V180H60Z"},
+     {"fill": "secondary", "d": "M70 46H130L136 54H64Z"},
+     {"fill": "secondary", "d": "M46 146H154L156 152H44Z"},
+     {"fill": "secondary", "d": "M168 78L194 66V80ZM170 98H198L196 110ZM168 120L192 136L184 144Z", "mirror": true}
+    ]
+   },
+   "pattern": {"name": "Lamplight band", "layers": [{"fill": "trim", "d": "M-130 44H130V104H-130Z"}, {"fill": "secondary", "d": "M-130 44H130V52H-130ZM-130 96H130V104H-130Z"}]},
+   "kits": {
+    "home": {
+     "jersey": "#FFC02E",
+     "secondary": "#FF9A4A",
+     "trim": "#FFFBE6",
+     "number": "#46384F",
+     "number_outline": "#FFFBE6",
+     "helmet": "#FFC02E",
+     "helmet_stripe": "#46384F",
+     "facemask": "#46384F",
+     "fittings": "#FF9A4A",
+     "pants": "#46384F",
+     "pants_stripe": "#FFC02E",
+     "belt": "#FF9A4A",
+     "socks": "#FFC02E",
+     "sock_band": "#46384F",
+     "shoes": "#46384F",
+     "gloves": "#FF9A4A"
+    },
+    "away": {
+     "jersey": "#46384F",
+     "secondary": "#FF9A4A",
+     "trim": "#FFC02E",
+     "number": "#46384F",
+     "number_outline": "#FFFBE6",
+     "helmet": "#46384F",
+     "helmet_stripe": "#FFC02E",
+     "facemask": "#FFC02E",
+     "fittings": "#FF9A4A",
+     "pants": "#46384F",
+     "pants_stripe": "#FFC02E",
+     "belt": "#FF9A4A",
+     "socks": "#46384F",
+     "sock_band": "#FFC02E",
+     "shoes": "#FFC02E",
+     "gloves": "#FFC02E"
+    }
+   }
+  },
+  {
+   "id": "salamanders",
+   "town": "Cinder Falls",
+   "name": "Salamanders",
+   "short": "CIN",
+   "about": "Foundry-town side. One scorched shoulder, and spots that spill down the jersey like sparks.",
+   "colors": {"primary": "#FF7F4D", "secondary": "#FFDB8C", "trim": "#FFC04D", "dark": "#54203A", "light": "#FFF3DC"},
+   "turf": {"grass": "#8CC56C", "grass_alt": "#9BD07A", "endzone": "#54203A", "lines": "#FFDB8C"},
+   "logo": {
+    "layers": [
+     {"fill": "trim", "d": "M44.0 46.5L41.6 31.7L31.5 27.4M62.7 70.6L65.2 85.4L75.3 89.7M44.7 160.6L30.5 165.5L28.0 176.2M63.4 139.8L77.6 134.8L80.1 124.1", "stroke": 9},
+     {
+      "fill": "trim",
+      "d": "M25.0 27.4a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM68.8 89.7a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM21.5 176.2a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM73.6 124.1a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0Z"
+     },
+     {
+      "fill": "trim",
+      "d": "M108.0 32.7L99.8 30.7L91.3 29.7L82.7 29.6L74.1 30.6L65.6 32.5L57.4 35.5L49.5 39.4L42.1 44.2L35.4 49.8L29.3 56.3L24.0 63.4L19.6 71.1L16.1 79.3L13.7 87.7L12.3 96.4L11.9 105.2L12.6 113.9L14.3 122.4L17.0 130.6L20.6 138.3L25.1 145.5L30.3 152.0L36.2 157.8L42.7 162.8L49.6 166.9L56.8 170.2L64.3 172.5L71.8 174.0L79.4 174.5L86.7 175.3L94.0 174.3L101.1 172.6L107.8 170.1L114.0 166.9L119.7 163.0L124.9 158.7L129.4 153.8L133.3 148.6L136.5 143.0L138.9 137.3L140.6 131.4L141.6 125.5L141.8 119.7L141.4 114.1L140.2 108.6L138.5 103.5L136.1 98.8L132.9 94.7L131.0 95.3L131.6 99.8L132.0 104.1L132.1 108.5L131.7 112.9L130.9 117.2L129.6 121.3L127.9 125.3L125.8 129.1L123.3 132.7L120.4 135.9L117.2 138.8L113.7 141.4L109.9 143.6L105.9 145.3L101.8 146.6L97.5 147.4L93.2 147.8L88.9 147.6L84.4 147.9L80.2 146.7L76.1 145.0L72.3 142.9L68.7 140.4L65.4 137.5L62.4 134.4L59.8 131.0L57.5 127.3L55.6 123.5L54.0 119.4L52.9 115.3L52.1 111.0L51.8 106.6L51.8 102.2L52.3 97.7L53.3 93.3L54.6 89.0L56.5 84.7L58.7 80.6L61.4 76.6L64.6 72.9L68.2 69.5L72.2 66.4L76.5 63.7L81.3 61.5L86.3 59.8L91.6 58.6L97.0 58.0L102.6 58.1Z"
+     },
+     {"fill": "trim", "d": "M103.8 31.2C115.8 33.1,125.4 23.7,138.3 29.2C154.7 36.9,168.5 52.2,164.0 65.5C159.4 78.7,139.2 82.3,121.5 78.4C107.9 74.8,106.1 61.5,95.4 55.8Z"},
+     {
+      "fill": "dark",
+      "d": "M64.9 43.4a4.5 4.5 0 1 0 9.0 0a4.5 4.5 0 1 0 -9.0 0ZM41.9 71.6a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM20.1 98.6a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM36.2 128.9a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM50.2 157.7a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM82.9 159.5a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM111.2 153.3a3.6 3.6 0 1 0 7.2 0a3.6 3.6 0 1 0 -7.2 0ZM127.4 137.9a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0Z"
+     },
+     {"fill": "dark", "d": "M128.4 37.7a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM117.4 69.9a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z"},
+     {"fill": "light", "d": "M135.0 35.7a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0ZM124.0 67.9a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0Z"},
+     {"fill": "dark", "d": "M155.2 54.0L156.4 59.7M150.0 69.1L154.5 65.4", "stroke": 3.5}
+    ]
+   },
+   "pattern": {
+    "name": "One dark shoulder, spots",
+    "layers": [
+     {"fill": "secondary", "d": "M24 -14C28 14 44 26 58 44C74 60 100 64 130 100V-14Z"},
+     {
+      "fill": "trim",
+      "d": "M55.0 22.0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM75.0 38.0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM92.0 66.0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM93.0 14.0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z"
+     },
+     {
+      "fill": "secondary",
+      "d": "M14.0 20.0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM43.0 58.0a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM-58.1 96.0a0.1 0.1 0 1 0 0.2 0a0.1 0.1 0 1 0 -0.2 0ZM-41.0 112.0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0ZM-50.0 96.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM-26.0 120.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM-94.0 40.0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0ZM-102.0 62.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z"
+     }
+    ]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#FF7F4D",
+     "secondary": "#54203A",
+     "trim": "#FFDB8C",
+     "number": "#FFF3DC",
+     "number_outline": "#54203A",
+     "helmet": "#FF7F4D",
+     "helmet_stripe": "#54203A",
+     "facemask": "#FFF3DC",
+     "fittings": "#FFDB8C",
+     "pants": "#54203A",
+     "pants_stripe": "#FF7F4D",
+     "belt": "#FFDB8C",
+     "socks": "#54203A",
+     "sock_band": "#FF7F4D",
+     "shoes": "#FFF3DC",
+     "gloves": "#54203A"
+    },
+    "away": {
+     "jersey": "#FFF5E2",
+     "secondary": "#FF7F4D",
+     "trim": "#54203A",
+     "number": "#54203A",
+     "number_outline": "#FFF3DC",
+     "helmet": "#54203A",
+     "helmet_stripe": "#FF7F4D",
+     "facemask": "#FFDB8C",
+     "fittings": "#FF7F4D",
+     "pants": "#FF7F4D",
+     "pants_stripe": "#FFE7B0",
+     "belt": "#54203A",
+     "socks": "#FFE7B0",
+     "sock_band": "#FF7F4D",
+     "shoes": "#54203A",
+     "gloves": "#FF7F4D"
+    }
+   }
+  },
+  {
+   "id": "yaks",
+   "town": "Frostpine",
+   "name": "Yaks",
+   "short": "FPY",
+   "about": "The heavy side from the snow line. Shaggy yoke, cocoa wool, ice on the horns.",
+   "colors": {"primary": "#A06F58", "secondary": "#BFE6F7", "trim": "#8FCBE6", "dark": "#3F2A2C", "light": "#FFFAF2"},
+   "turf": {"grass": "#A7D9B4", "grass_alt": "#B5E2C0", "endzone": "#BFE6F7", "lines": "#FFFAF2"},
+   "logo": {
+    "layers": [
+     {"fill": "light", "d": "M124 58C152 60 172 46 174 10C200 40 196 86 152 96C138 98 126 92 120 84Z", "mirror": true},
+     {"fill": "secondary", "d": "M174 10C200 40 196 86 152 96C174 78 182 48 174 10Z", "mirror": true},
+     {"fill": "primary", "d": "M134 94C152 92 166 100 172 114C156 120 140 116 132 108Z", "mirror": true},
+     {"fill": "primary", "d": "M100 44H124C138 60 142 84 140 104L136 126L144 142L132 146L136 164L124 162L122 178H100Z", "mirror": true},
+     {"fill": "light", "d": "M100 134C120 134 130 144 130 158C130 178 116 190 100 190Z", "mirror": true},
+     {"fill": "dark", "d": "M108 154C116 150 122 154 121 162C115 164 109 162 108 154Z", "mirror": true},
+     {"fill": "dark", "d": "M100 176C108 176 112 173 115 170", "mirror": true, "stroke": 4},
+     {"fill": "dark", "d": "M115.0 119.0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z", "mirror": true},
+     {"fill": "dark", "d": "M100 32C124 28 146 50 146 88L134 112L127 92L118 122L109 96L100 128Z", "mirror": true},
+     {"fill": "primary", "d": "M100 32C108 31 116 33 122 38L112 74L106 46L100 80Z", "mirror": true}
+    ]
+   },
+   "pattern": {
+    "name": "Shaggy yoke",
+    "layers": [
+     {"fill": "trim", "d": "M0 48L14 66L24 42L38 72L50 46L66 80L80 50L96 90L130 60V-14H0Z", "mirror": true},
+     {"fill": "secondary", "d": "M0 36L14 54L24 30L38 60L50 34L66 68L80 38L96 78L130 48V-14H0Z", "mirror": true}
+    ]
+   },
+   "kits": {
+    "home": {
+     "jersey": "#8C5F4C",
+     "secondary": "#BFE6F7",
+     "trim": "#FFFAF2",
+     "number": "#FFFAF2",
+     "number_outline": "#3F2A2C",
+     "helmet": "#8C5F4C",
+     "helmet_stripe": "#BFE6F7",
+     "facemask": "#FFFAF2",
+     "fittings": "#BFE6F7",
+     "pants": "#FFFAF2",
+     "pants_stripe": "#8C5F4C",
+     "belt": "#3F2A2C",
+     "socks": "#BFE6F7",
+     "sock_band": "#8C5F4C",
+     "shoes": "#3F2A2C",
+     "gloves": "#FFFAF2"
+    },
+    "away": {
+     "jersey": "#DDF3FC",
+     "secondary": "#8FCBE6",
+     "trim": "#8C5F4C",
+     "number": "#3F2A2C",
+     "number_outline": "#FFFAF2",
+     "helmet": "#FFFAF2",
+     "helmet_stripe": "#8C5F4C",
+     "facemask": "#3F2A2C",
+     "fittings": "#8C5F4C",
+     "pants": "#8C5F4C",
+     "pants_stripe": "#BFE6F7",
+     "belt": "#3F2A2C",
+     "socks": "#FFFAF2",
+     "sock_band": "#8C5F4C",
+     "shoes": "#3F2A2C",
+     "gloves": "#8C5F4C"
+    }
+   }
+  }
+ ]
+}

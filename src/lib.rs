@@ -1,0 +1,164 @@
+//! MARGINS: football where a player is a range, not a number. This is the game without its window:
+//! players that are bodies all the time ([`body`]), hands that hold what they touch and nothing
+//! else ([`grip`]), traits that wander below their ceilings ([`traits`]), a ball that flies as it
+//! was thrown ([`flight`]), minds for whoever nobody plays ([`mind`]) and the drills ([`play`]).
+//!
+//! Everything runs in one system, `margins`, before the engine's `rigid`. What a person does comes in
+//! through the component [`Pad`] on the entity `game`, so tapes and replays know it, and the
+//! same inputs give the same game, bit for bit.
+
+pub mod body;
+pub mod flight;
+pub mod grip;
+pub mod mind;
+pub mod play;
+pub mod traits;
+
+use bytemuck::{Pod, Zeroable};
+use russet_core::App;
+use russet_core::scene::Scene;
+use russet_core::schedule::Run;
+use russet_core::systems::{Added, SystemDef};
+use russet_ecs::World;
+use serde::{Deserialize, Serialize};
+use traits::Row;
+
+/// An entity as components keep it.
+pub type Id = [u32; 2];
+pub const NOBODY: Id = [0, u32::MAX];
+
+/// What a body does ([`Athlete::mode`]).
+pub const UP: u32 = 0;
+pub const LEAP: u32 = 1;
+pub const FALL: u32 = 2;
+pub const DOWN: u32 = 3;
+pub const RISE: u32 = 4;
+
+/// Someone who plays.
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
+#[repr(C)]
+#[serde(default)]
+pub struct Athlete {
+    pub team: u32,
+    /// Which one on the field (no two the same).
+    pub slot: u32,
+    pub job: u32,
+    pub woman: u32,
+    pub mass: f32,
+    // The range: ceilings, gaps, and where in the gap each trait is, goes and is headed.
+    pub top: Row,
+    pub gap: Row,
+    pub at: Row,
+    pub goes: Row,
+    pub to: Row,
+    /// What there is of each trait now.
+    pub live: Row,
+    /// -1 cold, 1 hot.
+    pub form: f32,
+    /// How much each trait is being asked for, and which one the most.
+    pub effort: Row,
+    pub shows: u32,
+    pub shown_for: f32,
+    // The body.
+    pub mode: u32,
+    pub clock: f32,
+    pub ahead: [f32; 2],
+    pub gait: f32,
+    /// How well it stands (0 to 1), how hard it was hit lately, and the speed it expects to have.
+    pub footing: f32,
+    pub jolt: f32,
+    pub expect: [f32; 3],
+    /// 1: it stays down.
+    pub stays: u32,
+    /// Seconds until each hand may take hold again.
+    pub sore: [f32; 2],
+    /// It has the ball, on this side.
+    pub carries: u32,
+    pub side: u32,
+    /// Seconds its hands have had the ball.
+    pub secure: f32,
+    /// A throw: seconds since it was called (below 0: none), to whom, how hard, where beside him.
+    pub throws: f32,
+    pub target: Id,
+    pub zip: f32,
+    pub lead: [f32; 2],
+    /// By how much its hands miss where the ball will be.
+    pub miss: [f32; 3],
+    /// Seconds until it can cut, spin or shed again, and how long a spin still goes.
+    pub wait: f32,
+    pub spin: f32,
+    /// The way it runs: places, how many, and which one is next.
+    pub path: [[f32; 2]; 4],
+    pub places: u32,
+    pub next: u32,
+    /// A mind's own notes: whom it covers, when it does something, which way it goes round.
+    pub mark: Id,
+    pub plan: f32,
+    pub bend: f32,
+}
+
+impl Default for Athlete {
+    fn default() -> Self {
+        Athlete { mass: 90.0, footing: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, ..Zeroable::zeroed() }
+    }
+}
+
+/// A controller, as the game reads it. Ways are on the field (x, z).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable, Serialize, Deserialize)]
+#[repr(C)]
+#[serde(default)]
+pub struct Pad {
+    pub go: [f32; 2],
+    pub aim: [f32; 2],
+    /// How far the trigger is down.
+    pub run: f32,
+    pub buttons: u32,
+}
+
+pub const A: u32 = 1;
+pub const B: u32 = 2;
+pub const X: u32 = 4;
+pub const Y: u32 = 8;
+pub const LB: u32 = 16;
+pub const RB: u32 = 32;
+/// The next drill, the other side of the ball, and the play again.
+pub const DRILL: u32 = 64;
+pub const SIDES: u32 = 128;
+pub const AGAIN: u32 = 256;
+
+pub fn register(w: &mut World) {
+    w.register_pod::<Athlete>();
+    w.register_pod::<Pad>();
+    w.register_pod::<play::Play>();
+    w.register_pod::<grip::Grip>();
+    w.register_pod::<flight::Ball>();
+}
+
+static GAME: Added = Added {
+    systems: &[SystemDef {
+        name: "margins",
+        doc: "MARGINS: minds, hands, muscles, the ball and the rules (before `rigid`)",
+        make: || {
+            let mut field = play::Field::default();
+            Run::Plain(Box::new(move |w| play::step(w, &mut field)))
+        },
+    }],
+    register,
+};
+
+/// Tells the engine about the game. Before any world is made.
+pub fn plug_in() {
+    russet_core::systems::add(&GAME);
+}
+
+/// The field, from its text (a path beside which its pictures lie).
+pub fn field(path: &str) -> Result<App, String> {
+    plug_in();
+    App::from_scene(Scene::load(path)?)
+}
+
+/// The field as this program was built with it, wherever it runs (no pictures: for tests).
+pub fn field_built_in() -> Result<App, String> {
+    plug_in();
+    App::from_scene(Scene::load_text(concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/field.ron"), include_str!("../scenes/field.ron"))?)
+}

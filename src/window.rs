@@ -1,0 +1,258 @@
+//! The game in its window.
+
+use crate::chime::Chime;
+use crate::eye::Eye;
+use crate::pads::{Ask, Controller, Hands, Keys};
+use crate::ui::Ui;
+use margins::play::Play;
+use margins::{Athlete, Pad};
+use russet_audio::out::Player;
+use russet_audio::{Listener, Out, Scape};
+use russet_core::App;
+use russet_core::components::Time;
+use russet_core::scene::Scene;
+use russet_ecs::Entity;
+use russet_render::pace::Pacing;
+use russet_render::swapchain::{Swapchain, required_extensions};
+use russet_render::{Gpu, GpuOptions, Renderer};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::PhysicalKey;
+use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use winit::window::{Fullscreen, Window, WindowId};
+
+const LOUD: f32 = 0.8;
+
+struct Game {
+    app: App,
+    seat: Entity,
+    // (Before the window: it draws on it.)
+    renderer: Option<Renderer>,
+    window: Option<Window>,
+    eye: Eye,
+    ui: Ui,
+    keys: Keys,
+    pad: Controller,
+    sent: Pad,
+    tick: u64,
+    paused: bool,
+    silent: bool,
+    last: Instant,
+    player: Player,
+    scape: Scape,
+    chime: Chime,
+    /// How hard the person's player was hit, a frame ago.
+    jolt: f32,
+    error: Option<String>,
+}
+
+/// The scene: beside the program, below where it was started, or in the checkout it was built in.
+fn field() -> Result<PathBuf, String> {
+    let name = Path::new("scenes/field.ron");
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    let mut places: Vec<PathBuf> = beside.iter().map(|b| b.join(name)).collect();
+    places.push(name.into());
+    places.push(Path::new("projects/MARGINS").join(name));
+    // (target/release/margins, two folders below the engine.)
+    places.extend(beside.iter().map(|b| b.join("../../projects/MARGINS").join(name)));
+    places.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(name));
+    places.into_iter().find(|p| p.is_file()).ok_or("scenes/field.ron is missing: keep the `scenes` folder beside the program".into())
+}
+
+pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
+    margins::plug_in();
+    let path = field()?;
+    let mut scene = Scene::load(&path.to_string_lossy())?;
+    scene.seed = seed.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64 % 1_000_000));
+    eprintln!("[margins] seed {}", scene.seed);
+    let mut app = App::from_scene(scene)?;
+    let (seat, mut p) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("field.ron: nothing in it has a Play")?;
+    (p.drill, p.side) = (drill, side);
+    app.world.insert(seat, p);
+    let mut g = Game {
+        app,
+        seat,
+        renderer: None,
+        window: None,
+        eye: Eye::new(),
+        ui: Ui::new(),
+        keys: Keys::default(),
+        pad: Controller::new(),
+        sent: Pad::default(),
+        tick: 0,
+        paused: false,
+        silent: false,
+        last: Instant::now(),
+        player: Player::start(Out::Headphones, LOUD),
+        scape: Scape::new(path.parent().unwrap_or(Path::new("."))),
+        chime: Chime::new(),
+        jolt: 0.0,
+        error: None,
+    };
+    let el = EventLoop::new().map_err(|e| e.to_string())?;
+    el.set_control_flow(ControlFlow::Poll);
+    el.run_app(&mut g).map_err(|e| e.to_string())?;
+    g.error.map_or(Ok(()), Err)
+}
+
+impl Game {
+    fn init(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
+        let attrs = Window::default_attributes().with_title("MARGINS").with_inner_size(winit::dpi::LogicalSize::new(1280, 720));
+        let window = el.create_window(attrs).map_err(|e| e.to_string())?;
+        let dh = window.display_handle().map_err(|e| e.to_string())?.as_raw();
+        let wh = window.window_handle().map_err(|e| e.to_string())?.as_raw();
+        let pipelines = russet_core::cache::folder().map(|f| f.with_file_name("pipelines"));
+        let gpu = Gpu::new(GpuOptions { surface_extensions: required_extensions(dh)?, validation: false, prefer: None, pipelines })?;
+        let (size, pacing) = (window.inner_size(), Pacing::default());
+        let sc = Swapchain::new(&gpu, dh, wh, size.width, size.height, pacing.vsync)?;
+        let mut r = Renderer::windowed(gpu, sc, 4);
+        r.set_pacing(pacing);
+        r.pacer.refresh = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|r| Duration::from_secs_f64(1000.0 / r as f64));
+        eprintln!("[margins] {} ({})", r.gpu.name, r.gpu.driver);
+        (self.renderer, self.window, self.last) = (Some(r), Some(window), Instant::now());
+        Ok(())
+    }
+
+    fn ask(&mut self, el: &ActiveEventLoop, a: Ask) {
+        match a {
+            Ask::Pause => {
+                self.paused = !self.paused;
+                if self.paused {
+                    let mut b = self.scape.silence();
+                    b.cmds.push((b.from, Chime::ring(&self.chime.tick, 0.25)));
+                    self.player.play(b);
+                } else {
+                    self.scape.forget();
+                }
+            }
+            Ask::Hints => self.ui.hints = !self.ui.hints,
+            Ask::Sound => {
+                self.silent = !self.silent;
+                self.player.volume(if self.silent { 0.0 } else { LOUD });
+            }
+            Ask::Full => {
+                if let Some(w) = &self.window {
+                    w.set_fullscreen(w.fullscreen().is_none().then_some(Fullscreen::Borderless(None)));
+                }
+            }
+            // (Only from the pause, so that no stray key ends a game.)
+            Ask::Quit if self.paused => el.exit(),
+            Ask::Quit => {}
+        }
+    }
+
+    /// The hands' ways are the picture's; the game's are the field's.
+    fn play_on(&mut self, h: Hands) {
+        let to = |s: [f32; 2]| self.eye.on_field(s[0], s[1]);
+        let pad = Pad { go: to(h.left), aim: to(h.right), run: h.run, buttons: h.buttons };
+        if pad != self.sent {
+            // (As an order, not by hand: tapes write it down.)
+            let e = self.seat.to_bits();
+            match self.app.apply(&serde_json::json!({"cmd": "set", "entity": e, "component": "Pad", "value": pad})) {
+                Ok(_) => self.sent = pad,
+                Err(e) => eprintln!("[margins] {e}"),
+            }
+        }
+    }
+
+    fn tick(&mut self, el: &ActiveEventLoop) {
+        let now = Instant::now();
+        let gone = (now - self.last).min(Duration::from_millis(100));
+        self.last = now;
+        let dt = gone.as_secs_f32();
+        let mut asks = Vec::new();
+        if self.pad.look(&mut asks) {
+            self.ui.keys = false;
+        }
+        for a in asks {
+            self.ask(el, a);
+        }
+        if !self.paused {
+            let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+            self.play_on(hands);
+            self.app.frame(gone.as_nanos() as u64);
+            // What was tapped stays down until a step of the game has read it.
+            let tick = self.app.world.resource::<Time>().tick;
+            if tick != self.tick {
+                self.tick = tick;
+                self.keys.seen();
+                self.pad.seen();
+            }
+        }
+        let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+        let still = if self.paused { 0.0 } else { dt };
+        self.eye.follow(&self.app.world, &p, still);
+        if !self.paused {
+            let v = &self.eye.view;
+            let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));
+            let from = b.from;
+            b.cmds.extend(self.chime.hear(&self.app.world, &p, dt).into_iter().map(|c| (from, c)));
+            self.player.play(b);
+            let jolt = self.app.world.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).map_or(0.0, |a| a.jolt);
+            if jolt > self.jolt + 0.6 {
+                self.pad.knock((jolt / 5.0).min(1.0));
+            }
+            self.jolt = jolt;
+        }
+        let (Some(r), Some(w)) = (self.renderer.as_mut(), self.window.as_ref()) else { return };
+        let size = w.inner_size();
+        if size.width == 0 || size.height == 0 {
+            // Put away: nothing to draw on.
+            std::thread::sleep(Duration::from_millis(30));
+            return;
+        }
+        r.shapes = self.ui.draw(&self.app.world, &p, &self.eye, (size.width as f32, size.height as f32), still, self.paused);
+        if r.render(&mut self.app.world, &self.eye.view).is_none() {
+            r.resize(size.width, size.height);
+        }
+        r.wait_turn();
+    }
+}
+
+impl ApplicationHandler for Game {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_none()
+            && let Err(e) = self.init(el)
+        {
+            self.error = Some(e);
+            el.exit();
+        }
+    }
+
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        match ev {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Focused(false) => {
+                self.keys.let_go();
+                if !self.paused {
+                    self.ask(el, Ask::Pause);
+                }
+            }
+            WindowEvent::Resized(s) => {
+                if let Some(r) = self.renderer.as_mut().filter(|_| s.width > 0 && s.height > 0) {
+                    r.resize(s.width, s.height);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(k) = event.physical_key {
+                    let down = event.state == ElementState::Pressed;
+                    self.ui.keys |= down;
+                    if let Some(a) = self.keys.key(k, down, event.repeat) {
+                        self.ask(el, a);
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => self.tick(el),
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,453 @@
+//! What everyone on the field wants to do: read from the pad, or thought up by themselves. An
+//! [`Order`] asks the body for something and never gets more than the body can do.
+
+use crate::body::top_speed;
+use crate::flight::{self, LOOSE, THROWN};
+use crate::grip::id;
+use crate::play::{LIVE, Man, OPEN_FIELD, PASSING, Pig, Play, TO, WIDE};
+use crate::traits::{AGILITY, AWARENESS, COVERAGE, Job, VISION};
+use crate::{A, B, DOWN, Id, Pad, RB, X, Y};
+use glam::Vec3;
+use russet_core::components::Rng;
+use russet_core::muscle::level;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Order {
+    /// Where to, how fast (m/s), and which way to look (zero: where it goes).
+    pub go: Vec3,
+    pub face: Vec3,
+    pub sprint: bool,
+    /// Legs that keep driving against hands that hold.
+    pub churn: bool,
+    /// A sudden twist against every hand on it.
+    pub shed: bool,
+    pub cut: Vec3,
+    /// An arm held out against whoever comes from there.
+    pub stiff: Vec3,
+    /// Both arms round the ball.
+    pub protect: bool,
+    /// Arms out for this one (by number).
+    pub wrap: Option<usize>,
+    pub lets_go: bool,
+    /// Off the ground, that much faster; and whether that is a dive.
+    pub leap: Vec3,
+    pub dives: bool,
+    pub low: f32,
+    pub lean: Vec3,
+    /// To whom, how hard (0 to 1), how far beside him.
+    pub throw: Option<(Id, f32, [f32; 2])>,
+}
+
+/// Where `m` will be in `t` seconds if they keep to their way (the feet).
+pub fn ahead_of(m: &Man, t: f32) -> Vec3 {
+    let mut at = Vec3::new(m.com.x, 0.0, m.com.z);
+    let mut v = level(m.vel);
+    if m.a.places == 0 || m.a.next >= m.a.places {
+        return at + v * t;
+    }
+    // Along what is left of it, as it runs it.
+    let pace = 0.93 * top_speed(&m.a);
+    let mut next = m.a.next as usize;
+    let dt = 0.05f32;
+    let mut left = t;
+    while left > 0.0 {
+        let h = dt.min(left);
+        let (go, done) = along(m, next, at, pace);
+        if done && next + 1 < m.a.places as usize {
+            next += 1;
+        }
+        let dv = go - v;
+        let most = (5.2 + 4.6 * m.a.live[AGILITY] / 99.0) * h;
+        v += dv * (most / dv.length().max(most));
+        at += v * h;
+        left -= h;
+    }
+    at
+}
+
+/// The speed that takes `m` from `at` towards its place `next`; true once it is there.
+fn along(m: &Man, next: usize, at: Vec3, pace: f32) -> (Vec3, bool) {
+    let p = m.a.path[next.min(3)];
+    let d = Vec3::new(p[0], 0.0, p[1]) - at;
+    let far = d.length();
+    let last = next + 1 >= m.a.places as usize;
+    let v = d.normalize_or_zero() * if last { pace.min(far * 2.5) } else { pace };
+    (v, far < if last { 0.5 } else { 1.1 })
+}
+
+/// The nearest one of the other team who is on their feet: (who, how far).
+fn nearest(men: &[Man], i: usize) -> Option<(usize, f32)> {
+    let me = &men[i];
+    men.iter().enumerate().filter(|(_, m)| m.a.team != me.a.team && m.a.mode != DOWN).map(|(k, m)| (k, level(m.com - me.com).length())).fold(None, |b: Option<(usize, f32)>, x| if b.is_none_or(|b| x.1 < b.1) { Some(x) } else { b })
+}
+
+fn carrier(men: &[Man]) -> Option<usize> {
+    men.iter().position(|m| m.a.carries != 0)
+}
+
+/// What a person asks for.
+pub fn by_hand(men: &[Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fresh: u32) -> Order {
+    let m = &men[i];
+    let mut o = Order::default();
+    let (go, aim) = (Vec3::new(pad.go[0], 0.0, pad.go[1]), Vec3::new(pad.aim[0], 0.0, pad.aim[1]));
+    let go = go * (1.0 / go.length().max(1.0));
+    let on = |b: u32| pad.buttons & b != 0;
+    let flat_out = top_speed(&m.a);
+    o.sprint = pad.run > 0.3;
+    let pace = flat_out * (0.60 + 0.40 * pad.run.min(1.0));
+    if p.phase != LIVE {
+        return o;
+    }
+    o.go = go * pace;
+    if m.a.carries != 0 {
+        o.churn = o.sprint;
+        if m.a.job == Job::Passer as u32 && p.drill == PASSING && m.com.x < -0.5 {
+            // In the pocket: he looks downfield, and a button each throws to somebody.
+            o.face = Vec3::X;
+            if p.button == 0 && let Some((b, _)) = TO.into_iter().find(|t| fresh & t.0 != 0) {
+                (p.button, p.held) = (b, 0.0);
+            }
+            if p.button != 0 {
+                let down = on(p.button);
+                if p.held >= 0.0 {
+                    p.held += 1.0 / 120.0;
+                }
+                if p.held >= 0.0 && (!down || p.held > 0.42) {
+                    let slot = TO.iter().find(|t| t.0 == p.button).map_or(1, |t| t.1);
+                    if let Some(r) = men.iter().find(|x| x.a.slot == slot) {
+                        // A tap is a lob, a held button a hard one.
+                        let zip = ((p.held - 0.10) / 0.30).clamp(0.0, 1.0);
+                        o.throw = Some((id(r.e), zip, [go.x * 1.6, go.z * 1.6]));
+                        o.face = level(ahead_of(r, 0.8) - m.com);
+                    }
+                }
+                if !down {
+                    (p.button, p.held) = (0, 0.0);
+                } else if o.throw.is_some() {
+                    p.held = -1.0;
+                }
+                if p.held > 0.0 {
+                    // (Standing in to throw.)
+                    o.go *= 0.5;
+                }
+            }
+            return o;
+        }
+        if m.a.wait <= 0.0 {
+            o.shed = fresh & B != 0;
+            if aim.length() > 0.6 {
+                if m.n.held > 0.0 { o.shed = true } else { o.cut = aim.normalize() }
+            }
+        }
+        o.protect = on(RB);
+        if on(X) {
+            let to = nearest(men, i).filter(|x| x.1 < 3.0).map(|(k, _)| men[k].chest() - m.chest());
+            o.stiff = to.unwrap_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])).normalize_or(Vec3::X);
+        }
+        if fresh & A != 0 {
+            o.leap = o.go.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])) * 1.4 + Vec3::Y * 2.5;
+            o.dives = true;
+        }
+        o.dives |= m.a.mode == crate::LEAP;
+        return o;
+    }
+    // A pass on its way to them, or near.
+    if pig.b.state == THROWN {
+        let to_me = pig.b.to == id(m.e);
+        if to_me && go.length() < 0.25 {
+            return Order { face: level(pig.t.pos - m.com), ..under_it(m, pig, flat_out) };
+        }
+        if fresh & Y != 0 {
+            o.leap = Vec3::Y * jump(m);
+        }
+        if level(pig.t.pos - m.com).length() < 6.0 && go.length() < 0.25 {
+            o.face = level(pig.t.pos - m.com);
+        }
+    }
+    if let Some(c) = carrier(men).filter(|c| men[*c].a.team != m.a.team) {
+        let d = men[c].com - m.com;
+        let near = level(d).length();
+        if near < 5.0 {
+            o.face = level(d);
+        }
+        if on(RB) {
+            o.wrap = Some(c);
+            o.low = if aim.x * d.x + aim.z * d.z < -0.3 { 0.75 } else { 0.35 };
+            o.lean = level(d).normalize_or_zero() * 0.22;
+        }
+        if fresh & X != 0 {
+            dive(&mut o, m, &men[c], c);
+        }
+        if m.a.mode == crate::LEAP {
+            (o.wrap, o.dives) = (Some(c), true);
+        }
+        hold_on(&mut o, men, i, c);
+    }
+    o
+}
+
+fn jump(m: &Man) -> f32 {
+    2.6 + 1.0 * m.a.live[AGILITY] / 99.0
+}
+
+/// Goes to where the ball comes down.
+fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
+    // Where it is at the height of the chest, on its way down.
+    let (p, v) = (pig.t.pos, pig.v.lin);
+    let h = 1.35;
+    let rise = v.y / crate::body::G;
+    let t = rise + (rise * rise + 2.0 * (p.y - h).max(0.0) / crate::body::G).max(0.0).sqrt();
+    let t = if v.y < 0.0 && p.y < h { 0.0 } else { t };
+    let at = flight::at(p, v, t, 1.0 / 120.0);
+    // (It is met a little in front.)
+    let d = level(at - m.com) - level(v).normalize_or_zero() * -0.25;
+    let far = d.length();
+    let need = far / t.max(0.12);
+    Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, ..Default::default() }
+}
+
+/// Through the air at somebody.
+fn dive(o: &mut Order, m: &Man, foe: &Man, k: usize) {
+    let t = 0.30;
+    let d = level(foe.com + foe.vel * t - m.com - m.vel * t * 0.5);
+    let way = d.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]));
+    o.leap = way * (1.9 + 1.2 * m.a.live[AGILITY] / 99.0) + Vec3::Y * 1.45;
+    (o.dives, o.wrap, o.face) = (true, Some(k), way);
+}
+
+/// Hands that have somebody: weight goes down and against them.
+fn hold_on(o: &mut Order, men: &[Man], i: usize, c: usize) {
+    let (m, foe) = (&men[i], &men[c]);
+    if m.n.hangs <= 0.0 {
+        return;
+    }
+    o.wrap = Some(c);
+    let d = level(foe.com - m.com).normalize_or_zero();
+    let theirs = level(foe.vel);
+    // From in front it drives through them; from behind or beside it drops and hangs on.
+    if theirs.dot(d) < 0.6 {
+        o.go = d * 3.6;
+        o.low = 0.35;
+        o.lean = d * 0.30;
+    } else {
+        o.go = -theirs.normalize_or_zero() * 1.5;
+        o.low = 1.0;
+        o.lean = -d * 0.35;
+    }
+}
+
+/// What a player does of their own accord.
+pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: f32) -> Order {
+    if p.phase != LIVE {
+        return Order::default();
+    }
+    let has = men[i].a.carries != 0;
+    let theirs = carrier(men).filter(|c| men[*c].a.team != men[i].a.team);
+    let job = men[i].a.job;
+    if has && job == Job::Passer as u32 && p.drill == PASSING && men[i].com.x < 1.0 {
+        return pass(men, i, p, rng);
+    }
+    if has {
+        return run(men, i, rng);
+    }
+    if pig.b.state == THROWN || pig.b.state == LOOSE && pig.b.dead == 0 {
+        let m = &men[i];
+        let pace = top_speed(&m.a);
+        let mine = pig.b.to == id(m.e);
+        // Those who cover see it a moment later, the less aware the later.
+        let seen = pig.b.clock > 0.55 - 0.45 * m.a.live[AWARENESS] / 99.0;
+        let near = level(Vec3::from_array(pig.b.aim) - m.com).length() < 7.0;
+        if mine || m.a.team == 1 && seen && near && m.a.mark == pig.b.to {
+            let mut o = under_it(m, pig, pace);
+            let to = pig.t.pos - m.com;
+            let close = level(to).length() < 9.0;
+            o.face = if close || o.go.length() < 2.0 { level(to) } else { Vec3::ZERO };
+            // Too high for those who stand: up for it.
+            let (t, up) = apex(m, pig);
+            if (0.12..0.30).contains(&t) && (2.05..2.75).contains(&up) && m.feet() && level(m.vel).length() < 6.0 {
+                o.leap = Vec3::Y * jump(m);
+            }
+            return o;
+        }
+    }
+    if let Some(c) = theirs.filter(|c| men[*c].a.job != Job::Passer as u32 || p.drill == OPEN_FIELD || men[*c].com.x > 0.5) {
+        return chase(men, i, c, rng, dt);
+    }
+    if job == Job::Receiver as u32 {
+        return route(men, i);
+    }
+    if job == Job::Cover as u32 {
+        return cover(men, i);
+    }
+    Order::default()
+}
+
+/// When the ball is nearest to `m`, and how high it is then.
+fn apex(m: &Man, pig: &Pig) -> (f32, f32) {
+    let away = |t: f32| level(flight::at(pig.t.pos, pig.v.lin, t, 0.0) - m.com - m.vel * t).length();
+    let mut best = (0.0, away(0.0));
+    for i in 1..30 {
+        let t = i as f32 * 0.02;
+        if away(t) < best.1 {
+            best = (t, away(t));
+        }
+    }
+    (if best.1 < 0.8 { best.0 } else { 9.0 }, flight::at(pig.t.pos, pig.v.lin, best.0, 0.0).y)
+}
+
+/// With the ball under the arm: downfield, round whoever is in the way.
+fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
+    let near = nearest(men, i);
+    let m = &mut men[i];
+    let ahead = if m.a.team == 0 { Vec3::X } else { Vec3::NEG_X };
+    let pace = top_speed(&m.a);
+    let mut o = Order { sprint: true, churn: true, ..Default::default() };
+    let mut go = ahead;
+    // Not over the sideline.
+    let edge = WIDE - 2.5;
+    if m.com.z.abs() > edge {
+        go.z -= m.com.z.signum() * (m.com.z.abs() - edge);
+        m.a.bend = -m.com.z.signum();
+    }
+    if let Some((k, far)) = near {
+        let foe = &men[k];
+        let m = &men[i];
+        let d = level(foe.com - m.com);
+        let front = d.normalize_or_zero().dot(ahead);
+        let quick = m.a.live[AGILITY] / 99.0;
+        let across = Vec3::new(0.0, 0.0, 1.0);
+        if front > 0.2 && far < 5.2 {
+            // The side they are not on, and the quicker one the later.
+            let way = if d.z.abs() > 0.5 { -d.z.signum() } else { m.a.bend };
+            go += across * way * (1.25 - far / 6.0) * (0.45 + 0.5 * m.a.live[VISION] / 99.0);
+            if far < 2.6 && m.a.wait <= 0.0 && m.n.held == 0.0 && m.a.plan < 0.35 + 0.5 * quick {
+                o.cut = (across * way + ahead * 0.25).normalize();
+            }
+        }
+        if far < 1.9 {
+            // Strong ones keep them off with an arm, others cover up.
+            if m.a.live[0] > 62.0 { o.stiff = (foe.chest() - m.chest()).normalize_or(ahead) } else { o.protect = true }
+        }
+        if m.n.held > 0.0 && m.a.wait <= 0.0 && rng.f32() < 0.02 {
+            o.shed = true;
+        }
+        if o.cut != Vec3::ZERO {
+            men[i].a.plan = rng.f32();
+        }
+    }
+    o.go = go.normalize_or(ahead) * pace;
+    o
+}
+
+/// After whoever has the ball: to where they will be, under control when near, arms round them.
+fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32) -> Order {
+    let (m, foe) = (&men[i], &men[c]);
+    let pace = top_speed(&m.a);
+    let d = level(foe.com - m.com);
+    let far = d.length();
+    let mut o = Order::default();
+    // As far ahead as it takes to get there; those who read it badly are late.
+    let sees = 0.45 + 0.55 * m.a.live[AWARENESS] / 99.0;
+    let t = (far / (pace + level(foe.vel).dot(-d.normalize_or_zero()).max(-0.6 * pace))).clamp(0.0, 1.6) * sees;
+    let to = level(foe.com + foe.vel * t - m.com);
+    let closing = (level(m.vel) - level(foe.vel)).dot(d.normalize_or_zero());
+    // Coming at each other: it breaks down a little, to go with a cut, then drives.
+    let meets = foe.vel.dot(d) < 0.0;
+    o.go = to.normalize_or(d.normalize_or(Vec3::X)) * pace;
+    o.sprint = true;
+    if meets && far < 9.0 && far > 1.2 {
+        // Square to the way they come: stays in it, whichever side they go.
+        let way = level(foe.vel).normalize_or(Vec3::X);
+        let across = Vec3::new(-way.z, 0.0, way.x);
+        let off = d.dot(across);
+        // Beside them when they come by: most of it now, or it is too late.
+        let come = (d.dot(-way) / (level(foe.vel).length() + 1.5)).max(0.12);
+        let goes = level(foe.vel).dot(across) * sees;
+        let side = across * ((off * 1.5 / come).clamp(-pace, pace) + goes);
+        o.go = side + d.normalize_or_zero() * (1.2 + 0.35 * (9.0 - far));
+        o.go *= pace / o.go.length().max(pace);
+        o.sprint = false;
+    }
+    if far < 6.0 {
+        o.face = d;
+    }
+    if far < 1.9 {
+        o.wrap = Some(c);
+        o.low = 0.40;
+        o.lean = d.normalize_or_zero() * 0.24;
+    }
+    // Getting away: a dive is all that is left.
+    if m.feet() && m.a.footing > 0.6 && (1.05..2.3).contains(&far) && closing < 1.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 9.0 {
+        dive(&mut o, m, foe, c);
+    }
+    if m.a.mode == crate::LEAP {
+        (o.wrap, o.dives) = (Some(c), true);
+    }
+    hold_on(&mut o, men, i, c);
+    o
+}
+
+/// Runs its route, then finds room.
+fn route(men: &mut [Man], i: usize) -> Order {
+    let m = &men[i];
+    let pace = 0.93 * top_speed(&m.a);
+    let (go, done) = along(m, m.a.next as usize, level(m.com), pace);
+    let last = m.a.next + 1 >= m.a.places;
+    if done && !last {
+        men[i].a.next += 1;
+    }
+    let m = &men[i];
+    let mut o = Order { go, sprint: true, ..Default::default() };
+    if done && last || go.length() < 1.0 {
+        // Turned round to the passer.
+        o.face = level(Vec3::new(-6.0, 0.0, 0.0) - m.com);
+        o.sprint = false;
+    }
+    o
+}
+
+/// Stays with whom it covers: between them and the goal, as close as it dares.
+fn cover(men: &[Man], i: usize) -> Order {
+    let m = &men[i];
+    let Some(r) = men.iter().find(|x| x.is(m.a.mark)) else { return Order::default() };
+    let good = m.a.live[COVERAGE] / 99.0;
+    // It sees what the receiver did a moment ago.
+    let late = 0.34 - 0.26 * good;
+    let to = level(r.com) - level(r.vel) * late + level(r.vel) * 0.22 + Vec3::X * (1.7 - 0.9 * good);
+    let d = to - level(m.com);
+    let pace = top_speed(&m.a);
+    let v = level(r.vel) * 0.85 + d * 2.4;
+    let go = v * (pace / v.length().max(pace));
+    let back = go.x > 0.0 && level(r.com - m.com).length() > 2.5 && go.length() < 0.6 * pace;
+    Order { go, sprint: go.length() > 0.7 * pace, face: if back || go.length() < 1.0 { level(r.com - m.com) } else { Vec3::ZERO }, ..Default::default() }
+}
+
+/// In the pocket: a few steps back, a look at everyone, and to the one with the most room.
+fn pass(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
+    let m = &men[i];
+    let mut o = Order { face: Vec3::X, ..Default::default() };
+    if p.clock < 0.8 {
+        o.go = Vec3::NEG_X * 2.4;
+    }
+    let room = |r: &Man| {
+        let at = ahead_of(r, 0.9);
+        men.iter().filter(|x| x.a.team != m.a.team).map(|x| level(x.com + x.vel * 0.7 - at).length()).fold(9.0, f32::min)
+    };
+    let best = men.iter().filter(|x| x.a.job == Job::Receiver as u32).map(|r| (r, room(r))).fold(None, |b: Option<(&Man, f32)>, x| if b.is_none_or(|b| x.1 > b.1) { Some(x) } else { b });
+    if let Some((r, room)) = best {
+        // The longer he waits, the less will do.
+        let sees = m.a.live[VISION] / 99.0;
+        let enough = 3.6 - 1.0 * (p.clock - 1.1 - 0.5 * m.a.plan).max(0.0);
+        if p.clock > 1.0 && room > enough && m.a.throws < 0.0 {
+            let far = level(r.com - m.com).length();
+            // Hard over short ways and through narrow ones, soft over long ones.
+            let zip = ((2.6 - room) * 0.35 + (16.0 - far) * 0.05 + (rng.f32() - 0.5) * (1.0 - sees)).clamp(0.0, 1.0);
+            o.throw = Some((id(r.e), zip, [0.0; 2]));
+            o.face = level(ahead_of(r, 0.7) - m.com);
+        }
+    }
+    if m.a.throws >= 0.0 && let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
+        o.face = level(ahead_of(r, 0.7) - m.com);
+    }
+    o
+}

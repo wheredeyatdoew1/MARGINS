@@ -1,0 +1,179 @@
+//! The game as a person plays it, and what has to hold whoever plays: the same game for the same
+//! hands, and no hand that holds what it doesn't touch.
+
+use margins::play::{self, CATCHES, GRABS, OPEN_FIELD, PASSING, Play, THROWS};
+use margins::traits::Job;
+use margins::{A, Athlete, Pad, RB, X, body, grip};
+use russet_core::App;
+use russet_core::components::{Transform, Velocity};
+use russet_core::doll::Limb;
+use russet_core::hold::Hold;
+use russet_core::scene::Scene;
+use russet_ecs::Entity;
+
+fn field(seed: u64, drill: u32, side: u32, auto: u32) -> App {
+    margins::plug_in();
+    let mut s = Scene::load_text(concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/field.ron"), include_str!("../scenes/field.ron")).unwrap();
+    s.seed = seed;
+    let mut app = App::from_scene(s).unwrap();
+    let (e, mut p) = seat(&app);
+    (p.drill, p.side, p.auto) = (drill, side, auto);
+    app.world.insert(e, p);
+    app
+}
+
+fn seat(app: &App) -> (Entity, Play) {
+    app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).unwrap()
+}
+
+fn hold(app: &mut App, pad: Pad) {
+    let e = seat(app).0;
+    app.world.insert(e, pad);
+}
+
+fn frames(app: &mut App, n: u32) {
+    (0..n).for_each(|_| app.frame(app.cfg.frame_ns));
+}
+
+/// Where a player's hips are, and how fast they go.
+fn hips(app: &App, who: margins::Id) -> (glam::Vec3, glam::Vec3) {
+    app.world.query_ref::<(&Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == who && l.limb == body::PELVIS as u32).map(|(_, t, v)| (t.pos, v.lin)).unwrap()
+}
+
+#[test]
+fn a_person_runs_where_the_stick_points() {
+    let mut app = field(3, OPEN_FIELD, 0, 0);
+    frames(&mut app, 50);
+    let me = seat(&app).1.human;
+    let from = hips(&app, me).0;
+    // Straight across, flat out: away from the tackler, over the sideline in the end.
+    hold(&mut app, Pad { go: [0.0, 1.0], run: 1.0, ..Default::default() });
+    let mut fastest = 0.0f32;
+    for _ in 0..110 {
+        frames(&mut app, 1);
+        fastest = fastest.max(hips(&app, me).1.length());
+    }
+    let to = hips(&app, me).0;
+    assert!(to.z - from.z > 6.0 && (to.x - from.x).abs() < 3.0, "{from} to {to}");
+    assert!(fastest > 6.5, "{fastest} m/s");
+    // Let go, they stand.
+    if seat(&app).1.phase == play::LIVE {
+        hold(&mut app, Pad::default());
+    }
+}
+
+#[test]
+fn a_person_throws_with_a_button() {
+    let mut caught = 0;
+    for seed in 1..=8 {
+        let mut app = field(seed, PASSING, 0, 0);
+        frames(&mut app, 60);
+        assert_eq!(seat(&app).1.phase, play::SET, "waits for the snap");
+        hold(&mut app, Pad { buttons: A, ..Default::default() });
+        frames(&mut app, 3);
+        assert_eq!(seat(&app).1.phase, play::LIVE);
+        hold(&mut app, Pad::default());
+        frames(&mut app, 80);
+        assert_eq!(seat(&app).1.tally[THROWS], 0, "the snap throws nothing");
+        hold(&mut app, Pad { buttons: X, ..Default::default() });
+        frames(&mut app, 8);
+        hold(&mut app, Pad::default());
+        frames(&mut app, 60);
+        let p = seat(&app).1;
+        assert_eq!(p.tally[THROWS], 1, "seed {seed}");
+        frames(&mut app, 100);
+        caught += seat(&app).1.tally[CATCHES].min(1);
+    }
+    assert!(caught >= 1, "nobody ever catches one");
+}
+
+#[test]
+fn a_person_brings_a_runner_down() {
+    let (mut grabs, mut downs) = (0, 0);
+    for seed in 1..=8 {
+        let mut app = field(seed, OPEN_FIELD, 1, 0);
+        for _ in 0..300 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            if p.phase == play::OVER {
+                downs += (p.result == play::TACKLED) as u32;
+                break;
+            }
+            let Some((him, _)) = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|(e, a)| ([e.index, e.generation], a.job)) else { continue };
+            // Towards where he will be, arms out when near.
+            let ((at, v), (me, _)) = (hips(&app, him), hips(&app, p.human));
+            let d = at + v * ((at - me).length() / 12.0) - me;
+            let d = glam::Vec2::new(d.x, d.z).normalize_or_zero();
+            let near = (at - me).length() < 2.5;
+            hold(&mut app, Pad { go: d.to_array(), run: 1.0, buttons: if near { RB } else { 0 }, ..Default::default() });
+        }
+        grabs += seat(&app).1.tally[GRABS];
+    }
+    assert!(grabs >= 4 && downs >= 2, "{grabs} grabs, {downs} tackles in 8 plays");
+}
+
+/// No magnetism: at the moment a hand takes hold, it is where the thing it takes is.
+#[test]
+fn hands_hold_only_what_they_touch() {
+    let (mut on_men, mut on_ball) = (0, 0);
+    for (drill, seeds) in [(OPEN_FIELD, 1..=6), (PASSING, 1..=8)] {
+        for seed in seeds {
+            let mut app = field(seed, drill, 0, 1);
+            // One step of the game at a time, so that a hold is seen as it was made.
+            let step = 1_000_000_000 / 120;
+            for _ in 0..720 {
+                app.frame(step);
+                for (g, h) in app.world.query_ref::<(&grip::Grip, &Hold)>() {
+                    let new = g.since < 0.004 && g.kind != grip::CRADLE;
+                    if !new {
+                        continue;
+                    }
+                    let place = |i: [u32; 2], at: glam::Vec3| app.world.get::<Transform>(Entity { index: i[0], generation: i[1] }).map(|t| t.pos + t.rot * at);
+                    let (Some(a), Some(b)) = (place(h.a, h.at_a), place(h.b, h.at_b)) else { continue };
+                    // (The step it was made in has moved both on: two who meet at 12 m/s by 10 cm.)
+                    assert!(a.distance(b) < 0.12, "seed {seed}: a hand holds what is {:.2} m away", a.distance(b));
+                    if g.kind == grip::ON_PLAYER { on_men += 1 } else { on_ball += 1 }
+                }
+            }
+        }
+    }
+    assert!(on_men > 4 && on_ball > 4, "{on_men} on players, {on_ball} on the ball");
+}
+
+/// The same hands make the same game, bit for bit, however many threads it runs on.
+#[test]
+fn the_same_hands_the_same_game() {
+    let run = |threads: usize| {
+        rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+            let mut out = Vec::new();
+            for drill in [OPEN_FIELD, PASSING] {
+                let mut app = field(9, drill, 0, 0);
+                for k in 0..12u32 {
+                    let way = libm::sincosf(k as f32);
+                    hold(&mut app, Pad { go: [0.8, way.0 * 0.6], aim: [0.0, if k % 4 == 3 { way.1.signum() } else { 0.0 }], run: 1.0, buttons: [0, A, 0, X, RB, 0][k as usize % 6] });
+                    frames(&mut app, 30);
+                    out.push(app.world.state_hash());
+                }
+            }
+            out
+        })
+    };
+    let one = run(1);
+    assert_eq!(one, run(1));
+    assert_eq!(one, run(3));
+}
+
+/// Both reach the same peaks; only where they start leans a little.
+#[test]
+fn someone_of_each_job_can_be_anyone() {
+    let app = field(4, PASSING, 0, 1);
+    let jobs: Vec<u32> = app.world.query_ref::<&Athlete>().map(|a| a.job).collect();
+    assert!(jobs.is_empty(), "nobody is there before the first step");
+    let mut app = app;
+    frames(&mut app, 2);
+    let mut jobs: Vec<u32> = app.world.query_ref::<&Athlete>().map(|a| a.job).collect();
+    jobs.sort();
+    let mut meant = vec![Job::Passer as u32, Job::Receiver as u32, Job::Receiver as u32, Job::Cover as u32, Job::Cover as u32];
+    meant.sort();
+    assert_eq!(jobs, meant);
+}

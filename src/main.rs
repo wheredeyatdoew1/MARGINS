@@ -1,0 +1,289 @@
+//! `margins`: opens the game. `margins trials`: plays it by itself without a window and says how
+//! it went.
+
+mod chime;
+mod eye;
+mod film;
+mod letters;
+mod pads;
+mod ui;
+mod window;
+
+use margins::play::{self, Play};
+use margins::{Athlete, body, grip};
+use russet_core::App;
+use russet_core::doll::Limb;
+use russet_core::components::{Transform, Velocity};
+use russet_ecs::Entity;
+use serde_json::json;
+use std::process::ExitCode;
+
+const HELP: &str = "margins [--drill 0|1] [--side 0|1] [--seed S]
+                                           the game (run it beside `scenes`, or anywhere inside the checkout)
+margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING]
+                                           N plays by themselves: how they end, and whether bodies stay whole
+margins pile [--plays N] [--threads T]     fourteen players in one heap: milliseconds a frame
+margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
+margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--size 1280x720] [--out shots]
+                                           pictures of those frames, as the window shows them";
+
+struct Args {
+    what: String,
+    drill: u32,
+    plays: u32,
+    seed: u64,
+    /// The seed was given (else the clock gives one to the window).
+    seeded: bool,
+    threads: usize,
+    side: u32,
+    at: Vec<u64>,
+    size: (u32, u32),
+    out: String,
+    /// Strength of the runner and tackling of the tackler, if they are to be so.
+    runner: Option<f32>,
+    tackler: Option<f32>,
+}
+
+fn args() -> Result<Args, String> {
+    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None };
+    let mut it = std::env::args().skip(1);
+    while let Some(x) = it.next() {
+        if let "--at" | "--size" | "--out" = x.as_str() {
+            let v = it.next().ok_or(format!("{x}: something has to follow"))?;
+            let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
+            match x.as_str() {
+                "--at" => a.at = numbers(',')?,
+                "--size" => a.size = numbers('x').and_then(|n| if let [w, h] = n[..] { Ok((w as u32, h as u32)) } else { Err(format!("{x}: {v}?")) })?,
+                _ => a.out = v,
+            }
+            continue;
+        }
+        let mut number = |a: &mut u64| it.next().and_then(|v| v.parse().ok()).map(|v| *a = v).ok_or(format!("{x}: a number has to follow"));
+        let mut v = 0;
+        match x.as_str() {
+            "--drill" => number(&mut v).map(|_| a.drill = v as u32)?,
+            "--side" => number(&mut v).map(|_| a.side = v as u32)?,
+            "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
+            "--tackler" => number(&mut v).map(|_| a.tackler = Some(v as f32))?,
+            "--plays" => number(&mut v).map(|_| a.plays = v as u32)?,
+            "--seed" => number(&mut a.seed).map(|_| a.seeded = true)?,
+            "--threads" => number(&mut v).map(|_| a.threads = v as usize)?,
+            s if a.what.is_empty() && !s.starts_with('-') => a.what = x,
+            _ => return Err(format!("{x}: no such option\n{HELP}")),
+        }
+    }
+    Ok(a)
+}
+
+fn game(app: &App) -> (Entity, Play) {
+    app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).unwrap_or((Entity { index: 0, generation: u32::MAX }, Play::default()))
+}
+
+/// A field on which nobody but the players themselves plays.
+fn alone(seed: u64, drill: u32) -> Result<App, String> {
+    margins::plug_in();
+    let mut s = russet_core::scene::Scene::load_text("scenes/field.ron", include_str!("../scenes/field.ron"))?;
+    s.seed = seed;
+    let mut app = App::from_scene(s)?;
+    let (e, mut p) = game(&app);
+    (p.auto, p.drill) = (1, drill);
+    app.world.insert(e, p);
+    Ok(app)
+}
+
+/// What is wrong with a body: not a number, too fast, or a joint come apart.
+fn broken(app: &App) -> Option<String> {
+    for (_, l, t, v) in app.world.query_ref::<(Entity, &Limb, &Transform, &Velocity)>() {
+        if !t.pos.is_finite() || !t.rot.is_finite() || !v.lin.is_finite() {
+            return Some(format!("limb {} is nowhere", l.limb));
+        }
+        if v.lin.length() > 45.0 || t.pos.y < -0.4 {
+            return Some(format!("limb {} at {} goes {}", l.limb, t.pos, v.lin));
+        }
+    }
+    let worst = app.world.query_ref::<(&russet_core::joints::Joint, &Transform)>().fold(0.0f32, |m, (j, t)| {
+        let p = app.world.get::<Transform>(Entity { index: j.parent[0], generation: j.parent[1] });
+        p.map_or(m, |p| m.max((p.pos + p.rot * j.anchor).distance(t.pos + t.rot * j.anchor_b)))
+    });
+    (worst > 0.12).then(|| format!("a joint is {worst:.3} m apart"))
+}
+
+fn trials(a: &Args) -> Result<serde_json::Value, String> {
+    use rayon::prelude::*;
+    let chunk = 10;
+    let runs: Vec<u64> = (0..a.plays.div_ceil(chunk) as u64).collect();
+    let all: Vec<_> = runs
+        .par_iter()
+        .map(|r| -> Result<_, String> {
+            let mut app = alone(a.seed + r, a.drill)?;
+            let mut ends = [0u32; 8];
+            let (mut gain, mut long, mut bad, mut worst_ms) = (0.0f64, 0.0f32, Vec::new(), 0.0f64);
+            let mut last = play::FRESH;
+            let mut left = chunk;
+            let mut held = 0u32;
+            let mut pair = [Athlete::default(); 2];
+            let mut odds = Vec::new();
+            let mut frames = 0u64;
+            while left > 0 && frames < 60 * 30 * chunk as u64 {
+                app.frame(app.cfg.frame_ns);
+                frames += 1;
+                let (_, p) = game(&app);
+                held += app.world.query_ref::<&grip::Grip>().any(|g| g.kind == grip::ON_PLAYER) as u32;
+                worst_ms = worst_ms.max(app.recorder.samples.last().map_or(0.0, |s| s.total_ns as f64 / 1e6));
+                if let Some(b) = broken(&app)
+                    && bad.last().is_none_or(|x: &(u64, u32, String)| x.1 != p.count)
+                {
+                    bad.push((a.seed + r, p.count, b));
+                }
+                if p.phase == play::SET && (a.runner.is_some() || a.tackler.is_some()) {
+                    use margins::traits::*;
+                    for m in app.world.query::<&mut Athlete>() {
+                        let (k, v) = if m.slot == 0 { (STRENGTH, a.runner) } else { (TACKLING, a.tackler) };
+                        if let Some(v) = v {
+                            (m.top[k], m.gap[k]) = (v, 0.0);
+                        }
+                    }
+                }
+                if p.phase == play::LIVE && last != play::LIVE {
+                    pair = [0u32, 1].map(|slot| app.world.query_ref::<&Athlete>().find(|a| a.slot == slot).copied().unwrap_or_default());
+                }
+                if p.phase == play::OVER && last != play::OVER {
+                    use margins::traits::*;
+                    let (r, t) = (&pair[0].live, &pair[1].live);
+                    odds.push(([r[STRENGTH] - t[TACKLING], r[AGILITY] - t[AWARENESS], r[SPEED] - t[SPEED]], p.result == play::AWAY_CLEAN));
+                    ends[p.result.min(7) as usize] += 1;
+                    gain += p.gain as f64;
+                    long = long.max(p.gain);
+                    left -= 1;
+                }
+                last = p.phase;
+            }
+            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds))
+        })
+        .collect::<Result<_, _>>()?;
+    let mut ends = [0u32; 8];
+    let mut tally = [0u32; 6];
+    let mut hash = 0u64;
+    all.iter().for_each(|x| {
+        (0..8).for_each(|k| ends[k] += x.0[k]);
+        (0..6).for_each(|k| tally[k] += x.4[k]);
+        hash = hash.rotate_left(7) ^ x.8;
+    });
+    let n: u32 = ends.iter().sum();
+    let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
+    let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time"];
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
+    // How often a runner gets away with less, and with more, than the tackler has.
+    let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
+    let by = |k: usize| {
+        let mut o = odds.clone();
+        o.sort_by(|a, b| a.0[k].total_cmp(&b.0[k]));
+        let rate = |o: &[([f32; 3], bool)]| (o.iter().filter(|x| x.1).count() as f64 / o.len().max(1) as f64 * 100.0).round() / 100.0;
+        json!([rate(&o[..o.len() / 3]), rate(&o[o.len() / 3..2 * o.len() / 3]), rate(&o[2 * o.len() / 3..])])
+    };
+    Ok(json!({
+        "plays": n,
+        "away_by": {"strength_over_tackling": by(0), "agility_over_awareness": by(1), "speed_over_speed": by(2)},
+        "ends": ended,
+        "gain_m": all.iter().map(|x| x.1).sum::<f64>() / n.max(1) as f64,
+        "longest_m": all.iter().map(|x| x.2).fold(0.0, f32::max),
+        "per_play": per,
+        "seconds_held_per_play": all.iter().map(|x| x.5).sum::<u32>() as f64 / 60.0 / n.max(1) as f64,
+        "seconds_per_play": all.iter().map(|x| x.6).sum::<u64>() as f64 / 60.0 / n.max(1) as f64,
+        "worst_frame_ms": all.iter().map(|x| x.7).fold(0.0, f64::max),
+        "broken": bad.len(),
+        "broken_first": bad.iter().take(6).collect::<Vec<_>>(),
+        "hash": format!("{hash:016x}"),
+    }))
+}
+
+/// Fourteen players in one heap: what a frame costs from the first touch until they lie still.
+fn pile(a: &Args) -> Result<serde_json::Value, String> {
+    let (mut ms, mut touching, mut bad) = (Vec::new(), 0usize, Vec::new());
+    let mut parts = std::collections::BTreeMap::<String, f64>::new();
+    for k in 0..a.plays.min(20) as u64 {
+        let mut app = alone(a.seed + k, play::PILE)?;
+        for f in 0..240 {
+            app.frame(app.cfg.frame_ns);
+            touching = touching.max(app.world.query_ref::<&grip::Grip>().filter(|g| g.kind == grip::ON_PLAYER).count());
+            bad.extend(broken(&app).filter(|_| bad.len() < 6).map(|b| format!("seed {} frame {f}: {b}", a.seed + k)));
+            if f >= 60 {
+                let r = &app.recorder;
+                ms.push(r.samples.last().map_or(0.0, |s| s.total_ns as f64 / 1e6));
+                let names = &r.system_names;
+                for ((name, _), ns) in names.iter().zip(&r.system_ns[r.system_ns.len().saturating_sub(names.len())..]) {
+                    *parts.entry(name.clone()).or_insert(0.0) += *ns as f64 / 1e6;
+                }
+            }
+        }
+    }
+    ms.sort_by(f64::total_cmp);
+    let mut parts: Vec<(String, f64)> = parts.into_iter().map(|(k, v)| (k, (v / ms.len().max(1) as f64 * 100.0).round() / 100.0)).collect();
+    parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+    parts.truncate(12);
+    let at = |q: f64| (ms[((ms.len() - 1) as f64 * q) as usize] * 100.0).round() / 100.0;
+    let mean = (ms.iter().sum::<f64>() / ms.len().max(1) as f64 * 100.0).round() / 100.0;
+    Ok(json!({"threads": rayon::current_num_threads(), "frames": ms.len(), "mean_ms": mean, "half_ms": at(0.5), "p95_ms": at(0.95), "worst_ms": at(1.0), "most_grips": touching, "mean_ms_by_part": parts, "broken": bad}))
+}
+
+fn trace(a: &Args) -> Result<(), String> {
+    let mut app = alone(a.seed, a.drill)?;
+    let modes = ["up", "leap", "fall", "down", "rise"];
+    for f in 0..60 * 14 {
+        app.frame(app.cfg.frame_ns);
+        let (_, p) = game(&app);
+        if f % 6 == 0 {
+            println!("t {:5.2} phase {} result {} tally {:?}", f as f32 / 60.0, p.phase, p.result, p.tally);
+            let mut men: Vec<(Entity, Athlete)> = app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| (e, *a)).collect();
+            men.sort_by_key(|m| m.1.slot);
+            for (e, m) in men {
+                let limb = |k: usize| app.world.query_ref::<(&Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == [e.index, e.generation] && l.limb == k as u32).map(|x| (*x.1, *x.2)).unwrap_or_default();
+                let (h, c) = (limb(body::PELVIS), limb(body::CHEST));
+                let hands = [0, 1].map(|s| limb(body::hand(s)).0.pos);
+                println!("   {} {:5} hips {:6.2} {:5.2} {:6.2} v {:4.1} up {:5.2} foot {:4.2} jolt {:3.1} carries {} sec {:4.2} shows {:9} hands {:5.2} {:5.2}", m.slot, modes[m.mode as usize % 5], h.0.pos.x, h.0.pos.y, h.0.pos.z, h.1.lin.length(), (c.0.rot * glam::Vec3::Y).y, m.footing, m.jolt, m.carries, m.secure, margins::traits::NAMES[m.shows as usize % 16], hands[0].y, hands[1].y);
+            }
+            if let Some((b, t, v)) = app.world.query_ref::<(&margins::flight::Ball, &Transform, &Velocity)>().next() {
+                let holds: Vec<String> = app.world.query_ref::<(&grip::Grip, &russet_core::hold::Hold)>().map(|(g, h)| format!("k{} s{} l{} {:.0}/{:.0}N gap {:.3} left {:.2}", g.kind, g.side, g.limb, h.load, h.most, h.gap, g.left)).collect();
+                println!("   ball {} {:6.2} {:5.2} {:6.2} v {:4.1}  {}", b.state, t.pos.x, t.pos.y, t.pos.z, v.lin.length(), holds.join(" | "));
+            }
+        }
+        if p.count > 1 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn filmed(a: &Args) -> Result<(), String> {
+    let mut app = alone(a.seed, a.drill)?;
+    let (e, mut p) = game(&app);
+    p.side = a.side;
+    app.world.insert(e, p);
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone() };
+    film::film(&mut app, &f, |_, _, _| {})?.iter().for_each(|p| println!("{p}"));
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let done = args().and_then(|a| {
+        if a.threads > 0 {
+            let _ = rayon::ThreadPoolBuilder::new().num_threads(a.threads).build_global();
+        }
+        match a.what.as_str() {
+            "trials" => trials(&a).map(|v| println!("{v:#}")),
+            "pile" => pile(&a).map(|v| println!("{v:#}")),
+            "trace" => trace(&a),
+            "film" => filmed(&a),
+            "" => window::open(a.drill, a.side, a.seeded.then_some(a.seed)),
+            _ => Err(HELP.into()),
+        }
+    });
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

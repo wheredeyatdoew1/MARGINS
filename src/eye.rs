@@ -1,0 +1,104 @@
+//! Where it is seen from. Which way that looks also says what "up" on the stick means.
+
+use glam::{Mat4, Vec3};
+use margins::flight::{Ball, THROWN};
+use margins::play::{PASSING, Play};
+use margins::traits::Job;
+use margins::{Athlete, Id, body};
+use russet_core::components::{Transform, Velocity};
+use russet_core::doll::Limb;
+use russet_ecs::{Entity, World};
+use russet_render::View;
+
+pub struct Eye {
+    at: Vec3,
+    to: Vec3,
+    way: Vec3,
+    /// Which play it looks at (a new one: at once, not in a swing).
+    play: u32,
+    whose: Id,
+    /// Given a knock by hits near by.
+    knock: f32,
+    pub view: View,
+}
+
+pub fn level(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, 0.0, v.z)
+}
+
+/// A limb of someone: where it is and how fast it goes.
+pub fn limb(w: &World, who: Id, k: usize) -> Option<(Vec3, Vec3)> {
+    w.query_ref::<(&Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == who && l.limb == k as u32).map(|(_, t, v)| (t.pos, v.lin))
+}
+
+impl Eye {
+    pub fn new() -> Eye {
+        let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: 400.0 };
+        Eye { at: view.eye, to: view.target, way: Vec3::X, play: 0, whose: margins::NOBODY, knock: 0.0, view }
+    }
+
+    pub fn follow(&mut self, w: &World, p: &Play, dt: f32) {
+        let me = Entity { index: p.human[0], generation: p.human[1] };
+        let Some(a) = w.get::<Athlete>(me) else { return };
+        let Some((hips, vel)) = limb(w, p.human, body::PELVIS) else { return };
+        let ball = w.query_ref::<(&Ball, &Transform)>().next().map(|(b, t)| (*b, t.pos));
+        let carrier = w.query_ref::<(Entity, &Athlete)>().find(|(_, a)| a.carries != 0).map(|(e, a)| ([e.index, e.generation], a.team));
+        let passer = p.drill == PASSING && a.job == Job::Passer as u32;
+        // Behind them, looking the way that matters to them.
+        let mut way = if a.team == 0 { Vec3::X } else { Vec3::NEG_X };
+        let (mut back, mut up, mut ahead) = (4.1, 1.95, 4.5);
+        if passer && a.carries != 0 {
+            (back, up, ahead) = (6.4, 3.7, 9.0);
+        } else if let Some((c, _)) = carrier.filter(|c| c.1 != a.team && c.0 != p.human) {
+            // Somebody to bring down: they stay in the picture.
+            if let Some((at, _)) = limb(w, c, body::PELVIS) {
+                let d = level(at - hips);
+                if d.length() > 1.2 {
+                    way = d.normalize();
+                }
+                (back, up, ahead) = (4.3, 2.05, 3.5);
+            }
+        } else if ball.is_some_and(|(b, _)| b.state == THROWN) {
+            (back, up, ahead) = (6.6, 3.4, 5.5);
+        } else if a.carries != 0 && level(vel).length() > 2.0 {
+            // A little the way they run.
+            way = (way * 2.2 + level(vel).normalize()).normalize();
+        } else if p.drill == PASSING {
+            (back, up, ahead) = (6.6, 3.2, 6.0);
+        }
+        let fresh = self.play != p.count;
+        self.play = p.count;
+        self.whose = p.human;
+        let ease = |rate: f32| if fresh { 1.0 } else { 1.0 - (-rate * dt).exp() };
+        self.way = (self.way + (way - self.way) * ease(3.2)).normalize_or(way);
+        let quick = (level(vel).length() / 9.0).min(1.0);
+        let to = level(hips) + self.way * ahead + Vec3::Y * 0.95;
+        let at = level(hips) - self.way * (back + 0.5 * quick) + Vec3::Y * up;
+        self.at += (at - self.at) * ease(7.0);
+        self.to += (to - self.to) * ease(9.0);
+        // A hit shakes it, once.
+        if a.jolt > self.knock + 0.8 {
+            self.knock = a.jolt.min(5.0);
+        }
+        self.knock *= (-7.0 * dt).exp();
+        let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.022;
+        self.view.eye = self.at + shake;
+        self.view.target = self.to + shake * 0.5;
+        self.view.fov_y_deg = 50.0 + 6.0 * quick;
+    }
+
+    /// The stick on the field: `x` to the right, `y` away.
+    pub fn on_field(&self, x: f32, y: f32) -> [f32; 2] {
+        let f = level(self.view.target - self.view.eye).normalize_or(Vec3::X);
+        let v = f * y + Vec3::new(-f.z, 0.0, f.x) * x;
+        [v.x, v.z]
+    }
+
+    /// Where a place in the world is on a screen of `w` by `h` pixels; None behind the eye.
+    pub fn on_screen(&self, p: Vec3, (w, h): (f32, f32)) -> Option<[f32; 2]> {
+        let v = &self.view;
+        let m = Mat4::perspective_rh(v.fov_y_deg.to_radians(), w / h, v.near, v.far) * Mat4::look_at_rh(v.eye, v.target, Vec3::Y);
+        let c = m * p.extend(1.0);
+        (c.w > 0.1).then(|| [(0.5 + 0.5 * c.x / c.w) * w, (0.5 - 0.5 * c.y / c.w) * h])
+    }
+}

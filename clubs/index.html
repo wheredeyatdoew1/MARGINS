@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MARGINS clubs</title>
+<meta name="claude:search" content="Eight original American football clubs for the MARGINS game: names, logos, helmets, home and away uniforms and colour codes. Pick a home club and a visitor to see them face each other on the home turf. Bright flat pastel bands, one per club, with cartoon players. Also known as a team identity sheet, kit book or uniform gallery.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@700;800&family=Saira:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fffaec;color:#243763;font:16px/1.5 Saira,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Saira Condensed',Impact,sans-serif;font-weight:800;line-height:1;margin:0;text-wrap:balance}
+svg{display:block;width:100%;height:auto}
+button{font:600 16px Saira,system-ui,sans-serif;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #243763;outline-offset:2px}
+.top{padding:22px max(4vw,16px) 16px;display:flex;flex-wrap:wrap;gap:6px 28px;align-items:baseline;justify-content:space-between}
+h1{font-size:clamp(34px,5vw,52px)}.top p{margin:0;max-width:62ch}
+.stage{position:relative;display:grid;grid-template-columns:1fr 1fr;overflow:hidden}
+.half{position:relative;padding:18px max(2vw,12px) 0;display:grid;grid-template-rows:auto 1fr;height:clamp(400px,58vw,620px);overflow:hidden}
+.half h2{font-size:clamp(26px,4.6vw,56px)}.half p{margin:4px 0 0;font-weight:600}
+.half .mark{position:absolute;width:min(78%,430px);left:50%;top:50%;translate:-50% -44%;opacity:.3}
+.half .turf{position:absolute;inset:auto 0 0;height:17%}
+.half .man{position:absolute;bottom:3%;left:50%;translate:-50% 0;height:78%;aspect-ratio:270/484}
+.half .man svg{height:100%}
+.half:last-child{text-align:right}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:12px max(2vw,14px);padding:14px max(2vw,12px) 26px;background:#fffaec}
+.row{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.row button{border:3px solid transparent;border-radius:12px;padding:3px;min-height:44px}
+.row button[aria-pressed=true]{border-color:#243763}
+.turn{grid-column:1/-1;justify-self:center;border:0;border-radius:99px;background:#243763;color:#fffaec;padding:11px 24px;min-height:44px}
+.club{padding:clamp(28px,4vw,56px) max(4vw,16px)}
+.in{max-width:1240px;margin:auto;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:24px 44px;align-items:center}
+.club .logo{width:min(100%,300px)}
+.club h2{font-size:clamp(38px,5vw,60px);margin-top:10px}.club p{margin:8px 0 0;max-width:44ch}
+.kits{display:grid;grid-template-columns:repeat(4,1fr) 1.25fr;gap:6px;align-items:end;padding:18px 16px 14px;border-radius:20px}
+.kits figure{margin:0;text-align:center}.kits figcaption{font-weight:600;font-size:14px;color:#243763}
+.lids{display:grid;gap:12px;align-self:center}
+.cols{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px;padding:0;list-style:none}
+.cols li{border:2px solid #fff8;padding:7px 11px;border-radius:9px;font-size:14px;font-weight:600}
+@media(max-width:820px){.half .man{height:68%}.in{grid-template-columns:minmax(0,1fr)}.club .logo{width:190px}.row{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:520px){.kits{grid-template-columns:repeat(4,1fr)}.lids{grid-column:1/-1;grid-template-columns:1fr 1fr}.kits{padding:12px 8px}}
+</style></head><body>
+<header class="top"><h1>MARGINS clubs</h1><p>Eight clubs for the test. Pick any two to see them line up. The visitors change kit by themselves when their colours come too close to the hosts.</p></header>
+<main><section class="stage" id="stage" aria-live="polite"></section>
+<section class="pick"><div class="row" id="home" role="group" aria-label="Home club"></div><div class="row" id="away" role="group" aria-label="Visiting club"></div><button class="turn" id="turn">Show the backs</button></section>
+<div id="clubs"></div></main>
+<script src="draw.js"></script>
+<script type="module">
+const $ = id => document.getElementById(id), C = window.Clubs;
+const { clubs, test_match } = await (await fetch('clubs.json')).json();
+const by = id => clubs.find(c => c.id === id);
+const ink = (c, bg) => C.contrast(c.colors.dark, bg) > C.contrast(c.colors.light, bg) ? c.colors.dark : c.colors.light;
+const skins = ['#f0bd98', '#8d5a3f', '#d99a70', '#5e3b2c'], hairs = ['#c8743c', '#2e2430', '#6b4636', '#241c26'], eyes = ['#3f9a55', '#7a4a2c', '#3f7fc4', '#5b3a24'];
+const who = (i, build, number) => ({ build, number, skin: skins[i % 4], hair: hairs[i % 4], eye: eyes[i % 4] });
+let pair = [...test_match], back = false;
+function stage() {
+  const [h, a] = pair.map(by), kits = ['home', C.visitorKit(h, a)];
+  $('stage').innerHTML = [h, a].map((c, i) => {
+    const bg = i ? c.colors.light : c.colors.primary;
+    return `<div class="half" style="background:${bg};color:${ink(c, bg)}"><div class="mark">${C.logoSvg(c)}</div>
+    <div class="turf" style="background:repeating-linear-gradient(90deg,${h.turf.grass} 0 9vw,${h.turf.grass_alt} 9vw 18vw);border-top:5px solid ${h.turf.lines}"></div>
+    <div style="position:relative"><h2>${c.town}<br>${c.name}</h2><p>${i ? (kits[1] === 'away' ? 'Visitors, away kit' : 'Visitors, home kit to avoid a clash') : 'Hosts, home kit'}</p></div>
+    <div class="man">${C.playerSvg(c, kits[i], { ...who(clubs.indexOf(c) + i, i ? 'lean' : 'broad', i ? 24 : 7), back })}</div></div>`;
+  }).join('');
+  ['home', 'away'].forEach((side, i) => [...$(side).children].forEach(b => b.setAttribute('aria-pressed', b.dataset.id === pair[i])));
+}
+['home', 'away'].forEach((side, i) => {
+  $(side).innerHTML = clubs.map(c => `<button data-id="${c.id}" aria-label="${c.town} ${c.name}" title="${c.town} ${c.name}" style="background:${c.colors.primary}">${C.logoSvg(c)}</button>`).join('');
+  $(side).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (pair[1 - i] === b.dataset.id) pair.reverse(); else pair[i] = b.dataset.id;
+    stage();
+  });
+});
+$('turn').addEventListener('click', () => { back = !back; $('turn').textContent = back ? 'Show the fronts' : 'Show the backs'; stage(); });
+stage();
+$('clubs').innerHTML = clubs.map((c, i) => {
+  const p = c.colors.primary, n = 10 + i * 9;
+  const fig = (kit, label, o) => `<figure>${C.playerSvg(c, kit, o)}<figcaption>${label}</figcaption></figure>`;
+  const a = who(i, 'broad', n), b = who(i + 2, 'lean', n + 1);
+  return `<section class="club" id="${c.id}" style="background:${p};color:${ink(c, p)}"><div class="in"><div><div class="logo">${C.logoSvg(c)}</div><h2>${c.town} ${c.name}</h2><p>${c.about}</p>
+  <ul class="cols">${Object.entries(c.colors).map(([k, v]) => `<li style="background:${v};color:${C.contrast(v, c.colors.dark) > C.contrast(v, '#ffffff') ? c.colors.dark : '#fff'}">${v}</li>`).join('')}</ul></div>
+  <div class="kits" style="background:${c.colors.light}">${fig('home', 'Home', a)}${fig('home', 'Home, back', { ...b, back: true })}${fig('away', 'Away', b)}${fig('away', 'Away, back', { ...a, back: true })}
+  <div class="lids">${['home', 'away'].map(k => `<figure>${C.helmetSvg(c, k)}<figcaption>${k === 'home' ? 'Home helmet' : 'Away helmet'}</figcaption></figure>`).join('')}</div></div></div></section>`;
+}).join('');
+</script></body></html>
