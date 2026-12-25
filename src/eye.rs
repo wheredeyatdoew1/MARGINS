@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use margins::flight::{Ball, THROWN};
-use margins::play::{PASSING, Play};
+use margins::play::{OVER, PASSING, Play};
 use margins::traits::Job;
 use margins::{Athlete, Id, body};
 use russet_core::components::{Transform, Velocity};
@@ -69,6 +69,18 @@ impl Eye {
             way = (way * 2.2 + level(vel).normalize()).normalize();
         } else if p.drill == PASSING {
             (back, up, ahead) = (6.6, 3.2, 6.0);
+        }
+        // After the play: from beside, so that both who met are seen.
+        let mut hips = hips;
+        if p.phase == OVER && p.clock > 0.5 && let Some((at, _)) = limb(w, a.foe, body::PELVIS).filter(|x| level(x.0 - hips).length() < 6.0) {
+            let d = level(at - hips);
+            way = self.way;
+            if d.length() > 0.5 {
+                let across = Vec3::new(-d.z, 0.0, d.x).normalize();
+                way = if across.dot(self.way) < 0.0 { -across } else { across };
+            }
+            hips += d * 0.5;
+            (back, up, ahead) = (4.0 + 0.35 * d.length(), 1.75, 1.5);
         }
         let fresh = self.play != p.count;
         self.play = p.count;

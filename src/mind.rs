@@ -4,7 +4,8 @@
 use crate::body::top_speed;
 use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
-use crate::play::{LIVE, Man, OPEN_FIELD, PASSING, Pig, Play, TO, WIDE};
+use crate::play::{LIVE, Man, OPEN_FIELD, OVER, PASSING, Pig, Play, TO, WIDE};
+use crate::temper;
 use crate::traits::{AGILITY, AWARENESS, COVERAGE, Job, VISION};
 use crate::{A, B, DOWN, Id, Pad, RB, X, Y};
 use glam::Vec3;
@@ -34,6 +35,10 @@ pub struct Order {
     pub dives: bool,
     pub low: f32,
     pub lean: Vec3,
+    /// Hands against this one (by number), and somebody lies on it.
+    pub shove: Option<usize>,
+    pub pinned: bool,
+    pub shows_off: bool,
     /// To whom, how hard (0 to 1), how far beside him.
     pub throw: Option<(Id, f32, [f32; 2])>,
 }
@@ -86,15 +91,19 @@ fn carrier(men: &[Man]) -> Option<usize> {
 }
 
 /// What a person asks for.
-pub fn by_hand(men: &[Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fresh: u32) -> Order {
+pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fresh: u32, dt: f32) -> Order {
+    // (After the play they are themselves, but go where they are told.)
+    let mut o = if p.phase == OVER { temper::after(men, i, p, dt) } else { Order::default() };
     let m = &men[i];
-    let mut o = Order::default();
     let (go, aim) = (Vec3::new(pad.go[0], 0.0, pad.go[1]), Vec3::new(pad.aim[0], 0.0, pad.aim[1]));
     let go = go * (1.0 / go.length().max(1.0));
     let on = |b: u32| pad.buttons & b != 0;
     let flat_out = top_speed(&m.a);
     o.sprint = pad.run > 0.3;
     let pace = flat_out * (0.60 + 0.40 * pad.run.min(1.0));
+    if p.phase == OVER && go.length() > 0.3 {
+        (o.go, o.face) = (go * 2.4, Vec3::ZERO);
+    }
     if p.phase != LIVE {
         return o;
     }
@@ -238,6 +247,9 @@ fn hold_on(o: &mut Order, men: &[Man], i: usize, c: usize) {
 
 /// What a player does of their own accord.
 pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: f32) -> Order {
+    if p.phase == OVER {
+        return temper::after(men, i, p, dt);
+    }
     if p.phase != LIVE {
         return Order::default();
     }

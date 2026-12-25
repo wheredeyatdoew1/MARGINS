@@ -1,6 +1,6 @@
 //! What the person's hands do: an Xbox controller, or the keyboard, whichever was touched last.
 
-use margins::{A, AGAIN, B, DRILL, LB, RB, SIDES, X, Y};
+use margins::{A, AGAIN, AUTO, B, DRILL, LB, RB, SIDES, X, Y};
 use std::collections::BTreeSet;
 use winit::keyboard::KeyCode;
 
@@ -30,7 +30,7 @@ pub struct Keys {
     tapped: u32,
 }
 
-const BUTTONS: [(KeyCode, u32); 11] = [
+const BUTTONS: [(KeyCode, u32); 12] = [
     (KeyCode::Space, A),
     (KeyCode::Digit1, A),
     (KeyCode::Digit2, X),
@@ -40,6 +40,7 @@ const BUTTONS: [(KeyCode, u32); 11] = [
     (KeyCode::KeyE, RB),
     (KeyCode::Tab, DRILL),
     (KeyCode::KeyG, SIDES | LB),
+    (KeyCode::KeyT, AUTO),
     (KeyCode::Enter, AGAIN),
     (KeyCode::NumpadEnter, AGAIN),
 ];
@@ -108,7 +109,7 @@ mod real {
     use super::{Ask, Hands, stick};
     use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Replay, Ticks};
     use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
-    use margins::{A, AGAIN, B, DRILL, LB, RB, SIDES, X, Y};
+    use margins::{A, AGAIN, AUTO, B, DRILL, LB, RB, SIDES, X, Y};
 
     pub struct Controller {
         g: Option<Gilrs>,
@@ -128,7 +129,7 @@ mod real {
         (Button::RightTrigger, RB),
         (Button::Select, DRILL),
         (Button::DPadUp, AGAIN),
-        (Button::DPadRight, 0),
+        (Button::DPadRight, AUTO),
     ];
 
     impl Controller {

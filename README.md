@@ -33,11 +33,15 @@ A program that is handed on needs the `scenes` folder beside it.
 | Wrap up, cover the ball | RB | E |
 | Jump for the ball | Y | F |
 | The other drill, the other side | View, LB | Tab, G |
+| The AI plays your player, on or off | D-pad right | T |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, quit (paused) | | M, F11, Backspace |
 
 The tag beside your player shows the one trait that is asked for most. Its beam tips with how far the trait is from its
-ceiling, and the wider the gap, the more it swings.
+ceiling, and the wider the gap, the more it swings. After a play it shows their temper instead.
+
+After a play everyone lies there two to three seconds, by how hard they came down, gets up by themselves and shakes it
+off. What they are like decides the rest: the hot ones push off whoever lies on them, and shove once they are up.
 
 ## Check
 
@@ -52,6 +56,6 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 ## Where things are
 
 - `src/traits.rs` the sixteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/grip.rs` hands;
-  `src/flight.rs` the ball; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules.
+  `src/flight.rs` the ball; `src/rise.rs` getting up; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules.
 - `src/window.rs`, `pads.rs`, `eye.rs`, `ui.rs`, `letters.rs`, `chime.rs` what a person sees, hears and holds.
 - `scenes/field.ron` is written by `tools/gen_field.py` (needs Pillow): edit that. Kits come from `clubs/clubs.json`.

@@ -165,6 +165,59 @@ fn nobody_hangs_in_the_air() {
     assert!(longest <= 32, "{:.2} s upright with both feet off the ground", longest as f32 / 60.0);
 }
 
+/// After a tackle they lie there two to three seconds, get up by themselves, and are given the time.
+#[test]
+fn who_is_brought_down_gets_up_again() {
+    let (mut fell, mut stood, mut shoves) = (0, 0, 0);
+    for seed in 1..=12 {
+        let mut app = field(seed, OPEN_FIELD, 0, 1);
+        let mut lay = std::collections::BTreeMap::new();
+        let mut last = Vec::new();
+        for _ in 0..60 * 26 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            if p.count > 1 {
+                break;
+            }
+            let men: Vec<Athlete> = app.world.query_ref::<&Athlete>().copied().collect();
+            if p.phase == play::OVER {
+                for a in men.iter().filter(|a| a.mode == margins::DOWN && a.slam >= 0.0) {
+                    *lay.entry(a.slot).or_insert(0u32) += 1;
+                }
+                last = men;
+            }
+        }
+        shoves += last.iter().map(|a| a.shoves).sum::<u32>();
+        for (slot, n) in lay {
+            let a = last.iter().find(|a| a.slot == slot).unwrap();
+            fell += 1;
+            stood += (a.mode == margins::UP) as u32;
+            // (Longer under somebody; and one who fell before the end has lain there for part of it.)
+            assert!(n as f32 / 60.0 < 4.7 || a.mode == margins::DOWN, "seed {seed}: {n} frames");
+        }
+    }
+    assert!(fell >= 8 && stood * 10 >= fell * 8, "{stood} of {fell} got up");
+    assert!(shoves > 0, "nobody minds");
+}
+
+/// The computer takes over the person's player at the press of a button, and gives them back.
+#[test]
+fn the_computer_can_play_for_a_person() {
+    let mut app = field(3, OPEN_FIELD, 0, 0);
+    frames(&mut app, 60);
+    let me = seat(&app).1.human;
+    let from = hips(&app, me).0;
+    hold(&mut app, Pad { buttons: margins::AUTO, ..Default::default() });
+    frames(&mut app, 2);
+    hold(&mut app, Pad::default());
+    frames(&mut app, 60);
+    assert_eq!(seat(&app).1.auto, 1);
+    assert!(hips(&app, me).0.x - from.x > 1.5, "runs without a hand on the stick");
+    hold(&mut app, Pad { buttons: margins::AUTO, ..Default::default() });
+    frames(&mut app, 2);
+    assert_eq!(seat(&app).1.auto, 0);
+}
+
 /// The same hands make the same game, bit for bit, however many threads it runs on.
 #[test]
 fn the_same_hands_the_same_game() {

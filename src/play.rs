@@ -5,8 +5,9 @@ use crate::body::{self, Arm, CHEST, Intent, PELVIS, sign, top_speed, weight};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
+use crate::temper;
 use crate::traits::{self, Job, Wander};
-use crate::{A, AGAIN, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, SIDES, UP, X};
+use crate::{A, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, UP, X};
 use bytemuck::{Pod, Zeroable};
 use glam::{Quat, Vec3};
 use russet_core::anim::Animator;
@@ -49,6 +50,11 @@ pub const TORN: usize = 2;
 pub const TOUCHES: usize = 3;
 pub const CATCHES: usize = 4;
 pub const THROWS: usize = 5;
+
+/// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
+/// those who aren't done.
+pub const AFTER: f32 = 6.4;
+pub const LONGER: f32 = 3.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
 #[repr(C)]
@@ -143,7 +149,11 @@ pub fn step(w: &mut World, f: &mut Field) {
     if fresh & SIDES != 0 {
         (p.side, p.phase) = (1 - p.side.min(1), FRESH);
     }
-    if fresh & AGAIN != 0 || p.phase == OVER && p.clock > 2.4 {
+    if fresh & AUTO != 0 {
+        (p.auto, p.button, p.held) = (1 - p.auto.min(1), 0, 0.0);
+    }
+    let busy = |a: &Athlete| a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
+    if fresh & AGAIN != 0 || p.phase == OVER && p.clock > AFTER && (p.clock > AFTER + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
         p.phase = FRESH;
     }
     if p.phase == FRESH {
@@ -170,7 +180,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     // What everyone wants.
     let men = &mut f.men;
     for i in 0..men.len() {
-        let o = if men[i].is(p.human) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
+        let o = if men[i].is(p.human) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
         men[i].o = o;
     }
     referee(men, &mut pig, &mut p, &f.grips);
@@ -178,6 +188,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     for i in 0..men.len() {
         bear(men, i, &f.grips, &pig, &p, dt);
     }
+    temper::shoves(men, &parts, dt);
     for m in men.iter_mut() {
         let part = &parts[m.part];
         let Some(s) = &part.doll else { continue };
@@ -223,6 +234,7 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
         (a.at[k], a.to[k]) = (u * u, u * u);
         a.live[k] = traits::live(&a.top, &a.gap, &a.at, a.form, k);
     }
+    (a.temper, a.heat) = temper::draw(rng);
     let Some(s) = parts.get(part).and_then(|p| p.doll.as_ref()) else { return Entity { index: 0, generation: u32::MAX } };
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
@@ -333,11 +345,6 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held]) {
         return;
     }
     if p.phase == OVER {
-        for m in men.iter_mut() {
-            if m.a.mode == DOWN {
-                m.a.stays = 1;
-            }
-        }
         return;
     }
     let carrier = men.iter().position(|m| m.a.carries != 0);
@@ -346,7 +353,8 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held]) {
         let far = if m.a.team == 0 { m.com.x } else { -m.com.x };
         let away = if p.drill == PASSING { 40.0 } else { AWAY };
         if m.a.mode == DOWN {
-            m.a.stays = 1;
+            // (Nobody likes to be brought down hard.)
+            m.a.heat = (m.a.heat + (0.04 * m.a.slam).clamp(0.0, 0.35)).min(1.0);
             let how = if m.a.team == 1 { INTERCEPTED } else { TACKLED };
             end(p, how, m.com.x);
         } else if m.com.z.abs() > WIDE {
@@ -474,7 +482,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 m.a.miss = [0; 3].map(|_| (rng.f32() + rng.f32() - 1.0) * off);
             }
             // The person goes on as the one it is meant for.
-            if p.auto == 0 && p.side == 0 {
+            if p.side == 0 {
                 p.human = pig.b.to;
             }
         }
@@ -505,6 +513,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 let f = &men[foe];
                 if grip::take_player(w, (m.e, &m.a, shape(m), &m.b), side, (f.e, shape(f), &f.b)) {
                     p.tally[GRABS] += 1;
+                    (men[i].a.foe, men[foe].a.foe) = (id(men[foe].e), me);
                 }
             }
         }
@@ -561,9 +570,10 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, dt: f32)
     let me = id(men[i].e);
     let (held, legs) = grip::on(grips, me);
     let foe = men[i].o.wrap.map(|k| (men[k].b[PELVIS].x.pos, men[k].b[CHEST].x.pos, men[k].vel));
+    let shoved = men[i].o.shove.map(|k| men[k].chest());
     let m = &mut men[i];
     let o = m.o;
-    let mut n = Intent { go: level(o.go), face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, ..Default::default() };
+    let mut n = Intent { go: level(o.go), face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, ..Default::default() };
     let r = m.b[CHEST].r;
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
@@ -591,6 +601,15 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, dt: f32)
     if m.a.mode == LEAP && o.dives {
         n.lean = ahead;
     }
+    if m.a.shook > 0.0 {
+        n.twist += 0.50 * body::shaking(&m.a);
+    }
+    let out = m.a.shove >= temper::DRAWN;
+    if let Some(at) = shoved.filter(|_| out && m.feet()) {
+        // From the legs, through the arms.
+        n.kick = level(at - m.chest()).normalize_or(ahead) * 9.0;
+        n.lean = level(at - m.chest()).normalize_or(ahead) * 0.30;
+    }
     let speed = m.vel.length();
     for k in 0..2 {
         let z = sign(k);
@@ -615,6 +634,17 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, dt: f32)
             Arm { at: Some(m.chest() + r * Vec3::new(0.30, 0.02, 0.07 * z)), tone: 0.9, firm: 1.0 }
         } else if let Some(at) = catching(m, pig, k, dt) {
             Arm { at: Some(at), tone: 1.25, firm: 1.8 }
+        } else if let Some(at) = shoved {
+            // Hands to the chest, then out against theirs, and through.
+            let d = (at - m.chest()).normalize_or(ahead);
+            let across = d.cross(Vec3::Y).normalize_or(right) * z * 0.12;
+            if out { Arm { at: Some(at + d * 0.30 + across), tone: 2.2, firm: 2.6 } } else { Arm { at: Some(m.chest() + d * 0.26 + across), tone: 1.3, firm: 1.5 } }
+        } else if o.shows_off {
+            Arm { at: Some(from + Vec3::Y * 0.50 + right * z * 0.22), tone: 1.0, firm: 1.0 }
+        } else if m.a.shook > 0.0 && m.feet() {
+            // Arms loose, hands flung out by it.
+            let s = body::wave(m.a.shook * 2.8 + 0.25 * k as f32);
+            Arm { at: Some(from - Vec3::Y * (0.44 - 0.06 * s.abs()) + right * z * (0.16 + 0.10 * s) + ahead * 0.08), tone: 0.7, firm: 0.8 }
         } else if let Some((hips, chest, v)) = foe {
             let c = hips.lerp(chest, if o.low > 0.3 { 0.15 } else { 0.55 }) + v * 0.05;
             let d = level(c - m.com).normalize_or(ahead);
@@ -776,7 +806,10 @@ fn shown(w: &mut World, m: &Man, s: &DollShape, _part: &Part, p: &Play) {
     let mid = &m.b[PELVIS];
     let won = p.phase == OVER && (m.a.team == 0) == matches!(p.result, AWAY_CLEAN) && p.result != NO_TIME;
     let face = match m.a.mode {
+        DOWN if m.o.shove.is_some() => SHOUT,
         DOWN => DAZED,
+        _ if m.a.shove > 0.0 => SHOUT,
+        RISE => STRAIN,
         FALL => OUCH,
         LEAP => SHOUT,
         _ if won => GLAD,

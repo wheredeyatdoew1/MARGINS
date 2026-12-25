@@ -125,13 +125,16 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             let mut odds = Vec::new();
             let mut frames = 0u64;
             let mut soles = Soles::default();
-            while left > 0 && frames < 60 * 30 * chunk as u64 {
+            let mut ups = Ups::default();
+            // (Until the last one has been got up from.)
+            while (left > 0 || last == play::OVER) && frames < 60 * 30 * chunk as u64 {
                 app.frame(app.cfg.frame_ns);
                 frames += 1;
                 let (_, p) = game(&app);
                 held += app.world.query_ref::<&grip::Grip>().any(|g| g.kind == grip::ON_PLAYER) as u32;
                 worst_ms = worst_ms.max(app.recorder.samples.last().map_or(0.0, |s| s.total_ns as f64 / 1e6));
                 soles.look(&app);
+                ups.look(&app, &p);
                 if let Some(b) = broken(&app)
                     && bad.last().is_none_or(|x: &(u64, u32, String)| x.1 != p.count)
                 {
@@ -160,7 +163,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                 }
                 last = p.phase;
             }
-            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles))
+            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles, ups))
         })
         .collect::<Result<_, _>>()?;
     let mut ends = [0u32; 8];
@@ -184,6 +187,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         let rate = |o: &[([f32; 3], bool)]| (o.iter().filter(|x| x.1).count() as f64 / o.len().max(1) as f64 * 100.0).round() / 100.0;
         json!([rate(&o[..o.len() / 3]), rate(&o[o.len() / 3..2 * o.len() / 3]), rate(&o[2 * o.len() / 3..])])
     };
+    let sum = |f: &dyn Fn(&Ups) -> u32| all.iter().map(|x| f(&x.11)).sum::<u32>();
     Ok(json!({
         "plays": n,
         "away_by": {"strength_over_tackling": by(0), "agility_over_awareness": by(1), "speed_over_speed": by(2)},
@@ -199,12 +203,82 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             "trips_per_play": all.iter().map(|x| x.10.trips).sum::<u32>() as f64 / n.max(1) as f64,
             "slide_m_per_s": all.iter().map(|x| x.10.slid).sum::<f64>() * 60.0 / all.iter().map(|x| x.10.on).sum::<u32>().max(1) as f64,
         },
+        "after": {
+            "went_down": sum(&|u| u.down), "got_up": sum(&|u| u.up), "tries_failed": sum(&|u| u.failed),
+            "lay_s": sum(&|u| u.lay) as f64 / 60.0 / sum(&|u| u.rose).max(1) as f64,
+            "lay_least_and_most_s": [all.iter().map(|x| x.11.least).min().unwrap_or(0) as f64 / 60.0, all.iter().map(|x| x.11.most).max().unwrap_or(0) as f64 / 60.0],
+            "rising_s": sum(&|u| u.took) as f64 / 60.0 / sum(&|u| u.rose).max(1) as f64,
+            "shoves": sum(&|u| u.shoves), "off_the_ground": sum(&|u| u.pushed_off), "knocked_down": sum(&|u| u.felled),
+        },
         "seconds_per_play": all.iter().map(|x| x.6).sum::<u64>() as f64 / 60.0 / n.max(1) as f64,
         "worst_frame_ms": all.iter().map(|x| x.7).fold(0.0, f64::max),
         "broken": bad.len(),
         "broken_first": bad.iter().take(6).collect::<Vec<_>>(),
         "hash": format!("{hash:016x}"),
     }))
+}
+
+/// What happens once a play is over: who lies there how long, gets up, shoves (frames, and how many).
+struct Ups {
+    down: u32,
+    up: u32,
+    rose: u32,
+    failed: u32,
+    lay: u32,
+    least: u32,
+    most: u32,
+    took: u32,
+    shoves: u32,
+    pushed_off: u32,
+    felled: u32,
+    /// Slot: mode, frames in it, whether it was down in this play, shoves so far.
+    who: std::collections::BTreeMap<u32, (u32, u32, bool, u32)>,
+    play: u32,
+}
+
+impl Default for Ups {
+    fn default() -> Self {
+        Ups { down: 0, up: 0, rose: 0, failed: 0, lay: 0, least: u32::MAX, most: 0, took: 0, shoves: 0, pushed_off: 0, felled: 0, who: Default::default(), play: 0 }
+    }
+}
+
+impl Ups {
+    fn look(&mut self, app: &App, p: &Play) {
+        use margins::{DOWN, FALL, RISE, UP};
+        if self.play != p.count {
+            let who = std::mem::take(&mut self.who);
+            self.down += who.values().filter(|x| x.2).count() as u32;
+            self.up += who.values().filter(|x| x.2 && x.0 == UP).count() as u32;
+            self.play = p.count;
+        }
+        if p.phase != play::OVER {
+            return;
+        }
+        for a in app.world.query_ref::<&Athlete>() {
+            let x = self.who.entry(a.slot).or_insert((a.mode, 0, a.mode != UP, a.shoves));
+            x.1 += 1;
+            if a.shoves > x.3 {
+                self.shoves += 1;
+                self.pushed_off += (a.mode == DOWN) as u32;
+                x.3 = a.shoves;
+            }
+            if a.mode == x.0 {
+                continue;
+            }
+            match (x.0, a.mode) {
+                (DOWN, RISE) => {
+                    self.lay += x.1;
+                    (self.least, self.most) = (self.least.min(x.1), self.most.max(x.1));
+                }
+                (RISE, UP) => (self.rose, self.took) = (self.rose + 1, self.took + x.1),
+                (RISE, DOWN) => self.failed += 1,
+                (UP, FALL) => self.felled += 1,
+                _ => {}
+            }
+            (x.0, x.1) = (a.mode, 0);
+            x.2 |= a.mode != UP;
+        }
+    }
 }
 
 /// Both feet of everyone who is held up by them: seconds since the lower one was on the ground.

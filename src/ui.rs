@@ -8,7 +8,7 @@ use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, OPEN_FIELD, Play};
 use margins::traits::{self, Job};
-use margins::{Athlete, body};
+use margins::{Athlete, body, temper};
 use russet_core::components::Transform;
 use russet_ecs::{Entity, World};
 use russet_render::UiShape;
@@ -28,14 +28,22 @@ fn blend(u: f32) -> [u8; 3] {
     [0, 1, 2].map(|i| (a[i] + (b[i] - a[i]) * k.clamp(0.0, 1.0)) as u8)
 }
 
-/// A pane: a soft shadow, clear glass, a bright rim and a light along its upper edge.
+/// What stands on the grass, or on nothing: dark enough to read white against.
+const INK: [u8; 3] = [6, 7, 9];
+
+/// A pane of black glass: a soft shadow, dark clear glass, a thin bright rim, and the light of the sky
+/// along its upper edge.
 fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
     let round = (h * 0.30).min(16.0 * k);
-    out.push(UiShape { soft: 16.0 * k, ..UiShape::panel(x + 2.0 * k, y + 6.0 * k, w - 4.0 * k, h - 4.0 * k, round, see([70, 60, 120], 0.26 * show)) });
-    out.push(UiShape::panel(x, y, w, h, round, see([104, 112, 172], 0.72 * show)));
-    out.push(UiShape::panel(x, y, w, h * 0.46, round, see(WHITE, 0.10 * show)));
-    out.push(UiShape { rim: 1.6 * k, ..UiShape::panel(x, y, w, h, round, see(WHITE, 0.80 * show)) });
+    out.push(UiShape { soft: 16.0 * k, ..UiShape::panel(x + 2.0 * k, y + 6.0 * k, w - 4.0 * k, h - 4.0 * k, round, see([0, 0, 0], 0.30 * show)) });
+    out.push(UiShape::panel(x, y, w, h, round, see(INK, 0.94 * show)));
+    out.push(UiShape::panel(x + 1.5 * k, y + 1.5 * k, w - 3.0 * k, h * 0.42, round * 0.9, see(WHITE, 0.022 * show)));
+    out.push(UiShape { rim: 1.2 * k, ..UiShape::panel(x, y, w, h, round, see(WHITE, 0.34 * show)) });
+    out.push(UiShape::line([x + round, y + 0.8 * k], [x + w - round, y + 0.8 * k], 1.4 * k, see(WHITE, 0.40 * show)));
 }
+
+/// (Not one of the sixteen.)
+const TEMPER: usize = traits::COUNT;
 
 /// The floating tag: it swings after its place like something on a thread.
 #[derive(Default)]
@@ -88,7 +96,10 @@ impl Ui {
     fn tag(&mut self, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
         let t = &mut self.tag;
         let now = a.shows as usize % traits::COUNT;
-        let asked = a.effort[now] > 0.30 && p.phase != play::SET;
+        // (After the play it is what they are like that shows.)
+        let after = p.phase == play::OVER && p.clock > 0.8;
+        let now = if after { TEMPER } else { now };
+        let asked = after || a.effort[now] > 0.30 && !matches!(p.phase, play::SET | play::OVER);
         t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked { 10.0 } else { 3.0 }).exp());
         if now != t.trait_ {
             (t.trait_, t.turned) = (now, 1.0);
@@ -98,7 +109,7 @@ impl Ui {
         let right = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z);
         let (Some(from), Some(top)) = (eye.on_screen(chest + right * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + right * 0.30, size)) else { return };
         let (pw, ph) = (214.0 * k, 72.0 * k);
-        let goal = [(top[0] + 92.0 * k).min(size.0 - pw - 20.0 * k), (top[1] - 88.0 * k).max(20.0 * k)];
+        let goal = [(top[0] + 92.0 * k).min(size.0 - pw - 20.0 * k), (top[1] - if p.phase == play::OVER { 150.0 } else { 88.0 } * k).max(20.0 * k)];
         if !t.seen || t.show < 0.02 {
             (t.at, t.goes, t.seen) = (goal, [0.0; 2], true);
         }
@@ -111,9 +122,8 @@ impl Ui {
             }
         }
         // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
-        let up = 1.0 - a.at[now].clamp(0.0, 1.0);
-        let wide = (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2);
-        let lean = ((0.5 - up) * 0.55 - a.goes[now] * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
+        let (up, wide, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
+        let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
         for _ in 0..4 {
             let h = dt.min(0.05) / 4.0;
             t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
@@ -134,9 +144,9 @@ impl Ui {
             out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.45 * t.turned * s)));
         }
         let c = blend(up);
-        write(out, traits::NAMES[now], x + 15.0 * k, y + 14.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.95 * s));
-        let number = format!("{:.0}", a.live[now]);
-        write(out, &number, x + pw - 14.0 * k - width(&number, 20.0 * k), y + 11.0 * k, 20.0 * k, 3.0 * k, see(c, s));
+        write(out, if after { "TEMPER" } else { traits::NAMES[now] }, x + 15.0 * k, y + 14.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.95 * s));
+        let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 14.0 * k) } else { (format!("{:.0}", a.live[now]), 20.0 * k) };
+        write(out, &word, x + pw - 14.0 * k - width(&word, big), y + if after { 13.0 } else { 11.0 } * k, big, 3.0 * k, see(c, s));
         // The beam: its right end is the ceiling, its left end the bottom of the gap. It rests on one point.
         let mid = [x + pw * 0.5, y + ph * 0.70];
         let half = pw * 0.5 - 24.0 * k;
@@ -170,12 +180,12 @@ impl Ui {
                 };
                 let lit = p.button == button && p.held > 0.0;
                 let d = 34.0 * k;
-                out.push(UiShape { soft: 10.0 * k, ..UiShape::line(at, at, d, see([70, 60, 120], 0.25)) });
-                out.push(UiShape::line(at, at, d, see(if lit { WHITE } else { [116, 124, 178] }, if lit { 0.85 } else { 0.5 })));
+                out.push(UiShape { soft: 10.0 * k, ..UiShape::line(at, at, d, see([0, 0, 0], 0.30)) });
+                out.push(UiShape::line(at, at, d, see(if lit { WHITE } else { INK }, if lit { 0.90 } else { 0.92 })));
                 // (The rim fills as the throw gets harder.)
                 let hard = if lit { (p.held / 0.40).clamp(0.0, 1.0) } else { 0.0 };
                 out.push(UiShape { rim: (2.0 + 4.0 * hard) * k, ..UiShape::line(at, at, d + 8.0 * hard * k, see(if lit { [255, 214, 130] } else { WHITE }, 0.9)) });
-                write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, 2.4 * k, see(if lit { [84, 78, 140] } else { WHITE }, 1.0));
+                write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, 2.4 * k, see(if lit { INK } else { WHITE }, 1.0));
             }
         }
         if let Some((b, t)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0) {
@@ -209,7 +219,7 @@ impl Ui {
             play::INTERCEPTED => "INTERCEPTED",
             _ => "TIME",
         };
-        let show = (p.clock * 6.0).min(1.0) * ((2.4 - p.clock) * 5.0).clamp(0.0, 1.0);
+        let show = (p.clock * 6.0).min(1.0) * ((3.4 - p.clock) * 5.0).clamp(0.0, 1.0);
         let yards = (p.gain / 0.9144).round() as i32;
         let far = if matches!(p.result, play::TACKLED | play::AWAY_CLEAN | play::OUT) { format!("{}{} YD", if yards >= 0 { "+" } else { "" }, yards) } else { String::new() };
         let (big, small) = (26.0 * k, 26.0 * k);
@@ -227,7 +237,11 @@ impl Ui {
     /// What the buttons do just now, in one quiet line.
     fn help(&self, out: &mut Vec<UiShape>, p: &Play, a: &Athlete, size: (f32, f32), k: f32) {
         let pocket = a.job == Job::Passer as u32 && p.drill == play::PASSING;
-        let list: &[(&str, &str, &str)] = if pocket && p.phase == play::SET {
+        let list: &[(&str, &str, &str)] = if p.auto != 0 {
+            &[("PAD RIGHT", "T", "TAKE OVER FROM THE AI")]
+        } else if p.phase == play::OVER {
+            &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD RIGHT", "T", "LET THE AI PLAY")]
+        } else if pocket && p.phase == play::SET {
             &[("A", "SPACE", "SNAP")]
         } else if pocket && a.carries != 0 {
             &[("A X", "1 2", "THROW, HOLD FOR HARD"), ("RT", "SHIFT", "RUN")]
@@ -249,19 +263,20 @@ impl Ui {
             write(out, n, x, y, size_, 2.0 * k, see(WHITE, 0.95));
             x += w + 2.0 * k;
             // (Readable over grass and sky alike.)
-            write(out, l.2, x + 1.0 * k, y + 1.5 * k, size_, 2.2 * k, see([70, 60, 120], 0.45));
+            write(out, l.2, x + 1.0 * k, y + 1.5 * k, size_, 2.2 * k, see(INK, 0.55));
             write(out, l.2, x, y, size_, 2.0 * k, see(WHITE, 0.95));
             x += width(l.2, size_) + 32.0 * k;
         }
     }
 
     fn pause(&self, out: &mut Vec<UiShape>, size: (f32, f32), k: f32) {
-        out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, see([88, 84, 140], 0.35)));
+        out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, see([0, 0, 0], 0.45)));
         let rows: &[(&str, &str, &str)] = &[
             ("MENU", "ESC", "GO ON"),
             ("VIEW", "TAB", "OTHER DRILL"),
             ("LB", "G", "OTHER SIDE OF THE BALL"),
             ("PAD UP", "ENTER", "PLAY AGAIN"),
+            ("PAD RIGHT", "T", "AI PLAYS YOUR PLAYER"),
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
             ("", "M", "SOUND ON OR OFF"),
             ("", "BACKSPACE", "QUIT"),

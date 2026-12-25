@@ -12,6 +12,8 @@ pub mod flight;
 pub mod grip;
 pub mod mind;
 pub mod play;
+pub mod rise;
+pub mod temper;
 pub mod traits;
 
 use bytemuck::{Pod, Zeroable};
@@ -75,8 +77,19 @@ pub struct Athlete {
     /// Where each sole stands, and whether it does.
     pub spot: [[f32; 2]; 2],
     pub stands: [u32; 2],
-    /// 1: it stays down.
-    pub stays: u32,
+    /// How hard it came down (m/s, all it was stopped by); below 0: it has tried to get up since.
+    pub slam: f32,
+    /// Getting up: which way ([`rise`]), how far it is (0 to 1), and seconds it still shakes itself off.
+    pub route: u32,
+    pub rises: f32,
+    pub shook: f32,
+    /// What it is like ([`temper`]), how worked up it is (0 to 1), and over whom.
+    pub temper: u32,
+    pub heat: f32,
+    pub foe: Id,
+    /// A shove: seconds since it began (below 0: until the next one), and how many there were.
+    pub shove: f32,
+    pub shoves: u32,
     /// Seconds until each hand may take hold again.
     pub sore: [f32; 2],
     /// It has the ball, on this side.
@@ -106,7 +119,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, ..Zeroable::zeroed() }
+        Athlete { mass: 90.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 
@@ -132,6 +145,8 @@ pub const RB: u32 = 32;
 pub const DRILL: u32 = 64;
 pub const SIDES: u32 = 128;
 pub const AGAIN: u32 = 256;
+/// The computer plays the person's player too, or no longer.
+pub const AUTO: u32 = 512;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

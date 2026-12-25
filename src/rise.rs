@@ -1,0 +1,98 @@
+//! Getting up. Nobody plays a clip of it: the hips, the lean of the back, both feet and both hands
+//! have places to be at each stage, and muscles, arms and legs bring them there as well as they
+//! can. Whoever lies on their front comes up over hands and knees; on their back, half of them roll
+//! over first and the others sit up and get their feet under them.
+
+use crate::Athlete;
+use crate::body::sign;
+use crate::traits::{AGILITY, DURABILITY};
+use glam::Vec3;
+
+/// [`Athlete::route`]: over hands and knees, or sitting up.
+pub const KNEES: u32 = 0;
+pub const SITS: u32 = 1;
+
+const AT: [f32; 5] = [0.0, 0.30, 0.55, 0.78, 1.0];
+/// How high the hips are (of standing), and how far the back leans the way it looks (degrees).
+const HIGH: [[f32; 5]; 2] = [[0.20, 0.47, 0.56, 0.78, 0.965], [0.15, 0.18, 0.40, 0.70, 0.965]];
+const LEAN: [[f32; 5]; 2] = [[80.0, 72.0, 48.0, 28.0, 3.0], [-70.0, -12.0, 42.0, 34.0, 3.0]];
+/// Where the ankles are: ahead of the hips and above the ground (of standing), for the foot that
+/// steps first and for the other.
+const STEP: [[[(f32, f32); 5]; 2]; 2] = [
+    [[(-0.42, 0.06), (-0.40, 0.06), (0.20, 0.0), (0.14, 0.0), (0.0, 0.0)], [(-0.42, 0.06), (-0.42, 0.06), (-0.40, 0.05), (-0.24, 0.03), (0.0, 0.0)]],
+    [[(0.55, 0.0), (0.34, 0.0), (0.12, 0.0), (0.05, 0.0), (0.0, 0.0)], [(0.62, 0.0), (0.46, 0.0), (0.22, 0.0), (0.12, 0.0), (0.0, 0.0)]],
+];
+
+fn on(u: f32, k: impl Fn(usize) -> f32) -> f32 {
+    let i = (1..4).find(|i| u < AT[*i]).unwrap_or(4);
+    let t = ((u - AT[i - 1]) / (AT[i] - AT[i - 1])).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    k(i - 1) + (k(i) - k(i - 1)) * t
+}
+
+/// How long it lies there first (s): in a play it hurries; after one, two to three seconds, by how
+/// hard it came down.
+pub fn rest(a: &Athlete, over: bool) -> f32 {
+    if a.slam < 0.0 {
+        // (It tried already.)
+        return 0.25;
+    }
+    let hard = ((a.slam - 3.0) / 6.0).clamp(0.0, 1.0);
+    if over { 2.0 + hard } else { 0.45 + 0.55 * hard }
+}
+
+/// Seconds from the ground to its feet.
+pub fn takes(a: &Athlete, over: bool) -> f32 {
+    let fit = 0.5 * (a.live[AGILITY] + a.live[DURABILITY]) / 99.0;
+    (2.1 - 0.8 * fit) * if over { 1.0 } else { 0.55 }
+}
+
+/// How it starts: which route, and which way it will look. `spine` and `front` are the ways its back
+/// and its chest point.
+pub fn begin(a: &mut Athlete, spine: Vec3, front: Vec3) {
+    let along = Vec3::new(spine.x, 0.0, spine.z).normalize_or(Vec3::new(a.ahead[0], 0.0, a.ahead[1]));
+    a.route = if front.y > 0.25 && a.bend > 0.0 { SITS } else { KNEES };
+    let ahead = if a.route == SITS { -along } else { along };
+    (a.ahead, a.rises) = ([ahead.x, ahead.z], 0.0);
+}
+
+fn route(a: &Athlete) -> usize {
+    a.route.min(1) as usize
+}
+
+/// The height of its hips now, of standing.
+pub fn high(a: &Athlete) -> f32 {
+    on(a.rises, |i| HIGH[route(a)][i])
+}
+
+/// Which way its back points.
+pub fn up(a: &Athlete) -> Vec3 {
+    let (sn, cs) = libm::sincosf(on(a.rises, |i| LEAN[route(a)][i]).to_radians());
+    Vec3::new(a.ahead[0] * sn, cs, a.ahead[1] * sn)
+}
+
+/// Where ankle `k` goes: ahead of the hips, above where it stands, and how far the toes point down.
+pub fn ankle(a: &Athlete, k: usize) -> (f32, f32, f32) {
+    let first = (sign(k) * a.bend < 0.0) as usize;
+    let s = &STEP[route(a)][first];
+    let (x, y) = (on(a.rises, |i| s[i].0), on(a.rises, |i| s[i].1));
+    // (A foot that comes forward is lifted on its way.)
+    let lift = if a.route == KNEES && first == 0 { 4.0 * ((a.rises - 0.30) / 0.25).clamp(0.0, 1.0) * (1.0 - ((a.rises - 0.30) / 0.25).clamp(0.0, 1.0)) * 0.06 } else { 0.0 };
+    (x, y + lift, -22.0 * y)
+}
+
+/// Where hand `k` goes, seen from its shoulder; the height is the ground's own where it leans on that.
+pub fn hand(a: &Athlete, k: usize, shoulder: Vec3, knee: Vec3) -> Option<Vec3> {
+    let ahead = Vec3::new(a.ahead[0], 0.0, a.ahead[1]);
+    let out = Vec3::new(-ahead.z, 0.0, ahead.x) * sign(k);
+    let ground = |v: Vec3| Vec3::new(v.x, 0.045, v.z);
+    let first = sign(k) * a.bend >= 0.0;
+    match (a.route, a.rises) {
+        (KNEES, u) if u < if first { 0.48 } else { 0.62 } => Some(ground(shoulder + ahead * 0.10 + out * 0.05)),
+        (SITS, u) if u < 0.36 => Some(ground(shoulder - ahead * 0.16 + out * 0.14)),
+        (SITS, u) if u < 0.55 => Some(shoulder + ahead * 0.45 - Vec3::Y * 0.20),
+        // Off the knee.
+        (_, u) if u < 0.86 && first => Some(knee + Vec3::Y * 0.09),
+        _ => None,
+    }
+}
