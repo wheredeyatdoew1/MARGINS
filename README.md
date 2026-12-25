@@ -19,6 +19,14 @@ It is a project of the engine, so it lives inside the engine's folder and shares
 
 A program that is handed on needs the `scenes` folder beside it.
 
+## Hand on a build
+
+`project.json` says what the program is, what goes with it (`pack`) and where builds are published. From the engine's folder:
+
+    python3 tools/publish_project.py projects/MARGINS --exe PATH/margins.exe --note "What is new"
+
+Russet Hub's PROJECTS page and `updater.exe` in the game's folder fetch it from there, with the game open or not.
+
 ## Play
 
 | | Xbox | Keyboard |
