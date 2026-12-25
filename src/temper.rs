@@ -1,12 +1,12 @@
 //! What a player is like, and what comes of it once a play is over: who lies there until they are let
 //! up and who shoves people off, who walks away and who has something to settle.
 
-use crate::body::{CHEST, hand};
+use crate::body::{CHEST, HEAD, hand};
 use crate::grip::{TOUCH, between, line};
 use crate::mind::Order;
-use crate::play::{AWAY_CLEAN, Man, NO_TIME, Play};
+use crate::play::{AFTER, AWAY_CLEAN, LONGER, Man, NO_TIME, Play};
 use crate::traits::STRENGTH;
-use crate::{Athlete, DOWN, Id, RISE, UP};
+use crate::{Athlete, DOWN, Id, NOBODY, RISE, UP};
 use glam::Vec3;
 use russet_core::components::Rng;
 use russet_core::grunge::Part;
@@ -21,6 +21,12 @@ pub const SHOWY: u32 = 2;
 /// Doesn't let it go.
 pub const HOT: u32 = 3;
 pub const NAMES: [&str; 4] = ["COOL", "GRITTY", "SHOWY", "HOT"];
+
+/// What becomes of the ball after the play ([`Athlete::gives`]): the hands just open, it goes up into the
+/// stand, or at the head of whoever was in the way.
+pub const LETS_GO: u32 = 0;
+pub const TO_CROWD: u32 = 1;
+pub const AT_HEAD: u32 = 2;
 
 /// So worked up, somebody shoves.
 pub const ENOUGH: f32 = 0.6;
@@ -88,8 +94,99 @@ pub fn on_top(men: &[Man], i: usize) -> Option<usize> {
     (0..men.len()).filter(|k| *k != i && matches!(men[*k].a.mode, DOWN | crate::FALL)).map(|k| (k, above(k))).filter(|x| x.1 > 0).max_by_key(|x| x.1).map(|x| x.0)
 }
 
-/// After the play.
+/// Whether `i` lets `k`, beside it, get up first: whoever pushes goes before whom they push, whoever
+/// lies on top before whom they lie on, and else the one who is more worked up.
+fn yields(men: &[Man], i: usize, k: usize) -> bool {
+    let (a, b) = (&men[i].a, &men[k].a);
+    if b.mode == RISE {
+        return true;
+    }
+    if (a.shove > 0.0) != (b.shove > 0.0) {
+        return b.shove > 0.0;
+    }
+    match (on_top(men, i) == Some(k), on_top(men, k) == Some(i)) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => (b.heat, b.slot) > (a.heat, a.slot),
+    }
+}
+
+/// The play is over: what whoever has the ball does with it, and when they let go of it.
+pub fn decide(men: &mut [Man], p: &Play, rng: &mut Rng) {
+    for m in men.iter_mut().filter(|m| m.a.carries != 0) {
+        let a = &mut m.a;
+        let won = won(a, p);
+        let (crowd, head) = match a.temper {
+            SHOWY => (if won { 0.55 } else { 0.12 }, 0.05),
+            HOT => (0.06, if won { 0.15 } else { 0.20 + 0.35 * a.heat }),
+            GRITTY => (0.03, 0.02),
+            _ => (0.04, 0.0),
+        };
+        let u = rng.f32();
+        a.gives = if u < crowd { TO_CROWD } else if u < crowd + head { AT_HEAD } else { LETS_GO };
+        a.plan = 0.7 + 0.9 * rng.f32();
+    }
+}
+
+fn won(a: &Athlete, p: &Play) -> bool {
+    (a.team == 0) == (p.result == AWAY_CLEAN) && p.result != NO_TIME
+}
+
+/// Where in the stand it goes (along the east side, about the middle rows).
+fn stand(from: Vec3) -> Vec3 {
+    Vec3::new(from.x.clamp(-48.0, 36.0), 5.0, 40.0)
+}
+
+/// Where a ball thrown away goes, and in how many seconds.
+pub fn throws_at(men: &[Man], i: usize, from: Vec3) -> Option<(Vec3, f32, Id)> {
+    let a = &men[i].a;
+    if a.gives == TO_CROWD {
+        let q = stand(from);
+        return Some((q, 0.6 + 0.045 * q.distance(from), NOBODY));
+    }
+    let k = men.iter().position(|m| m.is(a.foe))?;
+    let (head, v) = (men[k].b[HEAD].x.pos, men[k].b[HEAD].v.lin);
+    let t = (head.distance(from) / 9.0).clamp(0.12, 0.9);
+    Some((head + v * t, t, a.foe))
+}
+
+/// After the play, with the ball or without.
 pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
+    let mut o = settle(men, i, p, dt);
+    if men[i].a.carries == 0 && men[i].a.throws < 0.0 {
+        return o;
+    }
+    let m = &men[i];
+    let foe = men.iter().position(|f| f.is(m.a.foe));
+    // (No time left for it, or nobody to throw it at.)
+    if m.a.throws < 0.0 && (p.clock > AFTER + LONGER - 2.0 || m.a.gives == AT_HEAD && foe.is_none_or(|k| level(men[k].com - m.com).length() > 9.0)) {
+        men[i].a.gives = LETS_GO;
+    }
+    let (m, foe) = (&men[i], foe.map(|k| &men[k]));
+    if m.a.gives == LETS_GO {
+        o.drops = p.clock > m.a.plan;
+        return o;
+    }
+    if m.a.mode != UP || level(m.vel).length() > 2.4 {
+        return o;
+    }
+    let to = if m.a.gives == TO_CROWD { stand(m.com) } else { foe.map_or(m.com, |f| f.com) };
+    let d = level(to - m.com);
+    let way = d.normalize_or(Vec3::Z);
+    (o.go, o.face, o.shove, o.shows_off) = (Vec3::ZERO, way, None, false);
+    if m.a.gives == AT_HEAD && d.length() < 1.4 && m.a.throws < 0.0 {
+        o.go = -way * 1.1;
+    }
+    let turned = m.a.ahead[0] * way.x + m.a.ahead[1] * way.z > 0.90;
+    let there = m.a.gives == TO_CROWD || d.length() > 1.1 && foe.is_some_and(|f| f.a.mode == UP || f.a.mode == RISE && f.a.rises > 0.7);
+    if turned && there && m.a.shook <= 0.0 && level(m.vel).length() < 1.4 {
+        o.throw = Some((NOBODY, 0.5, [0.0; 2]));
+    }
+    o
+}
+
+/// Who gets up, who shoves, who walks away.
+fn settle(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     let mut o = Order::default();
     let top = on_top(men, i);
     let me: Id = crate::grip::id(men[i].e);
@@ -112,6 +209,19 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     }
     o.pinned = top.is_some();
     if a.mode == DOWN {
+        // One at a time: the other rolls out of their way, and comes up once they are on their feet.
+        let beside = |k: &usize| {
+            let (f, d) = (&men[*k], level(men[*k].com - men[i].com));
+            *k != i && d.length() < 1.0 && matches!(f.a.mode, DOWN | RISE) && f.a.rises < 0.60
+        };
+        if let Some(k) = (0..men.len()).filter(beside).find(|k| yields(men, i, *k)) {
+            o.waits = p.clock < 6.0;
+            let d = level(men[i].com - men[k].com);
+            if d.length() < 0.75 && (men[k].a.mode == RISE || men[k].a.shove > 0.0) {
+                o.room = d.normalize_or(Vec3::Z);
+            }
+        }
+        let a = &mut men[i].a;
         // Somebody on it: the hot ones want them off, now; everybody else waits a while.
         let patience = if a.heat > ENOUGH { 0.9 } else { 2.6 };
         if let Some(k) = top.filter(|_| p.clock > patience) {
@@ -133,14 +243,15 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
         return o;
     }
     let a = &men[i].a;
-    let won = (a.team == 0) == (p.result == AWAY_CLEAN) && p.result != NO_TIME;
-    o.shows_off = a.temper == SHOWY && won && a.mode == UP && a.shook < 0.4;
+    o.shows_off = a.temper == SHOWY && won(a, p) && a.mode == UP && a.shook < 0.4;
     let (m, Some(k)) = (&men[i], foe) else { return o };
     let f = &men[k];
     let d = level(f.chest() - m.chest());
     let far = d.length();
     let way = d.normalize_or(Vec3::X);
-    if m.a.heat > ENOUGH && m.a.shoves < 3 && far < 6.0 {
+    // (First the ball, then the hands.)
+    let armed = m.a.carries != 0 && m.a.gives != LETS_GO;
+    if m.a.heat > ENOUGH && m.a.shoves < 3 && far < 6.0 && !armed {
         o.face = way;
         if m.a.mode != UP {
             return o;

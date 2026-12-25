@@ -5,7 +5,7 @@ use crate::eye::Eye;
 use crate::pads::{Ask, Controller, Hands, Keys};
 use crate::ui::Ui;
 use margins::play::Play;
-use margins::{Athlete, Pad};
+use margins::{AUTO, Athlete, Pad};
 use russet_audio::out::Player;
 use russet_audio::{Listener, Out, Scape};
 use russet_core::App;
@@ -18,11 +18,11 @@ use russet_render::{Gpu, GpuOptions, Renderer};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
 const LOUD: f32 = 0.8;
 
@@ -37,6 +37,8 @@ struct Game {
     keys: Keys,
     pad: Controller,
     sent: Pad,
+    /// Pressed on the screen since the game last looked.
+    clicked: u32,
     tick: u64,
     paused: bool,
     silent: bool,
@@ -82,6 +84,7 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
         keys: Keys::default(),
         pad: Controller::new(),
         sent: Pad::default(),
+        clicked: 0,
         tick: 0,
         paused: false,
         silent: false,
@@ -171,7 +174,8 @@ impl Game {
             self.ask(el, a);
         }
         if !self.paused {
-            let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+            let mut hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+            hands.buttons |= self.clicked;
             self.play_on(hands);
             self.app.frame(gone.as_nanos() as u64);
             // What was tapped stays down until a step of the game has read it.
@@ -180,6 +184,7 @@ impl Game {
                 self.tick = tick;
                 self.keys.seen();
                 self.pad.seen();
+                self.clicked = 0;
             }
         }
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
@@ -242,6 +247,14 @@ impl ApplicationHandler for Game {
                     r.resize(s.width, s.height);
                 }
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.ui.mouse = Some([position.x as f32, position.y as f32]);
+                if let Some(w) = &self.window {
+                    w.set_cursor(if self.ui.over() { CursorIcon::Pointer } else { CursorIcon::Default });
+                }
+            }
+            WindowEvent::CursorLeft { .. } => self.ui.mouse = None,
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.ui.over() => self.clicked |= AUTO,
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     let down = event.state == ElementState::Pressed;

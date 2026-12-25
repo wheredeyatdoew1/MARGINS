@@ -9,6 +9,7 @@ mod pads;
 mod ui;
 mod window;
 
+use margins::flight::{Ball, THROWN};
 use margins::play::{self, Play};
 use margins::{Athlete, body, grip};
 use russet_core::App;
@@ -187,6 +188,16 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         let rate = |o: &[([f32; 3], bool)]| (o.iter().filter(|x| x.1).count() as f64 / o.len().max(1) as f64 * 100.0).round() / 100.0;
         json!([rate(&o[..o.len() / 3]), rate(&o[o.len() / 3..2 * o.len() / 3]), rate(&o[2 * o.len() / 3..])])
     };
+    // The middle one and the one in twenty worst.
+    let worst = |near: bool| {
+        let r: Vec<[f32; 3]> = all.iter().flat_map(|x| x.11.rises.iter().filter(|r| r.1 == near).map(|r| r.0)).collect();
+        let at = |k: usize, u: f32| {
+            let mut v: Vec<f32> = r.iter().map(|x| x[k]).collect();
+            v.sort_by(f32::total_cmp);
+            v.get((v.len() as f32 * u) as usize).map_or(0.0, |x| (x * 10.0).round() / 10.0)
+        };
+        json!({"rises": r.len(), "middle": [at(0, 0.5), at(1, 0.5), at(2, 0.5)], "worst_5_percent": [at(0, 0.95), at(1, 0.95), at(2, 0.95)]})
+    };
     let sum = |f: &dyn Fn(&Ups) -> u32| all.iter().map(|x| f(&x.11)).sum::<u32>();
     Ok(json!({
         "plays": n,
@@ -208,6 +219,8 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             "lay_s": sum(&|u| u.lay) as f64 / 60.0 / sum(&|u| u.rose).max(1) as f64,
             "lay_least_and_most_s": [all.iter().map(|x| x.11.least).min().unwrap_or(0) as f64 / 60.0, all.iter().map(|x| x.11.most).max().unwrap_or(0) as f64 / 60.0],
             "rising_s": sum(&|u| u.took) as f64 / 60.0 / sum(&|u| u.rose).max(1) as f64,
+            "bend_trunk_limb": {"alone": worst(false), "beside_somebody": worst(true)},
+            "ball": {"kept": sum(&|u| u.balls[0]), "let_go": sum(&|u| u.balls[1]), "to_the_crowd": sum(&|u| u.balls[2]), "at_a_head_missed": sum(&|u| u.balls[3]), "at_a_head_hit": sum(&|u| u.balls[4])},
             "shoves": sum(&|u| u.shoves), "off_the_ground": sum(&|u| u.pushed_off), "knocked_down": sum(&|u| u.felled),
         },
         "seconds_per_play": all.iter().map(|x| x.6).sum::<u64>() as f64 / 60.0 / n.max(1) as f64,
@@ -219,6 +232,9 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
 }
 
 /// What happens once a play is over: who lies there how long, gets up, shoves (frames, and how many).
+/// (No ball that anybody had.)
+const NOBODYS: usize = usize::MAX;
+
 struct Ups {
     down: u32,
     up: u32,
@@ -231,18 +247,49 @@ struct Ups {
     shoves: u32,
     pushed_off: u32,
     felled: u32,
+    /// Every rise: the worst bend of the back against the hips (degrees), how fast the trunk and any limb
+    /// against it turned at worst (rad/s), and whether somebody else was in the way.
+    rises: Vec<([f32; 3], bool)>,
+    now: std::collections::BTreeMap<u32, ([f32; 3], bool)>,
     /// Slot: mode, frames in it, whether it was down in this play, shoves so far.
     who: std::collections::BTreeMap<u32, (u32, u32, bool, u32)>,
     play: u32,
+    /// What became of a ball somebody still had at the end: kept, let go, to the crowd, at a head, and it hit.
+    ball: usize,
+    balls: [u32; 5],
 }
 
 impl Default for Ups {
     fn default() -> Self {
-        Ups { down: 0, up: 0, rose: 0, failed: 0, lay: 0, least: u32::MAX, most: 0, took: 0, shoves: 0, pushed_off: 0, felled: 0, who: Default::default(), play: 0 }
+        Ups { down: 0, up: 0, rose: 0, failed: 0, lay: 0, least: u32::MAX, most: 0, took: 0, shoves: 0, pushed_off: 0, felled: 0, rises: Vec::new(), now: Default::default(), who: Default::default(), play: 0, ball: NOBODYS, balls: [0; 5] }
     }
 }
 
 impl Ups {
+    fn bends(&mut self, app: &App) {
+        let all: Vec<(u32, u32, [u32; 2])> = app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| (a.slot, a.mode, [e.index, e.generation])).collect();
+        let hips: Vec<(u32, glam::Vec3)> = all.iter().filter_map(|x| eye::limb(&app.world, x.2, body::PELVIS).map(|p| (x.0, p.0))).collect();
+        for (slot, mode, e) in all {
+            if mode != margins::RISE {
+                self.rises.extend(self.now.remove(&slot));
+                continue;
+            }
+            let mut limbs = [(glam::Quat::IDENTITY, glam::Vec3::ZERO); body::LIMBS];
+            for (l, t, v) in app.world.query_ref::<(&Limb, &Transform, &Velocity)>().filter(|x| x.0.of == e) {
+                limbs[l.limb as usize % body::LIMBS] = (t.rot, v.ang);
+            }
+            let (p, c) = (limbs[body::PELVIS], limbs[body::CHEST]);
+            let bend = (p.0 * glam::Vec3::Y).angle_between(c.0 * glam::Vec3::Y).to_degrees();
+            let trunk = p.1.length().max(c.1.length());
+            let limb = (3..body::LIMBS).map(|k| (limbs[k].1 - if k < 6 || (9..12).contains(&k) { c.1 } else { p.1 }).length()).fold(0.0, f32::max);
+            let at = hips.iter().find(|x| x.0 == slot).map_or(glam::Vec3::ZERO, |x| x.1);
+            let near = hips.iter().any(|x| x.0 != slot && x.1.distance(at) < 0.9);
+            let r = self.now.entry(slot).or_default();
+            r.0 = [r.0[0].max(bend), r.0[1].max(trunk), r.0[2].max(limb)];
+            r.1 |= near;
+        }
+    }
+
     fn look(&mut self, app: &App, p: &Play) {
         use margins::{DOWN, FALL, RISE, UP};
         if self.play != p.count {
@@ -250,9 +297,20 @@ impl Ups {
             self.down += who.values().filter(|x| x.2).count() as u32;
             self.up += who.values().filter(|x| x.2 && x.0 == UP).count() as u32;
             self.play = p.count;
+            if let Some(n) = self.balls.get_mut(std::mem::replace(&mut self.ball, NOBODYS)) {
+                *n += 1;
+            }
         }
         if p.phase != play::OVER {
             return;
+        }
+        self.bends(app);
+        if app.world.query_ref::<&Athlete>().any(|a| a.carries != 0) {
+            self.ball = 0;
+        } else if self.ball == 0 && let Some(b) = app.world.query_ref::<&Ball>().next() {
+            self.ball = if b.state != THROWN { 1 } else if b.to == margins::NOBODY { 2 } else { 3 };
+        } else if self.ball == 3 && app.world.query_ref::<&Ball>().any(|b| b.touched != 0) {
+            self.ball = 4;
         }
         for a in app.world.query_ref::<&Athlete>() {
             let x = self.who.entry(a.slot).or_insert((a.mode, 0, a.mode != UP, a.shoves));

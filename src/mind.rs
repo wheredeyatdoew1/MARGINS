@@ -38,7 +38,12 @@ pub struct Order {
     /// Hands against this one (by number), and somebody lies on it.
     pub shove: Option<usize>,
     pub pinned: bool,
+    /// It stays down until somebody beside it is up, and rolls out of their way.
+    pub waits: bool,
+    pub room: Vec3,
     pub shows_off: bool,
+    /// Opens the hands round the ball.
+    pub drops: bool,
     /// To whom, how hard (0 to 1), how far beside him.
     pub throw: Option<(Id, f32, [f32; 2])>,
 }

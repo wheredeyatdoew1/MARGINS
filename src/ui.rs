@@ -8,7 +8,7 @@ use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, OPEN_FIELD, Play};
 use margins::traits::{self, Job};
-use margins::{Athlete, body, temper};
+use margins::{Athlete, Id, NOBODY, body, temper};
 use russet_core::components::Transform;
 use russet_ecs::{Entity, World};
 use russet_render::UiShape;
@@ -45,6 +45,9 @@ fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f
 /// (Not one of the sixteen.)
 const TEMPER: usize = traits::COUNT;
 
+/// A tag is this wide and high.
+const PANE: [f32; 2] = [214.0, 72.0];
+
 /// The floating tag: it swings after its place like something on a thread.
 #[derive(Default)]
 struct Tag {
@@ -58,10 +61,23 @@ struct Tag {
     beam: f32,
     beam_goes: f32,
     seen: bool,
+    /// Whose it is (it fades out before it goes to somebody else).
+    whose: Id,
 }
 
 pub struct Ui {
     tag: Tag,
+    /// The one of whoever is nearest.
+    other: Tag,
+    /// The person's own hangs to the left of them, the other to the right.
+    left: bool,
+    /// The mouse, if it is over the window (pixels).
+    pub mouse: Option<[f32; 2]>,
+    /// Where the AI button is just now: x, y, wide, high.
+    button: [f32; 4],
+    /// It lights up under the mouse and when it is pressed.
+    lit: f32,
+    auto: u32,
     /// The last result, and how long it has been there.
     pub keys: bool,
     pub hints: bool,
@@ -70,7 +86,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { tag: Tag::default(), keys: true, hints: true, clock: 0.0 }
+        Ui { tag: Tag::default(), other: Tag { whose: NOBODY, ..Default::default() }, left: false, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0 }
     }
 
     pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Vec<UiShape> {
@@ -80,7 +96,33 @@ impl Ui {
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
         if let Some(a) = &me {
             self.places(&mut out, w, p, a, eye, size, k);
-            self.tag(&mut out, w, p, a, eye, size, k, dt);
+            let near = self.nearest(w, p, eye, size);
+            // (The two of them hang on the far sides, out of each other's way.)
+            let on = |i: Id| limb(w, i, body::CHEST).and_then(|c| eye.on_screen(c.0, size)).map_or(0.0, |c| c[0]);
+            // (Side by side they stay where they are, however often one passes in front of the other.)
+            let apart = on(near) - on(p.human);
+            if near == NOBODY || apart.abs() > 70.0 * k {
+                self.left = near != NOBODY && apart > 0.0;
+            }
+            let left = self.left;
+            self.tag.whose = p.human;
+            tag(&mut self.tag, &mut out, w, p, a, eye, size, k, dt, left, None);
+            let o = &mut self.other;
+            if o.whose != near && o.show < 0.05 {
+                (o.whose, o.seen, o.show) = (near, false, 0.0);
+            }
+            if let Some(b) = w.get::<Athlete>(Entity { index: o.whose[0], generation: o.whose[1] }).copied() {
+                let first = (self.tag.show > 0.02).then_some(self.tag.at);
+                let stays = o.whose == near;
+                tag(o, &mut out, w, p, &b, eye, size, k, dt, !left, Some((first, stays)));
+            } else {
+                (o.whose, o.show) = (NOBODY, 0.0);
+            }
+        }
+        // (Nothing to press while the game stands still.)
+        self.button = [0.0; 4];
+        if !paused {
+            self.switch(&mut out, p, size, k, dt);
         }
         self.ending(&mut out, p, size, k);
         if self.hints && let Some(a) = &me {
@@ -92,77 +134,50 @@ impl Ui {
         out
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn tag(&mut self, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
-        let t = &mut self.tag;
-        let now = a.shows as usize % traits::COUNT;
-        // (After the play it is what they are like that shows.)
-        let after = p.phase == play::OVER && p.clock > 0.8;
-        let now = if after { TEMPER } else { now };
-        let asked = after || a.effort[now] > 0.30 && !matches!(p.phase, play::SET | play::OVER);
-        t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked { 10.0 } else { 3.0 }).exp());
-        if now != t.trait_ {
-            (t.trait_, t.turned) = (now, 1.0);
+    /// Whoever is nearest to the person's player and in the picture; it takes a clear lead to change.
+    fn nearest(&self, w: &World, p: &Play, eye: &Eye, size: (f32, f32)) -> Id {
+        let Some((me, _)) = limb(w, p.human, body::PELVIS) else { return NOBODY };
+        let far = |e: Entity| {
+            let i = [e.index, e.generation];
+            let at = limb(w, i, body::PELVIS)?.0;
+            let s = eye.on_screen(at, size)?;
+            let seen = (0.0..size.0).contains(&s[0]) && (0.0..size.1).contains(&s[1]);
+            (i != p.human && seen).then(|| (at.distance(me) - if i == self.other.whose { 0.6 } else { 0.0 }, i))
+        };
+        w.query_ref::<(Entity, &Athlete)>().filter_map(|(e, _)| far(e)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(NOBODY, |x| x.1)
+    }
+
+    /// The switch in the corner: whether the computer plays the person's player.
+    fn switch(&mut self, out: &mut Vec<UiShape>, p: &Play, size: (f32, f32), k: f32, dt: f32) {
+        let (w, h) = (176.0 * k, 46.0 * k);
+        let (x, y) = (size.0 - w - 28.0 * k, 28.0 * k);
+        self.button = [x, y, w, h];
+        if self.auto != p.auto {
+            (self.auto, self.lit) = (p.auto, 1.6);
         }
-        t.turned *= (-5.0 * dt).exp();
-        let (Some((chest, _)), Some((head, _))) = (limb(w, p.human, body::CHEST), limb(w, p.human, body::HEAD)) else { return };
-        let right = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z);
-        let (Some(from), Some(top)) = (eye.on_screen(chest + right * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + right * 0.30, size)) else { return };
-        let (pw, ph) = (214.0 * k, 72.0 * k);
-        let goal = [(top[0] + 92.0 * k).min(size.0 - pw - 20.0 * k), (top[1] - if p.phase == play::OVER { 150.0 } else { 88.0 } * k).max(20.0 * k)];
-        if !t.seen || t.show < 0.02 {
-            (t.at, t.goes, t.seen) = (goal, [0.0; 2], true);
+        let to = if self.over() { 0.6 } else { 0.0 };
+        self.lit += (to - self.lit) * (1.0 - (-9.0 * dt).exp());
+        glass(out, x, y, w, h, k, 1.0);
+        out.push(UiShape::panel(x, y, w, h, 14.0 * k, see(WHITE, 0.20 * self.lit)));
+        let (on, s) = (p.auto != 0, 14.0 * k);
+        let ty = y + (h - s) * 0.5;
+        write(out, "AI", x + 18.0 * k, ty, s, 2.4 * k, see(WHITE, 1.0));
+        // A small slide with a knob: to the right and lit when it plays.
+        let (a, b, mid) = (x + 58.0 * k, x + 80.0 * k, y + h * 0.5);
+        let c = if on { blend(1.0) } else { WHITE };
+        out.push(UiShape::line([a, mid], [b, mid], 16.0 * k, see(c, if on { 0.45 } else { 0.16 })));
+        let knob = if on { [b, mid] } else { [a, mid] };
+        out.push(UiShape::line(knob, knob, 12.0 * k, see(c, if on { 1.0 } else { 0.85 })));
+        write(out, if on { "ON" } else { "OFF" }, x + 98.0 * k, ty, s, 2.4 * k, see(c, if on { 1.0 } else { 0.75 }));
+        if self.keys {
+            write(out, "T", x + w - 26.0 * k, ty + 1.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.45));
         }
-        // (A spring, a little slack: in small steps, so that it can't run away.)
-        for _ in 0..4 {
-            let h = dt.min(0.05) / 4.0;
-            for i in 0..2 {
-                t.goes[i] += ((goal[i] - t.at[i]) * 95.0 - t.goes[i] * 13.0) * h;
-                t.at[i] += t.goes[i] * h;
-            }
-        }
-        // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
-        let (up, wide, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
-        let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
-        for _ in 0..4 {
-            let h = dt.min(0.05) / 4.0;
-            t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
-            t.beam += t.beam_goes * h;
-        }
-        let s = t.show;
-        if s < 0.02 {
-            return;
-        }
-        let (x, y) = (t.at[0], t.at[1] + (1.0 - s) * 10.0 * k);
-        // The line: from the player, up, and along into the pane.
-        let (hook, end) = ([x - 26.0 * k, y + ph * 0.62], [x, y + ph * 0.62]);
-        out.push(UiShape::line(from, hook, 2.0 * k, see(WHITE, 0.92 * s)));
-        out.push(UiShape::line(hook, end, 2.0 * k, see(WHITE, 0.92 * s)));
-        out.push(UiShape { rim: 2.0 * k, ..UiShape::line(from, from, 11.0 * k, see(WHITE, 0.95 * s)) });
-        glass(out, x, y, pw, ph, k, s);
-        if t.turned > 0.02 {
-            out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.45 * t.turned * s)));
-        }
-        let c = blend(up);
-        write(out, if after { "TEMPER" } else { traits::NAMES[now] }, x + 15.0 * k, y + 14.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.95 * s));
-        let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 14.0 * k) } else { (format!("{:.0}", a.live[now]), 20.0 * k) };
-        write(out, &word, x + pw - 14.0 * k - width(&word, big), y + if after { 13.0 } else { 11.0 } * k, big, 3.0 * k, see(c, s));
-        // The beam: its right end is the ceiling, its left end the bottom of the gap. It rests on one point.
-        let mid = [x + pw * 0.5, y + ph * 0.70];
-        let half = pw * 0.5 - 24.0 * k;
-        let (sn, cs) = t.beam.clamp(-0.32, 0.32).sin_cos();
-        let on = |u: f32, lift: f32| [mid[0] + u * half * cs + lift * sn, mid[1] - u * half * sn * 0.9 - lift * cs];
-        out.push(UiShape::line(on(-1.0, 0.0), on(1.0, 0.0), 2.4 * k, see(WHITE, 0.55 * s)));
-        let ball = 2.0 * up - 1.0;
-        out.push(UiShape::line(on(-1.0, 0.0), on(ball, 0.0), 2.4 * k, see(c, 0.9 * s)));
-        out.push(UiShape::line(on(1.0, 5.0 * k), on(1.0, -5.0 * k), 2.4 * k, see(WHITE, 0.95 * s)));
-        for d in [-1.0, 1.0] {
-            out.push(UiShape::line([mid[0], mid[1] + 2.5 * k], [mid[0] + d * 6.0 * k, mid[1] + 11.0 * k], 2.0 * k, see(WHITE, 0.8 * s)));
-        }
-        let dot = on(ball, 6.5 * k);
-        out.push(UiShape { soft: 7.0 * k, ..UiShape::line(dot, dot, 13.0 * k, see(c, 0.55 * s)) });
-        out.push(UiShape::line(dot, dot, 10.0 * k, see(c, s)));
-        out.push(UiShape::line([dot[0] - 1.5 * k, dot[1] - 1.5 * k], [dot[0] - 1.5 * k, dot[1] - 1.5 * k], 3.4 * k, see(WHITE, 0.9 * s)));
+    }
+
+    /// Whether the mouse is on the switch.
+    pub fn over(&self) -> bool {
+        let [x, y, w, h] = self.button;
+        self.mouse.is_some_and(|m| (x..x + w).contains(&m[0]) && (y..y + h).contains(&m[1]))
     }
 
     /// What hangs in the field itself: whom a button throws to, and where a pass comes down.
@@ -238,9 +253,9 @@ impl Ui {
     fn help(&self, out: &mut Vec<UiShape>, p: &Play, a: &Athlete, size: (f32, f32), k: f32) {
         let pocket = a.job == Job::Passer as u32 && p.drill == play::PASSING;
         let list: &[(&str, &str, &str)] = if p.auto != 0 {
-            &[("PAD RIGHT", "T", "TAKE OVER FROM THE AI")]
+            &[]
         } else if p.phase == play::OVER {
-            &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD RIGHT", "T", "LET THE AI PLAY")]
+            &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")]
         } else if pocket && p.phase == play::SET {
             &[("A", "SPACE", "SNAP")]
         } else if pocket && a.carries != 0 {
@@ -252,6 +267,9 @@ impl Ui {
         } else {
             &[("Y", "F", "JUMP FOR IT"), ("LS", "WASD", "RUN UNDER IT")]
         };
+        if list.is_empty() {
+            return;
+        }
         let size_ = 12.0 * k;
         let name = |x: &(&'static str, &'static str, &'static str)| if self.keys { x.1 } else { x.0 };
         let total: f32 = list.iter().map(|x| width(name(x), size_) + 26.0 * k + width(x.2, size_) + 34.0 * k).sum::<f32>() - 34.0 * k;
@@ -292,4 +310,90 @@ impl Ui {
             write(out, r.2, x + 320.0 * k, y, 14.0 * k, 2.2 * k, see(WHITE, 1.0));
         }
     }
+}
+
+/// One player's trait, hung to the left of them or to the right. `second` is for the other player's: where
+/// the first tag is, which it keeps clear of, and whether it stays or fades out.
+#[allow(clippy::too_many_arguments)]
+fn tag(t: &mut Tag, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32, dt: f32, left: bool, second: Option<(Option<[f32; 2]>, bool)>) {
+    let now = a.shows as usize % traits::COUNT;
+    // (After the play it is what they are like that shows.)
+    let after = p.phase == play::OVER && p.clock > 0.8;
+    let now = if after { TEMPER } else { now };
+    let stays = second.is_none_or(|x| x.1);
+    let asked = stays && (after || a.effort[now] > 0.30 && !matches!(p.phase, play::SET | play::OVER));
+    t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked || !stays { 10.0 } else { 3.0 }).exp());
+    if now != t.trait_ {
+        (t.trait_, t.turned) = (now, 1.0);
+    }
+    t.turned *= (-5.0 * dt).exp();
+    let (Some((chest, _)), Some((head, _))) = (limb(w, t.whose, body::CHEST), limb(w, t.whose, body::HEAD)) else { return };
+    let right = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z) * if left { -1.0 } else { 1.0 };
+    let (Some(from), Some(top)) = (eye.on_screen(chest + right * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + right * 0.30, size)) else { return };
+    let (pw, ph) = (PANE[0] * k, PANE[1] * k);
+    let edge = 20.0 * k;
+    let over = if p.phase == play::OVER { 150.0 } else { 88.0 } * k;
+    let x = if left { top[0] - 92.0 * k - pw } else { top[0] + 92.0 * k };
+    // (Below the switch in the corner.)
+    let mut goal = [x.clamp(edge, (size.0 - pw - edge).max(edge)), (top[1] - over).max(90.0 * k)];
+    if let Some((Some(f), _)) = second
+        && (goal[0] - f[0]).abs() < pw + 14.0 * k
+        && (goal[1] - f[1]).abs() < ph + 14.0 * k
+    {
+        // Above it, or below where there is no room.
+        goal[1] = if f[1] - ph - 16.0 * k > 90.0 * k { f[1] - ph - 16.0 * k } else { f[1] + ph + 16.0 * k };
+    }
+    if !t.seen || t.show < 0.02 {
+        (t.at, t.goes, t.seen) = (goal, [0.0; 2], true);
+    }
+    // (A spring, a little slack: in small steps, so that it can't run away.)
+    for _ in 0..4 {
+        let h = dt.min(0.05) / 4.0;
+        for i in 0..2 {
+            t.goes[i] += ((goal[i] - t.at[i]) * 95.0 - t.goes[i] * 13.0) * h;
+            t.at[i] += t.goes[i] * h;
+        }
+    }
+    // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
+    let (up, wide, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
+    let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
+    for _ in 0..4 {
+        let h = dt.min(0.05) / 4.0;
+        t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
+        t.beam += t.beam_goes * h;
+    }
+    let s = t.show;
+    if s < 0.02 {
+        return;
+    }
+    let (x, y) = (t.at[0], t.at[1] + (1.0 - s) * 10.0 * k);
+    // The line: from the player, up, and along into the pane.
+    let (hook, end) = if x + 0.5 * pw < from[0] { ([x + pw + 26.0 * k, y + ph * 0.62], [x + pw, y + ph * 0.62]) } else { ([x - 26.0 * k, y + ph * 0.62], [x, y + ph * 0.62]) };
+    out.push(UiShape::line(from, hook, 2.0 * k, see(WHITE, 0.92 * s)));
+    out.push(UiShape::line(hook, end, 2.0 * k, see(WHITE, 0.92 * s)));
+    out.push(UiShape { rim: 2.0 * k, ..UiShape::line(from, from, 11.0 * k, see(WHITE, 0.95 * s)) });
+    glass(out, x, y, pw, ph, k, s);
+    if t.turned > 0.02 {
+        out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.45 * t.turned * s)));
+    }
+    let c = blend(up);
+    write(out, if after { "TEMPER" } else { traits::NAMES[now] }, x + 15.0 * k, y + 14.0 * k, 12.0 * k, 2.0 * k, see(WHITE, 0.95 * s));
+    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 14.0 * k) } else { (format!("{:.0}", a.live[now]), 20.0 * k) };
+    write(out, &word, x + pw - 14.0 * k - width(&word, big), y + if after { 13.0 } else { 11.0 } * k, big, 3.0 * k, see(c, s));
+    // The beam: its right end is the ceiling, its left end the bottom of the gap. It rests on one point.
+    let mid = [x + pw * 0.5, y + ph * 0.70];
+    let half = pw * 0.5 - 24.0 * k;
+    let (sn, cs) = t.beam.clamp(-0.32, 0.32).sin_cos();
+    let on = |u: f32, lift: f32| [mid[0] + u * half * cs + lift * sn, mid[1] - u * half * sn * 0.9 - lift * cs];
+    out.push(UiShape::line(on(-1.0, 0.0), on(1.0, 0.0), 2.4 * k, see(WHITE, 0.55 * s)));
+    let ball = 2.0 * up - 1.0;
+    out.push(UiShape::line(on(-1.0, 0.0), on(ball, 0.0), 2.4 * k, see(c, 0.9 * s)));
+    out.push(UiShape::line(on(1.0, 5.0 * k), on(1.0, -5.0 * k), 2.4 * k, see(WHITE, 0.95 * s)));
+    for d in [-1.0, 1.0] {
+        out.push(UiShape::line([mid[0], mid[1] + 2.5 * k], [mid[0] + d * 6.0 * k, mid[1] + 11.0 * k], 2.0 * k, see(WHITE, 0.8 * s)));
+    }
+    let dot = on(ball, 6.5 * k);
+    out.push(UiShape { soft: 7.0 * k, ..UiShape::line(dot, dot, 13.0 * k, see(c, 0.55 * s)) });
+    out.push(UiShape::line(dot, dot, 10.0 * k, see(c, s)));
+    out.push(UiShape::line([dot[0] - 1.5 * k, dot[1] - 1.5 * k], [dot[0] - 1.5 * k, dot[1] - 1.5 * k], 3.4 * k, see(WHITE, 0.9 * s)));
 }

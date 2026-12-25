@@ -1,7 +1,8 @@
 //! Getting up. Nobody plays a clip of it: the hips, the lean of the back, both feet and both hands
 //! have places to be at each stage, and muscles, arms and legs bring them there as well as they
-//! can. Whoever lies on their front comes up over hands and knees; on their back, half of them roll
-//! over first and the others sit up and get their feet under them.
+//! can. Whoever lies on their front comes up over hands and knees, whoever lies on their back sits up
+//! and gets their feet under them. Nothing jumps: hips and joints are led from where they are to
+//! where they go no faster than people turn.
 
 use crate::Athlete;
 use crate::body::sign;
@@ -19,7 +20,7 @@ const LEAN: [[f32; 5]; 2] = [[80.0, 72.0, 48.0, 28.0, 3.0], [-70.0, -12.0, 42.0,
 /// Where the ankles are: ahead of the hips and above the ground (of standing), for the foot that
 /// steps first and for the other.
 const STEP: [[[(f32, f32); 5]; 2]; 2] = [
-    [[(-0.42, 0.06), (-0.40, 0.06), (0.20, 0.0), (0.14, 0.0), (0.0, 0.0)], [(-0.42, 0.06), (-0.42, 0.06), (-0.40, 0.05), (-0.24, 0.03), (0.0, 0.0)]],
+    [[(-0.84, 0.06), (-0.42, 0.06), (0.20, 0.0), (0.14, 0.0), (0.0, 0.0)], [(-0.84, 0.06), (-0.44, 0.06), (-0.40, 0.05), (-0.24, 0.03), (0.0, 0.0)]],
     [[(0.55, 0.0), (0.34, 0.0), (0.12, 0.0), (0.05, 0.0), (0.0, 0.0)], [(0.62, 0.0), (0.46, 0.0), (0.22, 0.0), (0.12, 0.0), (0.0, 0.0)]],
 ];
 
@@ -44,17 +45,22 @@ pub fn rest(a: &Athlete, over: bool) -> f32 {
 /// Seconds from the ground to its feet.
 pub fn takes(a: &Athlete, over: bool) -> f32 {
     let fit = 0.5 * (a.live[AGILITY] + a.live[DURABILITY]) / 99.0;
-    (2.1 - 0.8 * fit) * if over { 1.0 } else { 0.55 }
+    (2.5 - 0.9 * fit) * if over { 1.0 } else { 0.55 }
 }
 
 /// How it starts: which route, and which way it will look. `spine` and `front` are the ways its back
 /// and its chest point.
 pub fn begin(a: &mut Athlete, spine: Vec3, front: Vec3) {
     let along = Vec3::new(spine.x, 0.0, spine.z).normalize_or(Vec3::new(a.ahead[0], 0.0, a.ahead[1]));
-    a.route = if front.y > 0.25 && a.bend > 0.0 { SITS } else { KNEES };
+    // (The way that is less of a turn; from the side, either.)
+    a.route = if front.y > 0.25 || front.y > -0.25 && a.bend > 0.0 { SITS } else { KNEES };
     let ahead = if a.route == SITS { -along } else { along };
     (a.ahead, a.rises) = ([ahead.x, ahead.z], 0.0);
 }
+
+/// How fast the hips are turned at most, and a joint (rad/s).
+pub const TURNS: f32 = 3.2;
+pub const BENDS: f32 = 5.0;
 
 fn route(a: &Athlete) -> usize {
     a.route.min(1) as usize

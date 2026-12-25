@@ -82,6 +82,8 @@ pub struct Athlete {
     /// Getting up: which way ([`rise`]), how far it is (0 to 1), and seconds it still shakes itself off.
     pub route: u32,
     pub rises: f32,
+    /// How its hips are to be turned just now, on the way there.
+    pub aim: [f32; 4],
     pub shook: f32,
     /// What it is like ([`temper`]), how worked up it is (0 to 1), and over whom.
     pub temper: u32,
@@ -90,6 +92,8 @@ pub struct Athlete {
     /// A shove: seconds since it began (below 0: until the next one), and how many there were.
     pub shove: f32,
     pub shoves: u32,
+    /// What becomes of the ball it still has when the play is over ([`temper`]).
+    pub gives: u32,
     /// Seconds until each hand may take hold again.
     pub sore: [f32; 2],
     /// It has the ball, on this side.

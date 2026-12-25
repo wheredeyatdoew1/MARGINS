@@ -41,12 +41,16 @@ Russet Hub's PROJECTS page and `updater.exe` in the game's folder fetch it from 
 | Wrap up, cover the ball | RB | E |
 | Jump for the ball | Y | F |
 | The other drill, the other side | View, LB | Tab, G |
-| The AI plays your player, on or off | D-pad right | T |
+| The AI plays your player, on or off | D-pad right | T, or the switch in the upper right corner |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, quit (paused) | | M, F11, Backspace |
 
 The tag beside your player shows the one trait that is asked for most. Its beam tips with how far the trait is from its
 ceiling, and the wider the gap, the more it swings. After a play it shows their temper instead.
+The player nearest to yours has the same tag.
+
+Whoever has the ball at the end mostly just lets go of it. By temper they may throw it into the stand (showy, after a good
+play) or at the head of whoever was in the way (hot), who won't like it.
 
 After a play everyone lies there two to three seconds, by how hard they came down, gets up by themselves and shakes it
 off. What they are like decides the rest: the hot ones push off whoever lies on them, and shove once they are up.

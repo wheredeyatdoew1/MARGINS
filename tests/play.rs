@@ -255,3 +255,52 @@ fn someone_of_each_job_can_be_anyone() {
     meant.sort();
     assert_eq!(jobs, meant);
 }
+
+/// Whoever still has the ball when the play is over gets rid of it: mostly the hands just open, and now
+/// and then, by their temper, it is thrown.
+#[test]
+fn nobody_keeps_the_ball() {
+    let (mut had, mut thrown) = (0, 0);
+    for seed in 1..=16 {
+        let mut app = field(seed, OPEN_FIELD, 0, 1);
+        let (mut has, mut flew) = (false, false);
+        for _ in 0..60 * 26 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            if p.count > 1 {
+                break;
+            }
+            if p.phase == play::OVER {
+                has = app.world.query_ref::<&Athlete>().any(|a| a.carries != 0);
+                had += (has && p.clock < 0.02) as u32;
+                flew |= app.world.query_ref::<&margins::flight::Ball>().any(|b| b.state == margins::flight::THROWN);
+            }
+        }
+        thrown += flew as u32;
+        assert!(!has, "seed {seed}: still has it");
+    }
+    assert!(had >= 12 && thrown > 0 && thrown * 2 < had, "{thrown} of {had} thrown");
+}
+
+/// Getting up bends no back like a hinge and whips no trunk round.
+#[test]
+fn getting_up_is_smooth() {
+    use russet_core::components::{Transform, Velocity};
+    use russet_core::doll::Limb;
+    let (mut rises, mut bends, mut whips) = (std::collections::BTreeSet::new(), 0.0f32, 0.0f32);
+    for seed in 20..28 {
+        let mut app = field(seed, OPEN_FIELD, 0, 1);
+        while seat(&app).1.count <= 1 && app.world.resource::<russet_core::components::Time>().tick < 120 * 26 {
+            frames(&mut app, 1);
+            let who: Vec<([u32; 2], u32)> = app.world.query_ref::<(russet_ecs::Entity, &Athlete)>().filter(|(_, a)| a.mode == margins::RISE && a.clock > 0.1).map(|(e, a)| ([e.index, e.generation], a.slot)).collect();
+            for (e, slot) in who {
+                let of = |k: usize| app.world.query_ref::<(&Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == e && l.limb as usize == k).map(|(_, t, v)| (t.rot * glam::Vec3::Y, v.ang.length())).unwrap();
+                let (hips, chest) = (of(margins::body::PELVIS), of(margins::body::CHEST));
+                rises.insert((seed, slot));
+                bends = bends.max(hips.0.angle_between(chest.0).to_degrees());
+                whips = whips.max(hips.1);
+            }
+        }
+    }
+    assert!(rises.len() >= 6 && bends < 28.0 && whips < 10.0, "{} rises, {bends:.0} degrees, {whips:.1} rad/s", rises.len());
+}
