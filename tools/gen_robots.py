@@ -1,0 +1,895 @@
+"""Writes scenes/robots.ron and scenes/tex/robots.png: the modular robot players, in club paint.
+Also robots/parts.json, for the page beside it (robots/index.html, needs a web server).
+Edit and re-run (needs Pillow, numpy and scipy; node with playwright for the club logos).
+
+A robot is one part from each slot of `SLOTS`, in any mix. Every part brings its own shape, so also
+its own width, reach and weight: `sizes()` works those out from the same blocks that are drawn.
++x is ahead, +y up, +z its right, metres. The bones are the ones the players of field.ron have."""
+import json
+import math
+import os
+import pathlib
+import subprocess
+import sys
+
+import numpy as np
+
+HERE = pathlib.Path(__file__).resolve().parent.parent
+CLUBS = {c["id"]: c for c in json.loads((HERE / "clubs/clubs.json").read_text())["clubs"]}
+PAINT, FRAME, METAL, EYE, TRIM, SOLE = range(6)  # what a block is made of
+INSIDE = 50  # kg: battery and motors, the same in everyone, in the core
+DENSITY = {PAINT: 330, FRAME: 560, METAL: 760, EYE: 300, TRIM: 330, SOLE: 520}  # kg/m^3: shells, not solid
+
+
+# ---- Blocks -------------------------------------------------------------------------------
+def fr(y0, a, y1, b):
+    """A block between two level rectangles (x back, x front, z in, z out)."""
+    return [(x, y, z) for y, (x0, x1, z0, z1) in ((y0, a), (y1, b)) for x in (x0, x1) for z in (z0, z1)]
+
+
+def side(outline, z0, z1, thin=0.0):
+    """A shape seen from the side [(x, y)], from z0 to z1; its outer face smaller by `thin`."""
+    cx, cy = (sum(p[i] for p in outline) / len(outline) for i in (0, 1))
+    return [(x, y, z0) for x, y in outline] + [(x + (cx - x) * thin, y + (cy - y) * thin, z1) for x, y in outline]
+
+
+def front(outline, x0, x1, thin=0.0):
+    """A shape seen from the front [(z, y)], from x0 to x1; its front face smaller by `thin`."""
+    cz, cy = (sum(p[i] for p in outline) / len(outline) for i in (0, 1))
+    return [(x0, y, z) for z, y in outline] + [(x1, y + (cy - y) * thin, z + (cz - z) * thin) for z, y in outline]
+
+
+def disc(c, r, half, axis="z", n=10):
+    """A drum: joints, lenses."""
+    out = []
+    for e in (-half, half):
+        for i in range(n):
+            t = math.tau * (i + 0.5) / n
+            u, v = r * math.cos(t), r * math.sin(t)
+            out.append({"z": (c[0] + u, c[1] + v, c[2] + e), "x": (c[0] + e, c[1] + u, c[2] + v), "y": (c[0] + u, c[1] + e, c[2] + v)}[axis])
+    return out
+
+
+def shift(pts, dx=0.0, dy=0.0, dz=0.0):
+    return [(x + dx, y + dy, z + dz) for x, y, z in pts]
+
+
+class Kit:
+    """The blocks of one robot as they are put together."""
+
+    def __init__(self):
+        self.blocks, self.bones = [], []
+        self.slot = ""
+
+    def add(self, bone, what, pts, r=0.006, s=0, place=None, free=False):
+        """`s`: 1 right, -1 left, 0 the middle; `place` puts limb coordinates into the figure; `free`: nothing touches it."""
+        q = [place(p) if place else p for p in pts]
+        if s < 0:
+            q = [(x, y, -z) for x, y, z in q]
+        self.blocks.append(dict(bone=bone, what=what, pts=q, r=r, slot=self.slot, free=free))
+
+    def bone(self, name, at, up):
+        self.bones.append((name, tuple(at), up))
+
+
+# ---- Feet: from the ground to the ankle ------------------------------------------------------
+# Each part gets where its joints are and says where the next one goes.
+def studs(k, b, z, s, xs, w):
+    for x in xs:
+        for dz in (-w, w):
+            k.add(b, FRAME, fr(0, (x - 0.008, x + 0.008, z + dz - 0.008, z + dz + 0.008), 0.022, (x - 0.014, x + 0.014, z + dz - 0.014, z + dz + 0.014)), 0, s)
+
+
+def foot_stock(k, b, z, s):
+    k.add(b, SOLE, fr(0.018, (-0.105, 0.185, z - 0.052, z + 0.056), 0.048, (-0.110, 0.178, z - 0.055, z + 0.060)), 0.005, s)
+    k.add(b, PAINT, side([(0.045, 0.048), (0.182, 0.048), (0.180, 0.078), (0.085, 0.135), (0.045, 0.135)], z - 0.052, z + 0.056, 0.06), 0.007, s)
+    k.add(b, TRIM, side([(-0.112, 0.048), (-0.030, 0.048), (-0.030, 0.115), (-0.098, 0.150)], z - 0.044, z + 0.048, 0.05), 0.006, s)
+    k.add(b, FRAME, fr(0.045, (-0.034, 0.050, z - 0.038, z + 0.040), 0.140, (-0.034, 0.044, z - 0.034, z + 0.036)), 0.004, s)
+    studs(k, b, z, s, (-0.080, 0.070, 0.145), 0.034)
+
+
+def foot_slab(k, b, z, s):
+    k.add(b, SOLE, fr(0.018, (-0.135, 0.200, z - 0.078, z + 0.092), 0.062, (-0.140, 0.190, z - 0.082, z + 0.096)), 0.007, s)
+    k.add(b, PAINT, side([(0.035, 0.062), (0.194, 0.062), (0.190, 0.108), (0.095, 0.172), (0.035, 0.172)], z - 0.076, z + 0.090, 0.05), 0.010, s)
+    k.add(b, PAINT, side([(-0.142, 0.062), (-0.045, 0.062), (-0.045, 0.150), (-0.130, 0.170)], z - 0.070, z + 0.084, 0.05), 0.008, s)
+    k.add(b, FRAME, fr(0.055, (-0.050, 0.040, z - 0.056, z + 0.066), 0.170, (-0.050, 0.036, z - 0.050, z + 0.060)), 0.005, s)
+    studs(k, b, z, s, (-0.105, 0.030, 0.150), 0.058)
+
+
+def foot_blade(k, b, z, s):
+    # Two toes and a spur far behind: a sprinter's foot.
+    for dz in (-0.027, 0.029):
+        k.add(b, PAINT, side([(0.020, 0.022), (0.200, 0.016), (0.196, 0.038), (0.070, 0.104), (0.020, 0.104)], z + dz - 0.022, z + dz + 0.022, 0.06), 0.005, s)
+    k.add(b, SOLE, side([(-0.170, 0.012), (-0.140, 0.010), (0.030, 0.040), (0.030, 0.082), (-0.060, 0.080)], z - 0.020, z + 0.022), 0.005, s)
+    k.add(b, FRAME, disc((0.0, 0.118, z), 0.034, 0.032), 0.003, s)
+    studs(k, b, z, s, (0.150, 0.085), 0.028)
+
+
+def foot_curve(k, b, z, s):
+    k.add(b, PAINT, side([(0.052, 0.020), (0.180, 0.016), (0.178, 0.044), (0.078, 0.108), (0.030, 0.128), (0.022, 0.060)], z - 0.041, z + 0.045, 0.10), 0.007, s)
+    k.add(b, TRIM, side([(-0.100, 0.060), (0.020, 0.060), (0.020, 0.130), (-0.060, 0.150)], z - 0.034, z + 0.038, 0.10), 0.006, s)
+    k.add(b, SOLE, side([(-0.098, 0.014), (-0.070, 0.014), (-0.030, 0.064), (-0.096, 0.064)], z - 0.020, z + 0.024), 0.003, s)
+    k.add(b, FRAME, disc((-0.005, 0.146, z), 0.030, 0.032), 0.003, s)
+    studs(k, b, z, s, (0.145, 0.080), 0.024)
+
+
+# ---- Legs: ankle, knee and hip heights are theirs --------------------------------------------
+def leg_stock(k, j, z, s):
+    a, n, h = j["ankle"], j["knee"], j["hip"]
+    t, g = "thigh_", "shin_"
+    k.add(g, FRAME, fr(a - 0.012, (-0.032, 0.034, z - 0.030, z + 0.032), n, (-0.040, 0.042, z - 0.038, z + 0.040)), 0.004, s)
+    k.add(g, PAINT, side([(-0.040, a + 0.050), (0.050, a + 0.036), (0.082, n - 0.090), (0.060, n - 0.045), (-0.020, n - 0.080)], z - 0.052, z + 0.058, 0.08), 0.009, s)
+    k.add(g, TRIM, side([(-0.092, n - 0.115), (-0.070, a + 0.110), (-0.036, a + 0.080), (-0.026, n - 0.100)], z - 0.044, z + 0.050, 0.08), 0.007, s)
+    k.add(g, PAINT, side([(0.030, n - 0.040), (0.076, n - 0.034), (0.084, n + 0.030), (0.050, n + 0.056), (0.030, n + 0.040)], z - 0.044, z + 0.048, 0.12), 0.007, s)
+    k.add(g, METAL, disc((0, n, z), 0.043, 0.050), 0.003, s)
+    k.add(t, FRAME, fr(n - 0.01, (-0.040, 0.034, z - 0.036, z + 0.038), h, (-0.050, 0.050, z - 0.046, z + 0.046)), 0.004, s)
+    k.add(t, PAINT, fr(n + 0.060, (-0.046, 0.070, z - 0.056, z + 0.062), h - 0.070, (-0.062, 0.094, z - 0.066, z + 0.080)), 0.010, s)
+    k.add(t, PAINT, side([(-0.030, n + 0.130), (0.060, n + 0.110), (0.072, h - 0.120), (-0.040, h - 0.100)], z + 0.060, z + 0.098, 0.14), 0.007, s)
+
+
+def leg_slab(k, j, z, s):
+    a, n, h = j["ankle"], j["knee"], j["hip"]
+    t, g = "thigh_", "shin_"
+    k.add(g, FRAME, fr(a - 0.012, (-0.050, 0.050, z - 0.046, z + 0.050), n, (-0.052, 0.054, z - 0.050, z + 0.054)), 0.004, s)
+    k.add(g, PAINT, fr(a + 0.028, (-0.092, 0.094, z - 0.080, z + 0.098), n - 0.050, (-0.098, 0.112, z - 0.084, z + 0.106)), 0.014, s)
+    k.add(g, TRIM, side([(0.080, a + 0.070), (0.128, a + 0.090), (0.146, n - 0.080), (0.120, n - 0.030), (0.080, n - 0.040)], z - 0.052, z + 0.066, 0.10), 0.010, s)
+    k.add(g, PAINT, side([(0.034, n - 0.036), (0.112, n - 0.026), (0.118, n + 0.040), (0.070, n + 0.074), (0.034, n + 0.050)], z - 0.062, z + 0.072, 0.12), 0.010, s)
+    k.add(g, METAL, disc((0, n, z), 0.056, 0.076), 0.004, s)
+    k.add(t, FRAME, fr(n - 0.01, (-0.056, 0.050, z - 0.052, z + 0.056), h, (-0.066, 0.066, z - 0.060, z + 0.062)), 0.004, s)
+    k.add(t, PAINT, fr(n + 0.064, (-0.076, 0.102, z - 0.078, z + 0.096), h - 0.060, (-0.092, 0.128, z - 0.086, z + 0.118)), 0.014, s)
+    k.add(t, TRIM, side([(-0.050, n + 0.100), (0.070, n + 0.090), (0.090, h - 0.100), (-0.062, h - 0.080)], z + 0.092, z + 0.150, 0.14), 0.010, s)
+
+
+def leg_blade(k, j, z, s):
+    a, n, h = j["ankle"], j["knee"], j["hip"]
+    t, g = "thigh_", "shin_"
+    k.add(g, FRAME, fr(a - 0.012, (-0.024, 0.026, z - 0.024, z + 0.026), n, (-0.030, 0.034, z - 0.033, z + 0.036)), 0.003, s)
+    k.add(g, PAINT, side([(-0.026, a + 0.030), (0.034, a + 0.018), (0.060, n - 0.080), (0.052, n + 0.045), (0.022, n + 0.030), (-0.018, n - 0.080)], z - 0.036, z + 0.042, 0.10), 0.007, s)
+    # The blade that gives it its name runs from the calf up past the knee.
+    k.add(g, TRIM, side([(-0.028, a + 0.105), (-0.052, a + 0.150), (-0.150, n + 0.030), (-0.100, n + 0.020), (-0.030, n - 0.110)], z - 0.014, z + 0.020, 0.05), 0.004, s, free=True)
+    k.add(g, METAL, disc((0, n, z), 0.034, 0.040), 0.003, s)
+    k.add(t, FRAME, fr(n - 0.01, (-0.033, 0.027, z - 0.028, z + 0.029), h, (-0.042, 0.042, z - 0.038, z + 0.038)), 0.003, s)
+    k.add(t, PAINT, side([(-0.030, n + 0.075), (0.036, n + 0.060), (0.080, h - 0.150), (0.070, h - 0.050), (-0.052, h - 0.050), (-0.062, h - 0.150)], z - 0.048, z + 0.060, 0.14), 0.008, s)
+
+
+def leg_curve(k, j, z, s):
+    a, n, h = j["ankle"], j["knee"], j["hip"]
+    t, g = "thigh_", "shin_"
+    k.add(g, FRAME, fr(a - 0.012, (-0.024, 0.026, z - 0.022, z + 0.024), n, (-0.030, 0.034, z - 0.030, z + 0.032)), 0.003, s)
+    k.add(g, PAINT, side([(-0.022, a + 0.020), (0.032, a + 0.014), (0.060, n - 0.130), (0.050, n - 0.046), (-0.040, n - 0.060), (-0.074, n - 0.150), (-0.040, a + 0.120)], z - 0.044, z + 0.052, 0.16), 0.010, s)
+    k.add(g, TRIM, side([(0.022, n - 0.036), (0.058, n - 0.030), (0.064, n + 0.024), (0.034, n + 0.046), (0.022, n + 0.030)], z - 0.036, z + 0.044, 0.14), 0.006, s)
+    k.add(g, METAL, disc((0, n, z), 0.034, 0.040), 0.003, s)
+    k.add(t, FRAME, fr(n - 0.01, (-0.032, 0.028, z - 0.030, z + 0.032), h, (-0.046, 0.046, z - 0.042, z + 0.042)), 0.003, s)
+    # Full at the top, narrow at the knee.
+    k.add(t, PAINT, fr(n + 0.058, (-0.036, 0.046, z - 0.040, z + 0.046), h - 0.150, (-0.080, 0.092, z - 0.066, z + 0.096)), 0.010, s)
+    k.add(t, PAINT, fr(h - 0.146, (-0.076, 0.088, z - 0.064, z + 0.092), h - 0.040, (-0.062, 0.070, z - 0.052, z + 0.074)), 0.010, s)
+
+
+# ---- Hips: from the hip joints to the waist --------------------------------------------------
+def hips_stock(k, y, w, z):
+    k.add("pelvis", FRAME, fr(y - 0.050, (-0.060, 0.060, -z, z), w + 0.01, (-0.060, 0.062, -0.090, 0.090)), 0.004)
+    k.add("pelvis", PAINT, front([(-0.034, y - 0.110), (0.034, y - 0.110), (0.076, y + 0.030), (0.060, y + 0.080), (-0.060, y + 0.080), (-0.076, y + 0.030)], 0.040, 0.112, 0.16), 0.008)
+    k.add("pelvis", PAINT, fr(y - 0.060, (-0.110, -0.040, -0.058, 0.058), y + 0.075, (-0.105, -0.030, -0.090, 0.090)), 0.008)
+    for s in (1, -1):
+        k.add("pelvis", TRIM, side([(-0.062, y - 0.058), (0.054, y - 0.058), (0.078, y + 0.070), (-0.078, y + 0.070)], z + 0.012, z + 0.074, 0.12), 0.007, s)
+
+
+def hips_slab(k, y, w, z):
+    k.add("pelvis", FRAME, fr(y - 0.070, (-0.080, 0.080, -z - 0.02, z + 0.02), w + 0.01, (-0.085, 0.085, -0.150, 0.150)), 0.005)
+    k.add("pelvis", PAINT, front([(-0.050, y - 0.130), (0.050, y - 0.130), (0.112, y + 0.020), (0.112, y + 0.095), (-0.112, y + 0.095), (-0.112, y + 0.020)], 0.060, 0.150, 0.12), 0.012)
+    k.add("pelvis", PAINT, fr(y - 0.080, (-0.150, -0.050, -0.120, 0.120), y + 0.095, (-0.150, -0.050, -0.150, 0.150)), 0.012)
+    for s in (1, -1):
+        k.add("pelvis", PAINT, side([(-0.090, y - 0.090), (0.080, y - 0.090), (0.110, y + 0.085), (-0.110, y + 0.085)], z + 0.030, z + 0.112, 0.10), 0.012, s)
+
+
+def hips_blade(k, y, w, z):
+    k.add("pelvis", FRAME, fr(y - 0.036, (-0.044, 0.046, -z, z), w + 0.01, (-0.046, 0.048, -0.066, 0.066)), 0.004)
+    k.add("pelvis", PAINT, front([(0.0, y - 0.110), (0.058, y + 0.052), (0.046, y + 0.078), (-0.046, y + 0.078), (-0.058, y + 0.052)], 0.034, 0.090, 0.10), 0.006)
+    k.add("pelvis", TRIM, side([(-0.150, y - 0.020), (-0.130, y - 0.034), (-0.030, y + 0.020), (-0.030, y + 0.070), (-0.070, y + 0.070)], -0.026, 0.026), 0.005, free=True)
+    for s in (1, -1):
+        k.add("pelvis", PAINT, side([(-0.090, y + 0.010), (0.010, y - 0.030), (0.056, y + 0.062), (-0.040, y + 0.070)], z + 0.006, z + 0.046, 0.16), 0.006, s)
+
+
+def hips_curve(k, y, w, z):
+    k.add("pelvis", FRAME, fr(y - 0.040, (-0.056, 0.054, -z, z), w + 0.01, (-0.042, 0.044, -0.056, 0.056)), 0.004)
+    k.add("pelvis", PAINT, front([(-0.018, y - 0.112), (0.018, y - 0.112), (0.092, y + 0.030), (0.052, y + 0.092), (-0.052, y + 0.092), (-0.092, y + 0.030)], 0.034, 0.094, 0.20), 0.008)
+    k.add("pelvis", PAINT, fr(y - 0.070, (-0.116, -0.040, -0.070, 0.070), y + 0.076, (-0.086, -0.030, -0.062, 0.062)), 0.010)
+    # Skirt plates that flare from a narrow waist.
+    for s in (1, -1):
+        k.add("pelvis", TRIM, front([(z + 0.030, y - 0.060), (z + 0.100, y - 0.072), (z + 0.088, y + 0.006), (0.062, y + 0.092), (0.050, y + 0.070)], -0.074, 0.062, 0.10), 0.007, s)
+
+
+# ---- Cores: waist to neck, and where the shoulders sit ---------------------------------------
+def core_stock(k, w, y, z):
+    c = "chest"
+    k.add(c, FRAME, fr(w - 0.01, (-0.054, 0.056, -0.080, 0.080), w + 0.150, (-0.070, 0.074, -0.110, 0.110)), 0.005)
+    k.add(c, FRAME, fr(w + 0.110, (-0.090, 0.080, -0.130, 0.130), y + 0.050, (-0.095, 0.070, -z + 0.03, z - 0.03)), 0.006)
+    k.add(c, PAINT, front([(-0.100, y - 0.190), (0.100, y - 0.190), (0.176, y - 0.020), (0.150, y + 0.066), (-0.150, y + 0.066), (-0.176, y - 0.020)], 0.052, 0.156, 0.10), 0.011)
+    k.add(c, TRIM, front([(-0.056, y - 0.262), (0.056, y - 0.262), (0.086, y - 0.198), (-0.086, y - 0.198)], 0.040, 0.112, 0.10), 0.006)
+    k.add(c, PAINT, front([(-0.110, y - 0.200), (0.110, y - 0.200), (0.170, y - 0.010), (0.140, y + 0.074), (-0.140, y + 0.074), (-0.170, y - 0.010)], -0.070, -0.166, 0.10), 0.011)
+    for s in (1, -1):
+        k.add(c, TRIM, fr(y + 0.050, (-0.090, 0.080, 0.066, 0.150), y + 0.100, (-0.070, 0.040, 0.066, 0.104)), 0.006, s)
+
+
+def core_slab(k, w, y, z):
+    c = "chest"
+    k.add(c, FRAME, fr(w - 0.01, (-0.086, 0.090, -0.140, 0.140), w + 0.130, (-0.100, 0.100, -0.170, 0.170)), 0.006)
+    k.add(c, FRAME, fr(w + 0.100, (-0.120, 0.110, -0.200, 0.200), y + 0.060, (-0.120, 0.100, -z + 0.03, z - 0.03)), 0.006)
+    k.add(c, PAINT, front([(-0.170, y - 0.215), (0.170, y - 0.215), (0.236, y - 0.060), (0.236, y + 0.070), (0.190, y + 0.100), (-0.190, y + 0.100), (-0.236, y + 0.070), (-0.236, y - 0.060)], 0.080, 0.212, 0.10), 0.016)
+    k.add(c, TRIM, front([(-0.110, y - 0.285), (0.110, y - 0.285), (0.146, y - 0.222), (-0.146, y - 0.222)], 0.060, 0.164, 0.10), 0.009)
+    k.add(c, PAINT, front([(-0.180, y - 0.220), (0.180, y - 0.220), (0.232, y - 0.040), (0.190, y + 0.130), (-0.190, y + 0.130), (-0.232, y - 0.040)], -0.090, -0.232, 0.10), 0.016)
+    # A collar that stands up round the head: nobody gets under it.
+    for s in (1, -1):
+        k.add(c, PAINT, side([(-0.150, y + 0.070), (0.130, y + 0.070), (0.100, y + 0.150), (-0.120, y + 0.220), (-0.150, y + 0.200)], 0.150, 0.210, 0.12), 0.010, s)
+
+
+def core_blade(k, w, y, z):
+    c = "chest"
+    k.add(c, FRAME, fr(w - 0.01, (-0.042, 0.044, -0.058, 0.058), w + 0.200, (-0.060, 0.066, -0.084, 0.084)), 0.004)
+    k.add(c, FRAME, fr(w + 0.150, (-0.073, 0.064, -0.096, 0.096), y + 0.040, (-0.073, 0.050, -z + 0.03, z - 0.03)), 0.005)
+    # A prow: two flat cheeks that meet in the middle.
+    for s in (1, -1):
+        cheek = side([(0.030, y - 0.200), (0.150, y - 0.100), (0.140, y + 0.030), (0.040, y + 0.062)], 0.001, 0.132, 0.42)
+        k.add(c, PAINT, [(x - (0.036 if v > 0.1 else 0), h + (0.020 if v > 0.1 else 0), v) for x, h, v in cheek], 0.006, s)
+        k.add(c, TRIM, side([(-0.180, y + 0.120), (-0.150, y + 0.090), (-0.060, y - 0.060), (-0.060, y + 0.040)], 0.042, 0.072, 0.05), 0.004, s, free=True)
+    k.add(c, PAINT, front([(-0.050, y - 0.210), (0.050, y - 0.210), (0.130, y + 0.000), (0.110, y + 0.056), (-0.110, y + 0.056), (-0.130, y + 0.000)], -0.054, -0.120, 0.14), 0.008)
+
+
+def core_curve(k, w, y, z):
+    c = "chest"
+    k.add(c, FRAME, fr(w - 0.01, (-0.038, 0.040, -0.052, 0.052), w + 0.130, (-0.052, 0.056, -0.076, 0.076)), 0.004)
+    k.add(c, FRAME, fr(w + 0.100, (-0.062, 0.058, -0.084, 0.084), y + 0.040, (-0.064, 0.044, -z + 0.03, z - 0.03)), 0.005)
+    # One breastplate, high and creased, that tapers hard to the waist.
+    k.add(c, PAINT, [(0.030, y - 0.200, -0.060), (0.030, y - 0.200, 0.060), (0.082, y - 0.186, -0.044), (0.082, y - 0.186, 0.044), (0.150, y - 0.086, -0.074), (0.150, y - 0.086, 0.074), (0.120, y - 0.076, -0.122), (0.120, y - 0.076, 0.122), (0.030, y - 0.060, -0.134), (0.030, y - 0.060, 0.134), (0.064, y + 0.050, -0.110), (0.064, y + 0.050, 0.110), (0.020, y + 0.056, -0.120), (0.020, y + 0.056, 0.120)], 0.010)
+    k.add(c, TRIM, front([(-0.030, y - 0.256), (0.030, y - 0.256), (0.062, y - 0.206), (-0.062, y - 0.206)], 0.028, 0.080, 0.12), 0.005)
+    k.add(c, PAINT, front([(-0.050, y - 0.205), (0.050, y - 0.205), (0.126, y - 0.020), (0.100, y + 0.060), (-0.100, y + 0.060), (-0.126, y - 0.020)], -0.050, -0.118, 0.16), 0.010)
+    k.add(c, TRIM, fr(y + 0.044, (-0.066, 0.044, -0.070, 0.070), y + 0.082, (-0.056, 0.020, -0.050, 0.050)), 0.006)
+
+
+# ---- Shoulders: plates over the joint, on the upper arm ---------------------------------------
+# Arm coordinates: (ahead, up from the joint along the arm, out).
+def shoulder_stock(k, b, s, place):
+    k.add(b, METAL, disc((0, 0, 0), 0.056, 0.050, "x"), 0.004, s, place)
+    k.add(b, PAINT, front([(-0.030, 0.076), (0.074, 0.076), (0.126, 0.020), (0.126, -0.150), (0.078, -0.150), (0.066, 0.004), (-0.030, 0.040)][:3] + [(0.126, 0.006), (-0.030, 0.034)], -0.104, 0.104, 0.0), 0.010, s, place)
+    k.add(b, PAINT, side([(-0.104, 0.012), (0.104, 0.012), (0.092, -0.120), (0.050, -0.172), (-0.074, -0.150)], 0.072, 0.128, 0.05), 0.010, s, place)
+
+
+def shoulder_slab(k, b, s, place):
+    k.add(b, METAL, disc((0, 0, 0), 0.078, 0.070, "x"), 0.004, s, place)
+    k.add(b, PAINT, front([(-0.050, 0.130), (0.110, 0.130), (0.190, 0.060), (0.190, -0.010), (-0.050, 0.050)], -0.152, 0.152, 0.0), 0.016, s, place)
+    k.add(b, PAINT, side([(-0.152, 0.000), (0.152, 0.000), (0.146, -0.180), (0.100, -0.226), (-0.130, -0.210)], 0.108, 0.196, 0.05), 0.016, s, place)
+    k.add(b, TRIM, side([(-0.110, 0.126), (0.110, 0.126), (0.080, 0.172), (-0.110, 0.172)], -0.020, 0.080, 0.0), 0.010, s, place)
+
+
+def shoulder_blade(k, b, s, place):
+    k.add(b, METAL, disc((0, 0, 0), 0.044, 0.040, "x"), 0.003, s, place)
+    # Small, and swept back so that a hand slides off.
+    k.add(b, PAINT, side([(0.070, 0.044), (0.056, -0.050), (-0.030, -0.110), (-0.170, 0.030), (-0.150, 0.056), (0.020, 0.062)], 0.040, 0.082, 0.14), 0.007, s, place)
+    k.add(b, PAINT, front([(-0.030, 0.056), (0.050, 0.056), (0.072, 0.020), (-0.020, 0.036)], -0.080, 0.062, 0.1), 0.005, s, place)
+
+
+def shoulder_curve(k, b, s, place):
+    k.add(b, METAL, disc((0, 0, 0), 0.044, 0.040, "x"), 0.003, s, place)
+    # Two plates, one tucked under the other.
+    k.add(b, PAINT, front([(-0.024, 0.060), (0.040, 0.064), (0.088, 0.020), (0.092, -0.046), (0.046, -0.020), (-0.016, 0.030)], -0.074, 0.074, 0.12), 0.009, s, place)
+    k.add(b, TRIM, side([(-0.058, -0.030), (0.058, -0.030), (0.040, -0.120), (-0.040, -0.120)], 0.046, 0.078, 0.14), 0.007, s, place)
+
+
+# ---- Arms: upper arm, forearm and hand ------------------------------------------------------
+def hand(k, b, s, place, y, g):
+    """A palm, four fingers a little bent, a thumb ahead; `g`: its size. All rubber: it has to hold a ball."""
+    k.add(b, TRIM, side([(-0.040 * g, y), (0.040 * g, y), (0.044 * g, y - 0.080 * g), (-0.044 * g, y - 0.080 * g)], -0.006 * g, 0.026 * g, 0.12), 0.004, s, place)
+    k.add(b, FRAME, side([(-0.038 * g, y + 0.004), (0.038 * g, y + 0.004), (0.042 * g, y - 0.078 * g), (-0.042 * g, y - 0.078 * g)], -0.018 * g, 0.008 * g), 0.003, s, place)
+    for i in range(4):
+        x = (-0.033 + 0.022 * i) * g
+        k.add(b, FRAME, [(x + dx, y - v * g, w * g) for dx in (-0.0095 * g, 0.0095 * g) for v, w in ((0.074, -0.010), (0.074, 0.014), (0.122, -0.020), (0.126, 0.002))], 0.002, s, place)
+        k.add(b, FRAME, [(x + dx, y - v * g, w * g) for dx in (-0.0085 * g, 0.0085 * g) for v, w in ((0.120, -0.022), (0.126, 0.000), (0.152, -0.044), (0.164, -0.028))], 0.002, s, place)
+    k.add(b, FRAME, [(0.036 * g, y - 0.016 * g, -0.014 * g), (0.036 * g, y - 0.016 * g, 0.010 * g), (0.036 * g, y - 0.048 * g, -0.014 * g), (0.036 * g, y - 0.048 * g, 0.010 * g), (0.078 * g, y - 0.070 * g, -0.030 * g), (0.078 * g, y - 0.070 * g, -0.012 * g), (0.066 * g, y - 0.094 * g, -0.030 * g), (0.066 * g, y - 0.094 * g, -0.012 * g)], 0.003, s, place)
+
+
+def arm_stock(k, s, place, L, F):
+    u, f = "arm_", "fore_"
+    k.add(u, FRAME, fr(-L, (-0.036, 0.036, -0.034, 0.036), 0.0, (-0.042, 0.042, -0.038, 0.040)), 0.004, s, place)
+    k.add(f, METAL, disc((0, -L, 0), 0.040, 0.044, "z"), 0.003, s, place)
+    k.add(f, FRAME, fr(-L - F, (-0.026, 0.028, -0.026, 0.028), -L, (-0.034, 0.034, -0.030, 0.032)), 0.004, s, place)
+    k.add(f, PAINT, side([(-0.050, -L - 0.050), (0.044, -L - 0.050), (0.040, -L - F + 0.034), (-0.034, -L - F + 0.034), (-0.062, -L - 0.110)], -0.034, 0.056, 0.10), 0.008, s, place)
+    k.add(f, TRIM, side([(-0.040, -L - 0.066), (0.034, -L - 0.066), (0.030, -L - 0.150), (-0.040, -L - 0.150)], 0.050, 0.074, 0.16), 0.005, s, place)
+    hand(k, "hand_", s, place, -L - F + 0.006, 1.08)
+
+
+def arm_slab(k, s, place, L, F):
+    u, f = "arm_", "fore_"
+    k.add(u, FRAME, fr(-L, (-0.054, 0.054, -0.052, 0.054), 0.0, (-0.062, 0.062, -0.056, 0.060)), 0.004, s, place)
+    k.add(f, METAL, disc((0, -L, 0), 0.056, 0.062, "z"), 0.003, s, place)
+    k.add(f, FRAME, fr(-L - F, (-0.040, 0.042, -0.040, 0.042), -L, (-0.050, 0.050, -0.044, 0.048)), 0.004, s, place)
+    k.add(f, PAINT, fr(-L - F + 0.020, (-0.080, 0.084, -0.066, 0.090), -L - 0.040, (-0.074, 0.076, -0.056, 0.080)), 0.014, s, place)
+    k.add(f, TRIM, side([(-0.056, -L - 0.060), (0.056, -L - 0.060), (0.064, -L - F + 0.050), (-0.060, -L - F + 0.050)], 0.082, 0.122, 0.12), 0.009, s, place)
+    hand(k, "hand_", s, place, -L - F + 0.006, 1.36)
+
+
+def arm_blade(k, s, place, L, F):
+    u, f = "arm_", "fore_"
+    k.add(u, FRAME, fr(-L, (-0.026, 0.026, -0.024, 0.026), 0.0, (-0.032, 0.032, -0.030, 0.032)), 0.003, s, place)
+    k.add(u, PAINT, fr(-L + 0.070, (-0.032, 0.034, -0.028, 0.036), -0.110, (-0.036, 0.038, -0.032, 0.040)), 0.006, s, place)
+    k.add(f, METAL, disc((0, -L, 0), 0.031, 0.034, "z"), 0.003, s, place)
+    k.add(f, FRAME, fr(-L - F, (-0.020, 0.022, -0.020, 0.022), -L, (-0.026, 0.026, -0.024, 0.026)), 0.003, s, place)
+    k.add(f, PAINT, side([(0.036, -L - 0.040), (0.032, -L - F + 0.030), (-0.022, -L - F + 0.030), (-0.050, -L - 0.090), (-0.100, -L + 0.050), (-0.030, -L - 0.036)][:4] + [(-0.036, -L - 0.040)], -0.026, 0.042, 0.12), 0.006, s, place)
+    k.add(f, TRIM, side([(-0.040, -L - 0.110), (-0.034, -L - 0.050), (-0.104, -L + 0.060)], -0.006, 0.020), 0.003, s, place, free=True)
+    hand(k, "hand_", s, place, -L - F + 0.006, 1.12)
+
+
+def arm_curve(k, s, place, L, F):
+    u, f = "arm_", "fore_"
+    k.add(u, FRAME, fr(-L, (-0.024, 0.024, -0.022, 0.024), 0.0, (-0.030, 0.030, -0.028, 0.030)), 0.003, s, place)
+    k.add(f, METAL, disc((0, -L, 0), 0.030, 0.032, "z"), 0.003, s, place)
+    k.add(f, FRAME, fr(-L - F, (-0.020, 0.022, -0.020, 0.022), -L, (-0.024, 0.024, -0.022, 0.024)), 0.003, s, place)
+    # A gauntlet that opens towards the hand.
+    k.add(f, PAINT, fr(-L - F + 0.018, (-0.050, 0.052, -0.040, 0.056), -L - 0.050, (-0.028, 0.030, -0.024, 0.032)), 0.008, s, place)
+    k.add(f, TRIM, side([(-0.024, -L - 0.080), (0.024, -L - 0.080), (0.036, -L - F + 0.040), (-0.036, -L - F + 0.040)], 0.034, 0.066, 0.12), 0.005, s, place)
+    hand(k, "hand_", s, place, -L - F + 0.006, 1.0)
+
+
+# ---- Heads: y is the top of the neck ----------------------------------------------------------
+def neck(k, y0, y, r=0.040):
+    k.add("chest", FRAME, disc((-0.005, 0.5 * (y0 + y) + 0.012, 0), r, 0.5 * (y - y0) + 0.022, "y", 8), 0.003)
+
+
+def eyes(k, x, y, z, h, w, t=0.014):
+    x -= 0.007
+    for s in (1, -1):
+        k.add("head", EYE, front([(z - w, y - h), (z + w, y - h * 0.4), (z + w, y + h), (z - w, y + h * 0.4)], x - t, x), 0, s)
+
+
+def head_ram(k, y):
+    """A long brow that shades the face, like a bill."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.066, -0.056, 0.056), y + 0.120, (-0.086, 0.084, -0.074, 0.074)), 0.006)
+    k.add("head", PAINT, side([(-0.110, y + 0.112), (0.120, y + 0.092), (0.206, y + 0.110), (0.200, y + 0.150), (0.040, y + 0.226), (-0.090, y + 0.226), (-0.130, y + 0.180)], -0.092, 0.092), 0.012)
+    k.add("head", TRIM, side([(0.040, y - 0.010), (0.096, y + 0.004), (0.104, y + 0.050), (0.050, y + 0.050)], -0.046, 0.046), 0.007)
+    for s in (1, -1):
+        k.add("head", PAINT, side([(-0.100, y + 0.020), (-0.010, y + 0.012), (0.016, y + 0.070), (-0.010, y + 0.106), (-0.110, y + 0.106)], 0.060, 0.098, 0.12), 0.007, s)
+    eyes(k, 0.092, y + 0.078, 0.036, 0.013, 0.022)
+
+
+def head_cage(k, y):
+    """The old game's helmet, squared off, bars and all."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.070, -0.060, 0.060), y + 0.150, (-0.080, 0.086, -0.080, 0.080)), 0.006)
+    k.add("head", PAINT, side([(-0.128, y + 0.130), (0.110, y + 0.138), (0.112, y + 0.180), (0.060, y + 0.236), (-0.080, y + 0.240), (-0.140, y + 0.190)], -0.104, 0.104), 0.020)
+    for s in (1, -1):
+        k.add("head", PAINT, side([(-0.128, y + 0.030), (0.010, y + 0.010), (0.040, y + 0.060), (0.034, y + 0.140), (-0.138, y + 0.140)], 0.070, 0.112, 0.10), 0.012, s)
+        k.add("head", TRIM, side([(0.030, y + 0.022), (0.147, y - 0.001), (0.150, y + 0.013), (0.030, y + 0.042)], 0.074, 0.094), 0.004, s)
+        k.add("head", TRIM, side([(0.030, y + 0.070), (0.150, y + 0.053), (0.153, y + 0.067), (0.030, y + 0.090)], 0.074, 0.094), 0.004, s)
+        k.add("head", TRIM, side([(0.137, y + 0.002), (0.151, y + 0.002), (0.155, y + 0.064), (0.141, y + 0.064)], 0.020, 0.036), 0.003, s)
+    for v in (-0.004, 0.050):
+        k.add("head", TRIM, side([(0.134, y + v), (0.156, y + v), (0.158, y + v + 0.020), (0.136, y + v + 0.020)], -0.090, 0.090), 0.004)
+    eyes(k, 0.096, y + 0.108, 0.036, 0.013, 0.024)
+    k.add("head", TRIM, side([(-0.120, y + 0.238), (0.050, y + 0.234), (0.110, y + 0.184), (0.128, y + 0.190), (0.066, y + 0.256), (-0.110, y + 0.258)], -0.020, 0.020), 0.005)
+
+
+def head_lens(k, y):
+    """One big round eye in a drum."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.070, 0.060, -0.050, 0.050), y + 0.070, (-0.086, 0.076, -0.070, 0.070)), 0.006)
+    k.add("head", PAINT, front([(-0.062, y + 0.046), (0.062, y + 0.046), (0.108, y + 0.092), (0.108, y + 0.172), (0.062, y + 0.218), (-0.062, y + 0.218), (-0.108, y + 0.172), (-0.108, y + 0.092)], -0.110, 0.080), 0.012)
+    k.add("head", METAL, disc((0.094, y + 0.130, 0), 0.066, 0.026, "x", 14), 0.004)
+    k.add("head", EYE, disc((0.118, y + 0.130, 0), 0.046, 0.010, "x", 14), 0)
+    k.add("head", PAINT, side([(-0.020, y + 0.214), (0.150, y + 0.190), (0.146, y + 0.214), (0.040, y + 0.244), (-0.100, y + 0.244)], -0.074, 0.074), 0.007)
+    for s in (1, -1):
+        k.add("head", TRIM, disc((-0.024, y + 0.130, 0.116), 0.044, 0.016, "z", 8), 0.005, s)
+
+
+def head_crest(k, y):
+    """A narrow face under a tall fin."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.064, -0.046, 0.046), y + 0.150, (-0.080, 0.080, -0.062, 0.062)), 0.006)
+    k.add("head", TRIM, side([(-0.190, y + 0.210), (-0.120, y + 0.100), (0.060, y + 0.170), (0.104, y + 0.160), (0.060, y + 0.256), (-0.120, y + 0.310)], -0.016, 0.016), 0.005, free=True)
+    for s in (1, -1):
+        k.add("head", PAINT, side([(-0.110, y + 0.090), (0.030, y + 0.110), (0.112, y + 0.106), (0.100, y + 0.150), (0.020, y + 0.206), (-0.090, y + 0.200)], 0.016, 0.082, 0.14), 0.009, s)
+        k.add("head", PAINT, side([(-0.080, y + 0.016), (0.090, y - 0.010), (0.104, y + 0.036), (0.020, y + 0.076), (-0.090, y + 0.084)], 0.020, 0.070, 0.14), 0.008, s)
+    eyes(k, 0.092, y + 0.084, 0.034, 0.012, 0.026)
+
+
+def head_hare(k, y):
+    """Two tall aerials, laid back as it runs."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.060, 0.064, -0.046, 0.046), y + 0.130, (-0.076, 0.080, -0.066, 0.066)), 0.006)
+    k.add("head", PAINT, side([(-0.110, y + 0.110), (0.110, y + 0.104), (0.114, y + 0.134), (0.040, y + 0.194), (-0.080, y + 0.198), (-0.120, y + 0.160)], -0.080, 0.080), 0.012)
+    k.add("head", PAINT, side([(0.010, y - 0.004), (0.098, y + 0.000), (0.106, y + 0.050), (0.010, y + 0.060)], -0.052, 0.052), 0.010)
+    for s in (1, -1):
+        k.add("head", PAINT, [(x, v, z) for x, v in ((-0.040, y + 0.130), (0.030, y + 0.146)) for z in (0.078, 0.102)] + [(x, v, z) for x, v in ((-0.176, y + 0.330), (-0.110, y + 0.350)) for z in (0.092, 0.112)] + [(x, v, z) for x, v in ((-0.220, y + 0.396),) for z in (0.098, 0.110)], 0.005, s, free=True)
+        k.add("head", TRIM, disc((-0.004, y + 0.126, 0.090), 0.034, 0.016, "z", 8), 0.004, s)
+    eyes(k, 0.092, y + 0.080, 0.036, 0.016, 0.022)
+
+
+def head_swept(k, y):
+    """A sleek mask with a tail of plates behind."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.058, 0.046, -0.034, 0.034), y + 0.118, (-0.074, 0.086, -0.056, 0.056)), 0.006)
+    k.add("head", PAINT, [(0.112, y + 0.112, -0.030), (0.112, y + 0.112, 0.030), (0.060, y + 0.106, -0.078), (0.060, y + 0.106, 0.078), (-0.100, y + 0.096, -0.074), (-0.100, y + 0.096, 0.074), (0.030, y + 0.212, -0.040), (0.030, y + 0.212, 0.040), (-0.100, y + 0.206, -0.050), (-0.100, y + 0.206, 0.050), (-0.136, y + 0.160, -0.034), (-0.136, y + 0.160, 0.034)], 0.010)
+    k.add("head", PAINT, [(0.090, y - 0.016, -0.018), (0.090, y - 0.016, 0.018), (0.102, y + 0.048, -0.030), (0.102, y + 0.048, 0.030), (0.040, y + 0.058, -0.064), (0.040, y + 0.058, 0.064), (0.020, y + 0.004, -0.048), (0.020, y + 0.004, 0.048)], 0.008)
+    # (The tail: three plates on a dark cord.)
+    k.add("head", FRAME, side([(-0.120, y + 0.176), (-0.116, y + 0.146), (-0.250, y - 0.040), (-0.262, y - 0.030)], -0.014, 0.014), 0.003, free=True)
+    for i, (x, v, w, h) in enumerate(((-0.172, y + 0.166, 0.052, 0.044), (-0.216, y + 0.086, 0.046, 0.046), (-0.254, y - 0.008, 0.034, 0.052))):
+        k.add("head", TRIM if i % 2 else PAINT, side([(x - 0.030, v - h * 0.7), (x + 0.014, v - h), (x + 0.040, v + h * 0.6), (x - 0.006, v + h)], -w, w), 0.007, free=True)
+    for s in (1, -1):
+        k.add("head", TRIM, side([(-0.060, y + 0.060), (0.014, y + 0.050), (0.030, y + 0.110), (-0.076, y + 0.130)], 0.060, 0.086, 0.16), 0.006, s)
+    eyes(k, 0.092, y + 0.082, 0.034, 0.011, 0.028)
+
+
+def head_block(k, y):
+    """Low and wide, with one long slit."""
+    k.add("head", FRAME, fr(y - 0.010, (-0.080, 0.084, -0.090, 0.090), y + 0.120, (-0.090, 0.100, -0.110, 0.110)), 0.006)
+    k.add("head", PAINT, side([(-0.130, y + 0.092), (0.128, y + 0.092), (0.134, y + 0.130), (0.090, y + 0.178), (-0.100, y + 0.186), (-0.140, y + 0.150)], -0.132, 0.132), 0.016)
+    k.add("head", PAINT, side([(0.000, y - 0.040), (0.128, y - 0.030), (0.136, y + 0.050), (0.000, y + 0.054)], -0.104, 0.104), 0.014)
+    k.add("head", EYE, fr(y + 0.060, (0.090, 0.108, -0.086, 0.086), y + 0.084, (0.090, 0.108, -0.086, 0.086)), 0)
+    for s in (1, -1):
+        k.add("head", TRIM, side([(-0.110, y - 0.020), (-0.012, y - 0.020), (-0.012, y + 0.086), (-0.110, y + 0.086)], 0.090, 0.138, 0.12), 0.010, s)
+
+
+def head_visor(k, y):
+    """A smooth dome of flats with a wraparound visor."""
+    k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.066, -0.050, 0.050), y + 0.080, (-0.084, 0.080, -0.072, 0.072)), 0.006)
+    k.add("head", PAINT, [(x, v, z) for v, a, b, z0, z1 in ((y + 0.124, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)) for x, w in ((a, z0), (a + 0.05, z1), (b - 0.05, z1), (b, z0)) for z in (-w, w)], 0.010)
+    k.add("head", EYE, [(x, v, z) for v in (y + 0.072, y + 0.118) for x, w in ((0.104, 0.050), (0.050, 0.094), (0.000, 0.094)) for z in (-w, w)], 0.003)
+    k.add("head", PAINT, [(x, v, z) for v, q in ((y - 0.006, 0.82), (y + 0.066, 1.0)) for x, w in ((0.108 * q, 0.044), (0.050, 0.096 * q), (-0.110, 0.092 * q), (-0.126, 0.050)) for z in (-w, w)], 0.010)
+    for s in (1, -1):
+        k.add("head", TRIM, side([(-0.110, y + 0.050), (-0.030, y + 0.050), (-0.014, y + 0.150), (-0.130, y + 0.160)], 0.088, 0.112, 0.14), 0.006, s)
+
+
+SLOTS = {
+    # What the blocks don't say by themselves: where the joints go.
+    "feet": {"stock": (foot_stock, 0.150), "slab": (foot_slab, 0.182), "blade": (foot_blade, 0.118), "curve": (foot_curve, 0.146)},
+    "legs": {"stock": (leg_stock, 0.410, 0.430), "slab": (leg_slab, 0.370, 0.385), "blade": (leg_blade, 0.470, 0.470), "curve": (leg_curve, 0.430, 0.460)},
+    "hips": {"stock": (hips_stock, 0.112, 0.100), "slab": (hips_slab, 0.164, 0.110), "blade": (hips_blade, 0.086, 0.090), "curve": (hips_curve, 0.110, 0.105)},
+    "core": {"stock": (core_stock, 0.350, 0.225, 0.100), "slab": (core_slab, 0.360, 0.300, 0.110), "blade": (core_blade, 0.360, 0.180, 0.110), "curve": (core_curve, 0.330, 0.168, 0.110)},
+    "shoulders": {"stock": (shoulder_stock,), "slab": (shoulder_slab,), "blade": (shoulder_blade,), "curve": (shoulder_curve,)},
+    "arms": {"stock": (arm_stock, 0.265, 0.245), "slab": (arm_slab, 0.275, 0.260), "blade": (arm_blade, 0.290, 0.280), "curve": (arm_curve, 0.265, 0.250)},
+    "head": {"ram": (head_ram,), "cage": (head_cage,), "lens": (head_lens,), "crest": (head_crest,), "hare": (head_hare,), "swept": (head_swept,), "block": (head_block,), "visor": (head_visor,)},
+}
+R = math.sqrt(0.5)
+
+
+def build(spec):
+    """All blocks and bones of a robot: `spec` names a part for each slot."""
+    k = Kit()
+    foot, legs, hips, core, sh, arm, head = (SLOTS[x][spec[x]] for x in ("feet", "legs", "hips", "core", "shoulders", "arms", "head"))
+    j = {"ankle": foot[1]}
+    j["knee"] = j["ankle"] + legs[1]
+    j["hip"] = j["knee"] + legs[2]
+    # (Wide shoulders over thin arms and the other way round: the joint sits where the core puts it.)
+    z, waist = hips[1], j["hip"] + hips[2]
+    y = waist + core[1]
+    zs, nk = core[2], y + core[3]
+    j.update(waist=waist, shoulder=y, neck=nk, hip_z=z, shoulder_z=zs, thigh=legs[2], shin=legs[1], upper=arm[1], fore=arm[2])
+    k.bone("pelvis", (0, j["hip"] + 0.02, 0), "")
+    k.bone("chest", (0, waist, 0), "pelvis")
+    k.bone("head", (-0.010, nk + 0.012, 0), "chest")
+    k.slot = "hips"
+    hips[0](k, j["hip"], waist, z)
+    k.slot = "core"
+    core[0](k, waist, y, zs)
+    neck(k, y + 0.03, nk)
+    k.slot = "head"
+    head[0](k, nk + 0.012)
+    place = lambda p: (p[0], y + R * p[1] + R * p[2], zs - R * p[1] + R * p[2])  # noqa: E731
+    for n, s in (("r", 1), ("l", -1)):
+        first = len(k.blocks)
+        k.slot = "shoulders"
+        sh[0](k, "arm_", s, place)
+        k.slot = "arms"
+        arm[0](k, s, place, arm[1], arm[2])
+        k.slot = "legs"
+        legs[0](k, j, z, s)
+        k.slot = "feet"
+        foot[0](k, "foot_", z, s)
+        for b in k.blocks[first:]:
+            b["bone"] += n
+        at = lambda t: (0, y - R * t, s * (zs + R * t))  # noqa: E731
+        k.bone("arm_" + n, at(0), "chest")
+        k.bone("fore_" + n, at(arm[1]), "arm_" + n)
+        k.bone("hand_" + n, at(arm[1] + arm[2]), "fore_" + n)
+        k.bone("thigh_" + n, (0, j["hip"], s * z), "pelvis")
+        k.bone("shin_" + n, (0, j["knee"], s * z), "thigh_" + n)
+        k.bone("foot_" + n, (0, j["ankle"], s * z), "shin_" + n)
+    k.j, k.spec = j, spec
+    k.tall = max(p[1] for b in k.blocks for p in b["pts"])
+    return k
+
+
+def volume(pts):
+    from scipy.spatial import ConvexHull
+    return ConvexHull(np.array(pts)).volume
+
+
+def sizes(k):
+    """What the shapes make of it: weight in all and by slot, height, width, reach."""
+    by = {"core": INSIDE}
+    for b in k.blocks:
+        by[b["slot"]] = by.get(b["slot"], 0) + volume(b["pts"]) * DENSITY[b["what"]]
+    solid = [p for b in k.blocks for p in b["pts"]]
+    j = k.j
+    hung = max(abs(q[2]) for b in k.blocks if b["slot"] == "shoulders" for q in [hang(p, j) for p in b["pts"]])
+    return dict(mass=sum(by.values()), by=by, tall=max(p[1] for p in solid), wide=2 * hung, reach=j["upper"] + j["fore"] + 0.15, leg=j["hip"], shoulder=j["shoulder"])
+
+
+def hang(p, j):
+    """Where a point of an arm (modelled at 45 degrees) is with the arm down."""
+    s = 1 if p[2] > 0 else -1
+    y, z = p[1] - j["shoulder"], abs(p[2]) - j["shoulder_z"]
+    return (p[0], j["shoulder"] + R * (y - z), s * (j["shoulder_z"] + R * (y + z)))
+
+
+# ---- Paint --------------------------------------------------------------------------------
+# One material to a robot. A block's colour isn't a colour: red says what it is made of, green
+# numbers it for the ink, blue says which limb coordinates it has (0 body, 1 arm).
+SHADOW = (74, 58, 110)
+
+
+def mixed(c, to, k):
+    a = [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+    b = to if isinstance(to, tuple) else [int(to[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(a, b))
+
+
+# Each club's paint job: where the second colour (`b`) and the third (`c`) go, 0 to 1. `h` is the
+# height as a share of the shoulder's, `u` ahead, `v` out to its right, `o` = |v|, all of the
+# robot as it stands with its arms down, so a stripe runs on from plate to plate.
+LIVERIES = {
+    # A split diamond, thrown across the whole body.
+    "kites": ("fract((h + 0.62 * v + 0.40 * u + 0.02) / 0.80)", "step(0.68, k)", "step(0.615, k) * step(k, 0.68)"),
+    # Flight feathers: three slanted blades down each side.
+    "herons": ("h + 0.85 * u - 0.55 * o", "step(0.5, fract(k * 4.6)) * step(0.12, o) * step(0.30, h)", "step(0.40, fract(k * 4.6)) * step(fract(k * 4.6), 0.5) * step(0.12, o) * step(0.30, h)"),
+    # Eyespots on the shoulders and the thighs, on dusk that comes up from the feet.
+    "moths": ("min(length(vec2<f32>(u, 1.55 * (h - 0.985))), length(vec2<f32>(u - 0.01, 1.55 * (h - 0.53)))) + step(o, 0.16) * step(0.7, h) + step(o, 0.10)", "max(step(k, 0.028), max(step(0.056, k) * step(k, 0.088), step(h, 0.36 + 0.5 * u)))", "step(0.028, k) * step(k, 0.056)"),
+    # Two speed stripes, from the brow over the back to the heels.
+    "hares": ("abs(o - 0.085)", "step(k, 0.022) + step(0.16, o) * step(abs(u + 0.02), 0.020)", "step(0.022, k) * step(k, 0.034) + step(0.16, o) * step(0.020, abs(u + 0.02)) * step(abs(u + 0.02), 0.034)"),
+    # Dark above like the ray, with wings that sweep down to the sides; pale points.
+    "mantas": ("h - 1.03 + 0.75 * o - 0.55 * u", "step(0.0, k) + step(h, 0.24)", "step(-0.045, k) * step(k, 0.0) + step(0.24, h) * step(h, 0.262)"),
+    # A chequered band round the chest and round each shin.
+    "lanterns": ("min(abs(h - 0.86), abs(h - 0.27))", "step(k, 0.052) * abs(step(0.5, fract((v + u) / 0.104)) - step(0.5, fract(h / 0.070)))", "step(0.052, k) * step(k, 0.068)"),
+    # Flames from the feet up, one scorched arm.
+    "salamanders": ("h - 0.42 - 0.34 * abs(fract((v + 0.9 * u) * 5.2) - 0.5) - 0.20 * abs(fract((v + 0.9 * u) * 2.3 + 0.3) - 0.5) + 0.5 * u", "max(step(k, 0.0), step(v, -0.165) * step(0.55, h))", "step(0.0, k) * step(k, 0.040)"),
+    # Shaggy ice over the shoulders and down to a ragged hem.
+    "yaks": ("h - 0.92 - 0.16 * abs(fract((v + u) * 7.0) - 0.5) - 0.10 * abs(fract((v + u) * 3.1) - 0.5)", "max(step(0.0, k), step(h, 0.20 + 0.10 * abs(fract((v + u) * 9.0) - 0.5)))", "step(-0.026, k) * step(k, 0.0)"),
+}
+CELLS = 8  # the sheet has 8 x 8 cells: digits 0 to 9, then logos and short names in the clubs' order
+
+
+def scheme(club, away=False):
+    """A club's colours on a robot, out of its kit."""
+    c, kit = CLUBS[club], CLUBS[club]["kits"]["away" if away else "home"]
+    dark = c["colors"]["dark"]
+    a, b, t = kit["jersey"], kit["secondary"], kit["trim"]
+    return dict(a=a, b=b, c=t, num=kit["number"], edge=kit["number_outline"], frame=mixed(mixed(dark, "#1c1b26", 0.62), "#000000", 0.05), metal=mixed("#8d90a8", dark, 0.28), eye="#eafcff" if club != "lanterns" else "#fff6c8", sole=mixed(dark, "#1c1b26", 0.35))
+
+
+def material(name, k, club, number, away=False):
+    """`k`: the built robot; its joints say where numbers and stripes sit."""
+    s, j = scheme(club, away), k.j
+    f = "%.4f"
+    ci = list(CLUBS).index(club)
+    livery = LIVERIES[club]
+    d = [int(x) for x in "%02d" % number] if number > 9 else [number]
+    vars_ = [
+        ("role", "floor(base.r * 10.0)"), ("arm", "step(0.5, base.b)"), ("sg", "select(-1.0, 1.0, p.z > 0.0)"),
+        ("y0", "p.y + %s" % (f % (k.tall / 2))), ("dy", "y0 - %s" % (f % j["shoulder"])), ("dz", "abs(p.z) - %s" % (f % j["shoulder_z"])),
+        # Arms down: where a point is, and which way it faces.
+        ("q", "vec3<f32>(p.x, mix(y0, %s + 0.70711 * (dy - dz), arm), sg * mix(abs(p.z), %s + 0.70711 * (dy + dz), arm))" % (f % j["shoulder"], f % j["shoulder_z"])),
+        ("m", "vec3<f32>(n.x, mix(n.y, 0.70711 * (n.y - n.z * sg), arm), mix(n.z, sg * 0.70711 * (n.y + n.z * sg), arm))"),
+        ("h", "q.y / %s" % (f % j["shoulder"])), ("u", "q.x"), ("v", "q.z"), ("o", "abs(q.z)"),
+        ("k", livery[0]), ("lb", "sat(%s)" % livery[1]), ("lc", "sat(%s) * (1.0 - lb)" % livery[2]),
+        ("body", "mix(mix(%s, %s, lb), %s, lc)" % (s["a"], s["b"], s["c"])),
+    ]
+    # Numbers: chest and back, both shoulders. A logo on each side of the head's back half and a short name on the thigh.
+    marks = []
+
+    def digits(tag, uvx, uvy, high, when, bone=""):
+        wide = 0.62 * high
+        for i, dig in enumerate(d):
+            off = (i - (len(d) - 1) / 2) * wide
+            vars_.append(("%s%d" % (tag, i), "sheet(vec2<f32>(0.5 + (%s - (%s)) / %s, 0.5 + (%s) / %s), vec2<f32>(8.0, 8.0), %d.0)" % (uvx, f % off, f % high, uvy, f % high, dig)))
+            marks.append(("%s%d" % (tag, i), when, "mix(%s, %s, %s%d.r)" % (s["edge"], s["num"], tag, i)))
+
+    big = {"slab": 0.250, "stock": 0.205, "blade": 0.150, "curve": 0.150}[k.spec["core"]]
+    yc = j["shoulder"] - {"slab": 0.060, "stock": 0.064, "blade": 0.066, "curve": 0.060}[k.spec["core"]]
+    digits("nc", "-p.z * sign(n.x)", "y0 - %s" % (f % yc), big, "step(0.45, abs(n.x)) * (1.0 - arm) * step(%s, y0) * step(y0, %s)" % (f % (j["waist"] + 0.05), f % (j["neck"] + 0.02)))
+    ss, sy, sx = {"slab": (0.170, -0.105, 0.0), "stock": (0.128, -0.070, 0.0), "blade": (0.084, -0.010, -0.030), "curve": (0.068, 0.006, 0.0)}[k.spec["shoulders"]]
+    # (The Moths wear their eyespots there.)
+    if club != "moths":
+        digits("ns", "(q.x - (%s)) * sg" % (f % sx), "q.y - %s" % (f % (j["shoulder"] + sy)), ss, "step(0.6, abs(m.z)) * arm * step(%s, q.y)" % (f % (j["shoulder"] - 0.24)))
+    hy, hx, hs = {"ram": (0.170, -0.040, 0.085), "cage": (0.178, -0.036, 0.105), "lens": (0.150, -0.02, 0.001), "crest": (0.150, -0.030, 0.085), "hare": (0.156, -0.055, 0.060), "swept": (0.150, -0.030, 0.075), "block": (0.140, -0.030, 0.078), "visor": (0.150, -0.030, 0.070)}[k.spec["head"]]
+    vars_.append(("lo", "sheet(vec2<f32>(0.5 + (p.x - (%s)) * sg / %s, 0.5 + (y0 - %s) / %s), vec2<f32>(8.0, 8.0), %d.0)" % (f % hx, f % hs, f % (j["neck"] + 0.012 + hy), f % hs, 10 + ci)))
+    marks.append(("lo", "step(0.45, abs(n.z)) * (1.0 - arm) * step(%s, y0)" % (f % (j["neck"] + 0.06)), "lo.rgb"))
+    # (Written up the shin's outer side, as on the side of a car.)
+    ty = j["ankle"] + 0.52 * j["shin"]
+    vars_.append(("wo", "sheet(vec2<f32>(0.5 + (y0 - %s) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), %d.0)" % (f % ty, 18 + ci)))
+    marks.append(("wo", "step(0.6, n.z * sg) * (1.0 - arm) * step(y0, %s) * step(%s, y0)" % (f % j["knee"], f % j["ankle"]), "mix(%s, %s, wo.r)" % (s["edge"], s["num"])))
+    skin = "body"
+    for v, when, c in marks:
+        skin = "mix(%s, %s, %s.a * %s)" % (skin, c, v, when)
+    # Trim plates take the second colour, or the third where the pattern has put the second.
+    pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % (s["sole"], "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), s["eye"], s["metal"], s["frame"])
+    vars_ += [("skin", skin), ("flat0", pick),
+              # What looks up is a little lighter, what looks down darker: three tones, still flat.
+              ("up", "step(0.55, m.y) * (1.0 - step(2.5, role) * step(role, 3.5))"), ("dn", "step(m.y, -0.45)")]
+    lit = "mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, %s, 0.30), dn)" % "#4a3a6e"
+    shade = "select(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, flat0, role > 2.5 && role < 3.5)"
+    return '(name: "%s", image: "tex/robots.png", vars: [%s], color: "%s", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (name, ", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
+
+
+# ---- The sheet: digits, logos, short names -----------------------------------------------------
+# Numbers cut from straight strokes, leaning into the run. Corners in a 10 x 16 box.
+DIGITS = {
+    "0": [[(2, 0), (8, 0), (10, 2), (10, 14), (8, 16), (2, 16), (0, 14), (0, 2)], [(3.6, 3.6), (6.4, 3.6), (6.4, 12.4), (3.6, 12.4)]],
+    "1": [[(4, 0), (7.6, 0), (7.6, 16), (3.6, 16), (0.8, 13), (0.8, 10.4), (4, 11.6)]],
+    "2": [[(0, 0), (10, 0), (10, 3.6), (4.6, 3.6), (10, 8.2), (10, 14), (8, 16), (2, 16), (0, 14), (0, 10.6), (3.6, 10.6), (3.6, 12.4), (6.4, 12.4), (6.4, 9.6), (0, 4)]],
+    "3": [[(2, 0), (8, 0), (10, 2), (10, 7), (9, 8), (10, 9), (10, 14), (8, 16), (0, 16), (0, 12.4), (6.4, 12.4), (6.4, 9.6), (2.6, 9.6), (2.6, 6.4), (6.4, 6.4), (6.4, 3.6), (3.6, 3.6), (3.6, 5), (0, 5), (0, 2)]],
+    "4": [[(6, 0), (9.6, 0), (9.6, 16), (6, 16), (6, 6.8), (3.6, 6.8), (3.6, 16), (0, 16), (0, 3.4), (6, 3.4)]],
+    "5": [[(2, 0), (8, 0), (10, 2), (10, 8.2), (8, 10.2), (3.6, 10.2), (3.6, 12.4), (9.6, 12.4), (9.6, 16), (0, 16), (0, 6.8), (6.4, 6.8), (6.4, 3.6), (0, 3.6), (0, 2)]],
+    "6": [[(2, 0), (8, 0), (10, 2), (10, 8), (8, 10), (3.6, 10), (3.6, 12.4), (9.4, 12.4), (9.4, 16), (2, 16), (0, 14), (0, 2)], [(3.6, 3.4), (6.4, 3.4), (6.4, 6.8), (3.6, 6.8)]],
+    "7": [[(2, 0), (6, 0), (10, 11), (10, 16), (0, 16), (0, 12.4), (6.2, 12.4)]],
+    "8": [[(2, 0), (8, 0), (10, 2), (10, 7), (9, 8), (10, 9), (10, 14), (8, 16), (2, 16), (0, 14), (0, 9), (1, 8), (0, 7), (0, 2)], [(3.6, 3.4), (6.4, 3.4), (6.4, 6.4), (3.6, 6.4)], [(3.6, 9.6), (6.4, 9.6), (6.4, 12.6), (3.6, 12.6)]],
+    "9": [[(0.6, 0), (8, 0), (10, 2), (10, 14), (8, 16), (2, 16), (0, 14), (0, 8), (2, 6), (6.4, 6), (6.4, 3.6), (0.6, 3.6)], [(3.6, 9.2), (6.4, 9.2), (6.4, 12.6), (3.6, 12.6)]],
+}
+
+
+def sheet(out):
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+    C = 256
+    im = Image.new("RGBA", (C * CELLS, C * CELLS), (0, 0, 0, 0))
+    big = 3
+
+    def put(cell, mask, edge):
+        """Red where it is filled, black in its outline."""
+        fat = mask.filter(ImageFilter.MaxFilter(edge * 2 + 1)).resize((C, C), Image.LANCZOS)
+        fill = mask.resize((C, C), Image.LANCZOS)
+        im.paste(Image.merge("RGBA", (fill, fill, fill, fat)), (cell % CELLS * C, cell // CELLS * C))
+
+    for i in range(10):
+        m = Image.new("L", (C * big, C * big), 0)
+        u = 12.4 * big
+        for a, ring in enumerate(DIGITS[str(i)]):
+            part = Image.new("L", m.size, 0)
+            ImageDraw.Draw(part).polygon([(C * big / 2 + (x - 5 + 0.16 * (y - 8)) * u, C * big / 2 - (y - 8) * u) for x, y in ring], fill=255)
+            m = ImageChops.subtract(m, part) if a else part
+        put(i, m, 9 * big)
+    logos = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "robot_logos"
+    logos.mkdir(exist_ok=True)
+    subprocess.run(["node", str(HERE / "tools/logos.js"), str(HERE / "clubs/logos"), str(logos), str(C)], check=True)
+    font = next(p for p in ("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf") if pathlib.Path(p).exists())
+    for i, (cid, c) in enumerate(CLUBS.items()):
+        cell = 10 + i
+        im.paste(Image.open(logos / (cid + ".png")).convert("RGBA").resize((C, C)), (cell % CELLS * C, cell // CELLS * C))
+        m = Image.new("L", (C * big, C * big), 0)
+        ImageDraw.Draw(m).text((C * big / 2, C * big / 2), c["short"], font=ImageFont.truetype(font, 100 * big), fill=255, anchor="mm")
+        put(18 + i, m, 3 * big)
+    im.save(out)
+
+
+# ---- Poses --------------------------------------------------------------------------------
+def rot(axis, deg):
+    a = np.array(axis, float) / np.linalg.norm(axis)
+    t = math.radians(deg)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + math.sin(t) * K + (1 - math.cos(t)) * K @ K
+
+
+def turned(x=0, y=0, z=0):
+    """Degrees: x leans to its left, y turns to its left, z tips it back (below 0: forward)."""
+    return rot((0, 1, 0), y) @ rot((0, 0, 1), z) @ rot((1, 0, 0), x)
+
+
+def degrees(m):
+    """The engine's Euler angles (x, then y, then z)."""
+    return tuple(math.degrees(v) for v in (math.atan2(m[2, 1], m[2, 2]), math.asin(max(-1, min(1, -m[2, 0]))), math.atan2(m[1, 0], m[0, 0])))
+
+
+def frame(d, n):
+    d = d / np.linalg.norm(d)
+    n = n - d * (n @ d)
+    n = n / np.linalg.norm(n)
+    return np.column_stack([d, n, np.cross(d, n)])
+
+
+def chain(rest, start, end, pole, side_rest):
+    """Turns a chain of two from `rest` (three joints) so that it goes from start to end, its joint out towards `pole`."""
+    u, v = rest[1] - rest[0], rest[2] - rest[1]
+    a, b = np.linalg.norm(u), np.linalg.norm(v)
+    d = end - start
+    far = min(max(np.linalg.norm(d), abs(a - b) + 0.03), (a + b) * 0.998)
+    w = d / np.linalg.norm(d)
+    out = pole - w * (pole @ w)
+    out /= np.linalg.norm(out)
+    t = (a * a + far * far - b * b) / (2 * far)
+    mid = w * t + out * math.sqrt(max(0, a * a - t * t))
+    n = np.cross(out, w)
+    return frame(mid, n) @ frame(u, side_rest).T, frame(w * far - mid, n) @ frame(v, side_rest).T
+
+
+# Where things go, in shares of the robot's own arm and leg, so that a pose fits every mix.
+# hips: how far down, ahead; body, chest, head: turned(); feet and hands, right then left: (ahead, up, out), and how
+# the foot is tipped. Hands go from their shoulder.
+POSES = {
+    "stand": dict(drop=0.02, body=(0, 0, 0), chest=(0, 0, 0), head=(0, 0, 0), feet=[((0.05, 0, 0.09), 0, -14), ((-0.05, 0, 0.09), 0, 16)], hands=[(0.10, -0.90, 0.22), (0.06, -0.92, 0.22)]),
+    "proud": dict(drop=0.03, body=(2, 8, 0), chest=(-2, 14, 3), head=(0, 16, -4), feet=[((-0.06, 0, 0.14), 0, -22), ((0.10, 0, 0.10), 0, 8)], hands=[(0.16, -0.66, 0.34), (0.02, -0.92, 0.26)]),
+    "set": dict(drop=0.36, body=(0, 0, -30), chest=(0, 4, -40), head=(0, 0, -6), feet=[((0.10, 0, 0.20), 0, -10), ((-0.26, 0.02, 0.18), -14, 12)], hands=[(0.66, -0.30, 0.02), (0.62, -0.24, 0.06)]),
+    "sprint": dict(drop=0.10, body=(0, 8, -14), chest=(0, -14, -18), head=(0, 0, -4), feet=[((0.42, 0.40, 0.0), 10, 0), ((-0.62, 0.20, 0.0), -58, 0)], hands=[(-0.44, -0.44, 0.12), (0.46, -0.24, -0.02)]),
+    "throw": dict(drop=0.10, body=(0, -40, 2), chest=(0, -62, 6), head=(0, -4, 0), feet=[((-0.30, 0, 0.10), 0, -50), ((0.34, 0, 0.12), 0, 6)], hands=[(-0.20, 0.34, 0.42), (0.50, 0.04, 0.10)]),
+    "reach": dict(drop=0.05, body=(6, -10, -4), chest=(8, -20, 6), head=(0, -8, 22), feet=[((-0.36, 0.14, 0.02), -40, 0), ((0.18, 0.0, 0.04), 0, 0)], hands=[(0.46, 0.76, -0.04), (0.40, 0.74, -0.06)]),
+    "hip": dict(drop=0.02, body=(5, 10, 0), chest=(-5, 6, 2), head=(3, 14, 2), feet=[((0.02, 0, 0.04), 0, -8), ((0.06, 0, 0.22), 0, 26)], hands=[(0.02, -0.92, 0.22), (0.08, -0.56, 0.22)]),
+}
+
+
+def pose(k, name):
+    """Bone turns (degrees) and the hips' move for a pose."""
+    p, j = POSES[name], k.j
+    at = {n: np.array(v) for n, v, _ in k.bones}
+    up = {n: u for n, _, u in k.bones}
+    G = {"pelvis": turned(*p["body"]), "chest": turned(*p["chest"]), "head": turned(*p["head"])}
+    leg = j["thigh"] + j["shin"]
+    hips = at["pelvis"] - np.array([0, p["drop"] * leg, 0])
+    P = {"pelvis": hips}
+    P["chest"] = hips + G["pelvis"] @ (at["chest"] - at["pelvis"])
+    P["head"] = P["chest"] + G["chest"] @ (at["head"] - at["chest"])
+    arm_ = j["upper"] + j["fore"]
+    yaw = turned(0, p["chest"][1], 0)
+    for i, (n, s) in enumerate((("r", 1), ("l", -1))):
+        a = "thigh_" + n
+        start = hips + G["pelvis"] @ (at[a] - at["pelvis"])
+        (fx, fy, fo), tip, toe = p["feet"][i]
+        end = np.array([fx * leg, j["ankle"] + fy * leg, s * (j["hip_z"] + fo * leg * 0.6)])
+        aim = turned(0, toe, 0)
+        G[a], G["shin_" + n] = chain([at[a], at["shin_" + n], at["foot_" + n]], start, end, aim @ np.array([1.0, 0.12, 0.0]), np.array([0, 0, -1.0]))
+        G["foot_" + n] = turned(0, toe, tip)
+        # (The elbow points back and out.)
+        b = "arm_" + n
+        start = P["chest"] + G["chest"] @ (at[b] - at["chest"])
+        x, y, z = p["hands"][i]
+        end = start + yaw @ (np.array([x, y, s * z]) * arm_)
+        G[b], G["fore_" + n] = chain([at[b], at["fore_" + n], at["hand_" + n]], start, end, yaw @ np.array([-0.75, -0.55, s * 0.55]), np.array([0, s * R, R]))
+        G["hand_" + n] = G["fore_" + n]
+    turn = {n: degrees((G[up[n]].T if up[n] else np.eye(3)) @ g) for n, g in G.items()}
+    return turn, hips - at["pelvis"]
+
+
+# ---- Text ---------------------------------------------------------------------------------
+def num(x):
+    return ("%.4f" % x).rstrip("0").rstrip(".") if abs(x) > 5e-5 else "0"
+
+
+def vec(p):
+    return "(%s)" % ", ".join(num(x) for x in p)
+
+
+def part(name, k, poses):
+    rows = []
+    for i, b in enumerate(k.blocks):
+        c = ((b["what"] + 0.5) / 10, (i % 58 + 1) / 60, 1.0 if b["bone"][:3] in ("arm", "for", "han") else 0.0)
+        r = "round: %s, " % num(b["r"]) if b["r"] else ""
+        rows.append('(name: "%s_%d", points: [%s], %scolor: Some(%s), material: "%s", bone: "%s", collide: false),' % (b["slot"], i, ", ".join(vec(p) for p in b["pts"]), r, vec(c), name, b["bone"]))
+    rows.append('(name: "solid", box: (0.12, %s, 0.16), at: (0, %s, 0), render: false),' % (num(k.tall / 2), num(k.tall / 2)))
+    bones = ", ".join('(name: "%s", pivot: %s, parent: "%s")' % (n, vec(p), u) for n, p, u in k.bones)
+    clips = []
+    for n in poses:
+        turn, move = pose(k, n)
+        clips.append('(name: "%s", length: 1, loop: true, tracks: [%s])' % (n, ", ".join('(bone: "%s", turn: [(0, %s)]%s)' % (b, vec(t), ", move: [(0, %s)]" % vec(move) if b == "pelvis" else "") for b, t in turn.items())))
+    return '        (name: "%s", pieces: [\n            %s\n        ], bones: [%s], clips: [%s]),' % (name, "\n            ".join(rows), bones, ", ".join(clips))
+
+
+def robot(club, number, away=False, **spec):
+    k = build(spec)
+    return dict(club=club, number=number, away=away, k=k)
+
+
+def scene(cast, camera, sun=(0.70, 0.62, 0.42)):
+    """`cast`: (robot, pose, (x, z), facing in degrees)."""
+    mats, parts, spawn = [], [], []
+    for i, (r, p, (x, z), yaw) in enumerate(cast):
+        n = "bot%d" % i
+        mats.append(material(n, r["k"], r["club"], r["number"], r["away"]))
+        parts.append(part(n, r["k"], [p]))
+        a = math.radians(yaw) / 2
+        spawn.append('(components: {"Name": "%s", "Transform": (pos: %s, rot: (0, %s, 0, %s)), "Shape": (part: "%s"), "Animator": (clip: "%s")}),' % (n, vec((x, r["k"].tall / 2, z)), num(math.sin(a)), num(math.cos(a)), n, p))
+    eye, target, fov = camera
+    nl = "\n        "
+    return """// The modular robot players. Generated by tools/gen_robots.py: edit that.
+(
+    name: "robots", fixed_hz: 120, frame_hz: 60, max_substeps: 4,
+    systems: (fixed: ["animate"]),
+    look: Some((sun: (dir: %s), sky: (zenith: (0.30, 0.55, 0.92), horizon: (0.36, 0.68, 0.98), clouds: 0), shadows: (ao: 0), ink: (wide: 0.006, most: 5, color: (0.07, 0.05, 0.12)))),
+    materials: [
+        %s
+        (name: "ground", vars: [("yd", "abs(fract(p.x / 4.572 + 0.72) - 0.5) * 4.572")], color: "mix(mix(#a9dc9a, #9bd392, step(0.5, fract(p.x / 9.144 + 0.36))), #fffdf6, step(yd, 0.055))", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
+    ],
+    parts: [
+%s
+    ],
+    spawn: [
+        (components: {"Name": "camera", "Transform": (pos: %s), "Camera": (target: %s, fov_y_deg: %s)}),
+        (components: {"Name": "ground", "Transform": (pos: (0, -0.5, 0)), "Shape": (box: (80, 0.5, 80)), "Material": (color: (0.7, 0.8, 0.9), shader: "ground")}),
+        %s
+    ],
+)
+""" % (vec(sun), nl.join(mats), "\n".join(parts), vec(eye), vec(target), num(fov), nl.join(spawn))
+
+
+FOUR = [
+    robot("kites", 72, head="block", core="slab", shoulders="slab", arms="slab", hips="slab", legs="slab", feet="slab"),
+    robot("kites", 7, head="cage", core="stock", shoulders="stock", arms="stock", hips="stock", legs="stock", feet="stock"),
+    robot("kites", 24, head="swept", core="curve", shoulders="curve", arms="curve", hips="curve", legs="curve", feet="curve"),
+    robot("kites", 11, head="crest", core="blade", shoulders="blade", arms="blade", hips="blade", legs="blade", feet="blade"),
+]
+
+
+def whole(line, head, **other):
+    """A robot all of one line, but for what `other` names."""
+    return dict({k: line for k in SLOTS if k != "head"}, head=head, **other)
+
+
+MIX = [
+    ("kites", 7, whole("stock", "ram", shoulders="slab"), "proud"), ("herons", 18, whole("curve", "visor", legs="blade", feet="blade"), "hip"),
+    ("moths", 31, whole("stock", "lens", arms="slab"), "stand"), ("hares", 14, whole("blade", "hare", hips="curve"), "stand"),
+    ("mantas", 9, whole("curve", "swept", shoulders="stock"), "hip"), ("lanterns", 55, whole("slab", "cage", legs="stock", feet="stock", hips="stock"), "proud"),
+    ("salamanders", 80, whole("blade", "crest", shoulders="slab", arms="stock"), "stand"), ("yaks", 74, whole("slab", "block"), "proud"),
+]
+ACTION = [("salamanders", 80, whole("blade", "hare"), "sprint", 2.05, 50), ("kites", 12, whole("stock", "visor"), "throw", 0.72, 45), ("salamanders", 3, whole("curve", "swept"), "reach", -0.50, 40), ("kites", 66, whole("slab", "ram"), "set", -1.55, 50)]
+
+
+def pictures():
+    """The scenes that show them: four lines, eight clubs, at work, the heads."""
+    zs = (1.56, 0.42, -0.50, -1.30)
+    yield "robots", scene([(r, p, (0, z), yaw) for r, p, z, yaw in zip(FOUR, ("proud", "proud", "hip", "stand"), zs, (24, 28, 24, 30))], ((7.2, 1.30, 0.1), (0, 0.98, 0.1), 18.5))
+    yield "robots_clubs", scene([(robot(c, n, **m), p, (0.35 * (i % 2), 3.22 - 0.92 * i), 26 - 3.5 * i) for i, (c, n, m, p) in enumerate(MIX)], ((11.5, 1.45, 0), (0, 0.97, 0), 15.2))
+    yield "robots_action", scene([(robot(c, n, **m), p, (0, z), yaw) for c, n, m, p, z, yaw in ACTION], ((7.6, 1.25, 0.0), (0, 1.10, 0.0), 20))
+    yield "robots_heads", scene([(robot(c, 10 + 11 * i, **whole("curve", h)), "stand", (0, 2.10 - 0.60 * i), 34) for i, (h, c) in enumerate(zip(SLOTS["head"], CLUBS))], ((9, 1.80, 0), (0, 1.76, 0), 7.4))
+
+
+# ---- The page ------------------------------------------------------------------------------
+def cut(pts, r):
+    """A block with its edges taken off by `r`: points and triangles (flat faces, outward)."""
+    from scipy.spatial import ConvexHull, HalfspaceIntersection
+    P = np.array(pts)
+    h = ConvexHull(P)
+    if r > 0:
+        planes = np.unique(np.round(h.equations, 5), axis=0)
+        try:
+            inner = HalfspaceIntersection(planes + np.array([0, 0, 0, r]), P[h.vertices].mean(0)).intersections
+            near = np.abs(inner @ planes[:, :3].T + planes[:, 3] + r) < 1e-5
+            P = np.unique(np.round([q + r * planes[i, :3] for q, on in zip(inner, near) for i in np.where(on)[0]], 4), axis=0)
+            h = ConvexHull(P)
+        except Exception:
+            pass
+    ids = {v: i for i, v in enumerate(h.vertices)}
+    tris = []
+    for t, e in zip(h.simplices, h.equations):
+        a, b, c = P[t]
+        tris.append([ids[i] for i in (t if np.cross(b - a, c - a) @ e[:3] > 0 else t[::-1])])
+    return P[h.vertices], tris
+
+
+def page(out):
+    """Every part by itself, for the page that puts them together: points from their bone's joint."""
+    parts = {}
+    for slot, names in SLOTS.items():
+        parts[slot] = {}
+        for name, entry in names.items():
+            k = build(whole(name if slot != "head" else "stock", name if slot == "head" else "ram"))
+            at = {n: np.array(v) for n, v, _ in k.bones}
+            blocks = []
+            for b in k.blocks:
+                if b["slot"] != slot or b["bone"].endswith("_l"):
+                    continue
+                P, T = cut(b["pts"], b["r"])
+                blocks.append([b["bone"].removesuffix("_r"), b["what"], int(b["free"]), round(volume(b["pts"]) * DENSITY[b["what"]], 3), [round(float(x), 4) for x in (P - at[b["bone"]]).ravel()], [int(i) for t in T for i in t]])
+            parts[slot][name] = dict(joints=entry[1:], blocks=blocks)
+    glsl = lambda e: e.replace("vec2<f32>", "vec2")  # noqa: E731
+    clubs = [dict(id=c, name=v["town"] + " " + v["name"], home=scheme(c), away=scheme(c, True), livery=[glsl(e) for e in LIVERIES[c]]) for c, v in CLUBS.items()]
+    data = dict(inside=INSIDE, parts=parts, clubs=clubs, poses=POSES)
+    out.write_text(json.dumps(data, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    (HERE / "scenes/tex").mkdir(parents=True, exist_ok=True)
+    if "--no-sheet" not in sys.argv:
+        sheet(HERE / "scenes/tex/robots.png")
+    for name, text in pictures():
+        # (Only the first is kept; the others are for the pictures on the page.)
+        if name != "robots" and "--pictures" not in sys.argv:
+            continue
+        (HERE / "scenes" / (name + ".ron")).write_text(text)
+    page(HERE / "robots/parts.json")
