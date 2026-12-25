@@ -5,31 +5,24 @@ const HERE = path.dirname(__dirname);
 require(path.join(HERE, 'robots/face.js')); require(path.join(HERE, 'robots/pilot.js'));
 const { Pilot: P, PilotFace: F } = globalThis, CLUBS = JSON.parse(fs.readFileSync(path.join(HERE, 'robots/parts.json'))).clubs, NAMES = Object.keys(F.FACES);
 const CAST = [ // club, looks, stance, face
-  ['Kites', { body: 'man', build: 'regular', face: 'round', hair: 'crop', outfit: 'bomber', skin: 1, tint: 1, eye: 0 }, 'COOL', 'calm'],
-  ['Salamanders', { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', outfit: 'street', skin: 3, tint: 0, eye: 5 }, 'SHOWY', 'grin'],
-  ['Moths', { body: 'man', build: 'stocky', face: 'square', hair: 'curls', outfit: 'vest', skin: 5, tint: 0, eye: 0 }, 'GRITTY', 'focus'],
-  ['Herons', { body: 'woman', build: 'slim', face: 'round', hair: 'bob', outfit: 'wind', skin: 0, tint: 5, eye: 1 }, 'COOL', 'smirk'],
-  ['Hares', { body: 'man', build: 'slim', face: 'heart', hair: 'sweep', outfit: 'street', skin: 2, tint: 3, eye: 3 }, 'SHOWY', 'laugh'],
-  ['Yaks', { body: 'woman', build: 'stocky', face: 'round', hair: 'buns', outfit: 'bomber', skin: 4, tint: 6, eye: 4 }, 'HOT', 'glare'],
+  ['Kites', { body: 'man', build: 'regular', face: 'round', hair: 'crop', skin: 1, tint: 1, eye: 0 }, 'COOL', 'calm'],
+  ['Salamanders', { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', skin: 3, tint: 0, eye: 5 }, 'SHOWY', 'grin'],
+  ['Moths', { body: 'man', build: 'stocky', face: 'square', hair: 'curls', wear: 'round', skin: 5, tint: 0, eye: 0 }, 'GRITTY', 'focus'],
+  ['Herons', { body: 'woman', build: 'slim', face: 'round', hair: 'bob', wear: 'round', skin: 0, tint: 5, eye: 1 }, 'COOL', 'smirk'],
+  ['Hares', { body: 'man', build: 'slim', face: 'heart', hair: 'sweep', wear: 'square', skin: 2, tint: 3, eye: 3 }, 'SHOWY', 'laugh'],
+  ['Yaks', { body: 'woman', build: 'stocky', face: 'round', hair: 'buns', skin: 4, tint: 6, eye: 4 }, 'HOT', 'glare'],
 ];
 const TALL = 1.5, HALF = .235, n = (v) => (Math.abs(v) < 5e-5 ? '0' : String(+v.toFixed(4))), f = (v) => v.toFixed(4), vec = (p) => `(${p.map(n).join(', ')})`;
 const rgb = (h) => vec([1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
-const INK = '1.0 + floor(fract(dot(base.rgb, vec3<f32>(7.13, 3.37, 5.71))) * 50.0)', toon = (c, ink) => `color: "mix(${c}, #ffffff, 0.16 * step(0.62, n.y))", cel: Some((shade: "mix((${c}) * vec3<f32>(0.80, 0.69, 0.78), #4a3a6e, 0.12)", ink: "${ink}"))`;
+const INK = '1.0 + floor(fract(dot(base.rgb, vec3<f32>(7.13, 3.37, 5.71))) * 50.0)', toon = (c, ink) => `color: "${c}", cel: Some((shade: "mix((${c}) * vec3<f32>(0.90, 0.85, 0.91), #4a3a6e, 0.05)", ink: "${ink}"))`;
 
-function print(name, { style, wide }, kit, club) { // a garment with something printed on it, as crew.js paints it
-  const badge = (z, y, d) => `sheet(vec2<f32>(0.5 + (p.z + ${f(z)}) / ${f(d)}, 0.5 + (y - ${f(y)}) / ${f(d)}), vec2<f32>(8.0, 8.0), ${10 + club}.0)`, vars = [['y', `p.y + ${f(TALL / 2)}`]];
-  const on = `step(0.0, p.x) * step(abs(p.z), ${f(wide)})`; let c = 'base.rgb';
-  if (style === 'stripe') c = `mix(mix(base.rgb, ${kit.b}, step(abs(y - 0.815), 0.022)), ${kit.c}, step(abs(y - 0.772), 0.011))`;
-  else { vars.push(['l', style === 'chest' ? badge(0, .80, .15) : style === 'block' ? badge(.070, .915, .062) : badge(.118, .862, .050)]);
-    if (style === 'block') { vars.push(['ln', 'p.z * 0.42 + y - 0.845'], ['in', `step(abs(p.z), ${f(wide)})`]); c = `mix(mix(base.rgb, ${kit.b}, step(ln, 0.0) * in0), ${kit.c}, step(abs(ln), 0.008) * in0)`; vars[vars.length - 1][0] = 'in0'; }
-    c = `mix(${c}, l.rgb, l.a * ${on})`; }
-  return `(name: "${name}", image: "tex/robots.png", vars: [${[...vars, ['c', c]].map(([k, v]) => `("${k}", "${v}")`).join(', ')}], ${toon('c', '7.0')}),`;
-}
+const print = (name, wide, club) => // the suit's shell: a seam down the front and the logo on the upper left chest, as crew.js paints it
+  `(name: "${name}", image: "tex/robots.png", vars: [("y", "p.y + ${f(TALL / 2)}"), ("on", "step(0.0, p.x) * step(abs(p.z), ${f(wide)})"), ("l", "sheet(vec2<f32>(0.5 + (p.z + 0.066) / 0.084, 0.5 + (y - 0.880) / 0.084), vec2<f32>(8.0, 8.0), ${10 + club}.0)"), ("k", "mix(base.rgb, #f6f2ea, max(step(abs(p.z), ${f(wide)}), step(y, 0.74)) * step(${f(wide * .56)} + 0.55 * max(0.0, y - 0.70), abs(p.z)) * step(y, 0.84))"), ("c", "mix(mix(k, k * vec3<f32>(0.80, 0.78, 0.86), on * step(abs(p.z), 0.0028)), l.rgb, l.a * on)")], ${toon('c', '7.0')}),`;
 const faceMat = (i) => `(name: "face${i}", image: "tex/pilot_${i}.png", vars: [("y", "p.y + ${f(TALL / 2)}"), ("f", "sheet(vec2<f32>(0.5 + p.z / ${f(2 * HALF)}, (y - ${f(P.CY - .045 - HALF)}) / ${f(2 * HALF)}), vec2<f32>(4.0, 4.0), eyes)"), ("c", "mix(base.rgb, f.rgb, f.a * step(0.12, n.x))")], ${toon('c', '3.0')}),`;
 function part(i, spec, kit, club, stance, look) {
   const mats = [faceMat(i)], rows = P.build(spec, stance).map(({ role, net, on, steps, paint }, k) => {
     if (steps < 2) net = P.subdivide(net); // (small round things: one step is all they need)
-    let m = 'cloth'; if (paint?.style === 'face' || paint?.style === 'nose') m = 'face' + i; else if (paint) mats.push(print(m = `print${i}_${k}`, paint, kit, club));
+    let m = 'cloth'; if (paint?.style === 'face' || paint?.style === 'nose') m = 'face' + i; else if (paint) mats.push(print(m = `print${i}_${k}`, paint.wide, club));
     return `(name: "${role}_${k}", cage: Some((points: [${net.pts.map(vec).join(', ')}], faces: [${net.faces.map((q) => `[${q.join(', ')}]`).join(', ')}]${steps < 2 ? ', flat: true' : ''})), color: Some(${rgb(P.colour(role, kit, spec))}), material: "${m}", bone: "${on}", collide: false),`; });
   rows.push(`(name: "solid", box: (0.12, ${TALL / 2}, 0.16), at: (0, ${TALL / 2}, 0), render: false),`);
   return [mats, `        (name: "pilot${i}", detail: "1.5 mm", pieces: [\n            ${rows.join('\n            ')}\n        ], bones: [(name: "body", pivot: (0, 0.6, 0), parent: ""), (name: "head", pivot: ${vec(P.NECK)}, parent: "body")], faces: Some((looks: [${NAMES.map((q, k) => `("${q}", ${k}, 0)`).join(', ')}])), clips: [(name: "still", length: 1, loop: true, tracks: [], face: [(0, "${look}")])]),`];
@@ -42,7 +35,7 @@ async function sheets() { // sixteen faces to a pilot, in the library's order
       const F = window.PilotFace, N = 512, cv = Object.assign(document.createElement('canvas'), { width: 4 * N, height: 4 * N }), c = cv.getContext('2d'), k = N / 2 / HALF * U;
       const dark = [0x1c, 0x14, 0x28], brow = '#' + [1, 3, 5].map((q, j) => Math.round(parseInt(tint.slice(q, q + 2), 16) * .62 + dark[j] * .38).toString(16).padStart(2, '0')).join('');
       Object.keys(F.FACES).forEach((name, j) => { c.save(); c.translate((j % 4) * N, Math.floor(j / 4) * N); c.beginPath(); c.rect(1, 1, N - 2, N - 2); c.clip(); c.translate(N / 2, N / 2 - E * N / 2 / HALF); c.scale(k, -k); c.lineCap = c.lineJoin = 'round';
-        const p = F.face(name); F.eyes(c, p, { iris: eye[0], irisLow: eye[1], brow, lash: w, eyeH: w ? .325 : .295, browW: w ? .056 : .084 }); F.nose(c); c.translate(0, -M); F.mouth(c, p); c.restore(); });
+        const p = F.face(name); F.eyes(c, p, { iris: eye, brow, lash: w, eyeH: w ? .325 : .295, browW: w ? .056 : .084 }); F.nose(c); c.translate(0, -M); F.mouth(c, p); c.restore(); });
       return cv.toDataURL('image/png');
     }, { s, w: s.body === 'woman', tint: P.TINT[s.tint], eye: P.EYE[s.eye], HALF, U: P.UNIT, E: P.EYES - P.CY + .045, M: P.MOUTH });
     fs.writeFileSync(path.join(HERE, `scenes/tex/pilot_${i}.png`), Buffer.from(url.split(',')[1], 'base64'));

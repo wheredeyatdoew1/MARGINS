@@ -63,15 +63,9 @@ function eyes(c, p, s) {
       if (top < 1 || p.tilt > 0) { c.lineTo(1, lid(w * 1.3)); c.lineTo(-1, lid(-w * 1.3)); } else { c.lineTo(1, 1); c.lineTo(-1, 1); } c.closePath(); c.clip();
       c.fillStyle = '#fffdf6'; c.fillRect(-1, -1, 2, 2);
       const ix = side * p.x * w * .62 - w * .06, iy = p.y * h * .5, rw = w * .70 * Math.sqrt(p.pupil), rh = h * .72 * Math.sqrt(p.pupil);
-      c.fillStyle = s.iris; c.beginPath(); c.ellipse(ix, iy, rw, rh, 0, 0, 7); c.fill();
-      c.save(); c.clip(); c.fillStyle = s.irisLow; c.beginPath(); c.ellipse(ix, iy - rh * .62, rw * .86, rh * .74, 0, 0, 7); c.fill(); c.restore();
-      c.strokeStyle = INK; c.lineWidth = .016; c.beginPath(); c.ellipse(ix, iy, rw, rh, 0, 0, 7); c.stroke();
-      c.fillStyle = INK; c.beginPath(); c.ellipse(ix, iy + rh * .04, rw * .50 * p.pupil, rh * .50 * p.pupil, 0, 0, 7); c.fill();
-      // The lid's own shade, then the lights (on the same side in both eyes).
-      c.fillStyle = 'rgba(70,60,130,.22)'; c.beginPath(); c.moveTo(-1, 1); c.lineTo(1, 1); c.lineTo(1, Math.min(h * .52, lid(w) - h * .34)); c.lineTo(-1, Math.min(h * .52, lid(-w) - h * .34)); c.fill();
-      const lx = ix - side * rw * .36, ly = iy + rh * .36, r = .046;
-      c.fillStyle = '#fff'; c.beginPath(); c.moveTo(lx - r * side, ly + r); c.lineTo(lx + r * 1.0 * side, ly + r * .3); c.lineTo(lx - r * .3 * side, ly - r * 1.1); c.fill();
-      c.beginPath(); c.arc(ix + side * rw * .40, iy - rh * .44, .019, 0, 7); c.fill();
+      c.fillStyle = s.iris; c.beginPath(); c.ellipse(ix, iy, rw, rh, 0, 0, 7); c.fill(); // one flat colour, a pupil and one light
+      c.fillStyle = INK; c.beginPath(); c.ellipse(ix, iy, rw * .52 * p.pupil, rh * .52 * p.pupil, 0, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(ix - side * rw * .34, iy + rh * .34, .036, 0, 7); c.fill();
       c.restore();
       // Lines: heavy above, a thin one below.
       c.strokeStyle = INK;
@@ -92,15 +86,15 @@ function eyes(c, p, s) {
   }
 }
 
-function mouth(c, p) { c.save(); c.scale(.72, .72); lips(c, p); c.restore(); }
+function mouth(c, p) { const k = .62 * (1 - .28 * Math.min(1, p.open / .2)); c.save(); c.scale(k, k); lips(c, p, 1 + (.72 / k - 1) * .6); c.restore(); } // (small, and smaller when open)
 // The nose is a small bump on the head; this is only the shade under it.
 function nose(c) { c.strokeStyle = 'rgba(96,28,52,.50)'; stroke(c, curve((k) => [-.040 + .080 * k, -.215 - .022 * Math.sin(Math.PI * k)]), .026, .8); }
-function lips(c, p) {
+function lips(c, p, fat) {
   const w = p.wide, k = 1 - p.round;
   // Its corners, one of them higher when it is skewed, and lines from one to the other.
   const lip = (x) => p.curl * (x * x * k - .35) * 1.3 + (x > 0 ? 1 : -.25) * p.skew * .13 * Math.abs(x) ** 1.6 + p.wave * .024 * Math.sin(x * 9.4);
   c.strokeStyle = INK;
-  if (p.open < .05) { stroke(c, curve((t) => [(t * 2 - 1) * w, lip(t * 2 - 1)], 30), .044, .6); return; }
+  if (p.open < .05) { stroke(c, curve((t) => [(t * 2 - 1) * w, lip(t * 2 - 1)], 30), .044 * fat, .6); return; }
   const H = p.open, dome = (x) => Math.sqrt(Math.max(0, 1 - Math.abs(x) ** (p.clench > .5 ? 5 : 2.2)));
   const up = curve((t) => { const x = t * 2 - 1; return [x * w, lip(x) + p.round * H * .5 * dome(x) + (p.clench > .5 ? H * .45 * dome(x) : 0)]; }, 36);
   const dn = curve((t) => { const x = 1 - t * 2; return [x * w, lip(x) - H * (1 - p.round * .5 - (p.clench > .5 ? .45 : 0)) * dome(x)]; }, 36);
@@ -113,7 +107,7 @@ function lips(c, p) {
     c.fillStyle = '#ee7474'; c.beginPath(); c.ellipse(0, lip(0) - H * (1 - p.round * .5) * .98, w * .56, H * .40, 0, 0, 7); c.fill();
     if (p.teeth > .1) { c.fillStyle = '#fffdf6'; c.beginPath(); up.forEach(([x, y], i) => (i ? c.lineTo(x, y + .02) : c.moveTo(x, y + .02))); up.slice().reverse().forEach(([x, y]) => c.lineTo(x * .94, y - H * .30 * p.teeth)); c.fill(); }
   }
-  c.restore(); c.strokeStyle = INK; stroke(c, up.concat(dn, [up[0]]), .036, 0);
+  c.restore(); c.strokeStyle = INK; stroke(c, up.concat(dn, [up[0]]), .036 * fat, 0);
 }
 root.PilotFace = { REST, FACES, mix, face, eyes, nose, mouth };
 })(typeof window === 'undefined' ? globalThis : window);

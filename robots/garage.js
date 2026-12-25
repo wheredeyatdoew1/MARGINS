@@ -9,9 +9,9 @@ const BIG = { slab: .25, stock: .205, blade: .15, curve: .15 }, LOW = { slab: .0
 const SHO = { slab: [.17, -.105, 0], stock: [.128, -.07, 0], blade: [.084, -.01, -.03], curve: [.068, .006, 0] };
 const LOGO = { ram: [.17, -.04, .085], cage: [.178, -.036, .105], drum: [.15, -.02, .001], crest: [.15, -.03, .085], hare: [.156, -.055, .06], swept: [.15, -.03, .075], block: [.14, -.03, .078], visor: [.15, -.03, .07] };
 let D, S = { spec: { head: 'ram', core: 'stock', shoulders: 'slab', arms: 'stock', hips: 'stock', legs: 'stock', feet: 'stock' }, club: 0, away: false, num: 7, pose: 'proud', hits: false,
-  tab: 'robot', pilot: { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', outfit: 'bomber', skin: 1, tint: 2, eye: 1 }, mood: 'COOL', own: {} };
+  tab: 'robot', pilot: { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', wear: 'none', skin: 1, tint: 2, eye: 1 }, mood: 'COOL', own: {} };
 const TABS = { robot: 'Robot', pilot: 'Pilot', minds: 'Expressions' }, MOODS = { COOL: 'Cool', GRITTY: 'Gritty', SHOWY: 'Showy', HOT: 'Hot' }, P = window.Pilot;
-const LOOKS = { body: ['Body', P.BODIES], build: ['Build', P.BUILDS], face: ['Face', P.FACE], hair: ['Hair', P.HAIR], outfit: ['Outfit', P.OUTFIT] }, DYES = { skin: ['Skin', P.SKIN], tint: ['Hair colour', P.TINT], eye: ['Eyes', P.EYE.map((e) => e[1])] };
+const LOOKS = { body: ['Body', P.BODIES], build: ['Build', P.BUILDS], face: ['Face', P.FACE], hair: ['Hair', P.HAIR], wear: ['Glasses', P.EYEWEAR] }, DYES = { skin: ['Skin', P.SKIN], tint: ['Hair colour', P.TINT], eye: ['Eyes', P.EYE] };
 const past = [];
 let yaw = .45, tilt = .06, spin = true, dirty = true;
 
@@ -276,7 +276,7 @@ function start() {
   const all = []; for (const h in HEADS) for (const l in LINES) all.push(measure({ head: h, core: l, shoulders: l, arms: l, hips: l, legs: l, feet: l }));
   range = {}; for (const k of ['kg', 'tall', 'wide', 'reach']) range[k] = [Math.min(...all.map((m) => m[k])), Math.max(...all.map((m) => m[k]))];
   for (const c of Object.keys(LINES)) for (const s of Object.keys(LINES)) { const w = measure({ ...S.spec, core: c, shoulders: s }).wide; range.wide = [Math.min(range.wide[0], w), Math.max(range.wide[1], w)]; }
-  try { const o = { ...S, ...JSON.parse(localStorage.getItem('garage')) }; o.pilot = { ...S.pilot, ...o.pilot }; if (o.spec.head === 'lens') o.spec.head = 'drum'; if (P.HAIR[o.pilot.hair] && MOODS[o.mood] && TABS[o.tab] && Object.keys(SLOTS).every((k) => D.parts[k][o.spec[k]]) && D.clubs[o.club] && POSE[o.pose]) S = o; } catch { /* a fresh start */ }
+  try { const o = { ...S, ...JSON.parse(localStorage.getItem('garage')) }; o.pilot = { ...S.pilot, ...o.pilot }; if (o.spec.head === 'lens') o.spec.head = 'drum'; if (P.HAIR[o.pilot.hair] && P.EYEWEAR[o.pilot.wear] && MOODS[o.mood] && TABS[o.tab] && Object.keys(SLOTS).every((k) => D.parts[k][o.spec[k]]) && D.clubs[o.club] && POSE[o.pose]) S = o; } catch { /* a fresh start */ }
   $('wait').remove(); $('hud').hidden = false; trait = TRAIT[S.pose]; tag(); show(); fit();
 }
 function halt() { if (!play) return; play = null; until = 0; $('play').textContent = 'Play a play'; place(S.pose, true); trait = TRAIT[S.pose]; tag(); }

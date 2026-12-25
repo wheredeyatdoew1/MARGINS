@@ -27,15 +27,12 @@ varying vec3 vp, vn, wn, wq; uniform vec3 sunDir, base, B, C, rim, glow; uniform
 vec3 badge(vec3 c, vec2 u, float on){ if (min(u.x, u.y) < 0. || max(u.x, u.y) > 1.) return c; vec4 l = textureGrad(logos, (vec2(mod(cell, 8.), floor(cell / 8.)) + clamp(u, .01, .99)) / 8., dFdx(u) / 8., dFdy(u) / 8.); return mix(c, l.rgb, l.a * on); }
 void main(){ vec3 n = normalize(wn), c = base, m = normalize(vn);
   float fr = step(0., vp.x) * step(abs(vp.z), wide); // prints stay on the front of the body, off the arms
-  if (role > 4.5) { vec2 u = vec2(.5 + vp.z / .15, .5 - (vp.y - .80) / .15); c = badge(c, u, fr); } // big on the chest
-  else if (role > 3.5) { float line = vp.z * .42 + vp.y - .845; float b = step(line, 0.) * step(abs(vp.z), wide); c = mix(c, B, b); c = mix(c, C, step(abs(line), .008) * step(abs(vp.z), wide)); c = badge(c, vec2(.5 + (vp.z + .070) / .062, .5 - (vp.y - .915) / .062), fr); }
-  else if (role > 2.5) { c = mix(c, B, step(abs(vp.y - .815), .022)); c = mix(c, C, step(abs(vp.y - .772), .011)); }
-  else if (role > 1.5) c = badge(c, vec2(.5 + (vp.z + .118) / .050, .5 - (vp.y - .862) / .050), fr);
+  if (role > 1.5) { c = mix(c, vec3(.965, .949, .918), max(step(abs(vp.z), wide), step(vp.y, .74)) * step(wide * .56 + .55 * max(0., vp.y - .70), abs(vp.z)) * step(vp.y, .84)); c = mix(c, c * vec3(.80, .78, .86), fr * step(abs(vp.z), .0028)); c = badge(c, vec2(.5 + (vp.z + .066) / .084, .5 - (vp.y - .880) / .084), fr); } // a seam down the front, the club's logo on the upper left chest
   else if (role > .5) { vec2 u = vec2(.5 + vp.z / ${(2 * HALF).toFixed(3)}, .5 + (vp.y - ${(P.CY - .045).toFixed(4)}) / ${(2 * HALF).toFixed(3)}); vec4 f = texture2D(face, u); c = mix(c, f.rgb / max(f.a, .001), f.a * step(.12, m.x)); }
-  if (night < .5) { float s = smoothstep(.0, .06 + soft, dot(n, sunDir)) * smoothstep(.35, .65, getShadowMask()), up = step(.62, n.y);
-    c = mix(mix(c * vec3(.80, .69, .78), vec3(.29, .227, .431), .12), mix(c, vec3(1.), .18 * up), s); }
+  if (night < .5) { float s = smoothstep(.0, .06 + soft, dot(n, sunDir)) * smoothstep(.35, .65, getShadowMask());
+    c = mix(mix(c * vec3(.90, .85, .91), vec3(.29, .227, .431), .05), c, s); }
   else { vec3 e = normalize(cameraPosition - wq); float key = smoothstep(.30, .36, dot(n, normalize(vec3(.62, -.06, -.78)))), edge = smoothstep(.40, .47, 1. - max(0., dot(n, e))) * smoothstep(.05, .15, dot(n, normalize(vec3(-.55, .55, .75))));
-    c = mix(c * vec3(.44, .39, .60) + vec3(.02, .015, .05), c * glow, key); c = mix(c, rim, edge * .85); }
+    c = mix(c * vec3(.70, .66, .80), c * glow, key); c = mix(c, rim, edge * .45); }
   gl_FragColor = vec4(c, 1.); }`;
 const inkOf = (w) => new T.ShaderMaterial({ side: T.BackSide, vertexShader: `void main(){ vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal); a.xy += normalize(n.xy + 1e-5) * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * ${w} * min(1., length(n.xy) * 2.); a.z += .0006 * a.w; gl_Position = a; }`, fragmentShader: 'void main(){ gl_FragColor = vec4(.09, .06, .14, 1.); }' });
 
@@ -43,20 +40,20 @@ const inkOf = (w) => new T.ShaderMaterial({ side: T.BackSide, vertexShader: `voi
 window.crew = function (spec, kit, cell, logos, pose, sunDir) {
   const night = pose === 'sit', all = new T.Group(), head = new T.Group(), canvas = document.createElement('canvas'), tex = new T.CanvasTexture(canvas), ink = inkOf(night ? '.0030' : '.0052');
   canvas.width = canvas.height = SIZE; tex.anisotropy = 4; tex.premultiplyAlpha = true; head.position.set(...P.NECK); all.add(head);
-  const col = (h) => new T.Color(h), tint = P.TINT[spec.tint], PRINT = { face: 1, badge: 2, stripe: 3, block: 4, chest: 5 };
+  const col = (h) => new T.Color(h), tint = P.TINT[spec.tint], PRINT = { face: 1, suit: 2 };
   // One mesh for each colour and print, on the head and on the body.
   const by = {}; for (const p of P.build(spec, pose)) { const q = (by[[p.on, p.role, p.paint?.style]] ||= { p, list: [] }); q.list.push(geometry(smooth(p.net, p.steps))); }
   for (const { p: { on, role, paint }, list } of Object.values(by)) {
     const g = join(list), style = paint?.style;
     const mat = new T.ShaderMaterial({ lights: true, vertexShader: VERT, fragmentShader: FRAG, uniforms: T.UniformsUtils.merge([T.UniformsLib.lights, { sunDir: { value: sunDir || new T.Vector3(1, 0, 0) }, base: { value: col(P.colour(role, kit, spec)) }, B: { value: col(kit.b) }, C: { value: col(kit.c) }, rim: { value: col(kit.a).lerp(col('#ffffff'), .35) }, glow: { value: col('#e6fff6') }, role: { value: PRINT[style] || 0 }, wide: { value: paint?.wide || 0 }, cell: { value: 10 + cell }, night: { value: night ? 1 : 0 }, soft: { value: style === 'face' ? .02 : 0 } }]) });
     mat.uniforms.face = { value: tex }; mat.uniforms.logos = { value: logos };
-    const m = new T.Mesh(g, mat); m.castShadow = role !== 'gear'; m.receiveShadow = true; const o = on === 'head' ? head : all;
-    const at = new T.Group(); if (on === 'head') at.position.set(...P.NECK.map((v) => -v)); at.add(m); if (style !== 'nose') at.add(new T.Mesh(g, ink)); o.add(at);
+    const m = new T.Mesh(g, mat); m.castShadow = role !== 'gear' && role !== 'black'; m.receiveShadow = true; const o = on === 'head' ? head : all;
+    const at = new T.Group(); if (on === 'head') at.position.set(...P.NECK.map((v) => -v)); at.add(m); if (style !== 'nose' && role !== 'black') at.add(new T.Mesh(g, ink)); o.add(at);
   }
-  const [iris, irisLow] = P.EYE[spec.eye], w = spec.body === 'woman', brow = '#' + col(tint).lerp(col('#1c1428'), .38).getHexString(), c = canvas.getContext('2d');
+  const iris = P.EYE[spec.eye], w = spec.body === 'woman', brow = '#' + col(tint).lerp(col('#1c1428'), .38).getHexString(), c = canvas.getContext('2d');
   all.userData = { head, draw(p) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, SIZE, SIZE); const k = SIZE / 2 / HALF * P.UNIT; c.setTransform(k, 0, 0, -k, SIZE / 2, SIZE / 2 - (P.EYES - P.CY + .045) * SIZE / 2 / HALF);
-    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, irisLow, brow, lash: w, eyeH: w ? .325 : .295, browW: w ? .056 : .084 }); F.nose(c); c.translate(0, -P.MOUTH); F.mouth(c, p); tex.needsUpdate = true;
+    c.lineCap = c.lineJoin = 'round'; F.eyes(c, p, { iris, brow, lash: w, eyeH: w ? .325 : .295, browW: w ? .056 : .084 }); F.nose(c); c.translate(0, -P.MOUTH); F.mouth(c, p); tex.needsUpdate = true;
   }, free() { all.traverse((m) => { m.geometry?.dispose(); m.material?.dispose?.(); }); tex.dispose(); } };
   return all;
 };
@@ -90,7 +87,7 @@ window.cockpit = function (canvas) {
       const a = alarm * (still ? 1 : .6 + .4 * Math.sin(t * 9));
       who.traverse((m) => { const u = m.material?.uniforms; if (u?.glow) u.glow.value.setRGB(.95 + .05 * a, 1. - .20 * a, .96 - .20 * a); });
       lamps.forEach((l, i) => { l.visible = still || Math.sin(t * (1 + i % 4) + i * 2.1) > -.75; });
-      cam.position.set(1.02 + jolt * .02 * Math.sin(t * 31), 1.60 + jolt * .03 * Math.sin(t * 37), -.27); cam.lookAt(0, 1.20, -.01); r.render(scene, cam);
+      cam.position.set(1.02 + jolt * .02 * Math.sin(t * 31), 1.565 + jolt * .03 * Math.sin(t * 37), -.27); cam.lookAt(0, 1.165, -.01); r.render(scene, cam);
     },
     size(w, h) { r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); },
   };
