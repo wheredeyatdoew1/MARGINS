@@ -5,32 +5,32 @@
 const REST = {
   top: 1, bot: 0, tilt: 0, arc: 0, squeeze: 0, spiral: 0, wink: 0, pupil: 1, x: 0, y: 0, // eyes: lids, their slant, shut as a smile (1) or asleep (0)
   brow: 0, slant: 0, bend: .25, lift: 0, // brows: height, inner end down (+) or up (-), how curved, one higher than the other
-  wide: .34, curl: .10, open: 0, teeth: 0, clench: 0, skew: 0, wave: 0, round: 0, // mouth
   blush: 0, sweat: 0, tear: 0,
   nod: 0, turn: 0, roll: 0, shake: 0, // the head, in degrees, and how much it trembles
 };
 // The library: sixteen faces, by the names a player's set uses.
 const FACES = {
-  calm: { top: .86, bot: .02, curl: .08 },
-  bored: { top: .46, y: -.10, brow: -.04, bend: .05, roll: 5, nod: 3, curl: -.02, wide: .24 },
-  smirk: { top: .72, bot: .14, tilt: .16, lift: .13, x: .10, roll: -5, turn: -6, curl: .10, skew: .75, wide: .30 },
-  focus: { top: .70, bot: .20, tilt: .24, slant: .20, brow: -.09, bend: .06, pupil: .94, nod: 4, curl: -.03, wide: .24 },
-  glare: { top: .58, bot: .26, tilt: .50, slant: .46, brow: -.15, bend: 0, pupil: .80, nod: 8, curl: -.13, wide: .30 },
-  grit: { top: .62, bot: .30, tilt: .44, slant: .42, brow: -.13, bend: .02, pupil: .84, sweat: .6, shake: .5, nod: 6, wide: .40, open: .24, clench: 1, curl: -.06 },
-  squeeze: { squeeze: 1, slant: .36, brow: -.16, sweat: 1, shake: 1, nod: 7, roll: 4, wide: .38, open: .22, clench: 1, curl: -.10 },
-  worry: { top: .96, tilt: -.24, slant: -.34, brow: .06, bend: .10, pupil: .80, sweat: 1, x: .12, turn: 5, curl: -.10, wide: .26, wave: .7 },
-  gasp: { top: 1.18, slant: -.10, brow: .24, bend: .34, pupil: .62, nod: -6, wide: .17, open: .40, round: 1 },
-  wince: { top: .60, bot: .30, wink: 1, tilt: .20, slant: .26, brow: -.10, roll: 9, turn: 8, nod: 5, wide: .34, open: .20, clench: 1, curl: -.12, skew: -.4 },
-  dazed: { spiral: 1, slant: -.16, brow: .10, roll: -10, nod: 6, wide: .30, open: .16, wave: 1, curl: -.04 },
-  grin: { top: .92, bot: .40, brow: .12, bend: .40, blush: .5, nod: -3, wide: .44, open: .26, teeth: 1, curl: .18 },
-  laugh: { top: .02, arc: 1, brow: .16, bend: .42, blush: 1, nod: -9, roll: 4, wide: .44, open: .44, teeth: .6, curl: .15 },
-  sulk: { top: .62, tilt: .10, slant: .18, brow: -.06, x: .42, y: .06, blush: .6, turn: 14, roll: 4, wide: .18, curl: -.13 },
-  sad: { top: .70, tilt: -.42, slant: -.44, brow: .02, bend: .08, y: -.20, tear: 1, nod: 9, wide: .28, curl: -.17 },
-  shout: { top: .98, bot: .06, tilt: .52, slant: .50, brow: -.03, bend: .02, pupil: .74, shake: .6, nod: -2, wide: .42, open: .50, teeth: .8, curl: -.06 },
+  calm: { mouth: 'smile', top: .86, bot: .02 },
+  bored: { mouth: 'line', top: .46, y: -.10, brow: -.04, bend: .05, roll: 5, nod: 3 },
+  smirk: { mouth: 'smirk', top: .72, bot: .14, tilt: .16, lift: .13, x: .10, roll: -5, turn: -6 },
+  focus: { mouth: 'firm', top: .70, bot: .20, tilt: .24, slant: .20, brow: -.09, bend: .06, pupil: .94, nod: 4 },
+  glare: { mouth: 'frown', top: .58, bot: .26, tilt: .50, slant: .46, brow: -.15, bend: 0, pupil: .80, nod: 8 },
+  grit: { mouth: 'grit', top: .62, bot: .30, tilt: .44, slant: .42, brow: -.13, bend: .02, pupil: .84, sweat: .6, shake: .5, nod: 6 },
+  squeeze: { mouth: 'zigzag', squeeze: 1, slant: .36, brow: -.16, sweat: 1, shake: 1, nod: 7, roll: 4 },
+  worry: { mouth: 'wave', top: .96, tilt: -.24, slant: -.34, brow: .06, bend: .10, pupil: .80, sweat: 1, x: .12, turn: 5 },
+  gasp: { mouth: 'gasp', top: 1.18, slant: -.10, brow: .24, bend: .34, pupil: .62, nod: -6 },
+  wince: { mouth: 'wince', top: .60, bot: .30, wink: 1, tilt: .20, slant: .26, brow: -.10, roll: 9, turn: 8, nod: 5 },
+  dazed: { mouth: 'slack', spiral: 1, slant: -.16, brow: .10, roll: -10, nod: 6 },
+  grin: { mouth: 'grin', top: .92, bot: .40, brow: .12, bend: .40, blush: .5, nod: -3 },
+  laugh: { mouth: 'laugh', top: .02, arc: 1, brow: .16, bend: .42, blush: 1, nod: -9, roll: 4 },
+  sulk: { mouth: 'pout', top: .62, tilt: .10, slant: .18, brow: -.06, x: .42, y: .06, blush: .6, turn: 14, roll: 4 },
+  sad: { mouth: 'sad', top: .70, tilt: -.42, slant: -.44, brow: .02, bend: .08, y: -.20, tear: 1, nod: 9 },
+  shout: { mouth: 'shout', top: .98, bot: .06, tilt: .52, slant: .50, brow: -.03, bend: .02, pupil: .74, shake: .6, nod: -2 },
 };
 const INK = '#1c1428';
-const mix = (a, b, k) => { const o = {}; for (const n in REST) { const u = a[n] ?? REST[n], v = b[n] ?? REST[n]; o[n] = u + (v - u) * k; } return o; };
-const face = (name) => ({ ...REST, ...FACES[name] });
+// Between two faces the eyes and brows move; the mouth is swapped, never stretched.
+const mix = (a, b, k) => { const o = { mouth: b.mouth || 'smile' }; for (const n in REST) { const u = a[n] ?? REST[n], v = b[n] ?? REST[n]; o[n] = u + (v - u) * k; } return o; };
+const face = (name) => ({ mouth: 'smile', ...REST, ...FACES[name] });
 
 function stroke(c, pts, w, ends = 1) { // a brush line that thins towards its ends
   const n = pts.length - 1; c.fillStyle = c.strokeStyle;
@@ -41,10 +41,10 @@ const curve = (f, n = 20) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 
 // What can be painted on: the choices' names, and their colours.
 const BLUSH = { none: 'None', soft: 'Soft', rosy: 'Rosy', sun: 'Sunburnt' }, FRECKLES = { none: 'None', few: 'A few', many: 'Lots' };
-const SHADOW = { none: 'None', rose: 'Rose', plum: 'Plum', sky: 'Sky', gold: 'Gold' }, LIPS = { none: 'None', rose: 'Rose', red: 'Red', plum: 'Plum' };
+const SHADOW = { none: 'None', rose: 'Rose', plum: 'Plum', sky: 'Sky', gold: 'Gold' }, LIPS = { none: 'None', rose: 'Rose', red: 'Red', plum: 'Plum', brown: 'Dark brown' };
 const MARK = { none: 'None', mole: 'Mole', star: 'Star', heart: 'Heart', black: 'Eye black' };
-const HUE = { shadow: { rose: '#e8628c', plum: '#7d3f9e', sky: '#3f8fe0', gold: '#e9b23c' }, lips: { rose: '#e0708a', red: '#cf2f45', plum: '#7e2f5e' } };
-const SPOTS = [[.30, -.43], [.44, -.47], [.57, -.42], [.37, -.55], [.52, -.56], [.67, -.50], [.22, -.52], [.62, -.61], [.75, -.41], [.46, -.64]]; // freckles on one cheek
+const HUE = { shadow: { rose: '#e8628c', plum: '#7d3f9e', sky: '#3f8fe0', gold: '#e9b23c' }, lips: { rose: '#e0708a', red: '#cf2f45', plum: '#7e2f5e', brown: '#6a3522' } };
+const SPOTS = [[.30, -.385], [.44, -.425], [.57, -.375], [.37, -.505], [.52, -.515], [.67, -.455], [.22, -.475], [.62, -.565], [.75, -.365], [.46, -.595]]; // freckles on one cheek
 // Lashes: where along the lid each grows (0 is the nose's side), and how far it reaches out and up, in eye sizes.
 const LASHES = {
   none: [], flick: [[.90, .46, .10], [.78, .40, .28]], wing: [[.94, .66, .20]],
@@ -123,33 +123,43 @@ function makeup(c, p, s) {
   }
   c.restore();
 }
-// The mouth, `down` below the eyes: an open one grows sideways more than down, so that it stays off the chin.
+// The mouths, each drawn once at its own size. `w` is half its width; `up` and `dn` are its edges from corner (-1) to
+// corner (1): a shut mouth has one line, an open one is plain black between the two. `bare` ones never wear lipstick.
+const bulge = (x, k) => Math.sqrt(Math.max(0, 1 - Math.abs(x) ** k));
+const MOUTHS = {
+  smile: { w: .25, up: (x) => .075 * x * x - .04 },
+  line: { w: .19, up: () => 0 },
+  firm: { w: .16, up: (x) => .012 - .035 * Math.abs(x) ** 1.4 },
+  smirk: { w: .23, up: (x) => (x > -.1 ? .105 * ((x + .1) / 1.1) ** 2.2 : 0) - .015 },
+  frown: { w: .23, up: (x) => .04 - .095 * x * x },
+  sad: { w: .17, up: (x) => .045 - .115 * Math.abs(x) ** 1.7 },
+  pout: { w: .12, up: (x) => .03 - .060 * x * x, under: .085 },
+  wave: { w: .23, up: (x) => .026 * Math.sin(x * 7.6), bare: true },
+  zigzag: { w: .25, up: (x) => { const t = (x + 1) * 2.5, f = t % 1; return .034 * (Math.floor(t) % 2 ? 1 - 2 * f : 2 * f - 1); }, bare: true },
+  grit: { w: .25, up: (x) => .050 * bulge(x, 5) - .03 * x * x, dn: (x) => -.050 * bulge(x, 5) - .03 * x * x },
+  wince: { w: .20, up: (x) => .045 * bulge(x, 4) - .045 * x, dn: (x) => -.045 * bulge(x, 4) - .045 * x },
+  slack: { w: .12, up: (x) => .050 * bulge(x, 2) + .015 * x, dn: (x) => -.065 * bulge(x, 2) + .015 * x },
+  gasp: { w: .095, up: (x) => .115 * bulge(x, 2), dn: (x) => -.125 * bulge(x, 2) },
+  grin: { w: .28, up: (x) => .030 * x * x, dn: (x) => .030 * x * x - .150 * bulge(x, 2.1) },
+  laugh: { w: .31, up: (x) => .045 + .020 * x * x, dn: (x) => .045 + .020 * x * x - .270 * bulge(x, 2.3) },
+  shout: { w: .27, up: (x) => .100 * bulge(x, 2.6), dn: (x) => -.170 * bulge(x, 4) },
+};
+const shade = (hex, k) => `rgb(${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k)).join()})`;
 function mouth(c, p, s) {
-  const o = Math.min(1, p.open / .2), x = .92 - .12 * o, y = .92 - .30 * o; c.save(); c.translate(0, -(s.down ?? .56) + .04 * o); c.scale(x, y); lips(c, p, 1.15, HUE.lips[s.lips]); c.restore();
-}
-function lips(c, p, fat, paint) {
-  const w = p.wide, k = 1 - p.round;
-  // Its corners, one of them higher when it is skewed, and lines from one to the other.
-  const lip = (x) => p.curl * (x * x * k - .35) * 1.3 + (x > 0 ? 1 : -.25) * p.skew * .13 * Math.abs(x) ** 1.6 + p.wave * .024 * Math.sin(x * 9.4);
-  if (p.open < .05) {
-    if (paint) { c.strokeStyle = paint; stroke(c, curve((t) => [(t * 2 - 1) * w * .84, lip(t * 2 - 1) - .012], 30), .130 * fat, .85); }
-    c.strokeStyle = INK; stroke(c, curve((t) => [(t * 2 - 1) * w, lip(t * 2 - 1)], 30), .044 * fat, .6); return; }
-  const H = p.open, dome = (x) => Math.sqrt(Math.max(0, 1 - Math.abs(x) ** (p.clench > .5 ? 5 : 2.2)));
-  const up = curve((t) => { const x = t * 2 - 1; return [x * w, lip(x) + p.round * H * .5 * dome(x) + (p.clench > .5 ? H * .45 * dome(x) : 0)]; }, 36);
-  const dn = curve((t) => { const x = 1 - t * 2; return [x * w, lip(x) - H * (1 - p.round * .5 - (p.clench > .5 ? .45 : 0)) * dome(x)]; }, 36);
-  const path = () => { c.beginPath(); up.concat(dn).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
-  if (paint) { c.strokeStyle = paint; stroke(c, up.concat(dn, [up[0]]), .115 * fat, 0); }
-  c.save(); path(); c.clip(); c.fillStyle = p.clench > .5 ? '#fffdf6' : '#7a1f3a'; c.fillRect(-1, -1, 2, 2);
-  if (p.clench > .5) {
-    c.lineWidth = .016; c.strokeStyle = '#6a5a86'; c.beginPath(); curve((t) => [(t * 2 - 1) * w, lip(t * 2 - 1)]).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
-    for (let i = -3; i <= 3; i++) { c.beginPath(); c.moveTo(i * w * .27, -1); c.lineTo(i * w * .27, 1); c.stroke(); }
-  } else {
-    c.fillStyle = '#ee7474'; c.beginPath(); c.ellipse(0, lip(0) - H * (1 - p.round * .5) * .98, w * .56, H * .40, 0, 0, 7); c.fill();
-    if (p.teeth > .1) { c.fillStyle = '#fffdf6'; c.beginPath(); up.forEach(([x, y], i) => (i ? c.lineTo(x, y + .02) : c.moveTo(x, y + .02))); up.slice().reverse().forEach(([x, y]) => c.lineTo(x * .94, y - H * .30 * p.teeth)); c.fill(); }
+  const m = MOUTHS[p.mouth] || MOUTHS.smile, dn = m.dn || m.up, hue = m.bare ? null : HUE.lips[s.lips], fat = Math.min(1, .45 + m.w * 2.3);
+  const edge = (f, o) => curve((t) => { const x = t * 2 - 1; return [x * m.w, f(x) + (o ? o(x) : 0)]; }, 48);
+  const fill = (a, b) => { c.beginPath(); a.concat(b.slice().reverse()).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.fill(); };
+  c.save(); c.translate(0, -.54);
+  if (hue) { // lips: a bow above and a fuller curve below, following this mouth's own edges and closing at its corners
+    c.fillStyle = shade(hue, .76); fill(edge(m.up, (x) => .078 * fat * bulge(x, 1.7) * (1 - .30 * Math.exp(-((x / .20) ** 2)))), edge(m.up, () => -.004));
+    c.fillStyle = hue; fill(edge(dn, () => .004), edge(dn, (x) => -.088 * fat * bulge(x, 2)));
   }
-  c.restore(); c.strokeStyle = INK; stroke(c, up.concat(dn, [up[0]]), .036 * fat, 0);
+  c.strokeStyle = c.fillStyle = INK;
+  if (m.dn) { const a = edge(m.up), b = edge(dn); fill(a, b); stroke(c, a.concat(b.slice().reverse()), .030, 0); } else stroke(c, edge(m.up), hue ? .034 : .046, .35);
+  if (m.under && !hue) stroke(c, [[-.045, -m.under], [.045, -m.under]], .032, .5);
+  c.restore();
 }
-/** The whole face. `s`: iris, brow and skin colours, eye and brow sizes, lashes, makeup, and how far `down` the mouth is. */
+/** The whole face. `s`: iris, brow and skin colours, eye and brow sizes, lashes and makeup. */
 const draw = (c, p, s) => { makeup(c, p, s); mouth(c, p, s); eyes(c, p, s); };
-root.PilotFace = { REST, FACES, mix, face, draw, BLUSH, FRECKLES, SHADOW, LIPS, MARK };
+root.PilotFace = { REST, FACES, MOUTHS, mix, face, draw, BLUSH, FRECKLES, SHADOW, LIPS, MARK };
 })(typeof window === 'undefined' ? globalThis : window);

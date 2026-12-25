@@ -9,9 +9,9 @@ const BIG = { slab: .25, stock: .205, blade: .15, curve: .15 }, LOW = { slab: .0
 const SHO = { slab: [.17, -.105, 0], stock: [.128, -.07, 0], blade: [.084, -.01, -.03], curve: [.068, .006, 0] };
 const LOGO = { ram: [.17, -.04, .085], cage: [.178, -.036, .105], drum: [.15, -.02, .001], crest: [.15, -.03, .085], hare: [.156, -.055, .06], swept: [.15, -.03, .075], block: [.14, -.03, .078], visor: [.15, -.03, .07] };
 let D, S = { spec: { head: 'ram', core: 'stock', shoulders: 'slab', arms: 'stock', hips: 'stock', legs: 'stock', feet: 'stock' }, club: 0, away: false, num: 7, pose: 'proud', hits: false,
-  tab: 'robot', pilot: { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', lash: 'flick', nose: 'button', stache: 'none', wear: 'none', gloves: 'on', blush: 'none', freckles: 'none', shadow: 'none', lips: 'none', mark: 'none', skin: 1, tint: 2, eye: 1 }, mood: 'COOL', own: {} };
+  tab: 'robot', pilot: { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', lash: 'flick', wear: 'none', gloves: 'on', blush: 'none', freckles: 'none', shadow: 'none', lips: 'none', mark: 'none', skin: 1, tint: 2, eye: 1 }, mood: 'COOL', own: {} };
 const TABS = { robot: 'Robot', pilot: 'Pilot', minds: 'Expressions' }, MOODS = { COOL: 'Cool', GRITTY: 'Gritty', SHOWY: 'Showy', HOT: 'Hot' }, P = window.Pilot, F = window.PilotFace;
-const LOOKS = { body: ['Body', P.BODIES], build: ['Build', P.BUILDS], face: ['Face', P.FACE], hair: ['Hair', P.HAIR], lash: ['Lashes', P.LASH], nose: ['Nose', P.NOSE], stache: ['Moustache', P.STACHE], wear: ['Glasses', P.EYEWEAR], gloves: ['Gloves', P.GLOVES], blush: ['Blush', F.BLUSH], freckles: ['Freckles', F.FRECKLES], shadow: ['Eyeshadow', F.SHADOW], lips: ['Lipstick', F.LIPS], mark: ['Face mark', F.MARK] }, DYES = { skin: ['Skin', P.SKIN], tint: ['Hair colour', P.TINT], eye: ['Eyes', P.EYE] };
+const LOOKS = { body: ['Body', P.BODIES], build: ['Build', P.BUILDS], face: ['Face', P.FACE], hair: ['Hair', P.HAIR], lash: ['Lashes', P.LASH], wear: ['Glasses', P.EYEWEAR], gloves: ['Gloves', P.GLOVES], blush: ['Blush', F.BLUSH], freckles: ['Freckles', F.FRECKLES], shadow: ['Eyeshadow', F.SHADOW], lips: ['Lipstick', F.LIPS], mark: ['Face mark', F.MARK] }, DYES = { skin: ['Skin', P.SKIN], tint: ['Hair colour', P.TINT], eye: ['Eyes', P.EYE] };
 const past = [];
 let yaw = .45, tilt = .06, spin = true, dirty = true;
 

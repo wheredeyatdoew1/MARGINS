@@ -60,23 +60,12 @@ function subdivide({ pts, faces }) { // one step of Catmull and Clark's rule
   return { pts: out, faces: faces.flatMap((f, k) => f.map((a, i) => [a, E.get(key(a, f[(i + 1) % f.length])).i, at[k], E.get(key(f[(i + f.length - 1) % f.length], a)).i])) };
 }
 
-// A cut stone: flat faces that stay flat, each with a thin border so that only its edges catch a rounded light.
-function stone(points, faces) {
-  const pts = [...points], mid = points.reduce((a, p) => add(a, p, 1 / points.length), [0, 0, 0]), out = [];
-  for (let f of faces) {
-    const c = f.reduce((a, i) => add(a, points[i], 1 / f.length), [0, 0, 0]), n = cross(add(points[f[1]], points[f[0]], -1), add(points[f[2]], points[f[0]], -1)), d = add(c, mid, -1);
-    if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0) f = [...f].reverse();
-    const k = pts.length, m = f.length; f.forEach((i) => pts.push(points[i].map((v, a) => lerp(v, c[a], .10)))); out.push(f.map((_, i) => k + i)); f.forEach((i, j) => out.push([i, f[(j + 1) % m], k + (j + 1) % m, k + j]));
-  }
-  return { pts, faces: out };
-}
-
 // ---- Choices ----
 const BODIES = { man: 'Man', woman: 'Woman' }, BUILDS = { slim: 'Slim', regular: 'Regular', stocky: 'Stocky' };
 const FACE = { round: 'Round', square: 'Square', heart: 'Heart' };
 const HAIR = { crop: 'Crop', sweep: 'Sweep', spikes: 'Spikes', curls: 'Curls', bob: 'Bob', long: 'Long', tail: 'Ponytail', buns: 'Buns' };
-const LASH = { none: 'None', flick: 'Flick', wing: 'Wing', full: 'Full', doll: 'Doll' }, NOSE = { button: 'Button', round: 'Round', wide: 'Wide', long: 'Long', pointy: 'Pointy', diamond: 'Diamond', quarter: 'Quarter diamond', none: 'None' };
-const STACHE = { none: 'None', classic: 'Classic', walrus: 'Walrus', handlebar: 'Handlebar', pencil: 'Pencil', horseshoe: 'Horseshoe' }, GLOVES = { on: 'On', off: 'Off' };
+const LASH = { none: 'None', flick: 'Flick', wing: 'Wing', full: 'Full', doll: 'Doll' };
+const GLOVES = { on: 'On', off: 'Off' };
 const EYEWEAR = { none: 'None', round: 'Round', square: 'Square' };
 const SKIN = ['#fbe0c8', '#f2c49c', '#dda274', '#b97a4e', '#8a5434', '#5d3826'];
 const TINT = ['#2a2230', '#5a3524', '#a5562c', '#e3b04b', '#c9c4d6', '#b8405a', '#4f7fd0'];
@@ -186,7 +175,7 @@ const colour = (key, kit, spec) => ({ ...kit, white: '#f6f2ea', dark: '#2f2a3d',
 
 /** The pilot as pieces: which cage, on the head or the body, its colour's name, and `paint` for those with a print on them. */
 function build(spec, pose = 'COOL') {
-  const { body = 'man', build: heavy = 'regular', face = 'round', hair = 'crop', wear = 'none', nose = 'button', stache = 'none', gloves = 'on' } = spec, out = [];
+  const { body = 'man', build: heavy = 'regular', face = 'round', hair = 'crop', wear = 'none', gloves = 'on' } = spec, out = [];
   const put = (role, net, on = 'body', steps = 2, paint) => { if (on === 'head') net.pts = net.pts.map(([x, y, z]) => [x, y - DROP, z]); out.push({ role, net, on, steps, paint }); }, g = { slim: .90, regular: 1, stocky: 1.16 }[heavy], w = body === 'woman', sit = pose === 'sit';
   // The body under the clothes: half deep, half wide and shift forward, by height.
   const T = w ? [[.50, .092, .138, 0], [.56, .100, .146, 0], [.62, .092, .132, 0], [.70, .080, .106, 0], [.78, .087, .108, .005], [.845, .096, .115, .008], [.90, .090, .117, .005], [.955, .071, .087, 0], [1.0, .052, .060, -.004], [1.05, .044, .050, -.004]]
@@ -217,10 +206,7 @@ function build(spec, pose = 'COOL') {
     put('c', tube([.27, .285, .37, .385].map((t) => near(E, H, t)), [1.0, 1.24, 1.24, 1.0].map((q) => r0 * q)), 'body', 1);
   });
   else arms.forEach(({ E, H, near, along }) => put('dark', tube([near(E, H, .30), near(E, H, .34), near(E, H, .70), add(H, along, -.004), add(H, along, .002)], [.84, 1.04, 1.0, .96, .80].map((q) => r0 * q)))); // the cuffs of the under-suit
-  arms.forEach(({ s, H, a, along }) => { // hands are balls, with a smaller one sunk in where the thumb would be, so that only its top shows
-    const R = r0 * 1.27, c = add(H, along, .022), up = a[1] > .7 ? [.35, .25, -s] : unit(cross([0, 0, s], a)), role = gloves === 'on' ? 'white' : 'skin', q = unit(add(add(up, along, .55), [0, 0, -s], .25));
-    put(role, ball(c, [R, R, R])); put(role, ball(add(c, q, R * .92), [1, 1, 1].map(() => R * .34), 8));
-  });
+  arms.forEach(({ H, along }) => put(gloves === 'on' ? 'white' : 'skin', ball(add(H, along, .022), Array(3).fill(r0 * 1.34)))); // hands are plain balls
   if (sit) for (const s of [1, -1]) { // the harness
     const over = (y, c) => { const [p, q, x] = size(y); return [x + (p + shoulders + .012) * pw(cos(c * D), .85), y, s * (q + shoulders + .012) * pw(sin(c * D), .85)]; };
     put('gear', tube([over(.60, 30), over(.70, 34), over(.80, 32), over(.88, 33), over(.945, 42), [.012, .992, s * .092], [-.07, .965, s * .088]], Array(7).fill([.005, .016]), 8), 'body', 2);
@@ -241,26 +227,7 @@ function build(spec, pose = 'COOL') {
   }
   // Head.
   put('skin', headNet(face), 'head', 2, { style: 'face' });
-  const on = (y, z, o = 0) => { const t = (y - CY) / HY, x = HX * max(0, (1 - t * t) ** .911 - (abs(z) / SHAPE[face].w) ** 2.222) ** .45; return [x + o, y, z]; }, Y = CY - .020; // the face's front at a height and a width; the eyes' height
-  const N = Y - .050, big = w ? .75 : .83, snout = (list) => put('skin', tube(list.map(([y, o]) => on(N + y, 0, o)), list.map(([, , a, b]) => [a * big * 1.2, b * big * 1.25]), 8), 'head', 2, { style: 'nose' });
-  if (nose === 'button') put('skin', ball(on(N, 0, .010), [.031 * big, .027 * big, .032 * big]), 'head', 2, { style: 'nose' });
-  else if (nose === 'round') put('skin', ball(on(N, 0, .018), [.044 * big, .040 * big, .044 * big]), 'head', 2, { style: 'nose' });
-  else if (nose === 'wide') { put('skin', ball(on(N, 0, .014), [.038 * big, .030 * big, .035 * big]), 'head', 2, { style: 'nose' }); for (const s of [1, -1]) put('skin', ball(on(N - .004, s * .034 * big, .008), [.024 * big, .021 * big, .023 * big]), 'head', 2, { style: 'nose' }); }
-  else if (nose === 'long') snout([[.066, -.004, .008, .009], [.050, .004, .014, .013], [.016, .016, .020, .018], [-.012, .024, .026, .025], [-.030, .008, .016, .018]]);
-  else if (nose === 'diamond' || nose === 'quarter') { // cut like a stone: four facets round a tip, or only the upper two over a flat underside
-    const at = (y, z, o) => on(N + y * big, z * big, o * big), back = add(on(N, 0, 0), [-.040, 0, 0]);
-    put('skin', nose === 'diamond' ? stone([at(.052, 0, -.004), at(0, .040, -.004), at(-.052, 0, -.004), at(0, -.040, -.004), at(0, 0, .050), back], [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [0, 1, 5], [1, 2, 5], [2, 3, 5], [3, 0, 5]])
-      : stone([at(.052, 0, -.004), at(-.026, .040, -.004), at(-.026, 0, .054), at(-.026, -.040, -.004), add(at(-.026, 0, 0), [-.040, 0, 0])], [[0, 1, 2], [0, 2, 3], [1, 2, 3, 4], [0, 1, 4], [0, 3, 4]]), 'head', 0, { style: 'nose' });
-  } else if (nose === 'pointy') put('skin', tube([on(N, 0, -.012), on(N, 0, .006), on(N + .003, 0, .030), on(N + .006, 0, .050), on(N + .007, 0, .058)], [[.038, .036], [.035, .033], [.021, .020], [.008, .008], [.004, .004]].map((q) => q.map((v) => v * big)), 8, [0, 1, 0]), 'head', 2, { style: 'nose' });
-  // What grows under the nose: a line from its middle outwards (down, out, off the skin, half its height, half its depth), on both sides.
-  const HAIRS = {
-    classic: [[0, -.004, .006, .014, .012], [.001, .018, .009, .017, .014], [.008, .042, .008, .014, .012], [.018, .062, .004, .005, .005]],
-    walrus: [[.006, -.006, .008, .022, .016], [.008, .020, .012, .026, .019], [.016, .046, .010, .025, .017], [.032, .066, .006, .016, .012], [.046, .072, .002, .005, .005]],
-    handlebar: [[0, -.004, -.006, .011, .018], [.004, .022, .008, .014, .013], [.012, .050, .010, .011, .011], [.008, .078, .008, .008, .008], [-.010, .092, .008, .006, .006], [-.024, .086, .010, .003, .003]],
-    pencil: [[-.002, -.004, .002, .008, .010], [-.001, .022, .005, .009, .009], [.003, .046, .005, .007, .008], [.006, .066, .003, .003, .004]],
-    horseshoe: [[0, -.004, .006, .012, .011], [.001, .024, .009, .014, .013], [.012, .048, .008, .014, .013], [.042, .058, .006, .012, .012], [.074, .054, .004, .011, .011], [.086, .052, .002, .005, .005]],
-  };
-  for (const s of HAIRS[stache] ? [1, -1] : []) put('hair', tube(HAIRS[stache].map(([y, z, o]) => on(N - .036 * ({ round: 1.12, button: .88, wide: .92, long: .96, diamond: 1.25, quarter: .75, none: .60 }[nose] || .84) - y, s * z, o)), HAIRS[stache].map((q) => [q[3], q[4]]), 8, [0, 1, 0]), 'head');
+  const Y = CY - .020; // the eyes' height
   for (const s of [1, -1]) put('skin', ball(add(skull(face, s * 94, -8, .99), [0, 0, 0]), [.030, .040, .020]), 'head');
   for (const net of STYLES[hair](face)) put('hair', net, 'head');
   if (hair === 'tail') put('c', tube([[-.168, 1.405, 0], [-.170, 1.406, 0], [-.196, 1.418, 0], [-.198, 1.419, 0]], [.030, .042, .042, .030], 8, [0, 1, 0]), 'head', 1);
@@ -269,7 +236,7 @@ function build(spec, pose = 'COOL') {
     for (const s of [1, -1]) {
       const rim = Array.from({ length: 20 }, (_, i) => { const t = 2 * PI * i / 20, e = wear === 'round' ? 1 : .42; return at(Y + (wear === 'round' ? .077 : .066) * pw(sin(t), e), s * (.092 + (wear === 'round' ? .077 : .077) * pw(cos(t), e))); });
       put('black', hoop(rim, .0030), 'head', 1);
-      const side = at(Y + .012, s * .168), ear = skull(face, s * 88, 2, 1.05); put('black', tube([side, [side[0] - .03, side[1], s * .190], ear], [.0030, .0030, .0030], 6), 'head', 1);
+      const side = at(Y + .012, s * .168), ear = skull(face, s * 88, 2, .99); put('black', tube([side, [side[0] - .03, side[1], s * .190], ear], [.0030, .0030, .0030], 6), 'head', 1);
     }
     put('black', tube([-.016, -.006, .006, .016].map((z) => at(Y + .012 - z * z * 6, z)), Array(4).fill(.0030), 6), 'head', 1);
   }
@@ -280,7 +247,5 @@ function build(spec, pose = 'COOL') {
   const m = ear(-1, 1.12); put('gear', tube([add(m, [.03, -.03, 0]), add(m, [.085, -.085, .012]), [HX * .80, CY - .150, -.140]], [.007, .007, .007], 6), 'head', 1); put('gear', ball([HX * .84, CY - .151, -.132], [.012, .012, .018], 6), 'head', 1);
   return out;
 }
-// How far below the eyes the mouth sits (in face.js's units): a moustache pushes it down.
-const down = ({ stache }) => ({ classic: .66, walrus: .72, handlebar: .65, pencil: .62, horseshoe: .64 }[stache] || .57);
-root.Pilot = { build, down, colour, LASH, NOSE, STACHE, GLOVES, EYEWEAR, subdivide, skull, BODIES, BUILDS, FACE, HAIR, SKIN, TINT, EYE, CY: CY - DROP, HX, HY, NECK: [0, 1.045, 0], EYES: CY - DROP - .020, UNIT: .196 };
+root.Pilot = { build, colour, LASH, GLOVES, EYEWEAR, subdivide, skull, BODIES, BUILDS, FACE, HAIR, SKIN, TINT, EYE, CY: CY - DROP, HX, HY, NECK: [0, 1.045, 0], EYES: CY - DROP - .020, UNIT: .196 };
 })(typeof window === 'undefined' ? globalThis : window);

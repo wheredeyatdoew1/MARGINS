@@ -5,12 +5,12 @@ const HERE = path.dirname(__dirname);
 require(path.join(HERE, 'robots/face.js')); require(path.join(HERE, 'robots/pilot.js'));
 const { Pilot: P, PilotFace: F } = globalThis, CLUBS = JSON.parse(fs.readFileSync(path.join(HERE, 'robots/parts.json'))).clubs, NAMES = Object.keys(F.FACES);
 const CAST = [ // club, looks, stance, face
-  ['Kites', { body: 'man', build: 'regular', face: 'round', hair: 'crop', freckles: 'few', nose: 'long', stache: 'classic', skin: 1, tint: 1, eye: 0 }, 'COOL', 'calm'],
-  ['Salamanders', { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', lash: 'full', nose: 'quarter', shadow: 'gold', lips: 'rose', gloves: 'off', skin: 3, tint: 0, eye: 5 }, 'SHOWY', 'grin'],
-  ['Moths', { body: 'man', build: 'stocky', face: 'square', hair: 'curls', nose: 'wide', stache: 'walrus', wear: 'round', skin: 5, tint: 0, eye: 0 }, 'GRITTY', 'focus'],
-  ['Herons', { body: 'woman', build: 'slim', face: 'round', hair: 'bob', lash: 'wing', nose: 'button', freckles: 'many', blush: 'soft', lips: 'red', wear: 'round', skin: 0, tint: 5, eye: 1 }, 'COOL', 'smirk'],
-  ['Hares', { body: 'man', build: 'slim', face: 'heart', hair: 'sweep', nose: 'round', stache: 'handlebar', gloves: 'off', wear: 'square', skin: 2, tint: 3, eye: 3 }, 'SHOWY', 'laugh'],
-  ['Yaks', { body: 'woman', build: 'stocky', face: 'round', hair: 'buns', lash: 'doll', nose: 'diamond', mark: 'black', skin: 4, tint: 6, eye: 4 }, 'HOT', 'glare'],
+  ['Kites', { body: 'man', build: 'regular', face: 'round', hair: 'crop', freckles: 'few', skin: 1, tint: 1, eye: 0 }, 'COOL', 'calm'],
+  ['Salamanders', { body: 'woman', build: 'regular', face: 'heart', hair: 'tail', lash: 'full', shadow: 'gold', lips: 'rose', gloves: 'off', skin: 3, tint: 0, eye: 5 }, 'SHOWY', 'grin'],
+  ['Moths', { body: 'man', build: 'stocky', face: 'square', hair: 'curls', wear: 'round', skin: 5, tint: 0, eye: 0 }, 'GRITTY', 'focus'],
+  ['Herons', { body: 'woman', build: 'slim', face: 'round', hair: 'bob', lash: 'wing', freckles: 'many', blush: 'soft', lips: 'red', wear: 'round', skin: 0, tint: 5, eye: 1 }, 'COOL', 'smirk'],
+  ['Hares', { body: 'man', build: 'slim', face: 'heart', hair: 'sweep', gloves: 'off', wear: 'square', skin: 2, tint: 3, eye: 3 }, 'SHOWY', 'laugh'],
+  ['Yaks', { body: 'woman', build: 'stocky', face: 'round', hair: 'buns', lash: 'doll', mark: 'black', lips: 'brown', skin: 4, tint: 6, eye: 4 }, 'HOT', 'glare'],
 ];
 const TALL = 1.5, HALF = .235, n = (v) => (Math.abs(v) < 5e-5 ? '0' : String(+v.toFixed(4))), f = (v) => v.toFixed(4), vec = (p) => `(${p.map(n).join(', ')})`;
 const rgb = (h) => vec([1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
@@ -21,7 +21,7 @@ const print = (name, wide, club) => // the suit's shell: a seam down the front a
 const faceMat = (i) => `(name: "face${i}", image: "tex/pilot_${i}.png", vars: [("y", "p.y + ${f(TALL / 2)}"), ("f", "sheet(vec2<f32>(0.5 + p.z / ${f(2 * HALF)}, (y - ${f(P.CY - .045 - HALF)}) / ${f(2 * HALF)}), vec2<f32>(4.0, 4.0), eyes)"), ("c", "mix(base.rgb, f.rgb, f.a * step(0.12, n.x))")], ${toon('c', '3.0')}),`;
 function part(i, spec, kit, club, stance, look) {
   const mats = [faceMat(i)], rows = P.build(spec, stance).map(({ role, net, on, steps, paint }, k) => {
-    if (steps === 1) net = P.subdivide(net); // (small round things: one step is all they need)
+    if (steps < 2) net = P.subdivide(net); // (small round things: one step is all they need)
     let m = 'cloth'; if (paint?.style === 'face') m = 'face' + i; else if (paint?.style === 'suit') mats.push(print(m = `print${i}_${k}`, paint.wide, club));
     return `(name: "${role}_${k}", cage: Some((points: [${net.pts.map(vec).join(', ')}], faces: [${net.faces.map((q) => `[${q.join(', ')}]`).join(', ')}]${steps < 2 ? ', flat: true' : ''})), color: Some(${rgb(P.colour(role, kit, spec))}), material: "${m}", bone: "${on}", collide: false),`; });
   rows.push(`(name: "solid", box: (0.12, ${TALL / 2}, 0.16), at: (0, ${TALL / 2}, 0), render: false),`);
@@ -31,13 +31,13 @@ async function sheets() { // sixteen faces to a pilot, in the library's order
   const { chromium } = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')), b = await chromium.launch(), page = await b.newPage();
   await page.addScriptTag({ path: path.join(HERE, 'robots/face.js') });
   for (const [i, [, s]] of CAST.entries()) {
-    const url = await page.evaluate(({ s, w, tint, eye, skin, down, HALF, U, E }) => {
+    const url = await page.evaluate(({ s, w, tint, eye, skin, HALF, U, E }) => {
       const F = window.PilotFace, N = 512, cv = Object.assign(document.createElement('canvas'), { width: 4 * N, height: 4 * N }), c = cv.getContext('2d'), k = N / 2 / HALF * U;
       const dark = [0x1c, 0x14, 0x28], brow = '#' + [1, 3, 5].map((q, j) => Math.round(parseInt(tint.slice(q, q + 2), 16) * .62 + dark[j] * .38).toString(16).padStart(2, '0')).join('');
       Object.keys(F.FACES).forEach((name, j) => { c.save(); c.translate((j % 4) * N, Math.floor(j / 4) * N); c.beginPath(); c.rect(1, 1, N - 2, N - 2); c.clip(); c.translate(N / 2, N / 2 - E * N / 2 / HALF); c.scale(k, -k); c.lineCap = c.lineJoin = 'round';
-        const p = F.face(name); F.draw(c, p, { ...s, iris: eye, brow, skin, down, eyeH: w ? .365 : .335, browW: w ? .056 : .084 }); c.restore(); });
+        const p = F.face(name); F.draw(c, p, { ...s, iris: eye, brow, skin, eyeH: w ? .365 : .335, browW: w ? .056 : .084 }); c.restore(); });
       return cv.toDataURL('image/png');
-    }, { s, w: s.body === 'woman', tint: P.TINT[s.tint], eye: P.EYE[s.eye], skin: P.SKIN[s.skin], down: P.down(s), HALF, U: P.UNIT, E: P.EYES - P.CY + .045 });
+    }, { s, w: s.body === 'woman', tint: P.TINT[s.tint], eye: P.EYE[s.eye], skin: P.SKIN[s.skin], HALF, U: P.UNIT, E: P.EYES - P.CY + .045 });
     fs.writeFileSync(path.join(HERE, `scenes/tex/pilot_${i}.png`), Buffer.from(url.split(',')[1], 'base64'));
   }
   await b.close();
