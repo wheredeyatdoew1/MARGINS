@@ -14,6 +14,10 @@ pub struct Film {
     pub out: String,
     /// Seen from the sideline, without the interface.
     pub beside: bool,
+    /// With the menu open.
+    pub menu: bool,
+    /// Where the pilots are.
+    pub crew: std::path::PathBuf,
 }
 
 /// Runs `app` and draws the frames asked for as the window would show them.
@@ -21,7 +25,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
-    let (mut eye, mut ui) = (Eye::new(), Ui::new());
+    let (mut eye, mut ui) = (Eye::new(), Ui::new(f.crew.clone()));
+    ui.crew.take(&mut r, true);
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let size = (f.size.0 as f32, f.size.1 as f32);
     let mut written = Vec::new();
@@ -34,12 +39,13 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             Vec::new()
         } else {
             eye.follow(&app.world, &p, dt);
-            ui.draw(&app.world, &p, &eye, size, dt, false)
+            ui.draw(&app.world, &p, &eye, size, dt, f.menu)
         };
         if !f.shots.contains(&n) {
             continue;
         }
         r.shapes = shapes;
+        r.insets.clone_from(&ui.insets);
         r.render(&mut app.world, &eye.view).ok_or("no picture came out")?;
         if let (_, Some(px)) = r.finish() {
             let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));

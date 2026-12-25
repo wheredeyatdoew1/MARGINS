@@ -80,7 +80,7 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
         renderer: None,
         window: None,
         eye: Eye::new(),
-        ui: Ui::new(),
+        ui: Ui::new(path.with_file_name("crew")),
         keys: Keys::default(),
         pad: Controller::new(),
         sent: Pad::default(),
@@ -209,7 +209,9 @@ impl Game {
             std::thread::sleep(Duration::from_millis(30));
             return;
         }
+        self.ui.crew.take(r, false);
         r.shapes = self.ui.draw(&self.app.world, &p, &self.eye, (size.width as f32, size.height as f32), still, self.paused);
+        r.insets = std::mem::take(&mut self.ui.insets);
         if r.render(&mut self.app.world, &self.eye.view).is_none() {
             r.resize(size.width, size.height);
         }

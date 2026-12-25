@@ -1,0 +1,452 @@
+//! The pilots in their windows: close up in a dark cockpit, looking up into the camera. What they feel comes in slots
+//! (robots/minds.json): the game calls a slot, never a face, and each pilot has a face of their own for it. Only looks:
+//! nothing here gets back into the game.
+
+use glam::{Quat, Vec3};
+use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, PASSING, Play, SET, TACKLED};
+use margins::traits::COUNT;
+use margins::{Athlete, DOWN, FALL, NOBODY, temper};
+use russet_render::inset::{Inset, Model, Piece, Point};
+use russet_render::{Renderer, View, read_png};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+
+/// The slots, as robots/minds.json lists them.
+const WAITING: usize = 0;
+const LOCKED: usize = 1;
+const STRAINING: usize = 2;
+const DANGER: usize = 3;
+const HIT: usize = 4;
+const GOOD: usize = 5;
+const BAD: usize = 6;
+const RILED: usize = 7;
+
+/// How long a face takes to turn into another (s).
+const TURN: f32 = 0.09;
+/// One of the faces' cells in a pilot's image: four across, six down (the last two rows are the suit's front).
+const CELL: [f32; 2] = [0.25, 1.0 / 6.0];
+
+#[derive(Deserialize)]
+struct Cage {
+    head: bool,
+    color: [u8; 3],
+    /// 1: the face, 2: the suit's front.
+    paint: u32,
+    steps: u32,
+    points: usize,
+    faces: usize,
+}
+
+/// What stands before a pilot's cages (tools/gen_crew.js).
+#[derive(Deserialize)]
+struct Head {
+    slots: Vec<[f32; 2]>,
+    neck: [f32; 3],
+    a: [u8; 3],
+    c: [u8; 3],
+    half: f32,
+    mid: f32,
+    /// How the head is held with each slot's face: nod, turn, roll (degrees), and how much it trembles.
+    faces: Vec<[f32; 4]>,
+    pieces: Vec<Cage>,
+}
+
+/// A pilot ready to be drawn.
+struct Ready {
+    head: Head,
+    model: Model,
+    parts: Parts,
+}
+
+/// Which indices are what: (first, how many).
+#[derive(Clone, Default)]
+struct Parts {
+    body: [u32; 2],
+    skull: [u32; 2],
+    face: [u32; 2],
+    room: [u32; 2],
+    lamps: Vec<[u32; 2]>,
+}
+
+struct Pilot {
+    model: u32,
+    head: Head,
+    parts: Parts,
+}
+
+/// Everybody's, by the names of their robots' parts. They come in while the game already runs.
+pub struct Crew {
+    ready: HashMap<String, Pilot>,
+    coming: Option<Receiver<(String, Ready)>>,
+}
+
+impl Crew {
+    /// Begins to read those in `dir` (scenes/crew).
+    pub fn new(dir: PathBuf) -> Crew {
+        let (to, coming) = channel();
+        std::thread::spawn(move || {
+            let mut names: Vec<PathBuf> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect()).unwrap_or_default();
+            names.sort();
+            for p in names {
+                match read(&p) {
+                    Ok(r) => {
+                        let name = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                        if to.send((name, r)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => eprintln!("[margins] {}: {e}", p.display()),
+                }
+            }
+        });
+        Crew { ready: HashMap::new(), coming: Some(coming) }
+    }
+
+    /// Hands those that are there to the graphics card: one a frame, or `all` of them, waited for.
+    pub fn take(&mut self, r: &mut Renderer, all: bool) {
+        while let Some(c) = &self.coming {
+            let next = if all { c.recv().map_err(|_| true) } else { c.try_recv().map_err(|e| e == std::sync::mpsc::TryRecvError::Disconnected) };
+            match next {
+                Ok((name, x)) => {
+                    if let Some(model) = r.add_model(&x.model) {
+                        self.ready.insert(name, Pilot { model, head: x.head, parts: x.parts });
+                    }
+                    if !all {
+                        return;
+                    }
+                }
+                Err(over) => {
+                    if over {
+                        self.coming = None;
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// A net of faces: how many corners each has, and which.
+struct Net {
+    points: Vec<Vec3>,
+    faces: Vec<Vec<u32>>,
+}
+
+/// One step of Catmull and Clark's rule.
+fn finer(n: &Net) -> Net {
+    let mean = |f: &[u32]| f.iter().map(|i| n.points[*i as usize]).sum::<Vec3>() / f.len() as f32;
+    let middles: Vec<Vec3> = n.faces.iter().map(|f| mean(f)).collect();
+    // Per edge: its ends, and the middles of the faces on it. Per corner: middles of faces and edges on it.
+    let mut edges: HashMap<(u32, u32), (u32, Vec3, u32)> = HashMap::new();
+    let mut list: Vec<(u32, u32)> = Vec::new();
+    let mut by_face = vec![(Vec3::ZERO, 0u32); n.points.len()];
+    let mut by_edge = vec![(Vec3::ZERO, 0u32); n.points.len()];
+    for (f, m) in n.faces.iter().zip(&middles) {
+        for (k, &a) in f.iter().enumerate() {
+            let b = f[(k + 1) % f.len()];
+            let q = &mut by_face[a as usize];
+            *q = (q.0 + *m, q.1 + 1);
+            let e = edges.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                list.push((a.min(b), a.max(b)));
+                (list.len() as u32 - 1, Vec3::ZERO, 0)
+            });
+            *e = (e.0, e.1 + *m, e.2 + 1);
+        }
+    }
+    for &(a, b) in &list {
+        let m = (n.points[a as usize] + n.points[b as usize]) * 0.5;
+        for i in [a, b] {
+            let q = &mut by_edge[i as usize];
+            *q = (q.0 + m, q.1 + 1);
+        }
+    }
+    let mut points: Vec<Vec3> = n.points.iter().zip(by_face.iter().zip(&by_edge)).map(|(p, (f, e))| {
+        let k = f.1.max(1) as f32;
+        (f.0 / k + 2.0 * e.0 / e.1.max(1) as f32 + (k - 3.0) * *p) / k
+    }).collect();
+    let at_face = points.len() as u32;
+    points.extend(&middles);
+    let at_edge = points.len() as u32;
+    points.extend(list.iter().map(|k| {
+        let e = &edges[k];
+        (n.points[k.0 as usize] + n.points[k.1 as usize] + e.1) / (2 + e.2) as f32
+    }));
+    let edge = |a: u32, b: u32| at_edge + edges[&(a.min(b), a.max(b))].0;
+    let faces = n.faces.iter().enumerate().flat_map(|(k, f)| (0..f.len()).map(move |i| (k, f, i))).map(|(k, f, i)| {
+        let (a, next, last) = (f[i], f[(i + 1) % f.len()], f[(i + f.len() - 1) % f.len()]);
+        vec![a, edge(a, next), at_face + k as u32, edge(last, a)]
+    }).collect();
+    Net { points, faces }
+}
+
+/// A box that shines by itself: its middle, its size, its colour, and how it leans (about z).
+fn slab(m: &mut Model, at: [f32; 3], size: [f32; 3], c: [u8; 3], lean: f32) {
+    let q = Quat::from_rotation_z(lean);
+    for axis in 0..3 {
+        for s in [1.0f32, -1.0] {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            let first = m.points.len() as u32;
+            for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let mut p = Vec3::ZERO;
+                (p[axis], p[u], p[v]) = (s, a * s, b);
+                let p = Vec3::from(at) + q * (p * Vec3::from(size) * 0.5);
+                m.points.push(Point { pos: p.to_array(), normal: [0, 127, 0, 0], rgba: [c[0], c[1], c[2], 0], uv: [-1.0; 2] });
+            }
+            m.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+        }
+    }
+}
+
+fn hex(c: u32) -> [u8; 3] {
+    [(c >> 16) as u8, (c >> 8) as u8, c as u8]
+}
+
+fn read(path: &Path) -> Result<Ready, String> {
+    let all = std::fs::read(path).map_err(|e| e.to_string())?;
+    let size = all.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).ok_or("empty")?;
+    let head: Head = serde_json::from_slice(all.get(4..4 + size).ok_or("cut short")?).map_err(|e| e.to_string())?;
+    if head.slots.len() != 8 || head.faces.len() != 8 {
+        return Err("not eight slots".into());
+    }
+    let mut rest = all[4 + size..].iter().copied();
+    let mut m = Model { image: Some(read_png(&path.with_extension("png"))?), ..Default::default() };
+    let mut parts = Parts::default();
+    let mut nets = Vec::new();
+    for c in &head.pieces {
+        let mut byte = || rest.next().ok_or("cut short");
+        let mut word = || Ok::<_, &str>(u16::from_le_bytes([byte()?, byte()?]));
+        let points = (0..c.points).map(|_| Ok(Vec3::new(word()? as i16 as f32, word()? as i16 as f32, word()? as i16 as f32) / 16000.0)).collect::<Result<Vec<_>, &str>>()?;
+        let mut faces = Vec::with_capacity(c.faces);
+        for _ in 0..c.faces {
+            let n = rest.next().ok_or("cut short")?;
+            let f = (0..n).map(|_| Ok(u16::from_le_bytes([rest.next().ok_or("cut short")?, rest.next().ok_or("cut short")?]) as u32)).collect::<Result<Vec<_>, &str>>()?;
+            if f.iter().any(|i| *i as usize >= c.points) {
+                return Err("a corner that isn't there".into());
+            }
+            faces.push(f);
+        }
+        nets.push(Net { points, faces });
+    }
+    // The body, then the head without its face, then the face.
+    for (which, part) in [&mut parts.body, &mut parts.skull, &mut parts.face].into_iter().enumerate() {
+        part[0] = m.idx.len() as u32;
+        for (c, net) in head.pieces.iter().zip(&nets).filter(|(c, _)| which == if !c.head { 0 } else if c.paint == 1 { 2 } else { 1 }) {
+            let mut n = Net { points: net.points.clone(), faces: net.faces.clone() };
+            for _ in 0..c.steps {
+                n = finer(&n);
+            }
+            let mut normals = vec![Vec3::ZERO; n.points.len()];
+            let first = m.points.len() as u32;
+            for f in &n.faces {
+                for k in 1..f.len() - 1 {
+                    let t = [f[0], f[k], f[k + 1]];
+                    let [a, b, d] = t.map(|i| n.points[i as usize]);
+                    let up = (b - a).cross(d - a);
+                    t.iter().for_each(|i| normals[*i as usize] += up);
+                    m.idx.extend(t.map(|i| first + i));
+                }
+            }
+            // (Spectacles are only their lines.)
+            let line = c.color == hex(0x17131f);
+            m.points.extend(n.points.iter().zip(&normals).map(|(p, n)| {
+                let n = n.normalize_or(Vec3::X) * 127.0;
+                let uv = match c.paint {
+                    1 => [(0.5 + p.z / (2.0 * head.half)) * CELL[0], (0.5 - (p.y - head.mid) / (2.0 * head.half)) * CELL[1]],
+                    2 => [(0.5 + p.z / 0.5).clamp(0.0, 1.0) * 0.5, 2.0 / 3.0 + ((1.06 - p.y) / 0.5).clamp(0.0, 1.0) / 3.0],
+                    _ => [-1.0; 2],
+                };
+                Point { pos: p.to_array(), normal: [n.x as i8, n.y as i8, n.z as i8, 0], rgba: [c.color[0], c.color[1], c.color[2], if line { 0 } else { 255 }], uv }
+            }));
+        }
+        part[1] = m.idx.len() as u32 - part[0];
+    }
+    // The cockpit: a seat, posts, rails and small lights.
+    parts.room[0] = m.idx.len() as u32;
+    slab(&mut m, [-0.42, 1.26, 0.0], [0.10, 0.50, 0.46], hex(0x1b1728), 0.0);
+    slab(&mut m, [-0.42, 0.82, 0.0], [0.12, 0.52, 0.62], hex(0x15121f), 0.0);
+    for s in [1.0, -1.0] {
+        slab(&mut m, [-0.40, 1.26, 0.20 * s], [0.10, 0.40, 0.05], hex(0x262038), 0.0);
+        slab(&mut m, [-0.9, 1.2, 0.62 * s], [0.05, 2.4, 0.05], hex(0x181425), 0.0);
+        slab(&mut m, [-0.30, 0.80, 0.52 * s], [1.5, 0.07, 0.16], hex(0x1d192b), 0.0);
+        slab(&mut m, [-0.9, 1.60, 0.30 * s], [0.05, 0.04, 0.7], hex(0x181425), 0.0);
+        slab(&mut m, [0.205, 0.69, 0.165 * s], [0.04, 0.13, 0.04], hex(0x2a2540), -0.2);
+    }
+    parts.room[1] = m.idx.len() as u32 - parts.room[0];
+    for s in [1.0, -1.0] {
+        for i in 0..9 {
+            let first = m.idx.len() as u32;
+            let k = i as f32;
+            if i < 5 {
+                slab(&mut m, [-0.46 + k * 0.16, 0.84, s * (0.50 + 0.05 * (i % 2) as f32)], [0.05, 0.014, 0.035], if i % 3 != 0 { hex(0x4d4668) } else { head.a }, 0.0);
+            } else {
+                slab(&mut m, [-0.86, 1.05 + (k - 5.0) * 0.13, s * 0.62], [0.02, 0.05, 0.022], if i == 7 { head.c } else { hex(0x3b3553) }, 0.0);
+            }
+            parts.lamps.push([first, m.idx.len() as u32 - first]);
+        }
+    }
+    Ok(Ready { head, model: m, parts })
+}
+
+/// How somebody feels: the slot that shows, since when, and how long it stays without another call.
+#[derive(Clone, Copy, Default)]
+pub struct Mood {
+    slot: usize,
+    before: usize,
+    since: f32,
+    left: f32,
+    /// The head's way (nod, turn, roll, tremble), and what still shakes from a blow.
+    held: [f32; 4],
+    shaken: f32,
+    alarm: f32,
+    clock: f32,
+    /// How hard they were hit, a frame ago.
+    jolt: f32,
+}
+
+/// Whose way the play went: the team's number.
+fn went(p: &Play) -> u32 {
+    let far = p.result == AWAY_CLEAN || p.drill == PASSING && matches!(p.result, TACKLED | OUT);
+    !far as u32
+}
+
+impl Mood {
+    /// What the play makes of them just now: slots, any number of them.
+    fn calls(&mut self, a: &Athlete, p: &Play, near: f32, out: &mut Vec<usize>) {
+        // (Something is asked for in full, and there is nearly all of it.)
+        let flat_out = (0..COUNT).any(|k| a.effort[k] > 0.60 && a.at[k] < 0.25);
+        match p.phase {
+            SET => out.push(LOCKED),
+            LIVE => {
+                out.push(LOCKED);
+                if flat_out {
+                    out.push(STRAINING);
+                }
+                if a.footing < 0.45 || a.carries != 0 && near < 2.2 {
+                    out.push(DANGER);
+                }
+            }
+            OVER if p.clock < 2.6 => out.push(if went(p) == a.team { GOOD } else { BAD }),
+            _ => {}
+        }
+        if a.jolt > self.jolt + 0.9 || a.mode == FALL && a.jolt > 1.5 || a.mode == DOWN && a.clock < 0.25 && a.slam > 2.0 {
+            out.push(HIT);
+        }
+        if a.shove > 0.0 || p.phase == OVER && a.foe != NOBODY && a.heat > temper::ENOUGH && p.clock > 2.0 {
+            out.push(RILED);
+        }
+        self.jolt = a.jolt;
+    }
+
+    /// Goes on by `dt`; `near`: how far off the nearest of the others is (m).
+    pub fn step(&mut self, crew: &Crew, name: &str, a: &Athlete, p: &Play, near: f32, dt: f32) {
+        let Some(who) = crew.ready.get(name) else { return };
+        if dt <= 0.0 {
+            return;
+        }
+        self.clock += dt;
+        self.since += dt;
+        self.left -= dt;
+        let mut calls = Vec::new();
+        self.calls(a, p, near, &mut calls);
+        let rank = |s: usize| who.head.slots[s][0];
+        let call = calls.into_iter().max_by(|a, b| rank(*a).total_cmp(&rank(*b)));
+        let next = match call {
+            Some(c) if self.left <= 0.0 || rank(c) >= rank(self.slot) => Some(c),
+            None if self.left <= 0.0 => Some(WAITING),
+            _ => None,
+        };
+        if let Some(n) = next {
+            if n != self.slot {
+                // (In the middle of turning, the new one takes over from the one it was turning to.)
+                (self.before, self.slot, self.since) = (self.slot, n, 0.0);
+                self.shaken = self.shaken.max(if n == HIT { 1.0 } else { 0.25 });
+            }
+            self.left = who.head.slots[n][1];
+        }
+        let to = who.head.faces[self.slot];
+        let k = 1.0 - (-16.0 * dt).exp();
+        for (h, t) in self.held.iter_mut().zip(to) {
+            *h += (t - *h) * k;
+        }
+        self.shaken *= (-4.5 * dt).exp();
+        let alarm = match self.slot { HIT => 1.0, DANGER => 0.6, _ => 0.0 };
+        self.alarm += (alarm - self.alarm) * k;
+    }
+
+    /// The window's picture, `size` pixels.
+    pub fn picture(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
+        let who = crew.ready.get(name)?;
+        let (t, jolt) = (self.clock, self.shaken);
+        let [nod, turn, roll, shake] = self.held;
+        let tremble = shake * 0.8;
+        let sin = f32::sin;
+        let head = Quat::from_rotation_y((12.0 - turn + 1.5 * sin(t * 0.6)).to_radians())
+            * Quat::from_rotation_z((17.0 - nod + sin(t * 1.5) + tremble * sin(t * 39.0)).to_radians())
+            * Quat::from_rotation_x((roll + 1.2 * sin(t * 0.9) + tremble * sin(t * 47.0) + jolt * 9.0 * sin(t * 26.0)).to_radians());
+        let body = Quat::from_rotation_x((roll * 0.25 + jolt * 3.0 * sin(t * 21.0)).to_radians());
+        let at = Vec3::Y * (0.004 * sin(t * 1.9) - 0.02 * jolt);
+        let neck = Vec3::from(who.head.neck);
+        let base = Piece { model: who.model, ..Default::default() };
+        let on_neck = Piece { at: at + body * (neck - head * neck), turn: body * head, ..base };
+        // (Every few seconds they blink.)
+        let shut = if t % 3.7 < 0.11 { 8 } else { 0 };
+        let cell = |slot: usize| [((slot + shut) % 4) as f32 * CELL[0], ((slot + shut) / 4) as f32 * CELL[1]];
+        let p = &who.parts;
+        let mut pieces = vec![
+            Piece { part: p.room, ..base },
+            Piece { part: p.body, at, turn: body, ..base },
+            Piece { part: p.skull, ..on_neck },
+            Piece { part: p.face, cells: [cell(self.before), cell(self.slot)], mix: (self.since / TURN).clamp(0.0, 1.0), facing: 0.12, ..on_neck },
+        ];
+        pieces.extend(p.lamps.iter().enumerate().filter(|(i, _)| sin(t * (1 + i % 4) as f32 + *i as f32 * 2.1) > -0.75).map(|(_, l)| Piece { part: *l, ..base }));
+        let alarm = self.alarm * (0.6 + 0.4 * sin(t * 9.0));
+        let eye = Vec3::new(1.02 + jolt * 0.02 * sin(t * 31.0), 1.565 + jolt * 0.03 * sin(t * 37.0), -0.27);
+        Some(Inset {
+            size,
+            view: View { eye, target: Vec3::new(0.0, 1.185, -0.01), fov_y_deg: 30.5, near: 0.1, far: 9.0 },
+            back: hex(0x0b0912).map(|c| c as f32 / 255.0),
+            key: Vec3::new(0.62, -0.06, -0.78),
+            from: 0.30,
+            // (The screens' light goes red when it gets dangerous.)
+            lit: [0.95 + 0.05 * alarm, 1.0 - 0.20 * alarm, 0.96 - 0.20 * alarm],
+            dark: [0.70, 0.66, 0.80],
+            rim: Vec3::new(-0.55, 0.55, 0.75),
+            rim_color: who.head.a.map(|c| c as f32 / 255.0 * 0.65 + 0.35),
+            rim_by: 0.45,
+            ink: [0.09, 0.06, 0.14],
+            ink_wide: 0.0045,
+            pieces,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_robot_has_a_pilot_that_can_be_read() {
+        let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+        let field = std::fs::read_to_string(scenes.join("field.ron")).unwrap();
+        let mut n = 0;
+        for f in std::fs::read_dir(scenes.join("crew")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")) {
+            let r = read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+            assert!(field.contains(&format!("(name: \"{}\"", f.file_stem().unwrap().to_string_lossy())));
+            assert!(r.model.idx.iter().all(|i| (*i as usize) < r.model.points.len()));
+            assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0);
+            n += 1;
+        }
+        assert_eq!(n, 14);
+    }
+
+    #[test]
+    fn a_cube_gets_rounder_and_no_bigger() {
+        let points = (0..8).map(|i| Vec3::new((i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32)).collect();
+        let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].map(|f| f.to_vec()).to_vec();
+        let n = finer(&finer(&Net { points, faces }));
+        assert_eq!((n.points.len(), n.faces.len()), (98, 96));
+        assert!(n.points.iter().all(|p| p.min_element() > 0.0 && p.max_element() < 1.0));
+    }
+}

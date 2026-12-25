@@ -1,18 +1,21 @@
 //! The interface: glass that floats where it is needed, and as little of it as will do. Beside the
 //! player hangs the one trait that is being asked for most, joined to them by a white line, and
 //! teeters as it wanders between its ceiling and the bottom of its gap: its number is made of dots,
-//! and the less there is to rely on, the worse they hold their places.
+//! and the less there is to rely on, the worse they hold their places. Between the two floats a window:
+//! the robot's pilot, live ([`crate::pilot`]).
 
 use crate::eye::{Eye, limb};
+use crate::pilot::{Crew, Mood};
 use crate::letters::{dot, scatter, width, write};
 use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, OPEN_FIELD, Play};
 use margins::traits::{self, Job};
 use margins::{Athlete, Id, NOBODY, body, temper};
-use russet_core::components::Transform;
+use russet_core::components::{Name, Transform};
 use russet_ecs::{Entity, World};
-use russet_render::UiShape;
+use russet_render::{Inset, UiShape};
+use std::path::PathBuf;
 
 const WHITE: [u8; 3] = [255, 255, 255];
 /// Near the ceiling, in the middle, far down.
@@ -48,6 +51,9 @@ const TEMPER: usize = traits::COUNT;
 
 /// A tag is this wide and high.
 const PANE: [f32; 2] = [236.0, 86.0];
+/// The pilot's window, and how far apart it and the tag hang.
+const PORT: [f32; 2] = [156.0, 172.0];
+const APART: f32 = 10.0;
 
 /// The floating tag: it swings after its place like something on a thread.
 #[derive(Default)]
@@ -65,16 +71,27 @@ struct Tag {
     /// How long its dots have been on their way.
     drift: f32,
     seen: bool,
-    /// Whose it is (it fades out before it goes to somebody else).
+    /// Whose it is (it fades out before it goes to somebody else, or over to the other side).
     whose: Id,
+    left: bool,
+    /// The window: where it hangs, how fast it goes, whether it is there, and what its pilot feels.
+    port: [f32; 2],
+    port_goes: [f32; 2],
+    open: f32,
+    mood: Mood,
 }
 
 pub struct Ui {
+    pub crew: Crew,
+    /// The pictures in the windows, for the renderer.
+    pub insets: Vec<Inset>,
     tag: Tag,
     /// The one of whoever is nearest.
     other: Tag,
     /// The person's own hangs to the left of them, the other to the right.
     left: bool,
+    /// How long it has been the wrong way round.
+    wrong: f32,
     /// The mouse, if it is over the window (pixels).
     pub mouse: Option<[f32; 2]>,
     /// Where the AI button is just now: x, y, wide, high.
@@ -89,12 +106,13 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn new() -> Ui {
-        Ui { tag: Tag::default(), other: Tag { whose: NOBODY, ..Default::default() }, left: false, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0 }
+    pub fn new(crew: PathBuf) -> Ui {
+        Ui { crew: Crew::new(crew), insets: Vec::new(), tag: Tag::default(), other: Tag { whose: NOBODY, ..Default::default() }, left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0 }
     }
 
     pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Vec<UiShape> {
         let mut out = Vec::new();
+        self.insets.clear();
         let k = (size.1 / 1080.0).max(0.45);
         self.clock += dt;
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
@@ -105,22 +123,27 @@ impl Ui {
             let on = |i: Id| limb(w, i, body::CHEST).and_then(|c| eye.on_screen(c.0, size)).map_or(0.0, |c| c[0]);
             // (Side by side they stay where they are, however often one passes in front of the other.)
             let apart = on(near) - on(p.human);
-            if near == NOBODY || apart.abs() > 70.0 * k {
-                self.left = near != NOBODY && apart > 0.0;
+            let to = if near == NOBODY || apart.abs() > 70.0 * k { near != NOBODY && apart > 0.0 } else { self.left };
+            self.wrong = if to == self.left { 0.0 } else { self.wrong + dt };
+            if self.wrong > 0.45 {
+                (self.left, self.wrong) = (to, 0.0);
             }
             let left = self.left;
-            self.tag.whose = p.human;
-            tag(&mut self.tag, &mut out, w, p, a, eye, size, k, dt, left, None);
+            let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
+            if self.tag.whose != p.human {
+                (self.tag.whose, self.tag.mood) = (p.human, Mood::default());
+            }
+            card(&mut self.tag, &mut out, &mut self.insets, &scene, a, left, None);
             let o = &mut self.other;
-            if o.whose != near && o.show < 0.05 {
-                (o.whose, o.seen, o.show) = (near, false, 0.0);
+            if o.whose != near && o.show.max(o.open) < 0.05 {
+                *o = Tag { whose: near, ..Default::default() };
             }
             if let Some(b) = w.get::<Athlete>(Entity { index: o.whose[0], generation: o.whose[1] }).copied() {
-                let first = (self.tag.show > 0.02).then_some(self.tag.at);
+                let first = (self.tag.open > 0.02).then_some(self.tag.port);
                 let stays = o.whose == near;
-                tag(o, &mut out, w, p, &b, eye, size, k, dt, !left, Some((first, stays)));
+                card(o, &mut out, &mut self.insets, &scene, &b, !left, Some((first, stays)));
             } else {
-                (o.whose, o.show) = (NOBODY, 0.0);
+                *o = Tag { whose: NOBODY, ..Default::default() };
             }
         }
         // (Nothing to press while the game stands still.)
@@ -316,48 +339,87 @@ impl Ui {
     }
 }
 
-/// One player's trait, hung to the left of them or to the right. `second` is for the other player's: where
-/// the first tag is, which it keeps clear of, and whether it stays or fades out.
-#[allow(clippy::too_many_arguments)]
-fn tag(t: &mut Tag, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32, dt: f32, left: bool, second: Option<(Option<[f32; 2]>, bool)>) {
+/// What a card is drawn from.
+struct Scene<'a> {
+    w: &'a World,
+    p: &'a Play,
+    eye: &'a Eye,
+    size: (f32, f32),
+    k: f32,
+    dt: f32,
+    crew: &'a Crew,
+}
+
+/// A spring with a little slack, in small steps so that it can't run away.
+fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, slack: f32, dt: f32) {
+    for _ in 0..4 {
+        let h = dt.min(0.05) / 4.0;
+        for i in 0..2 {
+            goes[i] += ((goal[i] - at[i]) * stiff - goes[i] * slack) * h;
+            at[i] += goes[i] * h;
+        }
+    }
+}
+
+/// One player's pilot and trait, hung to the left of them or to the right. `second` is for the other
+/// player's: where the first one's window is, which it keeps clear of, and whether it stays or fades out.
+fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, second: Option<(Option<[f32; 2]>, bool)>) {
+    let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
     let after = p.phase == play::OVER && p.clock > 0.8;
     let now = if after { TEMPER } else { now };
-    let stays = second.is_none_or(|x| x.1);
-    let asked = stays && (after || a.effort[now] > 0.30 && !matches!(p.phase, play::SET | play::OVER));
-    t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked || !stays { 10.0 } else { 3.0 }).exp());
+    let (Some((chest, _)), Some((head, _))) = (limb(w, t.whose, body::CHEST), limb(w, t.whose, body::HEAD)) else { return };
+    // How far off the nearest of the others is.
+    let far = w.query_ref::<(Entity, &Athlete)>().filter(|(_, x)| x.team != a.team).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::CHEST)).map(|c| c.0.distance(chest)).fold(99.0, f32::min);
+    let name = w.get::<Name>(Entity { index: t.whose[0], generation: t.whose[1] }).map_or(String::new(), |n| n.0.clone());
+    t.mood.step(crew, &name, a, p, far, dt);
+    // (To the other side of its player it doesn't fly past them: it goes, and comes back there.)
+    let stays = second.is_none_or(|x| x.1) && t.left == left;
+    let asked = stays && (after || a.effort[now] > if t.show > 0.5 { 0.18 } else { 0.30 } && !matches!(p.phase, play::SET | play::OVER));
+    t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked || !stays { 18.0 } else { 3.0 }).exp());
+    // Their own pilot is always there, the other's once they are close.
+    let off = limb(w, p.human, body::CHEST).map_or(99.0, |c| c.0.distance(chest));
+    let near = second.is_none() || off < if t.open > 0.5 { 8.0 } else { 6.5 };
+    let open = stays && near;
+    t.open += ((open as u32 as f32) - t.open) * (1.0 - (-dt * if open { 16.0 } else { 20.0 }).exp());
+    if t.left != left && t.open < 0.05 {
+        (t.left, t.seen, t.show) = (left, false, 0.0);
+    }
+    let left = t.left;
     if now != t.trait_ {
         (t.trait_, t.turned) = (now, 1.0);
     }
     t.turned *= (-5.0 * dt).exp();
-    let (Some((chest, _)), Some((head, _))) = (limb(w, t.whose, body::CHEST), limb(w, t.whose, body::HEAD)) else { return };
     let right = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z) * if left { -1.0 } else { 1.0 };
     let (Some(from), Some(top)) = (eye.on_screen(chest + right * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + right * 0.30, size)) else { return };
-    let (pw, ph) = (PANE[0] * k, PANE[1] * k);
-    let edge = 20.0 * k;
-    let over = if p.phase == play::OVER { 150.0 } else { 88.0 } * k;
-    let x = if left { top[0] - 92.0 * k - pw } else { top[0] + 92.0 * k };
+    let ([pw, ph], [ww, wh]) = (PANE.map(|x| x * k), PORT.map(|x| x * k));
+    let (edge, apart) = (20.0 * k, APART * k);
+    // The window next to the player, the tag on its far side; both of them stay in the picture.
+    let over = if p.phase == play::OVER { 180.0 } else { 134.0 } * k;
+    let out_ = 84.0 * k;
+    let mut goal = if left { [(top[0] - out_ - ww).max(edge + pw + apart), 0.0] } else { [(top[0] + out_).min(size.0 - edge - pw - apart - ww), 0.0] };
     // (Below the switch in the corner.)
-    let mut goal = [x.clamp(edge, (size.0 - pw - edge).max(edge)), (top[1] - over).max(90.0 * k)];
-    if let Some((Some(f), _)) = second
-        && (goal[0] - f[0]).abs() < pw + 14.0 * k
-        && (goal[1] - f[1]).abs() < ph + 14.0 * k
-    {
-        // Above it, or below where there is no room.
-        goal[1] = if f[1] - ph - 16.0 * k > 90.0 * k { f[1] - ph - 16.0 * k } else { f[1] + ph + 16.0 * k };
-    }
-    if !t.seen || t.show < 0.02 {
-        (t.at, t.goes, t.seen) = (goal, [0.0; 2], true);
-    }
-    // (A spring, a little slack: in small steps, so that it can't run away.)
-    for _ in 0..4 {
-        let h = dt.min(0.05) / 4.0;
-        for i in 0..2 {
-            t.goes[i] += ((goal[i] - t.at[i]) * 95.0 - t.goes[i] * 13.0) * h;
-            t.at[i] += t.goes[i] * h;
+    goal[1] = (top[1] - over).max(90.0 * k).min(size.1 - wh - 90.0 * k);
+    if let Some((Some(f), _)) = second {
+        // (The whole of each: from the window's outer edge to the tag's.)
+        let long = ww + apart + pw;
+        let start = |x: f32, left: bool| if left { x - apart - pw } else { x };
+        if (start(goal[0], left) - start(f[0], !left)).abs() < long + 14.0 * k && (goal[1] - f[1]).abs() < wh + 14.0 * k {
+            // Above it, or below where there is no room.
+            goal[1] = if f[1] - wh - 16.0 * k > 90.0 * k { f[1] - wh - 16.0 * k } else { f[1] + wh + 16.0 * k };
         }
     }
+    let beside = |port: [f32; 2]| [if left { port[0] - apart - pw } else { port[0] + ww + apart }, port[1] + wh - ph];
+    if !t.seen || t.open < 0.02 {
+        (t.port, t.port_goes, t.at, t.goes, t.seen) = (goal, [0.0; 2], beside(goal), [0.0; 2], true);
+    }
+    swing(&mut t.port, &mut t.port_goes, goal, 95.0, 16.0, dt);
+    // (The tag hangs on the window, looser.)
+    let place = beside(t.port);
+    swing(&mut t.at, &mut t.goes, place, 260.0, 20.0, dt);
+    // (Never over the face.)
+    t.at[0] = if left { t.at[0].min(place[0] + 0.6 * apart) } else { t.at[0].max(place[0] - 0.6 * apart) };
     // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
     let (up, wide, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
     let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
@@ -366,30 +428,28 @@ fn tag(t: &mut Tag, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, ey
         t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
         t.beam += t.beam_goes * h;
     }
-    let s = t.show;
+    if t.open > 0.02 {
+        window(t, out, insets, crew, &name, from, k);
+    }
+    let s = (t.show * 2.2).min(1.0) * t.open;
     if s < 0.02 {
         return;
     }
     let (x, y) = (t.at[0], t.at[1] + (1.0 - s) * 10.0 * k);
-    // The line: from the player, up, and along into the pane.
-    let (hook, end) = if x + 0.5 * pw < from[0] { ([x + pw + 26.0 * k, y + ph * 0.62], [x + pw, y + ph * 0.62]) } else { ([x - 26.0 * k, y + ph * 0.62], [x, y + ph * 0.62]) };
-    out.push(UiShape::line(from, hook, 2.0 * k, see(WHITE, 0.92 * s)));
-    out.push(UiShape::line(hook, end, 2.0 * k, see(WHITE, 0.92 * s)));
-    out.push(UiShape { rim: 2.0 * k, ..UiShape::line(from, from, 11.0 * k, see(WHITE, 0.95 * s)) });
     glass(out, x, y, pw, ph, k, s);
     if t.turned > 0.02 {
-        out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.45 * t.turned * s)));
+        out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.16 * t.turned * s)));
     }
     let c = blend(up);
     let name = if after { "TEMPER" } else { traits::NAMES[now] };
-    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 22.0 * k) } else { (format!("{:.0}", a.live[now]), 32.0 * k) };
+    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 18.0 * k) } else { (format!("{:.0}", a.live[now]), 32.0 * k) };
     let edge = 16.0 * k;
     let left = pw - 2.0 * edge - width(&word, big) - 14.0 * k;
     // (A long name is written smaller.)
     let small = (14.0 * k).min(14.0 * k * left / width(name, 14.0 * k));
     write(out, name, x + edge, y + 17.0 * k, small, see(WHITE, 0.95 * s));
     // The wider the gap, the further down it is and the more it sways, the less its number holds together.
-    let shaky = 0.8 + if after { 2.0 } else { 5.0 } * wide * wide.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 6.0 } else { 14.0 };
+    let shaky = if after { 0.4 } else { 0.8 } + if after { 0.9 } else { 5.0 } * wide * wide.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 3.0 } else { 14.0 };
     t.drift += dt * (0.7 + 0.8 * wide);
     scatter(out, &word, x + pw - edge - width(&word, big), y + 17.0 * k, big, see(c, s), shaky * k, t.drift);
     // The range: a dot for every so many points up to the ceiling, bright as far as it is now.
@@ -401,4 +461,27 @@ fn tag(t: &mut Tag, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, ey
         let last = i == n - 1;
         dot(out, at, if last { 7.0 } else if on { 5.2 } else { 2.6 } * k, if last { see(WHITE, 0.95 * s) } else if on { see(c, 0.95 * s) } else { see(WHITE, 0.45 * s) });
     }
+}
+
+/// The pilot's window, and the line from their robot to it.
+fn window(t: &Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, crew: &Crew, name: &str, from: [f32; 2], k: f32) {
+    let s = t.open;
+    let [ww, wh] = PORT.map(|x| x * k);
+    // (It comes up like a screen: from a slit.)
+    let high = wh * (0.12 + 0.88 * s);
+    let (x, y) = (t.port[0], t.port[1] + (wh - high) * 0.5);
+    let way = if x + 0.5 * ww < from[0] { 1.0 } else { -1.0 };
+    let end = [if way > 0.0 { x + ww } else { x }, y + high * 0.72];
+    let hook = [end[0] + way * 26.0 * k, end[1]];
+    out.push(UiShape::line(from, hook, 2.0 * k, see(WHITE, 0.92 * s)));
+    out.push(UiShape::line(hook, end, 2.0 * k, see(WHITE, 0.92 * s)));
+    out.push(UiShape { rim: 2.0 * k, ..UiShape::line(from, from, 11.0 * k, see(WHITE, 0.95 * s)) });
+    glass(out, x, y, ww, high, k, s);
+    let b = 5.0 * k;
+    let Some(i) = t.mood.picture(crew, name, [ww - 2.0 * b, wh - 2.0 * b]) else { return };
+    insets.push(i);
+    let round = ((high * 0.30).min(16.0 * k) - b).max(2.0 * k);
+    let inner = UiShape::panel(x + b, y + b, ww - 2.0 * b, high - 2.0 * b, round, see(WHITE, s));
+    out.push(UiShape { picture: insets.len() as u32, ..inner });
+    out.push(UiShape { rim: 1.0 * k, ..UiShape { rgba: see(WHITE, 0.14 * s), ..inner } });
 }

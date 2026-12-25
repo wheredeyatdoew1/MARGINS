@@ -6,6 +6,7 @@ mod eye;
 mod film;
 mod letters;
 mod pads;
+mod pilot;
 mod ui;
 mod window;
 
@@ -27,8 +28,10 @@ margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRE
                                            heaviest, 2 the lightest, 0 whoever it falls to)
 margins pile [--plays N] [--threads T]     fourteen players in one heap: milliseconds a frame
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
-margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--size 1280x720] [--out shots]
-                                           pictures of those frames, as the window shows them (--beside 1: from the sideline)";
+margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
+                                           [--size 1280x720] [--out shots]
+                                           pictures of those frames, as the window shows them (--beside 1: from the sideline;
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused)";
 
 struct Args {
     what: String,
@@ -47,10 +50,12 @@ struct Args {
     tackler: Option<f32>,
     robots: [u32; 2],
     beside: bool,
+    hand: bool,
+    menu: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false };
+    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" = x.as_str() {
@@ -69,6 +74,8 @@ fn args() -> Result<Args, String> {
         match x.as_str() {
             "--drill" => number(&mut v).map(|_| a.drill = v as u32)?,
             "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
+            "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
+            "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
             "--side" => number(&mut v).map(|_| a.side = v as u32)?,
             "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
             "--tackler" => number(&mut v).map(|_| a.tackler = Some(v as f32))?,
@@ -473,9 +480,9 @@ fn trace(a: &Args) -> Result<(), String> {
 fn filmed(a: &Args) -> Result<(), String> {
     let mut app = alone(a.seed, a.drill, a.robots)?;
     let (e, mut p) = game(&app);
-    p.side = a.side;
+    (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, menu: a.menu, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
     film::film(&mut app, &f, |_, _, _| {})?.iter().for_each(|p| println!("{p}"));
     Ok(())
 }

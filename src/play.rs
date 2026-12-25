@@ -268,7 +268,7 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
         (a.at[k], a.to[k]) = (u * u, u * u);
         a.live[k] = traits::live(&a.top, &a.gap, &a.at, a.form, k);
     }
-    (a.temper, a.heat) = temper::draw(rng);
+    (a.temper, a.heat) = temper::draw(rng, &parts[part].name);
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
     let e = w.spawn((a, Transform { pos: at + Vec3::Y * s.high, rot: turn, scale: 1.0 }, Velocity::default(), Shape::part(part as u32), Doll { mix: 1.0, ..Default::default() }, Animator { clip: 1, ..Default::default() }));

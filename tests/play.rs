@@ -304,3 +304,51 @@ fn getting_up_is_smooth() {
     }
     assert!(rises.len() >= 6 && bends < 28.0 && whips < 10.0, "{} rises, {bends:.0} degrees, {whips:.1} rad/s", rises.len());
 }
+
+/// The heaviest robot is harder to bring down than the lightest, by the lightest and the heaviest.
+#[test]
+fn weight_decides_who_goes_down() {
+    let down = |robots: [u32; 2]| {
+        (0..40u64)
+            .filter(|seed| {
+                let mut app = field(100 + seed, OPEN_FIELD, 0, 1);
+                let (e, mut p) = seat(&app);
+                p.robots = robots;
+                app.world.insert(e, p);
+                while seat(&app).1.phase != play::OVER {
+                    frames(&mut app, 1);
+                }
+                seat(&app).1.result == play::TACKLED
+            })
+            .count()
+    };
+    let (heavy, light) = std::thread::scope(|s| {
+        let a = s.spawn(|| down([1, 2]));
+        (a.join().unwrap(), down([2, 1]))
+    });
+    assert!(heavy + 4 <= light, "a Slab goes down {heavy} times of 40, a Blade {light}");
+}
+
+/// A hand meets a robot's armour where it is drawn: at the face of the box, not at a bone inside it.
+#[test]
+fn a_hand_touches_the_face_of_a_box() {
+    use glam::{Quat, Vec3};
+    let app = field(1, OPEN_FIELD, 0, 1);
+    let parts = app.world.resource::<russet_core::grunge::Parts>().0.clone();
+    let slab = parts.iter().find(|p| p.name == "home_72").unwrap().doll.clone().unwrap();
+    let chest = &slab.limbs[body::CHEST];
+    let half = chest.block.expect("a robot's chest is a box");
+    for turn in [Quat::IDENTITY, Quat::from_rotation_y(0.7), Quat::from_rotation_x(1.1)] {
+        let at = Vec3::new(3.0, 1.5, -2.0);
+        let b = russet_core::muscle::Body { e: Entity { index: 0, generation: 0 }, x: Transform { pos: at, rot: turn, scale: 1.0 }, v: Velocity::default(), r: Quat::IDENTITY, hurt: 0.0 };
+        let hand = |gap: f32| {
+            let x = half.x + 0.05 + gap;
+            (at + turn * Vec3::new(x, -0.04, 0.02), at + turn * Vec3::new(x, 0.04, 0.02), 0.05)
+        };
+        for gap in [0.20, 0.02, -0.03] {
+            let (_, on, d) = grip::touch(hand(gap), chest, &b);
+            assert!((d - gap).abs() < 2e-3, "{d} m, not {gap}");
+            assert!((turn.inverse() * (on - at)).x > half.x - 2e-3, "it touches the front");
+        }
+    }
+}
