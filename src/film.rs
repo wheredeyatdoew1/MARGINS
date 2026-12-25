@@ -22,7 +22,9 @@ pub struct Film {
 
 /// Runs `app` and draws the frames asked for as the window would show them.
 pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) -> Result<Vec<String>, String> {
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
+    // (MARGINS_CHECK=1: with Vulkan's own checks, if they are installed.)
+    let check = std::env::var_os("MARGINS_CHECK").is_some();
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
     let (mut eye, mut ui) = (Eye::new(), Ui::new(f.crew.clone()));
@@ -52,6 +54,9 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             russet_render::write_png(&path, f.size.0, f.size.1, &px)?;
             written.push(path.display().to_string());
         }
+    }
+    if check {
+        eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     }
     Ok(written)
 }
