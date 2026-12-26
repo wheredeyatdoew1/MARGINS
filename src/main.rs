@@ -56,6 +56,8 @@ struct Args {
     runner: Option<f32>,
     tackler: Option<f32>,
     robots: [u32; 2],
+    /// Who plays, by number (`clubs/clubs.json`).
+    clubs: [u32; 2],
     beside: bool,
     hand: bool,
     menu: bool,
@@ -67,14 +69,15 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
+    let mut a = Args { what: String::new(), drill: u32::MAX, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
-        if let "--at" | "--size" | "--out" | "--robots" = x.as_str() {
+        if let "--at" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
             let v = it.next().ok_or(format!("{x}: something has to follow"))?;
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
             match x.as_str() {
                 "--robots" => a.robots = numbers(',').and_then(|n| if let [r, t] = n[..] { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
+                "--clubs" => a.clubs = numbers(',').and_then(|n| if let [r, t] = n[..] && r < 8 && t < 8 && r != t { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--at" => a.at = numbers(',')?,
                 "--size" => a.size = numbers('x').and_then(|n| if let [w, h] = n[..] { Ok((w as u32, h as u32)) } else { Err(format!("{x}: {v}?")) })?,
                 _ => a.out = v,
@@ -113,13 +116,15 @@ fn game(app: &App) -> (Entity, Play) {
 }
 
 /// A field on which nobody but the players themselves plays.
-fn alone(seed: u64, drill: u32, robots: [u32; 2]) -> Result<App, String> {
+fn alone(seed: u64, drill: u32, robots: [u32; 2], clubs: [u32; 2]) -> Result<App, String> {
     margins::plug_in();
-    let mut s = russet_core::scene::Scene::load_text("scenes/field.ron", include_str!("../scenes/field.ron"))?;
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let text = if clubs == margins::stage::FIRST { include_str!("../scenes/field.ron").into() } else { margins::stage::field(&scenes, clubs)? };
+    let mut s = russet_core::scene::Scene::load_text("scenes/field.ron", &text)?;
     s.seed = seed;
     let mut app = App::from_scene(s)?;
     let (e, mut p) = game(&app);
-    (p.auto, p.drill, p.robots) = (1, drill, robots);
+    (p.auto, p.drill, p.robots, p.clubs) = (1, drill, robots, clubs);
     app.world.insert(e, p);
     Ok(app)
 }
@@ -148,7 +153,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let all: Vec<_> = runs
         .par_iter()
         .map(|r| -> Result<_, String> {
-            let mut app = alone(a.seed + r, a.drill, a.robots)?;
+            let mut app = alone(a.seed + r, a.drill, a.robots, a.clubs)?;
             let mut ends = [0u32; 11];
             let (mut gain, mut long, mut bad, mut worst_ms) = (0.0f64, 0.0f32, Vec::new(), 0.0f64);
             let mut last = play::FRESH;
@@ -463,7 +468,7 @@ fn pile(a: &Args) -> Result<serde_json::Value, String> {
     let (mut ms, mut touching, mut bad) = (Vec::new(), 0usize, Vec::new());
     let mut parts = std::collections::BTreeMap::<String, f64>::new();
     for k in 0..a.plays.min(20) as u64 {
-        let mut app = alone(a.seed + k, play::PILE, a.robots)?;
+        let mut app = alone(a.seed + k, play::PILE, a.robots, a.clubs)?;
         for f in 0..240 {
             app.frame(app.cfg.frame_ns);
             touching = touching.max(app.world.query_ref::<&grip::Grip>().filter(|g| g.kind == grip::ON_PLAYER).count());
@@ -488,7 +493,7 @@ fn pile(a: &Args) -> Result<serde_json::Value, String> {
 }
 
 fn trace(a: &Args) -> Result<(), String> {
-    let mut app = alone(a.seed, a.drill, a.robots)?;
+    let mut app = alone(a.seed, a.drill, a.robots, a.clubs)?;
     let modes = ["up", "leap", "fall", "down", "rise"];
     for f in 0..60 * if a.plays < 60 { 30 * a.plays as usize } else { 14 } {
         app.frame(app.cfg.frame_ns);
@@ -516,7 +521,7 @@ fn trace(a: &Args) -> Result<(), String> {
 }
 
 fn filmed(a: &Args) -> Result<(), String> {
-    let mut app = alone(a.seed, a.drill, a.robots)?;
+    let mut app = alone(a.seed, a.drill, a.robots, a.clubs)?;
     let (e, mut p) = game(&app);
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);

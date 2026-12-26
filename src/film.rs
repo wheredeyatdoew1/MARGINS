@@ -40,6 +40,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
     let (mut eye, mut ui) = (Eye::new(), Ui::new(f.crew.clone()));
+    ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
     ui.crew.take(&mut r, true);
     let mut steps = Steps::new();
     let mut replay = Replay::default();

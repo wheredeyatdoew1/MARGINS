@@ -12,6 +12,7 @@ use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, MATCH, OPEN_FIELD, Play};
 use margins::seven;
+use margins::stage::CLUBS;
 use margins::traits::{self, Job};
 use margins::{Athlete, Id, NOBODY, body, temper};
 use russet_core::components::{Name, Transform};
@@ -38,8 +39,10 @@ fn blend(u: f32) -> [u8; 3] {
 const INK: [u8; 3] = [6, 7, 9];
 const AMBER: [u8; 3] = [255, 224, 150];
 
-/// The two clubs of a match: what they are called for short, and their color (`clubs/clubs.json`, the test match).
-const CLUBS: [(&str, [u8; 3]); 2] = [("CLF", [111, 177, 240]), ("CIN", [255, 127, 77])];
+/// Which club side `i` of a match is: what it is called for short, and its color.
+fn club_of(p: &Play, i: u32) -> (&'static str, [u8; 3]) {
+    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", WHITE), |c| (c.short.as_str(), c.color))
+}
 
 /// A pane of black glass: a soft shadow, dark clear glass, a thin bright rim, and the light of the sky
 /// along its upper edge.
@@ -216,19 +219,19 @@ impl Ui {
             self.insets.push(i);
             out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 11.0 * k, see(WHITE, 1.0)) });
         }
-        let club = if a.team == 0 { p.club } else { 1 - p.club.min(1) }.min(1) as usize;
+        let club = club_of(p, if a.team == 0 { p.club } else { 1 - p.club.min(1) });
         let number = name.rsplit('_').next().unwrap_or("").to_string();
         let hands = format!("{:.0}", a.live[traits::HANDS]);
         let s = 15.0 * k;
         let (x, h) = (x + ww + 12.0 * k, 46.0 * k);
         let y = y + wh - h;
-        let long = 18.0 * k + 12.0 * k + 10.0 * k + width(CLUBS[club].0, s) + 10.0 * k + width(&number, s) + 26.0 * k + width("HANDS", s) + 10.0 * k + width(&hands, s) + 18.0 * k;
+        let long = 18.0 * k + 12.0 * k + 10.0 * k + width(club.0, s) + 10.0 * k + width(&number, s) + 26.0 * k + width("HANDS", s) + 10.0 * k + width(&hands, s) + 18.0 * k;
         glass(&mut out, x, y, long, h, k, 1.0);
         let ty = y + (h - s) * 0.5;
         let m = [x + 24.0 * k, y + h * 0.5];
-        out.push(UiShape::line(m, m, 12.0 * k, see(CLUBS[club].1, 1.0)));
+        out.push(UiShape::line(m, m, 12.0 * k, see(club.1, 1.0)));
         let mut at = x + 40.0 * k;
-        for (word, c, gap) in [(CLUBS[club].0, WHITE, 10.0), (number.as_str(), WHITE, 26.0), ("HANDS", WHITE, 10.0), (hands.as_str(), AMBER, 0.0)] {
+        for (word, c, gap) in [(club.0, WHITE, 10.0), (number.as_str(), WHITE, 26.0), ("HANDS", WHITE, 10.0), (hands.as_str(), AMBER, 0.0)] {
             write(&mut out, word, at, ty, s, see(c, 1.0));
             at += width(word, s) + gap * k;
         }
@@ -379,21 +382,21 @@ impl Ui {
         let (pill, gap, wide) = (12.0 * k, 9.0 * k, 26.0 * k);
         // (A dot for each time out left, after the points.)
         let outs = seven::OUTS as f32 * 9.0 * k;
-        let club = |i: usize| pill + 2.4 * gap + width(CLUBS[i].0, s) + width(&scores[i], s) + gap + outs;
+        let club = |i: usize| pill + 2.4 * gap + width(club_of(p, i as u32).0, s) + width(&scores[i], s) + gap + outs;
         // (The clock keeps its place while its digits change.)
         let clock = width("Q4 0:00", s);
         let long = wide * 0.7 + club(0) + wide + club(1) + wide + clock + wide + width(&down, s) + wide * 0.7;
         glass(out, x, y, long, h, k, 1.0);
         let mut at = x + wide * 0.7;
         for i in 0..2 {
-            let c = CLUBS[i].1;
+            let c = club_of(p, i as u32).1;
             let has = p.club.min(1) as usize == i;
             // (Whoever has the ball: a full one, the other a ring.)
             let m = [at + 0.5 * pill, y + 0.5 * h];
             let spot = UiShape::line(m, m, pill, see(c, 1.0));
             out.push(if has { spot } else { UiShape { rim: 2.4 * k, ..spot } });
-            write(out, CLUBS[i].0, at + pill + gap, ty, s, see(WHITE, if has { 1.0 } else { 0.7 }));
-            write(out, &scores[i], at + pill + 2.4 * gap + width(CLUBS[i].0, s), ty, s, see(AMBER, 1.0));
+            write(out, club_of(p, i as u32).0, at + pill + gap, ty, s, see(WHITE, if has { 1.0 } else { 0.7 }));
+            write(out, &scores[i], at + pill + 2.4 * gap + width(club_of(p, i as u32).0, s), ty, s, see(AMBER, 1.0));
             for j in 0..seven::OUTS {
                 let at = [at + club(i) - outs + (j as f32 + 0.8) * 9.0 * k, y + 0.5 * h];
                 dot(out, at, 5.0 * k, see(WHITE, if j < p.outs[i] { 0.95 } else { 0.22 }));
@@ -406,7 +409,7 @@ impl Ui {
         // Under it: who has called time, or that it is about to be snapped for them.
         let left = seven::SNAPS - p.clock;
         let word = if p.called != 0 && p.phase == play::OVER {
-            Some(format!("TIME OUT {}", CLUBS[p.called.min(2) as usize - 1].0))
+            Some(format!("TIME OUT {}", club_of(p, p.called - 1).0))
         } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 {
             Some(format!("SNAP IN {}", left.ceil().max(0.0)))
         } else {
@@ -447,11 +450,11 @@ impl Ui {
         let show = (p.clock * 6.0).min(1.0) * ((3.4 - p.clock) * 5.0).clamp(0.0, 1.0);
         let yards = (p.gain / 0.9144).round() as i32;
         // (Points: whose they are.)
-        let them = CLUBS[1 - p.club.min(1) as usize].0;
+        let them = club_of(p, 1 - p.club.min(1)).0;
         let far = if p.over != 0 {
-            format!("{} {} - {} {}", CLUBS[0].0, p.score[0], CLUBS[1].0, p.score[1])
+            format!("{} {} - {} {}", club_of(p, 0).0, p.score[0], club_of(p, 1).0, p.score[1])
         } else if matches!(p.result, seven::TOUCHDOWN) {
-            CLUBS[p.club.min(1) as usize].0.into()
+            club_of(p, p.club).0.into()
         } else if matches!(p.result, seven::RETURNED | seven::SAFETY) {
             them.into()
         } else if matches!(p.result, play::TACKLED | play::AWAY_CLEAN | play::OUT) { format!("{}{} YD", if yards >= 0 { "+" } else { "" }, yards) } else { String::new() };

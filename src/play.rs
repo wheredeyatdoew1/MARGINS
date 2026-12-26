@@ -131,13 +131,15 @@ pub struct Play {
     pub stuck: f32,
     /// Time outs left, by club, and who has just called one (club + 1); whether the clock runs while the ball is dead.
     pub outs: [u32; 2],
+    /// Which clubs they are ([`stage::CLUBS`]).
+    pub clubs: [u32; 2],
     pub called: u32,
     pub runs: u32,
 }
 
 impl Default for Play {
     fn default() -> Self {
-        Play { human: NOBODY, ball: NOBODY, ..Zeroable::zeroed() }
+        Play { human: NOBODY, ball: NOBODY, clubs: crate::stage::FIRST, ..Zeroable::zeroed() }
     }
 }
 

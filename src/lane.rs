@@ -84,7 +84,7 @@ pub fn show(app: &mut App, moves: u32, t: f32) {
 pub fn hurdle(agility: f32, n: u64) -> Result<serde_json::Value, String> {
     use rayon::prelude::*;
     let one = |seed: u64| -> Result<[f32; 5], String> {
-        let mut app = crate::alone(500 + seed, LANE, [(seed % 7) as u32 + 1, 0])?;
+        let mut app = crate::alone(500 + seed, LANE, [(seed % 7) as u32 + 1, 0], margins::stage::FIRST)?;
         let (e, mut p) = game(&app);
         p.auto = 0;
         app.world.insert(e, p);
@@ -133,7 +133,7 @@ fn look(app: &App, s: &DollShape, part: usize, t: f32) -> Option<Frame> {
 }
 
 pub fn lane(robot: u32) -> Result<serde_json::Value, String> {
-    let mut app = crate::alone(5, LANE, [robot, 0])?;
+    let mut app = crate::alone(5, LANE, [robot, 0], margins::stage::FIRST)?;
     let (e, mut p) = game(&app);
     p.auto = 0;
     app.world.insert(e, p);
@@ -189,7 +189,7 @@ pub fn lane(robot: u32) -> Result<serde_json::Value, String> {
 /// fall over with nobody near.
 pub fn thrown_about(seed: u64) -> Result<serde_json::Value, String> {
     let robot = (seed % 7) as u32 + 1;
-    let mut app = crate::alone(1000 + seed, LANE, [robot, 0])?;
+    let mut app = crate::alone(1000 + seed, LANE, [robot, 0], margins::stage::FIRST)?;
     let (e, mut p) = game(&app);
     p.auto = 0;
     app.world.insert(e, p);
@@ -228,7 +228,7 @@ pub fn thrown_about(seed: u64) -> Result<serde_json::Value, String> {
 pub fn turn(agility: f32, turn: f32, n: u64) -> Result<serde_json::Value, String> {
     use rayon::prelude::*;
     let one = |seed: u64| -> Result<(Option<f32>, f32, f32, bool, bool), String> {
-        let mut app = crate::alone(300 + seed, LANE, [(seed % 7) as u32 + 1, 0])?;
+        let mut app = crate::alone(300 + seed, LANE, [(seed % 7) as u32 + 1, 0], margins::stage::FIRST)?;
         let (e, mut p) = game(&app);
         p.auto = 0;
         app.world.insert(e, p);

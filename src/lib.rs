@@ -15,6 +15,7 @@ pub mod moves;
 pub mod play;
 pub mod rise;
 pub mod seven;
+pub mod stage;
 pub mod temper;
 pub mod traits;
 

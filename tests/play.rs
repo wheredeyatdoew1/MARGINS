@@ -453,7 +453,7 @@ fn a_hand_touches_the_face_of_a_box() {
     use glam::{Quat, Vec3};
     let app = field(1, OPEN_FIELD, 0, 1);
     let parts = app.world.resource::<russet_core::grunge::Parts>().0.clone();
-    let slab = parts.iter().find(|p| p.name == "home_72").unwrap().doll.clone().unwrap();
+    let slab = parts.iter().find(|p| p.name == "home_kites_72").unwrap().doll.clone().unwrap();
     let chest = &slab.limbs[body::CHEST];
     let half = chest.block.expect("a robot's chest is a box");
     for turn in [Quat::IDENTITY, Quat::from_rotation_y(0.7), Quat::from_rotation_x(1.1)] {
