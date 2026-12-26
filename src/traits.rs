@@ -1,4 +1,4 @@
-//! A player is a range, not a number: sixteen traits, each with a ceiling and a gap below it, and
+//! A player is a range, not a number: seventeen traits, each with a ceiling and a gap below it, and
 //! what is there of it now, which wanders between the two.
 //!
 //! What it is now is what the body gets to work with (how fast it can go, how hard it can hold)
@@ -6,7 +6,7 @@
 
 use russet_core::components::Rng;
 
-pub const COUNT: usize = 16;
+pub const COUNT: usize = 17;
 pub type Row = [f32; COUNT];
 
 pub const STRENGTH: usize = 0;
@@ -25,9 +25,10 @@ pub const VISION: usize = 12;
 pub const KICK_POWER: usize = 13;
 pub const KICK_ACCURACY: usize = 14;
 pub const DURABILITY: usize = 15;
+pub const INTELLIGENCE: usize = 16;
 
 pub const NAMES: [&str; COUNT] = [
-    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY",
+    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY", "INTELLIGENCE",
 ];
 
 /// The best anyone can be, woman or man.
@@ -53,13 +54,13 @@ impl Job {
         match self {
             Job::Runner => &[STRENGTH, SPEED, AGILITY, VISION],
             Job::Tackler => &[STRENGTH, TACKLING, SPEED, AWARENESS],
-            Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION],
+            Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION, INTELLIGENCE],
             Job::Receiver => &[SPEED, AGILITY, HANDS],
-            Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS],
+            Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS, INTELLIGENCE],
             Job::Blocker => &[STRENGTH, BLOCKING, DURABILITY],
             Job::Rusher => &[STRENGTH, RUSH, TACKLING],
             Job::Backer => &[TACKLING, AWARENESS, COVERAGE],
-            Job::Deep => &[SPEED, COVERAGE, AWARENESS, TACKLING],
+            Job::Deep => &[SPEED, COVERAGE, AWARENESS, TACKLING, INTELLIGENCE],
         }
     }
 }

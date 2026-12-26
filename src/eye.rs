@@ -129,7 +129,13 @@ impl Eye {
     }
 
     /// From the sideline, near, level with whoever has something to do with the ball: for pictures of hits.
-    pub fn beside(&mut self, w: &World, p: &Play, dt: f32) {
+    pub fn beside(&mut self, w: &World, p: &Play, on: Option<u32>, dt: f32) {
+        if let Some(at) = on.and_then(|s| w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == s)).and_then(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)) {
+            // (One of them, whatever the others do.)
+            let to = level(at.0) + Vec3::Y * 0.95;
+            (self.view.eye, self.view.target, self.view.fov_y_deg) = (to + Vec3::new(0.7, 0.25, 3.4), to, 42.0);
+            return;
+        }
         let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| !passes(p) || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();
         let Some(me) = limb(w, p.human, body::PELVIS).map(|x| x.0) else { return };
         // (Both of them while they are near each other, else the person's own.)

@@ -4,7 +4,7 @@
 use margins::play::{self, CATCHES, GRABS, MATCH, OPEN_FIELD, PASSING, Play, SWATS, THROWS};
 use margins::seven;
 use margins::traits::Job;
-use margins::{A, Athlete, JUKE_RIGHT, JUMP, Pad, RB, SNAP, SWITCH, X, body, grip};
+use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
 use russet_core::doll::Limb;
@@ -338,7 +338,7 @@ fn the_same_hands_the_same_game() {
                 let mut app = field(9, drill, 0, 0);
                 for k in 0..12u32 {
                     let way = libm::sincosf(k as f32);
-                    hold(&mut app, Pad { go: [0.8, way.0 * 0.6], aim: [0.0, if k % 4 == 3 { way.1.signum() } else { 0.0 }], run: 1.0, buttons: [0, A, 0, X, RB, 0][k as usize % 6] });
+                    hold(&mut app, Pad { look: [0.0; 2], go: [0.8, way.0 * 0.6], aim: [0.0, if k % 4 == 3 { way.1.signum() } else { 0.0 }], run: 1.0, buttons: [0, A, 0, X, RB, 0][k as usize % 6] });
                     frames(&mut app, 30);
                     out.push(app.world.state_hash());
                 }
@@ -645,4 +645,148 @@ fn a_person_switches_players() {
         fastest = fastest.max(hips(&app, me).1.length());
     }
     assert!(fastest > 2.0, "{fastest}");
+}
+
+fn of(app: &App, who: margins::Id) -> Athlete {
+    app.world.get::<Athlete>(Entity { index: who[0], generation: who[1] }).copied().unwrap()
+}
+
+/// The other one in the open field.
+fn foe(app: &App) -> margins::Id {
+    let me = seat(app).1.human;
+    app.world.query_ref::<(Entity, &Athlete)>().map(|(e, _)| [e.index, e.generation]).find(|i| *i != me).unwrap()
+}
+
+fn set(app: &mut App, who: margins::Id, traits: &[(usize, f32)]) {
+    let a = app.world.get_mut::<Athlete>(Entity { index: who[0], generation: who[1] }).unwrap();
+    for (k, v) in traits {
+        (a.top[*k], a.gap[*k]) = (*v, 0.0);
+    }
+}
+
+/// Straight at each other in the open field with these buttons once they are `near` (m): how often somebody was met, and
+/// whether the runner was down soon after.
+fn meet(side: u32, buttons: u32, near: f32, mine: f32, theirs: f32) -> (u32, u32) {
+    use margins::traits::{STRENGTH, TACKLING};
+    let some = |seeds: std::ops::Range<u64>| {
+    let (mut met, mut down) = (0, 0);
+    for seed in seeds {
+        let mut app = field(200 + seed, OPEN_FIELD, side, 0);
+        while seat(&app).1.phase != play::LIVE {
+            frames(&mut app, 1);
+        }
+        let (me, them) = (seat(&app).1.human, foe(&app));
+        set(&mut app, me, &[(STRENGTH, mine), (TACKLING, mine)]);
+        set(&mut app, them, &[(STRENGTH, theirs), (TACKLING, theirs)]);
+        for _ in 0..150 {
+            let d = hips(&app, them).0 - hips(&app, me).0;
+            let to = d + hips(&app, them).1 * 0.12;
+            let after = side == 0 && seat(&app).1.tally[play::HITS] > 0;
+            let go = if after { glam::Vec2::X } else { glam::Vec2::new(to.x, to.z).normalize_or_zero() };
+            let on = d.length() < near;
+            hold(&mut app, Pad { go: go.to_array(), look: go.to_array(), run: 1.0, buttons: if on { buttons } else { 0 }, ..Default::default() });
+            frames(&mut app, 1);
+            if seat(&app).1.phase != play::LIVE {
+                break;
+            }
+        }
+        met += (seat(&app).1.tally[play::HITS] > 0) as u32;
+        down += (seat(&app).1.result == play::TACKLED) as u32;
+    }
+    (met, down)
+    };
+    std::thread::scope(|s| [0..12, 12..24].map(|r| s.spawn(move || some(r))).map(|t| t.join().unwrap())).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+/// A shoulder brings down more of those it meets the stronger it is, high or low, and a runner's own goes through a weak
+/// tackler.
+#[test]
+fn shoulders_count_for_what_is_behind_them() {
+    let near = 1.8;
+    let (strong, weak, low) = (meet(1, BOOM, near, 92.0, 60.0), meet(1, BOOM, near, 50.0, 92.0), meet(1, LOW, near, 88.0, 65.0));
+    eprintln!("hit strong {strong:?} weak {weak:?} low {low:?}");
+    let (run, held) = (meet(0, BOOM, 1.7, 94.0, 55.0), meet(0, 0, 1.7, 94.0, 55.0));
+    eprintln!("boom {run:?} without {held:?}");
+    assert!(strong.0 >= 8 && strong.1 > weak.1 && low.1 >= 5, "{strong:?} {weak:?} {low:?}");
+    assert!(run.0 >= 10, "{run:?} {held:?}");
+}
+
+/// A dive goes where it is asked to, whoever is there, every time; and it costs time on the ground.
+#[test]
+fn a_dive_goes_where_it_is_pointed() {
+    for seed in 0..12u64 {
+        let mut app = field(300 + seed, OPEN_FIELD, 1, 0);
+        while seat(&app).1.phase != play::LIVE {
+            frames(&mut app, 1);
+        }
+        let me = seat(&app).1.human;
+        let side = if seed % 2 == 0 { 1.0 } else { -1.0 };
+        hold(&mut app, Pad { go: [0.0, side], run: 1.0, ..Default::default() });
+        frames(&mut app, 25 + seed as u32);
+        let from = hips(&app, me).0;
+        hold(&mut app, Pad { go: [0.0, side], run: 1.0, buttons: DIVE, ..Default::default() });
+        frames(&mut app, 2);
+        hold(&mut app, Pad { go: [0.0, side], run: 1.0, ..Default::default() });
+        let mut flew = false;
+        for _ in 0..40 {
+            frames(&mut app, 1);
+            flew |= of(&app, me).mode == margins::LEAP;
+        }
+        let d = hips(&app, me).0 - from;
+        assert!(flew && d.z * side > 2.0 && d.x.abs() < 0.6 * d.z.abs(), "seed {seed}: {d}, flew {flew}");
+        if seat(&app).1.phase == play::LIVE {
+            assert_ne!(of(&app, me).mode, margins::UP, "seed {seed}: down for it");
+        }
+    }
+}
+
+/// An arm held out goes for whoever is nearest by itself, with the hand that is free: the ball changes hands for it.
+#[test]
+fn a_stiff_arm_changes_hands() {
+    let (mut swapped, mut met, mut lost) = (0, 0, 0);
+    for seed in 0..24u64 {
+        let mut app = field(400 + seed, OPEN_FIELD, 0, 0);
+        while seat(&app).1.phase != play::LIVE {
+            frames(&mut app, 1);
+        }
+        let (me, them) = (seat(&app).1.human, foe(&app));
+        let was = of(&app, me).side;
+        let mut other = false;
+        for _ in 0..110 {
+            // (Past him on the side of the ball, so that he comes from there.)
+            let z = hips(&app, them).0.z - hips(&app, me).0.z;
+            hold(&mut app, Pad { go: [1.0, (z - 1.1) * 0.5], run: 1.0, buttons: ARM, ..Default::default() });
+            frames(&mut app, 1);
+            let a = of(&app, me);
+            other |= a.carries != 0 && a.side != was;
+        }
+        swapped += other as u32;
+        let p = seat(&app).1;
+        (met, lost) = (met + (p.tally[play::ARMS] > 0) as u32, lost + p.tally[play::FUMBLES]);
+    }
+    eprintln!("swapped {swapped} met {met} lost {lost}");
+    assert!(swapped >= 8 && met >= 6 && lost <= 4, "swapped {swapped}, met {met}, lost {lost}");
+}
+
+/// A pass is over the moment it touches the ground, and nobody has it after that.
+#[test]
+fn the_ground_kills_a_pass() {
+    use margins::flight::{Ball, THROWN};
+    let mut seen = 0;
+    for seed in 0..3u64 {
+        let mut app = field(500 + seed, MATCH, 0, 1);
+        for _ in 0..60 * 100 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            let (b, t) = app.world.query_ref::<(&Ball, &Transform)>().next().map(|(b, t)| (*b, *t)).unwrap();
+            if b.state == THROWN && b.live == 0 && margins::flight::low(&t) < 0.01 && p.clock > 0.0 {
+                assert!(p.phase == play::OVER && b.dead == 1, "seed {seed}: {} {:?}", p.phase, b);
+                seen += 1;
+            }
+            if b.dead == 1 && b.state == THROWN {
+                assert!(app.world.query_ref::<&Athlete>().all(|a| a.carries == 0));
+            }
+        }
+    }
+    assert!(seen > 0);
 }

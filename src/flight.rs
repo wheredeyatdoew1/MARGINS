@@ -4,7 +4,7 @@ use crate::traits::{ACCURACY, POWER};
 use crate::{Athlete, Id, NOBODY};
 use bytemuck::{Pod, Zeroable};
 use glam::{Quat, Vec3};
-use russet_core::components::Rng;
+use russet_core::components::{Rng, Transform};
 use russet_core::muscle::{capped, turned, vector};
 use russet_core::turn::Turn;
 use serde::{Deserialize, Serialize};
@@ -29,13 +29,17 @@ pub struct Ball {
     pub after: f32,
     /// How many hands touched it since.
     pub touched: u32,
-    /// It has been on the ground.
+    /// It has been on the ground, and that was that.
     pub dead: u32,
+    /// Thrown backwards, or lost by whoever ran with it: the ground ends nothing.
+    pub live: u32,
+    /// How clean it left the hand (1: it doesn't wobble at all).
+    pub tight: f32,
 }
 
 impl Default for Ball {
     fn default() -> Self {
-        Ball { from: NOBODY, to: NOBODY, ..Zeroable::zeroed() }
+        Ball { from: NOBODY, to: NOBODY, tight: 1.0, ..Zeroable::zeroed() }
     }
 }
 
@@ -62,11 +66,13 @@ pub fn time(a: &Athlete, far: f32, zip: f32) -> f32 {
     (lob + (hard - lob) * zip).max(0.22)
 }
 
-/// The throw that leaves the hand: aimed at `q`, as well as this player can.
-pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, dt: f32, rng: &mut Rng) -> Vec3 {
+/// The throw that leaves the hand: aimed at `q`, as well as this player can. `behind`: how much of the arm's best
+/// there is behind it.
+#[allow(clippy::too_many_arguments)]
+pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, behind: f32, dt: f32, rng: &mut Rng) -> Vec3 {
     let mut t = t;
     let mut v = throw(p, q, t, dt);
-    let most = arm(a);
+    let most = arm(a) * behind;
     // Too far for that: higher, then short.
     while v.length() > most && t < 4.0 {
         t += 0.05;
@@ -80,11 +86,21 @@ pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, dt: f32, r
     turned(Vec3::Y, yaw) * (turned(side, pitch) * v) * pace
 }
 
-/// How it turns in the air: its nose follows the way it goes, spinning about it.
-pub fn spiral(rot: Quat, v: Vec3) -> Vec3 {
+/// How it turns in the air: its nose follows the way it goes, spinning about it; one that left the hand badly goes
+/// round that way with its nose, `t` seconds on.
+pub fn spiral(rot: Quat, v: Vec3, tight: f32, t: f32) -> Vec3 {
     let way = v.normalize_or(Vec3::X);
     let nose = rot * Vec3::X;
-    vector(Quat::arc(nose, way)) * 9.0 + way * 38.0
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::Z);
+    let (sn, cs) = libm::sincosf(t * 17.0);
+    let off = 0.62 * (1.0 - tight).max(0.0);
+    let to = (way + (side * cs + way.cross(side) * sn) * off).normalize();
+    vector(Quat::arc(nose, to)) * (9.0 + 14.0 * (1.0 - tight)) + way * (20.0 + 18.0 * tight)
+}
+
+/// How far the lowest of it is above the ground.
+pub fn low(t: &Transform) -> f32 {
+    t.pos.y - crate::grip::BALL_WIDE - (t.rot * Vec3::X).y.abs() * crate::grip::BALL_LONG
 }
 
 #[cfg(test)]
@@ -114,7 +130,7 @@ mod tests {
             let mut rng = Rng(5);
             let (p, q) = (Vec3::Y * 1.9, Vec3::new(18.0, 1.3, 4.0));
             let t = time(&a, 18.4, 0.5);
-            (0..500).map(|_| at(p, release(&a, p, q, t, 0.0, 1.0 / 120.0, &mut rng), t, 1.0 / 120.0).distance(q)).sum::<f32>() / 500.0
+            (0..500).map(|_| at(p, release(&a, p, q, t, 0.0, 1.0, 1.0 / 120.0, &mut rng), t, 1.0 / 120.0).distance(q)).sum::<f32>() / 500.0
         };
         let (good, bad) = (mean(95.0), mean(45.0));
         assert!(good < 0.35 && bad > 2.0 * good, "{good} {bad}");

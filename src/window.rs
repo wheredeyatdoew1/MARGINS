@@ -297,7 +297,7 @@ impl Game {
     /// The hands' ways are the picture's; the game's are the field's.
     fn play_on(&mut self, h: Hands) {
         let to = |s: [f32; 2]| self.eye.on_field(s[0], s[1]);
-        let pad = Pad { go: to(h.left), aim: to(h.right), run: h.run, buttons: h.buttons };
+        let pad = Pad { go: to(h.left), aim: to(h.right), run: h.run, buttons: h.buttons, ..Default::default() };
         if pad != self.sent {
             // (As an order, not by hand: tapes write it down.)
             let e = self.seat.to_bits();

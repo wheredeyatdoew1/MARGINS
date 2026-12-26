@@ -39,7 +39,8 @@ pub fn rest(a: &Athlete, over: bool) -> f32 {
         return 0.25;
     }
     let hard = ((a.slam - 3.0) / 6.0).clamp(0.0, 1.0);
-    if over { 2.0 + hard } else { 0.45 + 0.55 * hard }
+    // (Whoever threw themselves at somebody pays for it.)
+    if over { 2.0 + hard } else { 0.45 + 0.55 * hard + 0.55 * a.dove as f32 }
 }
 
 /// Seconds from the ground to its feet.

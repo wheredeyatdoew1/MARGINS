@@ -236,6 +236,10 @@ pub struct Intent {
     /// How much of their hold its feet have lost, and how much it only takes short quick steps (0 to 1).
     pub slips: f32,
     pub chops: f32,
+    /// Feet set apart along this way, by so much (m): which one is in front, and how far it is off the ground.
+    pub stance: Vec3,
+    pub front: usize,
+    pub lifts: f32,
     /// The play is over; somebody lies on it.
     pub over: bool,
     pub pinned: bool,
@@ -284,9 +288,11 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         UP if feel < 0.05 || tilt < 0.62 || spine.y < 0.40 || hips.y < 0.52 * tall => FALL,
         LEAP if a.clock > 0.25 && (trunk < 0.05 || hips.y < 0.6 * tall) => FALL,
         // (A jump that comes down on its feet.)
-        LEAP if a.clock > 0.2 && vel.y < 0.0 && hips.y < tall && up.y > 0.8 => UP,
+        // (A dive doesn't come down on them.)
+        LEAP if a.dove != 0 && a.clock > 0.2 && vel.y < 0.0 && hips.y < 0.9 * tall => FALL,
+        LEAP if a.dove == 0 && a.clock > 0.2 && vel.y < 0.0 && hips.y < tall && up.y > 0.8 => UP,
         // Set down on its feet again before it has tipped over.
-        FALL if a.clock > 0.08 && a.air == 0.0 && n.held < 1.5 && tilt > 0.88 && up.y > 0.80 && hips.y > 0.80 * tall && vel.y.abs() < 1.2 => UP,
+        FALL if a.dove == 0 && a.clock > 0.08 && a.air == 0.0 && n.held < 1.5 && tilt > 0.88 && up.y > 0.80 && hips.y > 0.80 * tall && vel.y.abs() < 1.2 => UP,
         FALL if trunk < 0.03 => DOWN,
         FALL if a.clock > 2.5 => DOWN,
         // (Not from under somebody, unless they never move.)
@@ -304,7 +310,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
                 // (Down on the leg that went first, which takes it all up, and on.)
                 (a.lands, a.gait) = (LANDS, if a.bend > 0.0 { 0.04 } else { 0.54 });
             }
-            a.plant = 1.0;
+            (a.plant, a.dove) = (1.0, 0);
             if n.over && a.rises > 0.0 {
                 a.shook = if a.temper == temper::GRITTY { 0.8 } else { 1.4 };
             }
@@ -327,7 +333,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     let feet = a.mode == UP || a.mode == RISE;
     // The way it looks turns only so fast.
     let old = Vec3::new(a.ahead[0], 0.0, a.ahead[1]);
-    let face = if n.face != Vec3::ZERO { n.face } else { n.go };
+    let face = if a.dove != 0 && a.mode == LEAP { Vec3::new(a.boom_way[0], 0.0, a.boom_way[1]) } else if n.face != Vec3::ZERO { n.face } else { n.go };
     if face.length_squared() > 0.04 && a.mode != DOWN && a.mode != FALL && a.mode != RISE {
         let f = face.normalize();
         let angle = vector(Quat::arc(old, f)).y;
@@ -507,7 +513,8 @@ fn ground(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, hips: Vec3, dt
         out[k] = level(f.x.pos - hips);
     }
     // (Whoever nobody touches is running, and gets the time a stride needs.)
-    let busy = (n.held + n.legs_held + a.jolt).min(1.0);
+    // (So does whoever has just run somebody over, and strides across them.)
+    let busy = if a.boomed == 2 && a.boom >= 0.0 { (n.held + n.legs_held).min(1.0) * 0.5 } else { (n.held + n.legs_held + a.jolt).min(1.0) };
     if on > 0.35 {
         a.air = 0.0;
         let on = (2.0 * on).min(1.0).max(1.0 - busy);
@@ -618,13 +625,19 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
             let still = ahead * sign(k) * 0.10 * (1.0 - going);
             ankle = under + way * x + still + Vec3::Y * (lift + 0.09 * off - g.sole.y);
             toe = -0.75 * off - 1.5 * lift * (1.0 - u) + 0.15 * u * going;
+            let set = n.stance != Vec3::ZERO && a.mode == UP;
+            if set {
+                let front = k == n.front;
+                ankle = under + n.stance * if front { 0.60 } else { -0.40 } + Vec3::Y * (if front { n.lifts } else { 0.0 } - g.sole.y);
+                toe = if front { 0.6 * n.lifts } else { -0.35 * (n.stance.length() - 0.3).max(0.0) };
+            }
             // A sole that carries stays on its spot while the body goes on over it.
             let bottom = russet_core::muscle::lowest(&s.limbs[foot(k)], &b[foot(k)]);
             let at = Vec3::new(a.spot[k][0], 0.0, a.spot[k][1]);
             let off = level(at - ankle);
             // Turned over feet that stay, legs would cross: it steps.
             let crossed = level(at - hips).dot(side) * sign(k) < 0.02;
-            if p >= duty || a.mode != UP || a.stands[k] == 1 && (crossed || off.length() > 0.16 + 0.55 * half) {
+            if p >= duty && !set || a.mode != UP || set && k == n.front && n.lifts > 0.02 || a.stands[k] == 1 && (crossed || off.length() > 0.16 + 0.55 * half) {
                 a.stands[k] = 0;
             } else if a.stands[k] == 1 {
                 ankle += off;

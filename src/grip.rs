@@ -210,16 +210,23 @@ pub fn hand_over(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), sid
 pub fn cradle(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), side: usize, ball: (Entity, &Transform)) {
     let f = &me.3[fore(side)];
     let (_, (_, end)) = tucked(me.2, side);
+    let end = end * round(me.2, me.3, side, ball.1);
     // (From where that end of the ball is now: it is drawn in from there, not at once.)
     let at = ball.1.pos + ball.1.rot * end;
     let g = Grip { by: id(me.0), side: side as u32, kind: CRADLE, on: id(ball.0), limb: 0, ..Default::default() };
     spawn(w, g, (f, at), (ball.0, ball.1, at), 0.6 * on_ball(me.1, false));
 }
 
+/// Which of its two ends is towards the hand (1: the front one). It is the same ball either way round.
+fn round(s: &DollShape, b: &[Body], side: usize, ball: &Transform) -> f32 {
+    if (ball.rot * Vec3::X).dot(b[fore(side)].r * s.limbs[fore(side)].way) < 0.0 { -1.0 } else { 1.0 }
+}
+
 /// Shifts a carried ball in the hands towards where it lies best.
-pub fn settle(h: &mut Hold, s: &DollShape, side: usize, kind: u32, dt: f32) {
+pub fn settle(h: &mut Hold, s: &DollShape, now: (&[Body], &Transform), side: usize, kind: u32, dt: f32) {
     let (a, b) = tucked(s, side);
     let (at_a, at_b) = if kind == CRADLE { b } else { a };
+    let at_b = at_b * round(s, now.0, side, now.1);
     let slide = |from: Vec3, to: Vec3| from + russet_core::muscle::capped(to - from, 1.1 * dt);
     (h.at_a, h.at_b) = (slide(h.at_a, at_a), slide(h.at_b, at_b));
 }

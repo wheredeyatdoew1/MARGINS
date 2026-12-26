@@ -61,6 +61,20 @@ pub fn hold(app: &mut App, t: f32) -> Option<usize> {
 }
 
 /// What a film of one robot shows: the measured run (0), turns (1), or jukes (2).
+/// In the open field: straight at whoever is there, and `buttons` once they are near; whoever has the ball goes on
+/// past them.
+pub fn meets(app: &mut App, buttons: u32, near: f32) {
+    let (e, p) = game(app);
+    let at = |who: margins::Id| crate::eye::limb(&app.world, who, body::PELVIS);
+    let them = app.world.query_ref::<(russet_ecs::Entity, &Athlete)>().map(|(e, _)| [e.index, e.generation]).find(|i| *i != p.human);
+    let (Some(me), Some(them)) = (at(p.human), them.and_then(at)) else { return };
+    let d = level(them.0 - me.0);
+    let to = (d + level(them.1) * 0.12).normalize_or_zero();
+    let past = p.side == 0 && (p.tally[margins::play::HITS] > 0 || buttons == margins::ARM);
+    let go = if past { [1.0, if buttons == margins::ARM { (d.z - 0.9) * 0.4 } else { 0.0 }] } else { [to.x, to.z] };
+    app.world.insert(e, Pad { go, look: go, run: 1.0, buttons: if d.length() < near { buttons } else { 0 }, ..Default::default() });
+}
+
 pub fn show(app: &mut App, moves: u32, t: f32) {
     let e = game(app).0;
     let pad = match moves {

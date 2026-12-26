@@ -16,6 +16,8 @@ pub struct Film {
     pub out: String,
     /// Seen from the sideline, without the interface.
     pub beside: bool,
+    /// Only this one (slot), from there.
+    pub on: Option<u32>,
     /// With the menu open.
     pub menu: bool,
     /// Where the pilots are.
@@ -66,7 +68,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         replay.watch(&app.world, &p, dt);
         let shapes = if f.beside {
-            eye.beside(&app.world, &p, dt);
+            eye.beside(&app.world, &p, f.on, dt);
             Vec::new()
         } else {
             eye.follow(&app.world, &p, dt);
@@ -99,7 +101,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let (mut menu, mut eye, mut written) = (Menu::new(Screen::Hub), Eye::new(), Vec::new());
     menu.ready = true;
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, menu: false, crew: scenes.join("crew") };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, crew: scenes.join("crew") };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
