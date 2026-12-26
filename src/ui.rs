@@ -6,6 +6,7 @@
 
 use crate::eye::{Eye, limb};
 use crate::pilot::{Crew, Mood};
+use crate::replay::Replay;
 use crate::letters::{dot, scatter, width, write};
 use glam::Vec3;
 use margins::flight::{Ball, THROWN};
@@ -110,11 +111,13 @@ pub struct Ui {
     pub keys: bool,
     pub hints: bool,
     clock: f32,
+    /// How the pilot of whoever caught it feels in a replay, and in which play that was.
+    caught: (u32, Mood),
 }
 
 impl Ui {
     pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), insets: Vec::new(), tag: Tag::default(), other: Tag { whose: NOBODY, ..Default::default() }, left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0 }
+        Ui { crew: Crew::new(crew), insets: Vec::new(), tag: Tag::default(), other: Tag { whose: NOBODY, ..Default::default() }, left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0, caught: (0, Mood::default()) }
     }
 
     pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Vec<UiShape> {
@@ -172,6 +175,62 @@ impl Ui {
         }
         if paused {
             self.pause(&mut out, size, k);
+        }
+        out
+    }
+
+    /// A catch once more: dark bars, whose it was with their pilot, and how to get on.
+    pub fn replay(&mut self, w: &World, p: &Play, r: &Replay, size: (f32, f32), dt: f32) -> Vec<UiShape> {
+        let mut out = Vec::new();
+        self.insets.clear();
+        let k = (size.1 / 1080.0).max(0.45);
+        self.clock += dt;
+        let come = (r.clock * 5.0).min(1.0);
+        let come = come * come * (3.0 - 2.0 * come);
+        let bar = 86.0 * k * come;
+        out.push(UiShape::panel(0.0, 0.0, size.0, bar, 0.0, see(INK, 0.96)));
+        out.push(UiShape::panel(0.0, size.1 - bar, size.0, bar, 0.0, see(INK, 0.96)));
+        let s = 22.0 * k;
+        let y = bar - 54.0 * k;
+        let m = [54.0 * k, y + s * 0.5];
+        out.push(UiShape::line(m, m, 18.0 * k, see([255, 96, 86], come * (0.55 + 0.45 * (self.clock * 5.0).sin()))));
+        scatter(&mut out, "REPLAY", 78.0 * k, y, s, see(WHITE, come), (1.0 - come) * 40.0 * k, self.clock);
+        let skip = if self.keys { "SPACE" } else { "A" };
+        let long = width(skip, 15.0 * k) + 12.0 * k + width("GO ON", 15.0 * k);
+        let y = size.1 - bar + 36.0 * k;
+        write(&mut out, skip, size.0 - 54.0 * k - long, y, 15.0 * k, see(AMBER, come));
+        write(&mut out, "GO ON", size.0 - 54.0 * k - width("GO ON", 15.0 * k), y, 15.0 * k, see(WHITE, 0.9 * come));
+        let who = Entity { index: r.who[0], generation: r.who[1] };
+        let (Some(a), Some(name)) = (w.get::<Athlete>(who), w.get::<Name>(who).map(|n| n.0.clone())) else { return out };
+        // Who it was: their pilot, glad once they have it.
+        if self.caught.0 != p.count {
+            self.caught = (p.count, Mood::default());
+        }
+        let slot = if r.since() < -0.35 { crate::pilot::LOCKED } else if r.since() < 0.15 { crate::pilot::STRAINING } else { crate::pilot::GOOD };
+        self.caught.1.feel(&self.crew, &name, slot, dt);
+        let [ww, wh] = PORT.map(|x| x * k * 1.15);
+        let (x, y) = (54.0 * k - (1.0 - come) * 300.0 * k, size.1 - 60.0 * k - wh);
+        glass(&mut out, x, y, ww, wh, k, 1.0);
+        let b = 5.0 * k;
+        if let Some(i) = self.caught.1.picture(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
+            self.insets.push(i);
+            out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 11.0 * k, see(WHITE, 1.0)) });
+        }
+        let club = if a.team == 0 { p.club } else { 1 - p.club.min(1) }.min(1) as usize;
+        let number = name.rsplit('_').next().unwrap_or("").to_string();
+        let hands = format!("{:.0}", a.live[traits::HANDS]);
+        let s = 15.0 * k;
+        let (x, h) = (x + ww + 12.0 * k, 46.0 * k);
+        let y = y + wh - h;
+        let long = 18.0 * k + 12.0 * k + 10.0 * k + width(CLUBS[club].0, s) + 10.0 * k + width(&number, s) + 26.0 * k + width("HANDS", s) + 10.0 * k + width(&hands, s) + 18.0 * k;
+        glass(&mut out, x, y, long, h, k, 1.0);
+        let ty = y + (h - s) * 0.5;
+        let m = [x + 24.0 * k, y + h * 0.5];
+        out.push(UiShape::line(m, m, 12.0 * k, see(CLUBS[club].1, 1.0)));
+        let mut at = x + 40.0 * k;
+        for (word, c, gap) in [(CLUBS[club].0, WHITE, 10.0), (number.as_str(), WHITE, 26.0), ("HANDS", WHITE, 10.0), (hands.as_str(), AMBER, 0.0)] {
+            write(&mut out, word, at, ty, s, see(c, 1.0));
+            at += width(word, s) + gap * k;
         }
         out
     }

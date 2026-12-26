@@ -8,6 +8,7 @@ mod lane;
 mod letters;
 mod pads;
 mod pilot;
+mod replay;
 mod steps;
 mod ui;
 mod window;

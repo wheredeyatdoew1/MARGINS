@@ -1,12 +1,13 @@
 //! The game in its window.
 
 use crate::chime::Chime;
+use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::eye::Eye;
 use crate::pads::{Ask, Controller, Hands, Keys};
 use crate::ui::Ui;
 use margins::play::Play;
-use margins::{AUTO, Athlete, Pad};
+use margins::{A, AGAIN, AUTO, Athlete, JUMP, Pad, SNAP};
 use russet_audio::out::Player;
 use russet_audio::{Listener, Out, Scape};
 use russet_core::App;
@@ -15,7 +16,7 @@ use russet_core::scene::Scene;
 use russet_ecs::Entity;
 use russet_render::pace::Pacing;
 use russet_render::swapchain::{Swapchain, required_extensions};
-use russet_render::{Gpu, GpuOptions, Renderer};
+use russet_render::{Gpu, GpuOptions, Renderer, UiShape, View};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -48,6 +49,9 @@ struct Game {
     scape: Scape,
     chime: Chime,
     steps: Steps,
+    replay: Replay,
+    /// What was pressed a frame ago.
+    held: u32,
     /// How hard the person's player was hit, a frame ago.
     jolt: f32,
     error: Option<String>,
@@ -95,6 +99,8 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
         scape: Scape::new(path.parent().unwrap_or(Path::new("."))),
         chime: Chime::new(),
         steps: Steps::new(),
+        replay: Replay::default(),
+        held: 0,
         jolt: 0.0,
         error: None,
     };
@@ -164,6 +170,46 @@ impl Game {
         }
     }
 
+    /// A catch once more, if it is time for it: the game stands still. False: there is none (any longer).
+    fn again(&mut self, dt: f32) -> bool {
+        let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return false };
+        let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+        let fresh = hands.buttons & !self.held;
+        self.held = hands.buttons;
+        if self.replay.begins(&self.app.world, &p) {
+            let mut b = self.scape.silence();
+            b.cmds.push((b.from, Chime::ring(&self.chime.tick, 0.25)));
+            self.player.play(b);
+        } else if !self.replay.on() {
+            return false;
+        }
+        let Some(view) = self.replay.show(&mut self.app.world, dt, fresh & (A | SNAP | JUMP | AGAIN) != 0) else {
+            // (What got on with it asks for nothing else.)
+            self.keys.seen();
+            self.pad.seen();
+            self.scape.forget();
+            return false;
+        };
+        self.keys.seen();
+        self.pad.seen();
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else { return true };
+        let shapes = self.ui.replay(&self.app.world, &p, &self.replay, (size.width as f32, size.height as f32), dt);
+        self.draw(&view, shapes);
+        true
+    }
+
+    /// The picture of a frame.
+    fn draw(&mut self, view: &View, shapes: Vec<UiShape>) {
+        let (Some(r), Some(size)) = (self.renderer.as_mut(), self.window.as_ref().map(|w| w.inner_size())) else { return };
+        self.ui.crew.take(r, false);
+        r.shapes = shapes;
+        r.insets = std::mem::take(&mut self.ui.insets);
+        if r.render(&mut self.app.world, view).is_none() {
+            r.resize(size.width, size.height);
+        }
+        r.wait_turn();
+    }
+
     fn tick(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
         let gone = (now - self.last).min(Duration::from_millis(100));
@@ -175,6 +221,9 @@ impl Game {
         }
         for a in asks {
             self.ask(el, a);
+        }
+        if !self.paused && self.again(dt) {
+            return;
         }
         if !self.paused {
             let mut hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
@@ -194,6 +243,7 @@ impl Game {
         let still = if self.paused { 0.0 } else { dt };
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {
+            self.replay.watch(&self.app.world, &p, dt);
             let steps = self.steps.look(&mut self.app.world);
             let v = &self.eye.view;
             let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));
@@ -207,20 +257,15 @@ impl Game {
             }
             self.jolt = jolt;
         }
-        let (Some(r), Some(w)) = (self.renderer.as_mut(), self.window.as_ref()) else { return };
-        let size = w.inner_size();
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()) else { return };
         if size.width == 0 || size.height == 0 {
             // Put away: nothing to draw on.
             std::thread::sleep(Duration::from_millis(30));
             return;
         }
-        self.ui.crew.take(r, false);
-        r.shapes = self.ui.draw(&self.app.world, &p, &self.eye, (size.width as f32, size.height as f32), still, self.paused);
-        r.insets = std::mem::take(&mut self.ui.insets);
-        if r.render(&mut self.app.world, &self.eye.view).is_none() {
-            r.resize(size.width, size.height);
-        }
-        r.wait_turn();
+        let shapes = self.ui.draw(&self.app.world, &p, &self.eye, (size.width as f32, size.height as f32), still, self.paused);
+        let view = self.eye.view;
+        self.draw(&view, shapes);
     }
 }
 

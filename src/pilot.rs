@@ -15,11 +15,11 @@ use std::sync::mpsc::{Receiver, channel};
 
 /// The slots, as robots/minds.json lists them.
 const WAITING: usize = 0;
-const LOCKED: usize = 1;
-const STRAINING: usize = 2;
+pub const LOCKED: usize = 1;
+pub const STRAINING: usize = 2;
 const DANGER: usize = 3;
 const HIT: usize = 4;
-const GOOD: usize = 5;
+pub const GOOD: usize = 5;
 const BAD: usize = 6;
 const RILED: usize = 7;
 
@@ -339,8 +339,18 @@ impl Mood {
         self.jolt = a.jolt;
     }
 
+    /// Shows this slot's face and nothing else (in a replay).
+    pub fn feel(&mut self, crew: &Crew, name: &str, slot: usize, dt: f32) {
+        self.left = self.left.min(0.0);
+        self.go(crew, name, dt, |_, out| out.push(slot));
+    }
+
     /// Goes on by `dt`; `near`: how far off the nearest of the others is (m).
     pub fn step(&mut self, crew: &Crew, name: &str, a: &Athlete, p: &Play, near: f32, dt: f32) {
+        self.go(crew, name, dt, |m, out| m.calls(a, p, near, out));
+    }
+
+    fn go(&mut self, crew: &Crew, name: &str, dt: f32, asks: impl FnOnce(&mut Mood, &mut Vec<usize>)) {
         let Some(who) = crew.ready.get(name) else { return };
         if dt <= 0.0 {
             return;
@@ -349,7 +359,7 @@ impl Mood {
         self.since += dt;
         self.left -= dt;
         let mut calls = Vec::new();
-        self.calls(a, p, near, &mut calls);
+        asks(self, &mut calls);
         let rank = |s: usize| who.head.slots[s][0];
         let call = calls.into_iter().max_by(|a, b| rank(*a).total_cmp(&rank(*b)));
         let next = match call {
