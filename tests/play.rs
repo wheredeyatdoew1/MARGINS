@@ -4,7 +4,7 @@
 use margins::play::{self, CATCHES, GRABS, MATCH, OPEN_FIELD, PASSING, Play, SWATS, THROWS};
 use margins::seven;
 use margins::traits::Job;
-use margins::{A, Athlete, JUKE_RIGHT, Pad, RB, SNAP, X, body, grip};
+use margins::{A, Athlete, JUKE_RIGHT, JUMP, Pad, RB, SNAP, SWITCH, X, body, grip};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
 use russet_core::doll::Limb;
@@ -565,4 +565,84 @@ fn a_match_is_over_and_another_begins() {
     }
     let p = seat(&app).1;
     assert!(over && p.matches == 2 && p.score == [0, 0] && p.quarter == 1, "{p:?}");
+}
+
+/// Whoever has the ball goes over what is low in front of them, the nimble ones higher, and runs on.
+#[test]
+fn a_carrier_hurdles() {
+    let over = |agility: f32| {
+        let mut high = 0.0f32;
+        for robot in [2, 4, 6] {
+            let mut app = field(90, play::LANE, 0, 0);
+            let (e, mut p) = seat(&app);
+            p.robots = [robot, 0];
+            app.world.insert(e, p);
+            while seat(&app).1.phase != play::LIVE {
+                frames(&mut app, 1);
+            }
+            nimble(&mut app, agility);
+            hold(&mut app, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+            frames(&mut app, 80);
+            let me = seat(&app).1.human;
+            hold(&mut app, Pad { go: [1.0, 0.0], run: 1.0, buttons: JUMP, ..Default::default() });
+            frames(&mut app, 2);
+            hold(&mut app, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+            let mut top = 0.0f32;
+            for _ in 0..70 {
+                frames(&mut app, 1);
+                let feet = app.world.query_ref::<(&Limb, &Transform)>().filter(|(l, _)| l.of == me && [body::foot(0) as u32, body::foot(1) as u32].contains(&l.limb)).map(|x| x.1.pos.y).fold(f32::MAX, f32::min);
+                top = top.max(feet);
+            }
+            let a = app.world.query_ref::<&Athlete>().next().copied().unwrap();
+            assert!(a.mode == margins::UP && a.carries != 0 && hips(&app, me).1.length() > 4.0, "robot {robot} runs on: mode {} at {}", a.mode, hips(&app, me).1.length());
+            assert_eq!(seat(&app).1.tally[play::HURDLES], 1);
+            high += top / 3.0;
+        }
+        high
+    };
+    let (low, high) = (over(50.0), over(92.0));
+    assert!(low > 0.4 && high > low + 0.25, "{low} and {high} m");
+}
+
+/// On defence the person is whom they choose, and the computer goes on with the one they leave.
+#[test]
+fn a_person_switches_players() {
+    let mut app = field(3, MATCH, 0, 0);
+    let mut seed = 3;
+    frames(&mut app, 20);
+    while seat(&app).1.side != 1 {
+        seed += 1;
+        app = field(seed, MATCH, 0, 0);
+        frames(&mut app, 20);
+    }
+    let slot = |app: &App| { let h = seat(app).1.human; app.world.get::<Athlete>(Entity { index: h[0], generation: h[1] }).map(|a| (a.team, a.slot)).unwrap() };
+    let mut seen = vec![slot(&app)];
+    for _ in 0..7 {
+        hold(&mut app, Pad { buttons: SWITCH, ..Default::default() });
+        frames(&mut app, 2);
+        hold(&mut app, Pad::default());
+        frames(&mut app, 2);
+        if seat(&app).1.phase != play::SET {
+            break;
+        }
+        seen.push(slot(&app));
+    }
+    assert!(seen.len() > 2 && seen.windows(2).all(|x| x[0] != x[1]) && seen.iter().all(|x| x.0 == 1), "{seen:?}");
+    // They stand still where nobody holds a stick; whoever they were runs again once they are somebody else.
+    while seat(&app).1.phase != play::LIVE {
+        frames(&mut app, 1);
+    }
+    frames(&mut app, 30);
+    let me = seat(&app).1.human;
+    assert!(hips(&app, me).1.length() < 1.5);
+    hold(&mut app, Pad { buttons: SWITCH, ..Default::default() });
+    frames(&mut app, 2);
+    hold(&mut app, Pad::default());
+    assert_ne!(seat(&app).1.human, me);
+    let mut fastest = 0.0f32;
+    for _ in 0..60 {
+        frames(&mut app, 1);
+        fastest = fastest.max(hips(&app, me).1.length());
+    }
+    assert!(fastest > 2.0, "{fastest}");
 }

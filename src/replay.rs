@@ -167,3 +167,35 @@ impl Replay {
         self.tape.clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Catches are shown again, and the game goes on from exactly where it was.
+    #[test]
+    fn a_replay_leaves_the_game_as_it_was() {
+        let mut app = crate::alone(2, margins::play::MATCH, [0; 2], margins::stage::FIRST).unwrap();
+        let mut r = Replay::default();
+        let dt = 1.0 / 60.0;
+        for _ in 0..60 * 60 {
+            app.frame(app.cfg.frame_ns);
+            let p = crate::game(&app).1;
+            r.watch(&app.world, &p, dt);
+            if !r.begins(&app.world, &p) {
+                continue;
+            }
+            let before = app.world.state_hash();
+            let (mut frames, mut moved) = (0, false);
+            while r.show(&mut app.world, dt, false).is_some() {
+                frames += 1;
+                moved |= app.world.state_hash() != before;
+            }
+            assert!(moved && (120..600).contains(&frames), "{frames} frames");
+            assert_eq!(app.world.state_hash(), before);
+            assert!(!r.begins(&app.world, &p), "once each");
+            return;
+        }
+        panic!("nobody caught anything");
+    }
+}

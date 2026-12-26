@@ -248,8 +248,10 @@ pub fn step(w: &mut World, f: &mut Field) {
     grip::all(w, &mut f.grips);
     // What everyone wants.
     let men = &mut f.men;
+    // (Whoever the person changes to begins with the next step.)
+    let person = p.human;
     for i in 0..men.len() {
-        let o = if men[i].is(p.human) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
+        let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
         men[i].o = o;
     }
     referee(men, &mut pig, &mut p, &f.grips, dt);
