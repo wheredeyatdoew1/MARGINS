@@ -293,7 +293,7 @@ pub fn stood_up(m: &Man, stuck: &mut f32, dt: f32) -> bool {
 /// How the play ends because of where whoever has the ball is, if it does.
 pub fn ends(m: &Man, p: &mut Play) -> Option<u32> {
     let x = m.com.x;
-    let down = m.a.mode == DOWN;
+    let down = crate::play::is_down(m);
     if p.lost != 0 && (down || m.com.z.abs() > WIDE) && !(m.a.team == 0 && x < -GOAL) {
         // Whoever picked it up is down with it.
         p.got = m.a.team;

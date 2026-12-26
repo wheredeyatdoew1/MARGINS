@@ -589,6 +589,12 @@ pub(crate) fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32)
         o.low = 0.40;
         o.lean = d.normalize_or_zero() * 0.24;
     }
+    if far < 2.2 && !matches!(foe.a.mode, crate::UP | crate::LEAP) {
+        // Down by himself: a hand on him, before he is up again.
+        (o.wrap, o.low) = (Some(c), 0.95);
+        o.go = d.normalize_or_zero() * (2.0 + 2.0 * far);
+        return o;
+    }
     // Getting away: a dive is all that is left. (It is that or nothing: whoever misses is out of it.)
     if m.feet() && m.a.footing > 0.6 && (1.05..1.9).contains(&far) && closing < -0.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 20.0 {
         dive(&mut o, m, foe, c);

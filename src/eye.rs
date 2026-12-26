@@ -133,7 +133,7 @@ impl Eye {
             self.knock = a.jolt.min(5.0);
         }
         self.knock *= (-7.0 * dt).exp();
-        let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.022;
+        let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.0035;
         let quick = (level(vel).length() / 9.0).min(1.0);
         let way = toward(self.yaw, self.pitch);
         let live = p.phase != OVER || p.clock < 0.7;
