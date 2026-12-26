@@ -6,6 +6,7 @@ use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::eye::Eye;
 use crate::load::Load;
+use crate::logbook::{self, At, Teller};
 use crate::pads::{Ask, Controller, Hands, Keys};
 use crate::theater::Theater;
 use crate::ui::Ui;
@@ -88,6 +89,11 @@ struct Game {
     /// How hard the person's player was hit, a frame ago.
     jolt: f32,
     error: Option<String>,
+    /// What is written down, and the page of the evening before if that one ended badly.
+    log: Teller,
+    fell: Option<PathBuf>,
+    /// What is to go wrong, to try the log, counted from when.
+    fault: (u32, Instant),
 }
 
 /// The scene: beside the program, below where it was started, or in the checkout it was built in.
@@ -134,8 +140,9 @@ fn chance() -> u64 {
 }
 
 /// Opens it: at the menu, or in a drill (`Some`: which, and on which side of the ball).
-pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> {
+pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<(), String> {
     margins::plug_in();
+    let fell = logbook::open();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let next = staged(&scenes, margins::stage::FIRST, seed.unwrap_or_else(chance), move |p| match drill {
@@ -185,13 +192,24 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> 
         held: 0,
         jolt: 0.0,
         error: None,
+        log: Teller::default(),
+        fell: None,
+        fault: (fault, Instant::now()),
     };
     // (What isn't there yet has a loading screen, so a choice in the menu goes through at once.)
     g.menu.ready = true;
+    if let Some(f) = fell.and_then(|p| logbook::report(Some(&p))) {
+        g.menu.news = Some(("THE GAME STOPPED BY ITSELF LAST TIME", "SHOWS THE REPORT TO SEND"));
+        g.fell = Some(f);
+    }
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut g).map_err(|e| e.to_string())?;
-    g.error.map_or(Ok(()), Err)
+    if let Some(e) = &g.error {
+        logbook::note(format!("stopped: {e}"));
+    }
+    logbook::close();
+    g.error.take().map_or(Ok(()), Err)
 }
 
 impl Game {
@@ -206,8 +224,9 @@ impl Game {
         let sc = Swapchain::new(&gpu, dh, wh, size.width, size.height, pacing.vsync)?;
         let mut r = Renderer::windowed(gpu, sc, 4);
         r.set_pacing(pacing);
-        r.pacer.refresh = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|r| Duration::from_secs_f64(1000.0 / r as f64));
+        r.pacer.refresh = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).filter(|r| *r > 0).map(|r| Duration::from_secs_f64(1000.0 / r as f64));
         eprintln!("[margins] {} ({})", r.gpu.name, r.gpu.driver);
+        logbook::note(format!("{} ({}), {} x {}, {} Hz", r.gpu.name, r.gpu.driver, size.width, size.height, r.pacer.refresh.map_or(0.0, |t| 1.0 / t.as_secs_f64()).round()));
         (self.renderer, self.window, self.last) = (Some(r), Some(window), Instant::now());
         Ok(())
     }
@@ -225,6 +244,7 @@ impl Game {
             Ask::Pause if self.menu.at != Screen::Field => self.does(Act::Back),
             Ask::Pause => {
                 self.paused = !self.paused;
+                logbook::note(if self.paused { "paused" } else { "goes on" });
                 if self.paused {
                     let mut b = self.scape.silence();
                     b.cmds.push((b.from, Chime::ring(&self.chime.tick, 0.25)));
@@ -252,6 +272,7 @@ impl Game {
                 } else {
                     let cam = self.eye.cam.next();
                     self.eye.swap(cam);
+                    logbook::note(format!("camera: {}", cam.name()));
                     self.ui.say(cam.name());
                 }
             }
@@ -265,10 +286,44 @@ impl Game {
                     let _ = std::fs::write(f, self.notch.to_string());
                 }
             }
+            Ask::Log => self.report(),
             Ask::Quit if self.menu.at == Screen::Hub => el.exit(),
             Ask::Quit if self.paused => self.leave(),
             Ask::Quit => {}
         }
+    }
+
+    /// The log as one file to send: of the evening before if that one ended badly and this is still the menu, else of
+    /// this one, marked where it is now.
+    fn report(&mut self) {
+        let old = self.fell.take().filter(|_| self.menu.at != Screen::Field);
+        self.menu.news = Some(("THE REPORT IS SAVED", "MAKES ANOTHER ONE"));
+        if old.is_none() {
+            logbook::note("MARKED by whoever plays");
+        }
+        // (In the middle of a play nothing gets in front of it. Beside the game: a long match takes a moment.)
+        let shows = self.menu.at != Screen::Field || self.paused;
+        std::thread::spawn(move || {
+            if let Some(f) = old.or_else(|| logbook::report(None)).filter(|_| shows) {
+                logbook::show(&f);
+            }
+        });
+        self.ui.say("REPORT SAVED");
+    }
+
+    /// The game goes on by what has gone by.
+    fn run(&mut self, gone: Duration) {
+        if self.fault.0 != 0 && self.fault.1.elapsed().as_secs() >= 10 {
+            logbook::fault(std::mem::take(&mut self.fault.0));
+        }
+        let ns = gone.as_nanos() as u64;
+        logbook::at(At::Game);
+        self.log.goes(&self.app, ns);
+        self.app.frame(ns);
+        if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+            self.log.look(&self.app, &p);
+        }
+        logbook::at(At::Camera);
     }
 
     /// Something chosen in a menu.
@@ -301,6 +356,7 @@ impl Game {
 
     /// A picture of the loading screen, with what is to come drawn behind it until none of it is missing.
     fn loading(&mut self, dt: f32) {
+        logbook::at(At::Loading);
         self.keys.seen();
         self.pad.seen();
         self.moved = [0.0; 2];
@@ -322,6 +378,7 @@ impl Game {
                     let Some((seat, p)) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)) else { return };
                     self.old = Some(std::mem::replace(&mut self.app, app));
                     (self.seat, self.next) = (seat, None);
+                    self.log.begins(&self.app, seat.to_bits(), &p);
                     self.begin();
                     self.eye.follow(&self.app.world, &p, 0.0);
                     l.got = true;
@@ -363,6 +420,7 @@ impl Game {
         self.draw(&view, shapes);
         let left = self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize;
         if l.look(left, dt) {
+            logbook::note("everything is loaded");
             // (What was slow until now isn't time that has gone by in the game.)
             self.last = Instant::now();
             if self.menu.at != Screen::Field {
@@ -428,7 +486,10 @@ impl Game {
             self.replay.end(&mut self.app.world);
         }
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
-            self.app.world.insert(self.seat, Play { drill: MATCH, auto: 1, phase: if p.drill == MATCH { p.phase } else { margins::play::FRESH }, ..p });
+            let p = Play { drill: MATCH, auto: 1, phase: if p.drill == MATCH { p.phase } else { margins::play::FRESH }, ..p };
+            self.app.world.insert(self.seat, p);
+            self.log.tell(&serde_json::json!({"cmd": "set", "entity": self.seat.to_bits(), "component": "Play", "value": p}));
+            logbook::note("back to the menu");
         }
         self.begin();
         self.menu.show(Screen::Hub);
@@ -468,7 +529,7 @@ impl Game {
                 self.draw(&view, shapes);
             }
             (Screen::Hub, _) => {
-                self.app.frame(gone.as_nanos() as u64);
+                self.run(gone);
                 let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
                 self.eye.about(&self.app.world, &p, dt);
                 let v = self.eye.view;
@@ -497,8 +558,12 @@ impl Game {
         if pad != self.sent {
             // (As an order, not by hand: tapes write it down.)
             let e = self.seat.to_bits();
-            match self.app.apply(&serde_json::json!({"cmd": "set", "entity": e, "component": "Pad", "value": pad})) {
-                Ok(_) => self.sent = pad,
+            let cmd = serde_json::json!({"cmd": "set", "entity": e, "component": "Pad", "value": pad});
+            match self.app.apply(&cmd) {
+                Ok(_) => {
+                    self.log.tell(&cmd);
+                    self.sent = pad;
+                }
                 Err(e) => eprintln!("[margins] {e}"),
             }
         }
@@ -511,6 +576,7 @@ impl Game {
         let fresh = hands.buttons & !self.held;
         self.held = hands.buttons;
         if self.replay.begins(&self.app.world, &p) {
+            logbook::note("the replay begins");
             let mut b = self.scape.silence();
             b.cmds.push((b.from, Chime::ring(&self.chime.tick, 0.25)));
             self.player.play(b);
@@ -527,6 +593,7 @@ impl Game {
         self.moved = [0.0; 2];
         let mouse = std::mem::take(&mut self.clicked) != 0;
         let Some(view) = self.replay.show(&mut self.app.world, dt, mouse || fresh & (A | SNAP | AGAIN) != 0) else {
+            logbook::note("the replay is over");
             // (What got on with it asks for nothing else.)
             self.keys.seen();
             self.pad.seen();
@@ -583,6 +650,7 @@ impl Game {
     /// The picture of a frame.
     fn draw(&mut self, view: &View, shapes: Vec<UiShape>) {
         let (Some(r), Some(size)) = (self.renderer.as_mut(), self.window.as_ref().map(|w| w.inner_size())) else { return };
+        logbook::at(At::Draw);
         self.ui.crew.take(r, false);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
@@ -597,7 +665,9 @@ impl Game {
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
+        logbook::at(At::Wait);
         r.wait_turn();
+        logbook::at(At::Window);
     }
 
     fn tick(&mut self, el: &ActiveEventLoop) {
@@ -605,6 +675,13 @@ impl Game {
         let gone = (now - self.last).min(Duration::from_millis(100));
         self.last = now;
         let dt = gone.as_secs_f32();
+        let seat = self.app.world.get::<Play>(self.seat).copied();
+        let r = &self.renderer;
+        self.log.frame(&self.app, seat.as_ref().filter(|_| self.menu.at == Screen::Field), self.load.as_ref().is_none_or(|l| l.over()), || r.as_ref().map_or(String::new(), |r| {
+            let b = r.memory();
+            format!("the graphics card {:.1} ms, its memory {} of {} MB", r.pass_times().iter().map(|t| t.1).sum::<u64>() as f32 / 1e6, b.held >> 20, b.limit >> 20)
+        }));
+        logbook::at(At::Input);
         let mut asks = Vec::new();
         if self.pad.look(&mut asks) {
             self.ui.keys = false;
@@ -623,9 +700,11 @@ impl Game {
         if self.menu.at != Screen::Field {
             return self.front(gone);
         }
+        logbook::at(At::Replay);
         if !self.paused && self.again(dt) {
             return;
         }
+        logbook::at(At::Input);
         if !self.paused {
             let mut hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
             hands.buttons |= self.clicked;
@@ -637,7 +716,7 @@ impl Game {
                 self.eye.turn(x * x.abs() * 3.6 * dt, y * y.abs() * 2.0 * dt);
             }
             self.play_on(hands);
-            self.app.frame(gone.as_nanos() as u64);
+            self.run(gone);
             // What was tapped stays down until a step of the game has read it.
             let tick = self.app.world.resource::<Time>().tick;
             if tick != self.tick {
@@ -656,6 +735,7 @@ impl Game {
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {
             self.replay.watch(&self.app.world, &p);
+            logbook::at(At::Sound);
             let steps = self.steps.look(&mut self.app.world);
             let v = &self.eye.view;
             let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));
@@ -676,6 +756,7 @@ impl Game {
             return;
         }
         let size = (size.width as f32, size.height as f32);
+        logbook::at(At::Signs);
         let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, still, self.paused);
         self.lift(&mut shapes, size, dt);
         let view = self.eye.view;
@@ -702,9 +783,13 @@ impl ApplicationHandler for Game {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
         match ev {
             WindowEvent::CloseRequested => el.exit(),
-            WindowEvent::Focused(true) => self.focused = true,
+            WindowEvent::Focused(true) => {
+                self.focused = true;
+                logbook::note("in front");
+            }
             WindowEvent::Focused(false) => {
                 self.focused = false;
+                logbook::note("behind other windows");
                 self.keys.let_go();
                 // (A theater stands still anyway when somebody wants it to.)
                 if !self.paused && self.menu.at == Screen::Field && self.load.is_none() && !self.replay.on() {
@@ -712,6 +797,7 @@ impl ApplicationHandler for Game {
                 }
             }
             WindowEvent::Resized(s) => {
+                logbook::note(format!("{} x {}", s.width, s.height));
                 if let Some(r) = self.renderer.as_mut().filter(|_| s.width > 0 && s.height > 0) {
                     r.resize(s.width, s.height);
                 }

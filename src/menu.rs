@@ -52,6 +52,8 @@ pub struct Menu {
     places: Vec<([f32; 4], Act)>,
     /// What stands on the versus screen is there; and somebody already waits for it.
     pub ready: bool,
+    /// Something to know, and the key that has to do with it (at the top of the first screen).
+    pub news: Option<(&'static str, &'static str)>,
     waits: bool,
     /// How much each row is lit, and how rows and plates swing.
     lit: [f32; 2],
@@ -75,7 +77,7 @@ fn ease(u: f32) -> f32 {
 impl Menu {
     pub fn new(at: Screen) -> Menu {
         let side = |now| Side { now, before: now, since: 9.0 };
-        Menu { at, row: 0, sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, waits: false, lit: [0.0; 2], knocks: [[0.0; 2]; 2], was: Hands::default() }
+        Menu { at, row: 0, sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, lit: [0.0; 2], knocks: [[0.0; 2]; 2], was: Hands::default() }
     }
 
     pub fn clubs(&self) -> [u32; 2] {
@@ -290,6 +292,15 @@ impl Menu {
             }
             // (A press on the row that is chosen goes there.)
             self.places.push(([bx, by, w, h], if on { Act::Go } else { act }));
+        }
+        if let Some((what, does)) = self.news {
+            let s = 17.0 * k;
+            let (w, h) = (width(what, s).max(width("F8", s) + 12.0 * k + width(does, s)) + 48.0 * k, 92.0 * k);
+            let (x, y) = (size.0 - w - 48.0 * k, 48.0 * k - (1.0 - come) * 160.0 * k);
+            glass(out, x, y, w, h, k, 1.0);
+            write(out, what, x + 24.0 * k, y + 22.0 * k, s, see(WHITE, 1.0));
+            write(out, "F8", x + 24.0 * k, y + 53.0 * k, s, see(AMBER, 1.0));
+            write(out, does, x + 36.0 * k + width("F8", s), y + 53.0 * k, s, see(WHITE, 0.9));
         }
         let s = 15.0 * k;
         let y = size.1 - 76.0 * k;

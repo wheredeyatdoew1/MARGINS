@@ -23,6 +23,15 @@ It is a project of the engine, so it lives inside the engine's folder and shares
 
 A program that is handed on needs the `scenes` folder beside it.
 
+## When something goes wrong
+
+The game writes down what happens (`.russet/margins-logs`, below the folder it is started in): plays, throws and catches,
+pictures that took too long and what they were at, and, when it freezes or crashes, where every thread of it stood. F8
+puts the last of it into one zip to send; after a crash the menu says so and F8 shows the zip. Nothing is sent by itself.
+
+`margins again TAPE` plays the match in it again, step by step the same, and `margins monkey` looks for trouble with
+somebody who presses anything.
+
 ## Hand on a build
 
 `project.json` says what the program is, what goes with it (`pack`) and where builds are published. From the engine's folder:
