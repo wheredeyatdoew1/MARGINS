@@ -55,7 +55,7 @@ pub fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, sho
     out.push(UiShape::line([x + round, y + 0.8 * k], [x + w - round, y + 0.8 * k], 1.4 * k, see(WHITE, 0.40 * show)));
 }
 
-/// (Not one of the seventeen.)
+/// (Not one of the eighteen.)
 const TEMPER: usize = traits::COUNT;
 
 /// A tag is this wide and high.
@@ -529,7 +529,7 @@ impl Ui {
         } else if pocket && a.carries != 0 && seven {
             &[("A X Y B", "1 2 3 4", "TAP BULLET, HOLD LOB"), ("RT", "SHIFT", "RUN")]
         } else if a.team == 1 && seven && a.carries == 0 {
-            &[("LB", "TAB", "SWITCH"), ("RT", "SHIFT", "SPRINT"), ("LT RS", "CLICK", "HIT, RIGHT LOW"), ("RB", "F", "WRAP, SWAT"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP")]
+            &[("LB", "TAB", "SWITCH"), ("RT", "SHIFT", "SPRINT"), ("LT RS", "CLICK", "HIT, RIGHT LOW"), ("B", "CLICK", "HANDS UP"), ("RB", "F", "WRAP, SWAT"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP")]
         } else if pocket && p.phase == play::SET {
             &[("A", "SPACE", "SNAP")]
         } else if pocket && a.carries != 0 {
@@ -539,7 +539,7 @@ impl Ui {
         } else if a.team == 1 && p.drill == OPEN_FIELD || a.team == 1 && p.phase == play::LIVE {
             &[("RT", "SHIFT", "SPRINT"), ("LT RS", "CLICK", "HIT, RIGHT LOW"), ("RB", "F", "WRAP UP"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP FOR IT")]
         } else {
-            &[("Y", "SPACE", "JUMP FOR IT"), ("LS", "WASD", "RUN UNDER IT")]
+            &[("LS", "WASD", "RUN UNDER IT"), ("B", "CLICK", "HANDS UP"), ("Y", "SPACE", "JUMP FOR IT")]
         };
         if list.is_empty() {
             return;

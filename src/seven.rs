@@ -429,10 +429,17 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
     let best = men.iter().filter(|x| (1..=RUNNER).contains(&x.a.slot) && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1));
     let Some((r, good)) = best else { return (o, false) };
     // It takes less the longer he waits and the nearer they are.
-    let hurry = (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (2.4 - danger).max(0.0) * 1.1;
-    let enough = 4.6 - 0.9 * m.a.plan - hurry;
     let lead = crate::play::wind_up(&m.a);
-    if p.clock > 1.15 - 0.3 * sees && good > enough && r.a.places > 0 {
+    // (Where they will be once his arm comes through.)
+    let soon = men.iter().filter(|x| x.a.team == 1 && x.a.mode != DOWN).map(|x| {
+        let d = level(x.com - m.com);
+        d.length() - ((m.vel - x.vel).dot(d.normalize_or(Vec3::X))).max(0.0) * (lead + 0.1)
+    }).fold(9.0, f32::min);
+    let hurry = (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
+    // (Never just anywhere; and with hands on him already, only those who can still do something with it.)
+    let enough = (4.6 - 0.9 * m.a.plan - hurry).max(1.5 + 0.7 * sees);
+    let able = m.n.held < 0.5 + flight::cool(&m.a);
+    if p.clock > 1.15 - 0.3 * sees && good > enough && able && r.a.places > 0 {
         let far = level(ahead_of(r, 0.6) - m.com).length();
         // Hard into small windows, soft over the top of them.
         let zip = (0.95 - 0.028 * far + 0.12 * (3.0 - good.min(3.0)) + (rng.f32() - 0.5) * 0.5 * (1.0 - sees)).clamp(0.0, 1.0);

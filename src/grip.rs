@@ -3,6 +3,7 @@
 //! pulls harder gets away.
 
 use crate::body::{BALL, arm, fore, hand};
+use crate::fingers::{self, Hand};
 use crate::traits::{AGILITY, HANDS, STRENGTH, TACKLING};
 use crate::{Athlete, Id};
 use bytemuck::{Pod, Zeroable};
@@ -125,9 +126,10 @@ pub fn ball_line(t: &Transform) -> (Vec3, Vec3, f32) {
     (t.pos - h, t.pos + h, BALL_WIDE)
 }
 
-/// A hand's grip on a runner (N).
-pub fn on_player(a: &Athlete) -> f32 {
-    60.0 + 520.0 * a.live[TACKLING] / 99.0 + 90.0 * a.live[STRENGTH] / 99.0
+/// A hand's grip on a runner (N): once it has them it stays on, unless they are a good deal stronger.
+pub fn on_player(a: &Athlete, side: usize) -> f32 {
+    fingers::firm(a, side) * (
+    600.0 + 1300.0 * a.live[TACKLING] / 99.0 + 350.0 * a.live[STRENGTH] / 99.0)
 }
 
 /// A hand's grip on the ball (N).
@@ -147,26 +149,26 @@ pub fn take_player(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), s
     let mut best: Option<(usize, Vec3, Vec3, f32)> = None;
     for (k, (fl, fb)) in foe.1.limbs.iter().zip(foe.2).enumerate() {
         let (p, q, gap) = touch(mine, fl, fb);
-        if gap < TOUCH && best.is_none_or(|b| gap < b.3) {
+        if gap < TOUCH + 0.013 && best.is_none_or(|b| gap < b.3) {
             best = Some((k, p, q, gap));
         }
     }
     let Some((k, p, q, _)) = best else { return false };
     let g = Grip { by: id(me.0), side: side as u32, kind: ON_PLAYER, on: id(foe.0), limb: k as u32, ..Default::default() };
-    spawn(w, g, (h, p), (foe.2[k].e, &foe.2[k].x, q), on_player(me.1));
+    spawn(w, g, (h, p), (foe.2[k].e, &foe.2[k].x, q), on_player(me.1, side));
     true
 }
 
-/// Hand `side` closes on the ball if it touches it.
+/// Hand `side` closes on the ball if it touches it. (A hold on the middle of it: fingers all round a ball turn it with
+/// the hand, `turn`, and nothing is left for it to swing about.)
 pub fn take_ball(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), side: usize, ball: (Entity, &Transform)) -> bool {
     let (l, h) = (&me.2.limbs[hand(side)], &me.3[hand(side)]);
-    let (p, q, gap) = between(line(l, h), ball_line(ball.1));
+    let (.., gap) = between(line(l, h), ball_line(ball.1));
     if gap > TOUCH {
         return false;
     }
-    let n = (q - p).normalize_or(Vec3::Y);
     let g = Grip { by: id(me.0), side: side as u32, kind: ON_BALL, on: id(ball.0), limb: 0, ..Default::default() };
-    spawn(w, g, (h, p + n * (l.wide + 0.5 * gap)), (ball.0, ball.1, q - n * (BALL_WIDE + 0.5 * gap)), on_ball(me.1, false));
+    spawn(w, g, (h, ball.1.pos), (ball.0, ball.1, ball.1.pos), on_ball(me.1, false));
     true
 }
 
@@ -181,54 +183,54 @@ fn deep(l: &LimbShape) -> f32 {
     l.block.map_or(l.wide, |b| b.x)
 }
 
-/// Where a carried ball lies against hand and forearm (each in its limb's own frame), and where
-/// on the ball that is.
-fn tucked(s: &DollShape, side: usize) -> ((Vec3, Vec3), (Vec3, Vec3)) {
-    let (f, h) = (&s.limbs[fore(side)], &s.limbs[hand(side)]);
-    let c = f.mid + f.way * 0.11 + Vec3::X * (deep(f) + 0.076);
-    let own = |l: &LimbShape, p: Vec3| l.turn.inverse() * (p - l.mid);
-    ((own(h, c + f.way * 0.09), Vec3::X * 0.09), (own(f, c - f.way * 0.09), Vec3::NEG_X * 0.09))
+/// Where the middle of a carried ball is, seen from the forearm it lies along and from the hand over its nose (each in
+/// that limb's own frame).
+fn tucked(s: &DollShape, h: &Hand, side: usize) -> [Vec3; 2] {
+    let (f, l) = (&s.limbs[fore(side)], &s.limbs[hand(side)]);
+    [f.turn.inverse() * (f.way * 0.10 + Vec3::X * (deep(f) + 0.076)), l.turn.inverse() * (h.palm * (deep(f) + 0.070) - h.along * 0.105)]
+}
+
+/// Which way a carried ball lies: along the forearm; else across the fingers, its nose where the little one is.
+pub fn lies(s: &DollShape, b: &[Body], side: usize, under: bool) -> Vec3 {
+    if under { b[fore(side)].r * s.limbs[fore(side)].way } else { b[hand(side)].r * Vec3::NEG_X }
 }
 
 /// Gives `me` the ball: put under the arm, held by hand and forearm.
-pub fn hand_over(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), side: usize, ball: Entity) {
-    let (h, f) = tucked(me.2, side);
+pub fn hand_over(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), h: &Hand, side: usize, ball: Entity) {
+    let at = tucked(me.2, h, side);
     let fb = &me.3[fore(side)];
-    let (l, way) = (&me.2.limbs[fore(side)], fb.r * me.2.limbs[fore(side)].way);
-    let pos = fb.x.pos + fb.r * (l.way * 0.11 + Vec3::X * (deep(l) + 0.076));
+    let way = lies(me.2, me.3, side, true);
     if let Some(t) = w.get_mut::<Transform>(ball) {
-        (t.pos, t.rot) = (pos, <glam::Quat as russet_core::turn::Turn>::arc(Vec3::X, way));
+        (t.pos, t.rot) = (fb.x.pos + fb.x.rot * at[0], <glam::Quat as russet_core::turn::Turn>::arc(Vec3::X, way));
     }
+    // (The hand turns round to it from how it is.)
+    let hb = &me.3[hand(side)];
+    let near = hb.x.rot.inverse() * (fb.x.pos + fb.x.rot * at[0] - hb.x.pos);
     let most = on_ball(me.1, false);
-    for (kind, k, (a, b)) in [(ON_BALL, hand(side), h), (CRADLE, fore(side), f)] {
+    for (kind, k, a) in [(ON_BALL, hand(side), near), (CRADLE, fore(side), at[0])] {
         let g = Grip { by: id(me.0), side: side as u32, kind, on: id(ball), limb: 0, left: 1.0, since: 1.0 };
-        w.spawn((Hold { a: id(me.3[k].e), b: id(ball), at_a: a, at_b: b, most, ..Default::default() }, g));
+        w.spawn((Hold { a: id(me.3[k].e), b: id(ball), at_a: a, at_b: Vec3::ZERO, most, ..Default::default() }, g));
     }
 }
 
 /// Puts the forearm under a ball that hand `side` has.
 pub fn cradle(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), side: usize, ball: (Entity, &Transform)) {
-    let f = &me.3[fore(side)];
-    let (_, (_, end)) = tucked(me.2, side);
-    let end = end * round(me.2, me.3, side, ball.1);
-    // (From where that end of the ball is now: it is drawn in from there, not at once.)
-    let at = ball.1.pos + ball.1.rot * end;
+    // (From where it is now: it is drawn in from there, not at once.)
     let g = Grip { by: id(me.0), side: side as u32, kind: CRADLE, on: id(ball.0), limb: 0, ..Default::default() };
-    spawn(w, g, (f, at), (ball.0, ball.1, at), 0.6 * on_ball(me.1, false));
+    spawn(w, g, (&me.3[fore(side)], ball.1.pos), (ball.0, ball.1, ball.1.pos), 0.6 * on_ball(me.1, false));
 }
 
-/// Which of its two ends is towards the hand (1: the front one). It is the same ball either way round.
-fn round(s: &DollShape, b: &[Body], side: usize, ball: &Transform) -> f32 {
-    if (ball.rot * Vec3::X).dot(b[fore(side)].r * s.limbs[fore(side)].way) < 0.0 { -1.0 } else { 1.0 }
+/// Shifts a ball in a hand towards where it lies best: under the arm, or against the palm.
+pub fn settle(x: &mut Held, s: &DollShape, h: &Hand, under: bool, dt: f32) {
+    let side = x.g.side as usize;
+    let to = if under { tucked(s, h, side)[(x.g.kind != CRADLE) as usize] } else { s.limbs[hand(side)].turn.inverse() * h.seat() };
+    x.h.at_a += russet_core::muscle::capped(to - x.h.at_a, 1.3 * dt);
 }
 
-/// Shifts a carried ball in the hands towards where it lies best.
-pub fn settle(h: &mut Hold, s: &DollShape, now: (&[Body], &Transform), side: usize, kind: u32, dt: f32) {
-    let (a, b) = tucked(s, side);
-    let (at_a, at_b) = if kind == CRADLE { b } else { a };
-    let at_b = at_b * round(s, now.0, side, now.1);
-    let slide = |from: Vec3, to: Vec3| from + russet_core::muscle::capped(to - from, 1.1 * dt);
-    (h.at_a, h.at_b) = (slide(h.at_a, at_a), slide(h.at_b, at_b));
+/// Draws what a hand has of somebody in against its palm.
+pub fn draws(x: &mut Held, s: &DollShape, h: &Hand, dt: f32) {
+    let to = s.limbs[hand(x.g.side as usize)].turn.inverse() * (h.skin + h.along * 0.02);
+    x.h.at_a += russet_core::muscle::capped(to - x.h.at_a, 0.5 * dt);
 }
 
 /// What a runner does to a grip on them in a step: legs that drive wear it off, by who is stronger.
@@ -236,19 +238,21 @@ pub fn wear(g: &mut Grip, h: &Hold, by: &Athlete, on: &Athlete, churns: bool, dt
     let pull = (h.load / h.most.max(1.0)).min(1.0);
     let (hold, shed) = (by.live[TACKLING] / 99.0, on.live[STRENGTH] / 99.0);
     let rate = if churns { 0.10 + 2.0 * shed * shed } else { 0.10 + 0.25 * shed };
-    g.left -= dt * rate * (1.65 - 1.3 * hold) * (0.35 + 0.65 * pull);
+    // (Somebody much heavier drags it along until it can't hold on any more.)
+    let heavy = (on.mass / by.mass).powi(2).clamp(0.4, 2.4);
+    g.left -= 0.42 * heavy * dt * rate * (1.65 - 1.3 * hold) * (0.35 + 0.65 * pull);
 }
 
 /// A sudden twist or shove against every hand on them: what it takes off each.
 pub fn wrench(on: &Athlete, by: &Athlete) -> f32 {
     let me = 0.5 * (on.live[STRENGTH] + on.live[AGILITY]) / 99.0;
-    (0.20 + 0.62 * me) * (1.45 - by.live[TACKLING] / 99.0)
+    0.50 * (0.20 + 0.62 * me) * (1.45 - by.live[TACKLING] / 99.0)
 }
 
 /// Is this grip lost? (Torn open further than a hand is long, or worn out.)
 pub fn lost(x: &Held) -> bool {
     let far = match x.g.kind {
-        ON_PLAYER => 0.17,
+        ON_PLAYER => 0.30,
         _ => 0.115,
     };
     x.g.left < 0.12 || x.h.gap > far

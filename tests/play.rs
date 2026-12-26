@@ -371,7 +371,7 @@ fn someone_of_each_job_can_be_anyone() {
 #[test]
 fn nobody_keeps_the_ball() {
     let (mut had, mut thrown) = (0, 0);
-    for seed in 1..=16 {
+    for seed in 1..=26 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
         let (mut has, mut flew) = (false, false);
         for _ in 0..60 * 26 {
@@ -789,4 +789,77 @@ fn the_ground_kills_a_pass() {
         }
     }
     assert!(seen > 0);
+}
+
+/// Hit while the arm goes back, a passer who throws well under pressure gets off about the throw he meant to; one who
+/// doesn't throws something else. And on the run less gets lost.
+#[test]
+fn pressure_is_a_matter_of_tup() {
+    use margins::flight::{Ball, THROWN};
+    use margins::traits::{ACCURACY, POWER, RELEASE, TUP};
+    // The speed the ball leaves with, if it does.
+    let throw = |seed: u64, tup: f32, hit: f32, run: f32| -> Option<(glam::Vec3, f32)> {
+        let mut app = field(600 + seed, PASSING, 0, 0);
+        frames(&mut app, 60);
+        hold(&mut app, Pad { buttons: A, ..Default::default() });
+        frames(&mut app, 3);
+        let me = seat(&app).1.human;
+        set(&mut app, me, &[(ACCURACY, 88.0), (POWER, 85.0), (RELEASE, 80.0), (TUP, tup)]);
+        hold(&mut app, Pad { go: [0.0, run], ..Default::default() });
+        frames(&mut app, 70);
+        hold(&mut app, Pad { go: [0.0, run], buttons: X, ..Default::default() });
+        frames(&mut app, 3);
+        hold(&mut app, Pad { go: [0.0, run], ..Default::default() });
+        let mut done = hit == 0.0;
+        for _ in 0..90 {
+            frames(&mut app, 1);
+            if !done && of(&app, me).throws > 0.14 {
+                done = true;
+                let own: Vec<Entity> = app.world.query_ref::<(Entity, &Limb)>().filter(|(_, l)| l.of == me).map(|(e, _)| e).collect();
+                own.into_iter().for_each(|e| app.world.get_mut::<Velocity>(e).unwrap().lin += glam::Vec3::new(-0.6, 0.0, 1.0) * hit);
+            }
+            let (b, v) = app.world.query_ref::<(&Ball, &Velocity)>().next().map(|(b, v)| (*b, *v)).unwrap();
+            if b.state == THROWN {
+                return Some((v.lin, of(&app, me).stance));
+            }
+        }
+        None
+    };
+    // How far off the throw nobody bothers it goes (m/s), on the whole; one that never leaves counts for a lot.
+    let off = |tup: f32, hit: f32| (0..10).filter_map(|s| Some((throw(s, tup, 0.0, 0.0)?, throw(s, tup, hit, 0.0)))).map(|(a, b)| b.map_or(12.0, |b| a.0.distance(b.0).min(12.0))).sum::<f32>() / 10.0;
+    let (good, bad) = std::thread::scope(|s| {
+        let a = s.spawn(|| off(97.0, 2.2));
+        (a.join().unwrap(), off(52.0, 2.2))
+    });
+    println!("hit: {good} {bad}");
+    let runs = |tup: f32| (0..6).filter_map(|s| throw(s, tup, 0.0, 1.0)).map(|x| x.1).sum::<f32>() / 6.0;
+    let (cool, wild) = (runs(97.0), runs(52.0));
+    println!("on the run {cool} {wild}");
+    assert!(cool > wild + 0.12, "on the run {cool} {wild}");
+    assert!(good < 4.0 && bad > good + 1.5, "hit, a good one is off by {good}, a bad one by {bad}");
+}
+
+/// With the button held somebody turns their head to the ball and has both hands up towards it, palms first; without it
+/// they hang.
+#[test]
+fn hands_go_up_for_the_ball_when_asked() {
+    let up = |buttons: u32| {
+        let mut app = field(7, PASSING, 1, 0);
+        while seat(&app).1.phase != play::LIVE {
+            frames(&mut app, 1);
+        }
+        let me = seat(&app).1.human;
+        hold(&mut app, Pad { buttons, ..Default::default() });
+        frames(&mut app, 30);
+        let ball = seat(&app).1.ball;
+        let ball = app.world.get::<Transform>(Entity { index: ball[0], generation: ball[1] }).unwrap().pos;
+        let limb = |k: usize| app.world.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == me && l.limb == k as u32).map(|(_, t)| *t).unwrap();
+        let chest = limb(body::CHEST).pos;
+        let to = (ball - chest).normalize();
+        ([0, 1].map(|k| (limb(body::hand(k)).pos - chest).dot(to)), [0, 1].map(|k| limb(body::hand(k)).pos.y - chest.y), (limb(body::HEAD).rot * glam::Vec3::X).dot(to))
+    };
+    let (asked, not) = (up(BOOM), up(0));
+    println!("{asked:?} {not:?}");
+    assert!(asked.0.iter().all(|x| *x > 0.25) && asked.1.iter().all(|y| *y > 0.0) && asked.2 > 0.85, "{asked:?}");
+    assert!(not.1.iter().all(|y| *y < 0.0), "{not:?}");
 }

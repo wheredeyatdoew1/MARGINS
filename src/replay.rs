@@ -9,6 +9,7 @@ use glam::{Quat, Vec3};
 use margins::flight::{Ball, THROWN};
 use margins::play::{CATCHES, FUMBLES, HITS, LIVE, OVER, Play, SET, TACKLED};
 use margins::{Athlete, Id, NOBODY, body};
+use russet_core::anim::Turns;
 use russet_core::components::{Time, Transform};
 use russet_core::doll::Limb;
 use russet_ecs::{Entity, World};
@@ -49,6 +50,8 @@ pub struct Mark {
 struct Shot {
     t: f32,
     at: Vec<(Entity, Vec3, Quat)>,
+    /// And everybody's fingers.
+    turns: Vec<(Entity, Turns)>,
 }
 
 /// A part of the play that is seen from near by, slowly.
@@ -109,6 +112,7 @@ pub struct Replay {
     shown: bool,
     /// Where everything really is.
     real: Vec<(Entity, Transform)>,
+    fingers: Vec<(Entity, Turns)>,
     pub clock: f32,
     pub theater: Option<Theater>,
     /// The last picture of it was seen from here.
@@ -120,7 +124,7 @@ impl Default for Replay {
         let seen_from = View { eye: Vec3::new(0.0, 14.0, 40.0), target: Vec3::Y, fov_y_deg: 40.0, near: 0.12, far: 400.0 };
         Replay {
             tape: Vec::new(), marks: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
-            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), clock: 0.0, theater: None, seen_from,
+            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), fingers: Vec::new(), clock: 0.0, theater: None, seen_from,
         }
     }
 }
@@ -131,6 +135,10 @@ fn things(w: &World) -> Vec<(Entity, Transform)> {
     all.extend(w.query_ref::<(Entity, &Athlete, &Transform)>().map(|(e, _, t)| (e, *t)));
     all.extend(w.query_ref::<(Entity, &Ball, &Transform)>().map(|(e, _, t)| (e, *t)));
     all
+}
+
+fn fingers(w: &World) -> Vec<(Entity, Turns)> {
+    w.query_ref::<(Entity, &Turns)>().map(|(e, t)| (e, *t)).collect()
 }
 
 /// How a robot faces: its chest.
@@ -177,7 +185,7 @@ impl Replay {
         if !matches!(p.phase, SET | LIVE | OVER) || self.shown || last.is_some_and(|c| self.t > c + AFTER + 0.1) || self.tape.last().is_some_and(|s| self.t - s.t < 1.0 / RATE) {
             return;
         }
-        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect() });
+        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w) });
         // (Before the snap only the last moments count.)
         if self.marks.is_empty() {
             let old = self.tape.partition_point(|s| s.t < self.t - BEFORE - 0.1);
@@ -209,7 +217,7 @@ impl Replay {
         let (Some(snap), Some(end)) = (self.marks.first().copied(), self.marks.last().copied().filter(|m| m.what == What::Whistle)) else { return false };
         (self.from, self.to) = ((snap.t - BEFORE).max(self.tape[0].t), (end.t + AFTER).min(self.tape[self.tape.len() - 1].t - 0.01));
         (self.now, self.shown, self.clock, self.near) = (Some(self.from), true, 0.0, None);
-        self.real = things(w);
+        (self.real, self.fingers) = (things(w), fingers(w));
         self.lens.cut();
         // (Nobody has a pass that comes down: then it is whoever is nearest to it.)
         let mut end = end;
@@ -335,12 +343,23 @@ impl Replay {
                 (t.pos, t.rot) = if x.0 == y.0 { (x.1.lerp(y.1, u), x.2.slerp(y.2, u)) } else { (x.1, x.2) };
             }
         }
+        for ((e, x), (_, y)) in a.turns.iter().zip(&b.turns) {
+            if let Some(t) = w.get_mut::<Turns>(*e) {
+                let turn = std::array::from_fn(|i| if i < x.n as usize { Quat::from_array(x.turn[i]).lerp(Quat::from_array(y.turn[i]), u).to_array() } else { x.turn[i] });
+                *t = Turns { turn, ..*x };
+            }
+        }
     }
 
     /// Everything back to where it really is.
     pub fn end(&mut self, w: &mut World) {
         for (e, t) in self.real.drain(..) {
             if let Some(x) = w.get_mut::<Transform>(e) {
+                *x = t;
+            }
+        }
+        for (e, t) in self.fingers.drain(..) {
+            if let Some(x) = w.get_mut::<Turns>(e) {
                 *x = t;
             }
         }

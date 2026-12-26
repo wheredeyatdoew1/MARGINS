@@ -1,6 +1,6 @@
 //! The ball in the air: how it is thrown so that it comes down where it should, and how it flies.
 
-use crate::traits::{ACCURACY, POWER};
+use crate::traits::{ACCURACY, POWER, TUP};
 use crate::{Athlete, Id, NOBODY};
 use bytemuck::{Pod, Zeroable};
 use glam::{Quat, Vec3};
@@ -66,10 +66,10 @@ pub fn time(a: &Athlete, far: f32, zip: f32) -> f32 {
     (lob + (hard - lob) * zip).max(0.22)
 }
 
-/// The throw that leaves the hand: aimed at `q`, as well as this player can. `behind`: how much of the arm's best
-/// there is behind it.
+/// The speed a throw is to leave the hand with: from `p` for `q` in `t` seconds, by an arm of which there is as much as
+/// `behind`, and off by `wild` (three draws of a bell, see [`draw`]) as much as this player and what unsettles him make it.
 #[allow(clippy::too_many_arguments)]
-pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, behind: f32, dt: f32, rng: &mut Rng) -> Vec3 {
+pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, behind: f32, dt: f32, wild: [f32; 3]) -> Vec3 {
     let mut t = t;
     let mut v = throw(p, q, t, dt);
     let most = arm(a) * behind;
@@ -79,18 +79,30 @@ pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, behind: f3
         v = throw(p, q, t, dt);
     }
     let v = capped(v, most);
-    let wild = (0.007 + 0.062 * (1.0 - a.live[ACCURACY] / 99.0)) * (1.0 + unsettled);
-    let mut bell = || rng.f32() + rng.f32() - 1.0;
-    let (yaw, pitch, pace) = (bell() * wild * 1.4, bell() * wild, 1.0 + bell() * wild * 0.5);
+    let much = (0.007 + 0.062 * (1.0 - a.live[ACCURACY] / 99.0)) * (1.0 + unsettled);
+    let (yaw, pitch, pace) = (wild[0] * much * 1.4, wild[1] * much, 1.0 + wild[2] * much * 0.5);
     let side = v.cross(Vec3::Y).normalize_or(Vec3::Z);
     turned(Vec3::Y, yaw) * (turned(side, pitch) * v) * pace
+}
+
+/// By how much a throw is off, across, up and in pace: mostly little.
+pub fn draw(rng: &mut Rng) -> [f32; 3] {
+    [0; 3].map(|_| rng.f32() + rng.f32() - 1.0)
+}
+
+/// How little gets to somebody who throws under pressure or on the run (0 to 1).
+pub fn cool(a: &Athlete) -> f32 {
+    let x = ((a.live[TUP] - 52.0) / 44.0).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// How it turns in the air: its nose follows the way it goes, spinning about it; one that left the hand badly goes
 /// round that way with its nose, `t` seconds on.
 pub fn spiral(rot: Quat, v: Vec3, tight: f32, t: f32) -> Vec3 {
     let way = v.normalize_or(Vec3::X);
+    // (Either end of it is as good as the other.)
     let nose = rot * Vec3::X;
+    let nose = if nose.dot(way) < 0.0 { -nose } else { nose };
     let side = way.cross(Vec3::Y).normalize_or(Vec3::Z);
     let (sn, cs) = libm::sincosf(t * 17.0);
     let off = 0.62 * (1.0 - tight).max(0.0);
@@ -130,7 +142,7 @@ mod tests {
             let mut rng = Rng(5);
             let (p, q) = (Vec3::Y * 1.9, Vec3::new(18.0, 1.3, 4.0));
             let t = time(&a, 18.4, 0.5);
-            (0..500).map(|_| at(p, release(&a, p, q, t, 0.0, 1.0, 1.0 / 120.0, &mut rng), t, 1.0 / 120.0).distance(q)).sum::<f32>() / 500.0
+            (0..500).map(|_| at(p, release(&a, p, q, t, 0.0, 1.0, 1.0 / 120.0, draw(&mut rng)), t, 1.0 / 120.0).distance(q)).sum::<f32>() / 500.0
         };
         let (good, bad) = (mean(95.0), mean(45.0));
         assert!(good < 0.35 && bad > 2.0 * good, "{good} {bad}");

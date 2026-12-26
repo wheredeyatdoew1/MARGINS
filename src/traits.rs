@@ -1,4 +1,4 @@
-//! A player is a range, not a number: seventeen traits, each with a ceiling and a gap below it, and
+//! A player is a range, not a number: eighteen traits, each with a ceiling and a gap below it, and
 //! what is there of it now, which wanders between the two.
 //!
 //! What it is now is what the body gets to work with (how fast it can go, how hard it can hold)
@@ -6,7 +6,7 @@
 
 use russet_core::components::Rng;
 
-pub const COUNT: usize = 17;
+pub const COUNT: usize = 18;
 pub type Row = [f32; COUNT];
 
 pub const STRENGTH: usize = 0;
@@ -26,9 +26,11 @@ pub const KICK_POWER: usize = 13;
 pub const KICK_ACCURACY: usize = 14;
 pub const DURABILITY: usize = 15;
 pub const INTELLIGENCE: usize = 16;
+/// Throwing under pressure: what a hit or a run takes from a throw, and how soon it is made up for.
+pub const TUP: usize = 17;
 
 pub const NAMES: [&str; COUNT] = [
-    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY", "INTELLIGENCE",
+    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY", "INTELLIGENCE", "TUP",
 ];
 
 /// The best anyone can be, woman or man.
@@ -54,7 +56,7 @@ impl Job {
         match self {
             Job::Runner => &[STRENGTH, SPEED, AGILITY, VISION],
             Job::Tackler => &[STRENGTH, TACKLING, SPEED, AWARENESS],
-            Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION, INTELLIGENCE],
+            Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION, INTELLIGENCE, TUP],
             Job::Receiver => &[SPEED, AGILITY, HANDS],
             Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS, INTELLIGENCE],
             Job::Blocker => &[STRENGTH, BLOCKING, DURABILITY],
