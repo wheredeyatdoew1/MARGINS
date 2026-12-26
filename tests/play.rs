@@ -988,3 +988,112 @@ fn the_way_it_flies_decides_the_catch() {
         assert!(how == ONE_HAND || share(&bad, &right_one) < share(&good, &right_one), "{what}: bad hands judge it as well");
     }
 }
+
+/// Somebody at a full run (`angle` off straight away from the passer, in degrees) is thrown a ball a little in front of
+/// them, not quite where it should be: how fast they go when they have it (m/s), if they get it.
+fn thrown_on_the_run(seed: u64, angle: f32) -> Option<f32> {
+    use margins::flight::{Ball, THROWN, throw};
+    let level = |v: glam::Vec3| glam::Vec3::new(v.x, 0.0, v.z);
+    let mut app = field(900 + seed, PASSING, 0, 1);
+    while seat(&app).1.phase != play::SET {
+        frames(&mut app, 1);
+    }
+    let who: Vec<(margins::Id, u32)> = app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| ([e.index, e.generation], a.slot)).collect();
+    let (me, from) = (who.iter().find(|x| x.1 == 1).unwrap().0, who.iter().find(|x| x.1 == 0).unwrap().0);
+    let grips: Vec<Entity> = app.world.query_ref::<(Entity, &grip::Grip)>().map(|x| x.0).collect();
+    grips.into_iter().for_each(|g| {
+        app.world.despawn(g);
+    });
+    // Everybody else is out of the way.
+    for (l, t) in app.world.query::<(&Limb, &mut Transform)>() {
+        if l.of != me {
+            t.pos.x -= 25.0;
+        }
+    }
+    let at = hips(&app, me).0;
+    let way = glam::Vec3::new(angle.to_radians().cos(), 0.0, angle.to_radians().sin());
+    for a in app.world.query::<&mut Athlete>() {
+        if a.slot == 1 {
+            (a.places, a.next, a.path[0]) = (1, 0, [at.x + 60.0 * way.x, at.z + 60.0 * way.z]);
+        } else {
+            (a.pace, a.places, a.carries, a.throws) = (0.01, 0, 0, -1.0);
+        }
+    }
+    set(&mut app, me, &[(margins::traits::HANDS, 85.0), (margins::traits::SPEED, 85.0)]);
+    let ball = Entity { index: seat(&app).1.ball[0], generation: seat(&app).1.ball[1] };
+    // The ball waits high up until they are at full speed.
+    let wait = |app: &mut App| {
+        let (game, mut p) = seat(app);
+        (p.phase, p.clock) = (play::LIVE, 0.6);
+        app.world.insert(game, p);
+        app.world.get_mut::<Transform>(ball).unwrap().pos = glam::Vec3::new(-30.0, 60.0, 30.0);
+        *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: glam::Vec3::ZERO, ang: glam::Vec3::ZERO };
+        *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, after: 9.0, ..Default::default() };
+        frames(app, 1);
+    };
+    (0..84).for_each(|_| wait(&mut app));
+    let was = hips(&app, me).0;
+    (0..12).for_each(|_| wait(&mut app));
+    let now = hips(&app, me).0;
+    let v = level(now - was) / 0.2;
+    let bell = |k: u64| ((seed * 7 + 3 * k + 1) % 13) as f32 / 13.0 + ((seed * 5 + k) % 7) as f32 / 7.0 - 0.9;
+    let hand = glam::Vec3::new(at.x - 14.0, 1.9, at.z + 4.0 * bell(5));
+    let (mut q, mut t) = (now, 0.9);
+    for _ in 0..4 {
+        q = level(now) + v * t + way * 0.45 + glam::Vec3::new(0.6 * bell(0), 1.32 + 0.3 * bell(1), 0.6 * bell(2));
+        t = 0.25 + level(q - hand).length() / 16.0;
+    }
+    app.world.get_mut::<Transform>(ball).unwrap().pos = hand;
+    *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: throw(hand, q, t, 1.0 / 120.0), ang: glam::Vec3::ZERO };
+    *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, to: me, aim: q.to_array(), after: t, ..Default::default() };
+    let mut path = vec![];
+    for _ in 0..(t * 60.0) as u32 + 50 {
+        path.push(level(hips(&app, me).0));
+        frames(&mut app, 1);
+        if of(&app, me).carries != 0 {
+            let n = path.len();
+            return Some((path[n - 1] - path[n - 13]).length() / 0.2);
+        }
+    }
+    None
+}
+
+/// Receivers don't stand and wait for a pass: they have it on the run, over the shoulder as well.
+#[test]
+fn receivers_run_through_it() {
+    for (what, angle) in [("over the shoulder", 0.0), ("away and across", 40.0), ("across", 80.0)] {
+        let all: Vec<Option<f32>> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..8).map(|n| thrown_on_the_run(4 * n + k, if n % 2 == 0 { angle } else { -angle })).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+        let got: Vec<f32> = all.iter().flatten().copied().collect();
+        let mean = got.iter().sum::<f32>() / got.len().max(1) as f32;
+        println!("{what}: {} of {} caught, at {mean:.1} m/s", got.len(), all.len());
+        assert!(got.len() * 10 >= all.len() * 8 && mean > 5.6, "{what}: {all:?}");
+    }
+}
+
+/// Those who cover go after whoever has it with a shoulder or through the air.
+#[test]
+fn covers_dive_and_hit() {
+    let all: Vec<(u32, u32)> = std::thread::scope(|s| {
+        let runs: Vec<_> = (0..4u64)
+            .map(|k| {
+                s.spawn(move || {
+                    let mut app = field(120 + k, MATCH, 0, 1);
+                    let (mut hits, mut was) = (0, std::collections::HashMap::new());
+                    while seat(&app).1.count < 14 {
+                        frames(&mut app, 1);
+                        for (e, a) in app.world.query_ref::<(Entity, &Athlete)>().filter(|x| [Job::Cover as u32, Job::Deep as u32].contains(&x.1.job)) {
+                            let now = (a.dove != 0, a.boom >= 0.0);
+                            let old = was.insert(e.index, now).unwrap_or_default();
+                            hits += (now.0 && !old.0) as u32 + (now.1 && !old.1) as u32;
+                        }
+                    }
+                    (hits, seat(&app).1.count - 1)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    let (hits, plays) = all.iter().fold((0, 0), |a, x| (a.0 + x.0, a.1 + x.1));
+    println!("covers went in {hits} times in {plays} plays");
+    assert!(hits * 3 > plays, "covers went in {hits} times in {plays} plays");
+}

@@ -271,6 +271,10 @@ pub fn step(w: &mut World, f: &mut Field) {
     let men = &mut f.men;
     // (Whoever the person changes to begins with the next step.)
     let person = p.human;
+    for m in men.iter_mut() {
+        let by = Vec3::new(m.vel.x - m.a.runs[0], 0.0, m.vel.z - m.a.runs[1]) * if m.a.mode == UP { dt / 0.14 } else { 1.0 };
+        m.a.runs = [m.a.runs[0] + by.x, m.a.runs[1] + by.z];
+    }
     for i in 0..men.len() {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
         men[i].o = mind::eyes(men, i, &pig, &p, o);
@@ -799,8 +803,11 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             } else {
                 let Some(to) = find(men, a.target) else { continue };
                 let (mut q, mut t) = (from, 0.8);
+                // A little in front of somebody who runs on, where nobody asked for more: they get there in stride.
+                let r = &men[to];
+                let leads = if a.lead == [0.0; 2] && !crate::craft::settles(&r.a, -99.0) { level(r.vel) * 0.075 * a.live[traits::VISION] / 99.0 } else { Vec3::ZERO };
                 for _ in 0..4 {
-                    q = mind::ahead_of(&men[to], t + left) + Vec3::new(a.lead[0], 1.32, a.lead[1]);
+                    q = mind::ahead_of(r, t + left) + leads + Vec3::new(a.lead[0], 1.32, a.lead[1]);
                     t = flight::time(&a, level(q - leaves).length(), a.zip);
                 }
                 (q, t, a.target)

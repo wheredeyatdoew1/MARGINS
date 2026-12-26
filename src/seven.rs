@@ -537,15 +537,19 @@ fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng) -> 
 /// its way with it.
 fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32) -> Order {
     let m = &men[i];
-    let mut o = mind::under_it(m, pig, pace);
-    let to = pig.t.pos - m.com;
-    let close = level(to).length() < 9.0;
-    o.face = if close || o.go.length() < 2.0 { level(to) } else { Vec3::ZERO };
-    let (t, up) = mind::apex(m, pig);
     // Who else is there for it?
     let other = foes(men, m.a.team, m.com).filter(|x| x.0 < 2.2);
+    // (Those who defend come to a stop under it, as they always did: a run after the ball is the receiver's.)
+    let (mut o, there) = if m.a.team == 0 {
+        mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0)))
+    } else {
+        let to = level(pig.t.pos - m.com);
+        let o = mind::under_it(m, pig, pace);
+        (Order { face: if to.length() < 9.0 || o.go.length() < 2.0 { to } else { Vec3::ZERO }, ..o }, false)
+    };
+    let (t, up) = mind::apex(m, pig);
     let (low, slow) = if other.is_some() { (1.80, 9.0) } else { (2.05, 6.0) };
-    if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && m.feet() && level(m.vel).length() < slow {
+    if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && !(there && (other.is_none_or(|x| x.0 > 1.1) || level(m.vel).length() > 5.0)) && m.feet() && level(m.vel).length() < slow {
         o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.55, 1.0);
     }
     o.crowd = other.map_or(0.0, |x| (1.9 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 1.2 } else { 0.0 };

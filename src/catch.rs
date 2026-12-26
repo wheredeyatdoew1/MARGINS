@@ -54,7 +54,8 @@ pub fn fits(there: Vec3, good: f32, crowd: f32, free: [bool; 2], now: u32) -> (u
     // Into the belt or the ribs: those with good hands still take it out in front if it is high enough, and with
     // somebody at them they would rather have it against them.
     let high = 0.36 - 0.38 * good + 0.05 * crowd + keep(BODY);
-    if there.z.abs() < 0.24 + keep(BODY) && (-0.55..high).contains(&there.y) { (BODY, side) } else { (TRIANGLE, side) }
+    // (And not one that comes by out in front.)
+    if there.x < 0.56 + keep(BODY) && there.z.abs() < 0.24 + keep(BODY) && (-0.55..high).contains(&there.y) { (BODY, side) } else { (TRIANGLE, side) }
 }
 
 /// What the hands of `m` do about the ball just now; `own`: how deep its chest is, `free`: which arms it can use. `None`
@@ -78,8 +79,10 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
     // When it is nearest to where hands are.
-    let where_at = |t: f32| flight::at(p, v, t, dt) - m.vel * t;
-    let past = |t: f32| v - m.vel - Vec3::Y * crate::body::G * t;
+    // (Each stride goes quicker and slower: hands that went by that would never be still.)
+    let vel = if m.a.mode == crate::UP { Vec3::new(m.a.runs[0], 0.0, m.a.runs[1]) } else { m.vel };
+    let where_at = |t: f32| flight::at(p, v, t, dt) - vel * t;
+    let past = |t: f32| v - vel - Vec3::Y * crate::body::G * t;
     let hands = m.chest() + Vec3::Y * 0.18 + ahead * 0.35;
     let (t, _) = (0..=60).map(|i| i as f32 / 60.0).map(|t| (t, where_at(t).distance(hands))).fold((9.0, 99.0f32), |b, x| if x.1 < b.1 { x } else { b });
     // (Between two of those: it goes a hand's length in one.)
@@ -94,8 +97,11 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     let good = m.a.live[HANDS] / 99.0;
     let there = where_at(t) - m.chest() + astray(&m.a, t);
     let seen = Vec3::new(there.dot(ahead), there.y, there.dot(right));
+    // From behind, over the shoulder: there is no chest in its way, only hands held out in front of the run.
+    let over = past(t).normalize_or(-ahead).dot(ahead) > 0.20 && free == [true; 2];
     if m.a.catch == 0 || t > sure(good) {
         let (how, side) = fits(seen, good, m.o.crowd.min(1.0), free, m.a.catch);
+        let how = if over && how == BODY { TRIANGLE } else { how };
         (m.a.catch, m.a.catch_side) = (how, side as u32);
     }
     let (how, one) = (m.a.catch, m.a.catch_side.min(1) as usize);
@@ -128,6 +134,7 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
                 let under = (Vec3::NEG_Y * (1.0 - 0.45 * round) + ahead * (0.10 + 0.75 * round) + right * z * (0.72 + 0.10 * round)).normalize() * (0.118 - 0.012 * round);
                 Goes { at: c + under, palm: (-under.normalize() * 0.8 + Vec3::Y * 0.4 * (1.0 - round)).normalize_or(Vec3::Y), along: (ahead * 0.55 * (1.0 - round) - right * z * 0.80 + Vec3::Y * (0.10 + 0.7 * round)).normalize() }
             }
+            _ if over => basket(meets + miss, way, ahead, right, k),
             _ => triangle(meets + miss, way, m.b[CHEST].x.pos, ahead, right, k),
         };
         if u >= 1.0 {
@@ -136,6 +143,15 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         let wait = m.chest() + (goes.at - m.chest()) * if how == BODY { 0.9 } else { 0.62 } + ahead * if how == BODY { 0.10 } else { 0.05 };
         Some(Goes { at: wait.lerp(goes.at, u), ..goes })
     }))
+}
+
+/// The same for one that comes over the shoulder: out in front, little fingers together and palms up, so that it falls
+/// into them.
+fn basket(c: Vec3, way: Vec3, ahead: Vec3, right: Vec3, k: usize) -> Goes {
+    let z = sign(k);
+    let palm = (-way * 0.75 + Vec3::Y * 0.45 - right * z * 0.40).normalize_or(Vec3::Y);
+    let f = ahead * 0.85 + Vec3::Y * 0.45 - right * z * 0.18;
+    Goes { at: c + way * 0.070 - Vec3::Y * 0.020 + right * z * 0.066, palm, along: (f - palm * f.dot(palm)).normalize_or(ahead) }
 }
 
 /// Behind a ball that comes by `c` going `way`, both hands together: thumbs and first fingers make a triangle, its tip up
