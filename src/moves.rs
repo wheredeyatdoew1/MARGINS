@@ -2,12 +2,14 @@
 //! go round in an arc, and those who ask too much of their feet at speed have to catch themselves first. And the
 //! juke: a step that lies, then one that doesn't.
 
-use crate::body::{Arm, Intent, sign, wave};
-use crate::play::{FOOLED, JUKES, LIVE, Man, Play, STUMBLES};
-use crate::traits::{AGILITY, AWARENESS, COVERAGE};
-use crate::{Athlete, UP};
+use crate::body::{Arm, CHEST, Intent, PELVIS, hand, shin, sign, thigh, wave};
+use crate::grip::{self, Held, ON_BALL, id};
+use crate::play::{ARMS, FOOLED, HITS, JUKES, LIVE, Man, Play, STUMBLES};
+use crate::traits::{AGILITY, AWARENESS, COVERAGE, HANDS, STRENGTH, TACKLING};
+use crate::{Athlete, FALL, RISE, UP};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
+use russet_core::doll::DollShape;
 use russet_core::muscle::{capped, level};
 
 /// How nimble it is just now (0 to 1): what agility comes to in the feet. Most differ a lot here.
@@ -184,6 +186,179 @@ fn reel(m: &mut Man, n: &mut Intent, speed: f32, dt: f32) {
             }
         }
     }
+}
+
+/// How long a shoulder goes for whoever is there (s), and how hard it drives.
+const BOOM: f32 = 0.36;
+
+/// A shoulder thrown at somebody: the legs drive it, whoever it meets gets what the two of them bring along, and
+/// whoever it misses is gone while its owner is still on the way. `half`: half as deep as each man's chest is.
+pub fn boom(men: &mut [Man], i: usize, grips: &mut [Held], p: &mut Play, half: &[f32], rng: &mut Rng, dt: f32) {
+    // While they still come at each other it can put itself right a little, as quick as its feet are.
+    let foe = men.iter().filter(|f| f.a.team != men[i].a.team && f.a.mode == UP && men[i].a.boom >= 0.0 && men[i].a.boom < 0.24 && men[i].a.boomed == 0)
+        .map(|f| level(f.com + (f.vel - men[i].vel) * 0.08 - men[i].com)).filter(|d| d.length() < 2.4).min_by(|a, b| a.length().total_cmp(&b.length()));
+    let m = &mut men[i];
+    if let Some(d) = foe {
+        let (d, way) = (d.normalize_or_zero(), Vec3::new(m.a.boom_way[0], 0.0, m.a.boom_way[1]));
+        if d.dot(way) > 0.55 {
+            let way = (way + (d - way) * (4.0 + 5.0 * m.a.live[crate::traits::AGILITY] / 99.0) * dt).normalize_or(way);
+            m.a.boom_way = [way.x, way.z];
+        }
+    }
+    if let Some(low) = m.o.boom.filter(|_| m.a.boom < 0.0 && m.a.wait <= 0.0 && m.a.mode == UP && m.a.footing > 0.3) {
+        let way = m.o.boom_way.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]));
+        (m.a.boom, m.a.boom_low, m.a.boomed, m.a.boom_way) = (0.0, low as u32 as f32, 0, [way.x, way.z]);
+        m.a.juke = -1.0;
+    }
+    if m.a.boom < 0.0 {
+        return;
+    }
+    m.a.boom += dt;
+    if m.a.boomed == 2 && m.a.boom > BOOM && m.a.boom < BOOM + 0.45 && m.a.mode == UP {
+        // On over them, knees up.
+        m.a.jolt = 0.0;
+        return;
+    }
+    let way = Vec3::new(m.a.boom_way[0], 0.0, m.a.boom_way[1]);
+    let low = m.a.boom_low > 0.5;
+    if m.a.boom > BOOM || !matches!(m.a.mode, UP) {
+        if m.a.boomed == 0 && m.a.mode == UP {
+            // All that for nobody: it runs on after its own shoulder.
+            (m.a.reels, m.a.reel, m.a.reeled, m.a.reel_how) = (0.55, 0.55, m.a.boom_way, LURCH);
+            m.a.footing = m.a.footing.min(0.6);
+        }
+        (m.a.boom, m.a.wait) = (-1.0, if m.a.boomed == 0 { 1.0 } else { 0.5 });
+        return;
+    }
+    let strong = m.a.live[STRENGTH] / 99.0;
+    let gone = m.a.boomed != 0;
+    m.n.go = way * level(m.vel).length().max(crate::body::top_speed(&m.a));
+    m.n.kick = if gone { way * 3.0 } else { way * (8.0 + 7.0 * strong) };
+    let share = if gone { 0.25 } else { 1.0 };
+    m.n.lean += way * if low { 0.62 } else if gone { -0.12 } else { 0.16 };
+    m.n.low = if low { 0.95 } else { 0.30 } * share;
+    m.n.twist += 0.40 * m.a.bend;
+    m.n.face = way;
+    // Arms in, elbows out: nothing is held.
+    let right = Vec3::new(-m.a.ahead[1], 0.0, m.a.ahead[0]);
+    for k in (0..2).filter(|k| m.a.carries == 0 || m.a.side != *k as u32) {
+        m.n.arms[k] = Arm { at: Some(m.chest() + way * 0.26 - right * sign(k) * 0.06 - Vec3::Y * 0.02), tone: 1.4, firm: 2.0 };
+    }
+    if gone {
+        return;
+    }
+    let (team, at, hips) = (m.a.team, m.chest(), m.b[PELVIS].x.pos);
+    let hit = men.iter().enumerate().filter(|(_, f)| f.a.team != team && matches!(f.a.mode, UP | RISE)).map(|(k, f)| {
+        let to = if low { f.b[PELVIS].x.pos - hips } else { f.chest() - at };
+        (k, level(to), to.y.abs())
+    }).filter(|(k, d, up)| *up < 0.75 && d.dot(way) > 0.20 * d.length() && d.length() < half[i] + half[*k] + 0.36).min_by(|a, b| a.1.length().total_cmp(&b.1.length()));
+    let Some((k, d, _)) = hit else { return };
+    let d = d.normalize_or(way);
+    let (m, f) = (&men[i], &men[k]);
+    let closing = (level(m.vel) - level(f.vel)).dot(d).max(0.0);
+    let with = |a: &Athlete| if a.carries != 0 { a.live[STRENGTH] } else { 0.65 * a.live[TACKLING] + 0.35 * a.live[STRENGTH] } / 99.0;
+    let mine = m.a.mass * (1.6 + closing) * (0.45 + 0.85 * with(&m.a));
+    let braced = f.a.footing * (1.0 + 0.8 * (f.a.boom >= 0.0) as u32 as f32) * (1.0 + 0.35 * (-level(f.vel).dot(d)).max(0.0) / 5.0);
+    let theirs = f.a.mass * 4.6 * (0.45 + 0.85 * with(&f.a)) * braced;
+    let much = (mine / theirs.max(50.0)).clamp(0.25, 2.2);
+    let push = (0.9 + 1.35 * much) * (0.55 + 0.45 * (closing / 5.0).min(1.4));
+    let both = m.a.mass + f.a.mass;
+    // Run over is run past: they go to the side they were a little on already, out from under his feet.
+    let across = Vec3::new(-way.z, 0.0, way.x);
+    let side = if d.dot(across).abs() > 0.04 { d.dot(across).signum() } else { m.a.bend };
+    let off = if m.a.carries != 0 { (d + across * side * 0.95).normalize() } else { d };
+    let (dv_f, dv_m) = (off * push * 2.0 * m.a.mass / both + Vec3::Y * 0.35 * much, -d * push * (1.3 - 0.35 * much).clamp(0.45, 1.1) * f.a.mass / both);
+    let turn = Vec3::Y.cross(d) * (0.8 * push);
+    let com = f.com;
+    let mine_ = id(m.e);
+    let f = &mut men[k];
+    for (l, x) in f.b.iter_mut().enumerate() {
+        let legs = [thigh(0), thigh(1), shin(0), shin(1)].contains(&l);
+        // High ones go over backwards, low ones have their legs taken.
+        let share = if low { if legs { 1.7 } else { 0.55 } } else if l == CHEST { 1.25 } else { 1.0 };
+        x.v.lin += dv_f * share + if low { Vec3::ZERO } else { turn.cross(x.x.pos - com) };
+        if !low {
+            x.v.ang += turn;
+        }
+    }
+    f.a.footing = (f.a.footing - if low { 0.75 } else { 0.62 } * much).max(0.0);
+    f.a.jolt += 2.2 * much;
+    if much > 1.15 {
+        // Off their feet, there and then.
+        (f.a.plant, f.a.air) = (0.0, 1.0);
+    }
+    f.a.foe = mine_;
+    let f = &men[k];
+    if f.a.carries != 0 {
+        // The ball too, more often out of one hand than out of two.
+        let good = f.a.live[HANDS] / 99.0;
+        let odds = 0.10 * (much - 0.55).max(0.0) * (1.55 - good) * if low { 0.4 } else { 1.0 } * if f.o.protect { 0.30 } else if f.o.stiff != Vec3::ZERO { 1.7 } else { 1.0 };
+        if rng.f32() < odds {
+            grips.iter_mut().filter(|x| x.g.by == id(f.e) && x.g.kind != grip::ON_PLAYER).for_each(|x| x.g.left = 0.0);
+        }
+    }
+    // Whoever they are up against comes loose from whoever runs through them.
+    if men[i].a.carries != 0 {
+        let who = id(men[k].e);
+        grips.iter_mut().filter(|x| x.g.by == who && x.g.kind == grip::ON_PLAYER).for_each(|x| x.g.left -= 0.75 * much);
+        men[k].a.sore = [if much > 1.0 { 0.9 } else { 0.22 * much }; 2];
+    }
+    let foe = id(men[k].e);
+    let m = &mut men[i];
+    for x in m.b.iter_mut() {
+        x.v.lin += dv_m;
+    }
+    m.a.boomed = if much > 1.0 { 2 } else { 1 };
+    m.a.foe = foe;
+    if much > 1.0 {
+        // (Whoever comes out on top was braced for it.)
+        (m.a.footing, m.a.jolt) = (m.a.footing.max(0.88), 0.0);
+        if m.a.carries != 0 {
+            m.a.boom_way = [way.x - across.x * side * 0.30, way.z - across.z * side * 0.30];
+        }
+    } else {
+        m.a.footing = (m.a.footing - 0.34 / much).max(0.15);
+        m.a.jolt += 0.8;
+    }
+    p.tally[HITS] += 1;
+}
+
+/// A hand held out that has met somebody keeps them away, as well as the arm behind it can.
+pub fn stiff(men: &mut [Man], i: usize, shapes: &[&DollShape], p: &mut Play, dt: f32) {
+    let m = &men[i];
+    if m.o.stiff == Vec3::ZERO || m.a.carries == 0 || m.a.mode != UP {
+        return;
+    }
+    let k = 1 - m.a.side.min(1) as usize;
+    let mine = grip::line(&shapes[i].limbs[hand(k)], &m.b[hand(k)]);
+    let team = m.a.team;
+    let met = (0..men.len()).filter(|j| men[*j].a.team != team && matches!(men[*j].a.mode, UP | FALL | crate::LEAP) && level(men[*j].com - men[i].com).length() < 1.6).find(|j| {
+        [CHEST, crate::body::HEAD, crate::body::arm(0), crate::body::arm(1)].iter().any(|l| grip::touch(mine, &shapes[*j].limbs[*l], &men[*j].b[*l]).2 < 0.045)
+    });
+    let Some(j) = met else { return };
+    let (me, foe) = (&men[i], &men[j]);
+    let (strong, holds) = (me.a.live[STRENGTH] / 99.0, foe.a.live[TACKLING] / 99.0);
+    let d = level(foe.com - me.com).normalize_or(m.o.stiff);
+    let power = (4.0 + 10.0 * strong - 5.0 * holds).max(1.0) * me.a.mass / (0.5 * (me.a.mass + foe.a.mass));
+    let (mf, mm) = (foe.a.mass, me.a.mass);
+    let first = foe.a.foe != id(me.e) || foe.a.sore[0] <= 0.0;
+    let mine = id(me.e);
+    let f = &mut men[j];
+    for x in f.b.iter_mut() {
+        x.v.lin += d * power * dt;
+    }
+    f.a.footing = (f.a.footing - (0.3 + 1.6 * strong - holds).max(0.1) * dt * 1.6).max(0.0);
+    f.a.sore = f.a.sore.map(|s| s.max(0.02 + 0.05 * strong));
+    f.a.foe = mine;
+    for x in men[i].b.iter_mut() {
+        x.v.lin -= d * power * 0.45 * mf / mm * dt;
+    }
+    p.tally[ARMS] += first as u32;
+}
+
+/// Which grips are on the ball of `who`, by hand.
+pub fn hands_on(grips: &[Held], who: crate::Id) -> [bool; 2] {
+    [0, 1].map(|k| grips.iter().any(|x| x.g.by == who && x.g.kind == ON_BALL && x.g.side == k))
 }
 
 /// A juke that is under way: the lie, then the step.

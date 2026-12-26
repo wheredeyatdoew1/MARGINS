@@ -10,7 +10,7 @@ use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
 use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
 use crate::traits::{self, AWARENESS, BLOCKING, COVERAGE, Job, RUSH, Row, VISION};
-use crate::{Athlete, DOWN, UP};
+use crate::{Athlete, DOWN, LEAP, UP, craft};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::level;
@@ -73,7 +73,7 @@ pub struct Place {
 }
 
 /// The ball belongs to club `club` now, at `spot`: four tries for ten yards.
-fn series(p: &mut Play, club: u32, spot: f32) {
+pub(crate) fn series(p: &mut Play, club: u32, spot: f32) {
     let spot = spot.clamp(-GOAL + YARD, GOAL - YARD);
     (p.then_club, p.then_spot, p.then_down, p.then_first) = (club, spot, 1, (spot + 10.0 * YARD).min(GOAL));
 }
@@ -147,7 +147,24 @@ pub fn route(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
     };
     let inside = -from.z.signum();
     let to = PLAYS[p.call as usize % PLAYS.len()].1[k];
-    to.iter().map(|q| [(p.line + q[0]).min(END - 1.6), (from.z + inside * q[1]).clamp(-WIDE + 1.4, WIDE - 1.4)]).collect()
+    let (wide, deep) = (WIDE - 1.3, END - 1.6);
+    let mut way: Vec<[f32; 2]> = to.iter().map(|q| [(p.line + q[0]).min(deep), (from.z + inside * q[1]).clamp(-wide, wide)]).collect();
+    // What doesn't come back goes on the same way for as long as there is field (a runner only a little further).
+    let n = to.len();
+    let before = if n > 1 { to[n - 2] } else { [from.x - p.line, 0.0] };
+    let leg = [to[n - 1][0] - before[0], inside * (to[n - 1][1] - before[1])];
+    let long = (leg[0] * leg[0] + leg[1] * leg[1]).sqrt();
+    if leg[0] >= -0.4 && long > 0.5 {
+        let end = way[n - 1];
+        let mut far = if slot == RUNNER { 8.0f32 } else { 90.0 };
+        for (at, by, lo, hi) in [(end[0], leg[0] / long, -deep, deep), (end[1], leg[1] / long, -wide, wide)] {
+            if by.abs() > 1e-3 {
+                far = far.min(((if by > 0.0 { hi } else { lo }) - at) / by);
+            }
+        }
+        way[n - 1] = [end[0] + leg[0] / long * far.max(0.0), end[1] + leg[1] / long * far.max(0.0)];
+    }
+    way
 }
 
 /// The next play or the one before, while they stand there.
@@ -173,6 +190,14 @@ pub fn drawn(p: &Play, club: u32, which: usize) -> (bool, Row, Row) {
 pub fn whistle(p: &mut Play, at: f32) {
     let (us, them) = (p.club, 1 - p.club.min(1));
     p.news = 0;
+    if p.flag != 0 && craft::settle(p, at) {
+        p.news = FLAGGED;
+        p.runs = 0;
+        if p.left <= 0.0 {
+            quarter(p);
+        }
+        return;
+    }
     match p.result {
         TOUCHDOWN => {
             p.score[us as usize] += TOUCHDOWNS;
@@ -224,6 +249,8 @@ fn quarter(p: &mut Play) {
 /// What else there is to say about a play: a new set of downs, or stopped on the fourth.
 pub const NEW_SET: u32 = 1;
 pub const STOPPED: u32 = 2;
+/// Pass interference, and it stands.
+pub const FLAGGED: u32 = 3;
 
 /// Whether the clock runs just now.
 pub fn ticks(p: &Play) -> bool {
@@ -264,9 +291,14 @@ pub fn stood_up(m: &Man, stuck: &mut f32, dt: f32) -> bool {
 }
 
 /// How the play ends because of where whoever has the ball is, if it does.
-pub fn ends(m: &Man) -> Option<u32> {
+pub fn ends(m: &Man, p: &mut Play) -> Option<u32> {
     let x = m.com.x;
     let down = m.a.mode == DOWN;
+    if p.lost != 0 && (down || m.com.z.abs() > WIDE) && !(m.a.team == 0 && x < -GOAL) {
+        // Whoever picked it up is down with it.
+        p.got = m.a.team;
+        return Some(FUMBLE);
+    }
     match m.a.team {
         0 if x > GOAL => Some(TOUCHDOWN),
         0 if down && x < -GOAL => Some(SAFETY),
@@ -288,7 +320,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         return Some(if job == Job::Passer as u32 && m.com.x < p.line + 0.3 { pocket(men, i, p, rng) } else { run(men, i, rng) });
     }
     if pig.b.state == THROWN && pig.b.dead == 0 {
-        return in_the_air(men, i, pig, p);
+        return in_the_air(men, i, pig, p, rng);
     }
     if pig.b.state == LOOSE && pig.b.dead == 0 {
         // The two nearest of each team go for it.
@@ -296,7 +328,15 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         let nearer = men.iter().filter(|x| x.a.team == team && x.a.mode != DOWN && far(x) < far(m)).count();
         if nearer < 2 {
             let mut o = mind::under_it(m, pig, top_speed(&m.a));
-            (o.face, o.low) = (level(pig.t.pos - m.com), if pig.t.pos.y < 0.8 { 0.6 } else { 0.0 });
+            let d = level(pig.t.pos - m.com);
+            (o.face, o.low) = (d, if pig.t.pos.y < 0.8 && d.length() < 2.2 { 1.0 } else { 0.0 });
+            // On top of it, rather than chasing it with the fingers.
+            if m.feet() && m.a.footing > 0.4 && pig.t.pos.y < 0.45 && (0.5..1.5).contains(&d.length()) && m.a.plan < 0.75 {
+                (o.leap, o.dives) = (d * 1.5 + Vec3::Y * 0.9, true);
+            }
+            if m.a.mode == LEAP {
+                o.dives = true;
+            }
             return Some(o);
         }
     }
@@ -338,15 +378,19 @@ fn pocket(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
 /// That, and whether it is time to run.
 fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
     let m = &men[i];
-    let mut o = Order { face: Vec3::X, ..Default::default() };
+    let mut o = Order { face: Vec3::X, holds: true, ..Default::default() };
+    let near = foes(men, 0, m.com);
+    let danger = near.map_or(9.0, |x| x.0);
     if m.a.throws >= 0.0 {
         if let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
             o.face = level(ahead_of(r, 0.7) - m.com);
+            // Steps into it, unless somebody is right there.
+            let to = o.face.normalize_or(Vec3::X);
+            let crowded = near.is_some_and(|(far, k)| far < 1.5 && level(men[k].com - m.com).dot(to) > 0.0);
+            o.go = to * if crowded { -0.4 } else { 1.6 };
         }
         return (o, false);
     }
-    let near = foes(men, 0, m.com);
-    let danger = near.map_or(9.0, |x| x.0);
     // Back to seven metres, then sideways out of the way of who is nearest.
     let back = p.line - 7.0;
     o.go = Vec3::new((back - m.com.x).clamp(-3.2, 0.8), 0.0, (-m.com.z * 0.4).clamp(-1.0, 1.0));
@@ -441,7 +485,7 @@ fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
 }
 
 /// The ball is on its way: who goes for it, and what the others do.
-fn in_the_air(men: &[Man], i: usize, pig: &Pig, p: &Play) -> Option<Order> {
+fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng) -> Option<Order> {
     let m = &men[i];
     let aim = level(Vec3::from_array(pig.b.aim));
     let left = (pig.b.after - pig.b.clock).max(0.0);
@@ -458,12 +502,19 @@ fn in_the_air(men: &[Man], i: usize, pig: &Pig, p: &Play) -> Option<Order> {
         tipped && level(m.com - pig.t.pos).length() < 5.0
     };
     if goes {
+        if m.a.team == 1 && !mine && !tipped {
+            craft::reads(men, i, pig, rng);
+            if men[i].a.reads == craft::SPOILS {
+                return Some(craft::spoil(men, i, pig, pace));
+            }
+        }
         return Some(contest(men, i, pig, pace));
     }
     if m.a.team == 1 && seen {
         // To where it comes down, to be there for whoever has it.
         let d = aim - level(m.com);
-        let slow = (d.length() / 4.0).min(1.0);
+        // (Not into him before the ball is.)
+        let slow = ((d.length() - if left > 0.2 { 1.3 } else { 0.0 }) / 3.0).clamp(0.0, 1.0);
         return Some(Order { go: d.normalize_or_zero() * pace * slow, sprint: true, face: if d.length() < 5.0 { d } else { Vec3::ZERO }, ..Default::default() });
     }
     if m.a.team == 0 && m.a.job != Job::Passer as u32 {
@@ -479,7 +530,6 @@ fn in_the_air(men: &[Man], i: usize, pig: &Pig, p: &Play) -> Option<Order> {
 /// its way with it.
 fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32) -> Order {
     let m = &men[i];
-    let mine = pig.b.to == id(m.e);
     let mut o = mind::under_it(m, pig, pace);
     let to = pig.t.pos - m.com;
     let close = level(to).length() < 9.0;
@@ -487,16 +537,9 @@ fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32) -> Order {
     let (t, up) = mind::apex(m, pig);
     // Who else is there for it?
     let other = foes(men, m.a.team, m.com).filter(|x| x.0 < 2.2);
-    let reach = m.a.live[traits::HANDS] / 99.0;
     let (low, slow) = if other.is_some() { (1.80, 9.0) } else { (2.05, 6.0) };
     if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && m.feet() && level(m.vel).length() < slow {
         o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.55, 1.0);
-    }
-    if m.a.team == 1 && !mine && let Some((_, k)) = other {
-        // Behind him, or hands that don't catch: just get one on it.
-        let first = level(men[k].com - pig.t.pos).length() < level(m.com - pig.t.pos).length() + 0.15;
-        // (In front of him, with good hands, it may be more.)
-        o.swats = m.a.plan > if first { 0.08 * reach } else { 0.2 * reach };
     }
     o.crowd = other.map_or(0.0, |x| (1.9 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 1.2 } else { 0.0 };
     o

@@ -37,20 +37,26 @@ It opens with the menu. 7 ON 7 leads to the versus screen: A and D (or the left 
 arrows (or the right stick) the other's, and so do the arrows on the screen. SPACE kicks off, ESC goes back.
 
 You are one of your seven at a time: the passer, then whoever has the ball or is meant to get it; on defence whoever you
-switch to. The computer plays everybody else, and yours too if you let it (I). Every catch is shown again, slowly, once the
-play is over: SPACE goes on.
+switch to. The computer plays everybody else, and yours too if you let it (I).
+
+The mouse turns the view and your player tries to look where you look, as quickly as their feet let them; while they go for
+a tackle they look at whoever they go for. C goes through the cameras: behind, broadcast, sideline, first person.
 
 | | Xbox | Keyboard |
 |---|---|---|
 | Run | left stick | W A S D |
 | Sprint, churn through a tackle | right trigger | Shift |
-| Juke left, juke right; spin out of a grip | right stick, B | Q, E (or the arrows) |
+| Look | right stick | mouse ([ and ] for slower and faster) |
+| Another camera | right stick, pressed | C |
+| Juke left, juke right; spin out of a grip | left trigger and right stick, B | Q, E (or the arrows) |
+| Hit with the shoulder; run somebody over, with the ball | left trigger and right stick up | left click |
+| Hit low, on defence | left trigger and right stick down | right click |
 | Snap | A | Space |
 | Another play, before the snap | LB, RB | Q, E |
-| Throw (tap: high, hold: hard) | A, X, Y, B | 1, 2, 3, 4 |
-| Stiff arm | X | R |
-| Tuck the ball, wrap up | RB | F |
-| Dive | A with the ball, X at the runner | T |
+| Throw (tap: a bullet, hold: a lob) | A, X, Y, B | 1, 2, 3, 4 |
+| Stiff arm (at the nearest tackler, with the free hand) | X | right click, R |
+| Tuck the ball with both hands; wrap up, or a hand on a pass | RB | F |
+| Dive, the way you run or look | A with the ball, X without | T |
 | Hurdle, with the ball | Y | Space |
 | Jump for the ball | Y | Space |
 | Another player, on defence or while the ball is in the air | LB | Tab |
@@ -59,6 +65,31 @@ play is over: SPACE goes on.
 | The AI plays your player, on or off | D-pad right | I, or the switch in the upper right corner |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, back to the menu (paused) | | M, F11, Backspace |
+
+Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
+theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.
+
+| In the theater | Xbox | Keyboard |
+|---|---|---|
+| Fly, up and down | left stick, triggers | W A S D, E and Q |
+| Look | right stick | mouse |
+| Camera slower, faster | D-pad down, up | 1, 2 |
+| Hook on | fly up to it | fly up to it, or left click |
+| Let go | B | right click |
+| View: free, broadcast, sideline; hooked: along, orbit, first person (robots), third person | X | C |
+| Pause | A | Space |
+| Back and on through the play; a picture at a time | LB, RB | left and right arrow; comma, period |
+| Slow motion | D-pad left, right | down and up arrow |
+| From the start | View | R |
+| The mouse as an arrow, for the timeline | | Tab |
+| Hide everything on the screen | | H |
+| Done | Y | V, Esc |
+
+## Rules
+
+A pass is over the moment it touches the ground. A fumble, or a ball thrown or dropped backwards, stays live until somebody
+has it. There is one penalty, pass interference: a defender who hits the receiver before the ball is there gives the offence
+the spot and a first down; a receiver who pushes off for it costs ten yards. How often it happens is up to intelligence.
 
 Beside your player floats a window with their pilot, live: what they feel shows, each in their own way. The tag next to it
 shows the one trait that is asked for most. Its number is made of dots: the further the trait is from its ceiling and the
@@ -82,16 +113,16 @@ off. What they are like decides the rest: the hot ones push off whoever lies on 
     cargo run --profile quick -- turns                           # what agility makes of turns and jukes
     cargo run --profile quick -- hurdles                         # and of hurdles: how high, and whether it lands on its feet
     cargo run --profile quick -- stick --plays 140               # a stick thrown about: nobody falls over by themselves
-    cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window (--clubs 2,5: who plays)
+    cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window (--clubs 2,5: who plays; --cam 1: broadcast, 2: sideline, 3: first person; --on 1: one player from near by; --theater 1)
     cargo run --profile quick -- front --at 150,330              # and of the menu and the versus screen
 
 The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
 
 ## Where things are
 
-- `src/traits.rs` the sixteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands;
-  `src/flight.rs` the ball; `src/rise.rs` getting up; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
-- `src/window.rs`, `menu.rs`, `replay.rs`, `pads.rs`, `eye.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
+- `src/traits.rs` the seventeen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands;
+  `src/flight.rs` the ball; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
+- `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who
   plays is `SQUAD` in `tools/gen_field.py`. It writes `scenes/robots.ron` and `robots/parts.json`; `robots/index.html` is the garage where parts are swapped (needs a web server).

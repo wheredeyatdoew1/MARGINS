@@ -127,6 +127,11 @@ impl Crew {
         self.coming = Some(coming);
     }
 
+    /// Whether some are still on their way.
+    pub fn waits(&self) -> bool {
+        self.coming.is_some()
+    }
+
     /// Hands those that are there to the graphics card: one a frame, or `all` of them, waited for.
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
         while let Some(c) = &self.coming {

@@ -1,7 +1,8 @@
 //! Where it is seen from. Which way that looks also says what "up" on the stick means.
 
 use glam::{Mat4, Vec3};
-use margins::flight::{Ball, THROWN};
+use crate::lens::{FAR, Lens, around, behind, first, head, toward, yaw_of};
+use margins::flight::Ball;
 use margins::play::{MATCH, OVER, Play, passes};
 use margins::traits::Job;
 use margins::{Athlete, Id, body};
@@ -11,16 +12,22 @@ use russet_ecs::{Entity, World};
 use russet_render::View;
 
 pub struct Eye {
+    pub cam: Cam,
+    /// Where the person looks (see [`toward`]), and how long they have left it as it is.
+    pub yaw: f32,
+    pitch: f32,
+    idle: f32,
+    /// What it hangs behind, how far, and the camera of the sidelines.
+    pivot: Vec3,
+    back: f32,
+    lens: Lens,
     at: Vec3,
     to: Vec3,
-    way: Vec3,
     /// Which play it looks at (a new one: at once, not in a swing).
     play: u32,
     whose: Id,
     /// Given a knock by hits near by.
     knock: f32,
-    /// How far it is lifted over whoever walks past.
-    over: f32,
     fov: f32,
     pub view: View,
 }
@@ -34,86 +41,132 @@ pub fn limb(w: &World, who: Id, k: usize) -> Option<(Vec3, Vec3)> {
     w.query_ref::<(&Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == who && l.limb == k as u32).map(|(_, t, v)| (t.pos, v.lin))
 }
 
-impl Eye {
-    pub fn new() -> Eye {
-        let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: 400.0 };
-        Eye { at: view.eye, to: view.target, way: Vec3::X, play: 0, whose: margins::NOBODY, knock: 0.0, over: 0.0, fov: view.fov_y_deg, view }
+/// What C goes through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cam {
+    Behind,
+    Broadcast,
+    Sideline,
+    First,
+}
+
+impl Cam {
+    pub const ALL: [Cam; 4] = [Cam::Behind, Cam::Broadcast, Cam::Sideline, Cam::First];
+
+    pub fn next(self) -> Cam {
+        Cam::ALL[(self as usize + 1) % Cam::ALL.len()]
     }
 
+    pub fn name(self) -> &'static str {
+        ["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"][self as usize]
+    }
+
+    /// Whether the mouse turns it.
+    pub fn free(self) -> bool {
+        matches!(self, Cam::Behind | Cam::First)
+    }
+}
+
+/// How the view starts out: a little down.
+const PITCH: f32 = -0.17;
+/// So long the mouse has to rest before a view that nobody steers turns by itself (s).
+const RESTS: f32 = 2.5;
+
+impl Eye {
+    pub fn new() -> Eye {
+        let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: FAR };
+        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, fov: view.fov_y_deg, view }
+    }
+
+    /// The person turns their view (radians, to the right and up).
+    pub fn turn(&mut self, x: f32, y: f32) {
+        if self.cam.free() && (x != 0.0 || y != 0.0) {
+            self.yaw = around(0.0, self.yaw + x);
+            self.pitch = (self.pitch + y).clamp(-1.30, 1.05);
+            self.idle = 0.0;
+        }
+    }
+
+    pub fn swap(&mut self, cam: Cam) {
+        self.cam = cam;
+        self.lens.cut();
+    }
+
+    /// Out of whose head it is seen.
+    pub fn inside(&self) -> Option<Id> {
+        (self.cam == Cam::First).then_some(self.whose)
+    }
+
+    /// Which way the person looks, for their player to look there too; zero from the sidelines.
+    pub fn looks(&self) -> [f32; 2] {
+        if self.cam.free() { [self.yaw.cos(), self.yaw.sin()] } else { [0.0; 2] }
+    }
+
+    /// The person's view of the game. The mouse has it, and nothing else turns it, unless the computer plays.
     pub fn follow(&mut self, w: &World, p: &Play, dt: f32) {
         let me = Entity { index: p.human[0], generation: p.human[1] };
         let Some(a) = w.get::<Athlete>(me) else { return };
         let Some((hips, vel)) = limb(w, p.human, body::PELVIS) else { return };
-        let ball = w.query_ref::<(&Ball, &Transform)>().next().map(|(b, t)| (*b, t.pos));
-        let carrier = w.query_ref::<(Entity, &Athlete)>().find(|(_, a)| a.carries != 0).map(|(e, a)| ([e.index, e.generation], a.team));
-        let passer = passes(p) && a.job == Job::Passer as u32;
-        // Behind them, looking the way that matters to them.
-        let mut way = if a.team == 0 { Vec3::X } else { Vec3::NEG_X };
-        let (mut back, mut up, mut ahead) = (4.1, 1.95, 4.5);
-        // (Both receivers belong in a passer's picture.)
-        let mut wide = 50.0;
-        if passer && a.carries != 0 {
-            // (More of them, and further apart, in a match.)
-            (back, up, ahead) = if p.drill == MATCH { (9.0, 5.2, 13.0) } else { (7.6, 3.9, 9.0) };
-            wide = 64.0;
-        } else if let Some((c, _)) = carrier.filter(|c| c.1 != a.team && c.0 != p.human) {
-            // Somebody to bring down: they stay in the picture.
-            if let Some((at, _)) = limb(w, c, body::PELVIS) {
-                let d = level(at - hips);
-                if d.length() > 1.2 {
-                    way = d.normalize();
-                }
-                (back, up, ahead) = (4.3, 2.05, 3.5);
-            }
-        } else if ball.is_some_and(|(b, _)| b.state == THROWN) {
-            (back, up, ahead) = (6.6, 3.4, 5.5);
-        } else if a.carries != 0 && level(vel).length() > 2.0 {
-            // A little the way they run.
-            way = (way * 2.2 + level(vel).normalize()).normalize();
-        } else if passes(p) {
-            (back, up, ahead) = (6.6, 3.2, 6.0);
-        }
-        // After the play: from beside, so that both who met are seen.
-        let mut hips = hips;
-        if p.phase == OVER && p.clock > 0.5 && let Some((at, _)) = limb(w, a.foe, body::PELVIS).filter(|x| level(x.0 - hips).length() < 6.0) {
-            let d = level(at - hips);
-            way = self.way;
-            if d.length() > 0.5 {
-                let across = Vec3::new(-d.z, 0.0, d.x).normalize();
-                way = if across.dot(self.way) < 0.0 { -across } else { across };
-            }
-            hips += d * 0.5;
-            (back, up, ahead) = (4.0 + 0.35 * d.length(), 1.75, 1.5);
-        }
         let fresh = self.play != p.count;
-        self.play = p.count;
-        self.whose = p.human;
+        let other = self.whose != p.human;
+        (self.play, self.whose) = (p.count, p.human);
+        self.idle += dt;
         let ease = |rate: f32| if fresh { 1.0 } else { 1.0 - (-rate * dt).exp() };
-        self.way = (self.way + (way - self.way) * ease(3.2)).normalize_or(way);
-        let quick = (level(vel).length() / 9.0).min(1.0);
-        let to = level(hips) + self.way * ahead + Vec3::Y * 0.95;
-        let at = level(hips) - self.way * (back + 0.5 * quick) + Vec3::Y * up;
-        // Whoever walks past between them and the eye is looked over.
-        let line = level(to - at);
-        let past = p.phase == OVER && w.query_ref::<(Entity, &Athlete)>().map(|(e, _)| [e.index, e.generation]).filter(|e| *e != p.human && *e != a.foe).filter_map(|e| limb(w, e, body::PELVIS)).any(|(x, _)| {
-            let d = level(x - at);
-            let t = d.dot(line) / line.length_squared().max(0.01);
-            (-0.2..0.65).contains(&t) && (d - line * t).length() < 1.1
-        });
-        self.over += (past as u32 as f32 - self.over) * ease(if past { 5.0 } else { 1.2 });
-        let at = at + (Vec3::Y * 2.3 - self.way * 0.6) * self.over;
-        self.at += (at - self.at) * ease(7.0);
-        self.to += (to - self.to) * ease(9.0);
+        let passer = passes(p) && a.job == Job::Passer as u32;
+        let pocket = passer && a.carries != 0;
+        if fresh {
+            // A new play: the way that matters to them.
+            (self.yaw, self.pitch) = (if a.team == 0 { 0.0 } else { std::f32::consts::PI }, if passer { PITCH - 0.06 } else { PITCH });
+            self.lens.cut();
+        }
+        if p.auto != 0 && self.idle > RESTS {
+            // Nobody steers: it turns to whoever has the ball, or the way they run.
+            let carrier = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.carries != 0 && x.team != a.team).map(|(e, _)| [e.index, e.generation]);
+            let to = carrier.and_then(|c| limb(w, c, body::PELVIS)).map(|c| level(c.0 - hips)).filter(|d| d.length() > 1.5);
+            let on = if a.team == 0 { Vec3::X } else { Vec3::NEG_X };
+            let way = to.unwrap_or(if a.carries != 0 && !pocket && level(vel).length() > 2.0 { on * 2.2 + level(vel).normalize() } else { on });
+            self.yaw += around(self.yaw, yaw_of(way)) * ease(2.4);
+            self.pitch += (PITCH - self.pitch) * ease(2.0);
+        }
         // A hit shakes it, once.
         if a.jolt > self.knock + 0.8 {
             self.knock = a.jolt.min(5.0);
         }
         self.knock *= (-7.0 * dt).exp();
         let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.022;
-        self.view.eye = self.at + shake;
-        self.view.target = self.to + shake * 0.5;
+        let quick = (level(vel).length() / 9.0).min(1.0);
+        let way = toward(self.yaw, self.pitch);
+        let live = p.phase != OVER || p.clock < 0.7;
+        let seen = match self.cam {
+            Cam::Broadcast => self.lens.broadcast(w, p.human, live, dt),
+            Cam::Sideline => self.lens.sideline(w, p.human, live, dt),
+            Cam::First => head(w, p.human).map(|(at, _)| {
+                // (A robot's neck takes the worst out of each step.)
+                self.pivot = Vec3::new(at.x, if other || fresh { at.y } else { self.pivot.y + (at.y - self.pivot.y) * ease(16.0) }, at.z);
+                first(self.pivot, way, 66.0 + 6.0 * quick)
+            }),
+            Cam::Behind => None,
+        };
+        if let Some(v) = seen {
+            self.view = View { eye: v.eye + shake * 0.6, target: v.target + shake * 0.3, ..v };
+            (self.at, self.back) = (level(hips), 4.3);
+            return;
+        }
+        // Over the shoulder; further back and up for a passer, who has a field to read.
+        let (back, up, wide) = if pocket { if p.drill == MATCH { (6.4, 2.85, 62.0) } else { (6.0, 2.35, 60.0) } } else { (4.2, 1.72, 54.0) };
+        self.at += (level(hips) - self.at) * if fresh { 1.0 } else { 1.0 - (-18.0 * dt).exp() };
+        // (Not left behind: somebody else of theirs is at once, a runner within a step.)
+        if self.at.distance(level(hips)) > if other { 0.0 } else { 1.2 } {
+            self.at = level(hips) + if other { Vec3::ZERO } else { (self.at - level(hips)).normalize() * 1.2 };
+        }
+        self.back += (back + 0.5 * quick - self.back) * ease(3.0);
+        self.pivot.y += (up - self.pivot.y) * ease(3.5);
         self.fov += (wide + 6.0 * quick - self.fov) * ease(4.0);
-        self.view.fov_y_deg = self.fov;
+        // (Over the right shoulder: nobody sees through their own player.)
+        let aside = Vec3::new(-self.yaw.sin(), 0.0, self.yaw.cos()) * if pocket { 0.70 } else { 0.42 };
+        let v = behind(self.at + aside + Vec3::Y * self.pivot.y, way, self.back, self.fov);
+        self.view = View { eye: v.eye + shake, target: v.target + shake * 0.5, ..v };
+        self.to = self.view.target;
     }
 
     /// From the stand, a little up, after the ball: what is behind the menu.
@@ -129,7 +182,13 @@ impl Eye {
     }
 
     /// From the sideline, near, level with whoever has something to do with the ball: for pictures of hits.
-    pub fn beside(&mut self, w: &World, p: &Play, dt: f32) {
+    pub fn beside(&mut self, w: &World, p: &Play, on: Option<u32>, dt: f32) {
+        if let Some(at) = on.and_then(|s| w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == s)).and_then(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)) {
+            // (One of them, whatever the others do.)
+            let to = level(at.0) + Vec3::Y * 0.95;
+            (self.view.eye, self.view.target, self.view.fov_y_deg) = (to + Vec3::new(0.7, 0.25, 3.4), to, 42.0);
+            return;
+        }
         let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| !passes(p) || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();
         let Some(me) = limb(w, p.human, body::PELVIS).map(|x| x.0) else { return };
         // (Both of them while they are near each other, else the person's own.)
@@ -158,5 +217,51 @@ impl Eye {
         let m = Mat4::perspective_rh(v.fov_y_deg.to_radians(), w / h, v.near, v.far) * Mat4::look_at_rh(v.eye, v.target, Vec3::Y);
         let c = m * p.extend(1.0);
         (c.w > 0.1).then(|| [(0.5 + 0.5 * c.x / c.w) * w, (0.5 - 0.5 * c.y / c.w) * h])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mouse turns the view and nothing else does, as long as a person plays.
+    #[test]
+    fn the_view_stays_where_it_is_left() {
+        let mut app = crate::alone(5, margins::play::OPEN_FIELD, [0; 2], margins::stage::FIRST).unwrap();
+        let (e, p) = crate::game(&app);
+        app.world.insert(e, Play { auto: 0, ..p });
+        let mut eye = Eye::new();
+        let dt = 1.0 / 60.0;
+        let mut left = None;
+        for n in 0..240 {
+            app.frame(app.cfg.frame_ns);
+            let p = crate::game(&app).1;
+            eye.follow(&app.world, &p, dt);
+            if n == 60 {
+                eye.turn(0.9, -0.1);
+                left = Some((eye.yaw, eye.pitch, p.count));
+            }
+            if let Some((yaw, pitch, count)) = left && count == p.count {
+                assert_eq!((eye.yaw, eye.pitch), (yaw, pitch));
+                let me = limb(&app.world, p.human, body::PELVIS).unwrap().0;
+                assert!(level(eye.view.eye - me).length() < 7.0, "{n}: left behind");
+            }
+        }
+        // The stick goes where the view looks.
+        let f = eye.on_field(0.0, 1.0);
+        let l = eye.looks();
+        assert!((f[0] * l[0] + f[1] * l[1]) > 0.999, "{f:?} {l:?}");
+        for cam in [Cam::Broadcast, Cam::Sideline, Cam::First, Cam::Behind] {
+            assert_eq!(eye.cam.next(), cam);
+            eye.swap(cam);
+            let p = crate::game(&app).1;
+            eye.follow(&app.world, &p, dt);
+            let v = eye.view;
+            assert!(v.eye.is_finite() && v.target.is_finite() && v.eye.y > 0.05);
+            assert_eq!(eye.looks() == [0.0; 2], !cam.free());
+            // (Whoever is played is in front of it, or it is in them.)
+            let me = limb(&app.world, p.human, body::PELVIS).unwrap().0;
+            assert!(cam == Cam::First || (me - v.eye).dot(v.target - v.eye) > 0.0, "{cam:?}");
+        }
     }
 }

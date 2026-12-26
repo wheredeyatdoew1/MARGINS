@@ -61,6 +61,20 @@ pub fn hold(app: &mut App, t: f32) -> Option<usize> {
 }
 
 /// What a film of one robot shows: the measured run (0), turns (1), or jukes (2).
+/// In the open field: straight at whoever is there, and `buttons` once they are near; whoever has the ball goes on
+/// past them.
+pub fn meets(app: &mut App, buttons: u32, near: f32) {
+    let (e, p) = game(app);
+    let at = |who: margins::Id| crate::eye::limb(&app.world, who, body::PELVIS);
+    let them = app.world.query_ref::<(russet_ecs::Entity, &Athlete)>().map(|(e, _)| [e.index, e.generation]).find(|i| *i != p.human);
+    let (Some(me), Some(them)) = (at(p.human), them.and_then(at)) else { return };
+    let d = level(them.0 - me.0);
+    let to = (d + level(them.1) * 0.12).normalize_or_zero();
+    let past = p.side == 0 && (p.tally[margins::play::HITS] > 0 || buttons == margins::ARM);
+    let go = if past { [1.0, if buttons == margins::ARM { (d.z - 0.9) * 0.4 } else { 0.0 }] } else { [to.x, to.z] };
+    app.world.insert(e, Pad { go, look: go, run: 1.0, buttons: if d.length() < near { buttons } else { 0 }, ..Default::default() });
+}
+
 pub fn show(app: &mut App, moves: u32, t: f32) {
     let e = game(app).0;
     let pad = match moves {
@@ -272,6 +286,7 @@ pub fn turn(agility: f32, turn: f32, n: u64) -> Result<serde_json::Value, String
     let count = all.len() as f32;
     let mut t: Vec<f32> = all.iter().map(|x| x.0.unwrap_or(9.0)).collect();
     t.sort_by(f32::total_cmp);
+    #[allow(clippy::type_complexity)]
     let mean = |f: &dyn Fn(&(Option<f32>, f32, f32, bool, bool)) -> f32| (all.iter().map(f).sum::<f32>() / count * 100.0).round() / 100.0;
     let at = |x: f32| (t[(x * (count - 1.0)) as usize] * 100.0).round() / 100.0;
     Ok(json!({"agility": agility, "turn": turn, "new_way_s": [at(0.1), at(0.5), at(0.9)], "slowest_m_s": mean(&|x| x.1), if turn == 0.0 { "side_m_s" } else { "old_way_m" }: mean(&|x| x.2), "stumbles": mean(&|x| x.3 as u32 as f32), "falls": mean(&|x| x.4 as u32 as f32)}))

@@ -5,12 +5,15 @@ mod chime;
 mod eye;
 mod film;
 mod lane;
+mod lens;
 mod letters;
+mod load;
 mod menu;
 mod pads;
 mod pilot;
 mod replay;
 mod steps;
+mod theater;
 mod ui;
 mod window;
 
@@ -40,8 +43,8 @@ margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four 
                                            clubs are changed at 6 s and 8 s, and it begins at 11 s
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
-                                           pictures of those frames, as the window shows them (--beside 1: from the sideline;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles)";
+                                           pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot;
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive)";
 
 struct Args {
     what: String,
@@ -64,8 +67,11 @@ struct Args {
     /// Who plays, by number (`clubs/clubs.json`).
     clubs: [u32; 2],
     beside: bool,
+    on: Option<u32>,
     hand: bool,
     menu: bool,
+    cam: u32,
+    theater: bool,
     /// For a film of one robot alone: its agility, and a run with turns (1) or jukes (2) in place of the measured one.
     agility: f32,
     moves: u32,
@@ -74,7 +80,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, cam: 0, theater: false, agility: 80.0, moves: 0, tell: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
@@ -94,8 +100,11 @@ fn args() -> Result<Args, String> {
         match x.as_str() {
             "--drill" => number(&mut v).map(|_| (a.drill, a.asked) = (v as u32, true))?,
             "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
+            "--on" => number(&mut v).map(|_| (a.on, a.beside) = (Some(v as u32), true))?,
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
             "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
+            "--cam" => number(&mut v).map(|_| a.cam = v as u32)?,
+            "--theater" => number(&mut v).map(|_| a.theater = v != 0)?,
             "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
             "--tell" => number(&mut v).map(|_| a.tell = v != 0)?,
             "--moves" => number(&mut v).map(|_| a.moves = v as u32)?,
@@ -171,6 +180,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             let mut frames = 0u64;
             let mut soles = Soles::default();
             let mut ups = Ups::default();
+            let mut pigs = Pigs::default();
             // (Until the last one has been got up from.)
             while (left > 0 || last == play::OVER) && frames < 60 * 30 * chunk as u64 {
                 app.frame(app.cfg.frame_ns);
@@ -180,6 +190,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                 worst_ms = worst_ms.max(app.recorder.samples.last().map_or(0.0, |s| s.total_ns as f64 / 1e6));
                 soles.look(&app);
                 ups.look(&app, &p);
+                pigs.look(&app, &p);
                 if let Some(b) = broken(&app)
                     && bad.last().is_none_or(|x: &(u64, u32, String)| x.1 != p.count)
                 {
@@ -207,7 +218,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                     left -= 1;
                 }
                 if a.drill == play::MATCH && a.tell && p.phase == play::OVER && last != play::OVER {
-                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::PLAYS[p.call as usize % 8].0, ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED"][p.result as usize], p.gain / 0.9144, ran, thrown, air, room);
+                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1} | {}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::PLAYS[p.call as usize % 8].0, ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED"][p.result as usize], p.gain / 0.9144, ran, thrown, air, room, ["", "PI by the offence", "PI by the defence"][p.flag.min(2) as usize].to_string() + if p.flag != 0 && p.stands == 0 { ", declined" } else { "" });
                     (thrown, air, room) = (0.0, 0.0, 9.0);
                 }
                 if p.tally[play::THROWS] > tallied[0] {
@@ -224,7 +235,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                 }
                 last = p.phase;
             }
-            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles, ups))
+            Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles, ups, pigs))
         })
         .collect::<Result<_, _>>()?;
     let mut ends = [0u32; 11];
@@ -238,7 +249,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
@@ -259,6 +270,15 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         json!({"rises": r.len(), "middle": [at(0, 0.5), at(1, 0.5), at(2, 0.5)], "worst_5_percent": [at(0, 0.95), at(1, 0.95), at(2, 0.95)]})
     };
     let sum = |f: &dyn Fn(&Ups) -> u32| all.iter().map(|x| f(&x.11)).sum::<u32>();
+    // (How fast it moves against the arm that carries it: just after a catch, and later.)
+    let over = |f: &dyn Fn(&Pigs) -> f64| all.iter().map(|x| f(&x.12)).sum::<f64>();
+    let frames = [0, 1].map(|k| over(&|q| q.moves[k].1 as f64).max(1.0));
+    let pigs = json!({
+        "wobbles_m_per_s": [over(&|q| q.moves[0].0) / frames[0], over(&|q| q.moves[1].0) / frames[1]],
+        "turns_rad_per_s": [over(&|q| q.turns[0]) / frames[0], over(&|q| q.turns[1]) / frames[1]],
+        "caught_off_the_ground": over(&|q| q.off_ground as f64),
+        "picked_up": over(&|q| q.picked_up as f64),
+    });
     Ok(json!({
         "plays": n,
         "away_by": {"strength_over_tackling": by(0), "agility_over_awareness": by(1), "speed_over_speed": by(2)},
@@ -283,12 +303,56 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             "ball": {"kept": sum(&|u| u.balls[0]), "let_go": sum(&|u| u.balls[1]), "to_the_crowd": sum(&|u| u.balls[2]), "at_a_head_missed": sum(&|u| u.balls[3]), "at_a_head_hit": sum(&|u| u.balls[4])},
             "shoves": sum(&|u| u.shoves), "off_the_ground": sum(&|u| u.pushed_off), "knocked_down": sum(&|u| u.felled),
         },
+        "ball": pigs,
         "seconds_per_play": all.iter().map(|x| x.6).sum::<u64>() as f64 / 60.0 / n.max(1) as f64,
         "worst_frame_ms": all.iter().map(|x| x.7).fold(0.0, f64::max),
         "broken": bad.len(),
         "broken_first": bad.iter().take(6).collect::<Vec<_>>(),
         "hash": format!("{hash:016x}"),
     }))
+}
+
+/// What the ball does: how it lies in an arm, and whether anybody has it who mustn't.
+#[derive(Default)]
+struct Pigs {
+    /// Against the forearm that carries it, in the first 0.8 s and later: how far it moved, and in how many frames.
+    moves: [(f64, u32); 2],
+    turns: [f64; 2],
+    was: Option<(glam::Vec3, u32)>,
+    grounded: bool,
+    off_ground: u32,
+    loose: bool,
+    picked_up: u32,
+}
+
+impl Pigs {
+    fn look(&mut self, app: &App, p: &Play) {
+        let Some((b, t, v)) = app.world.query_ref::<(&Ball, &Transform, &Velocity)>().next().map(|(b, t, v)| (*b, *t, *v)) else { return };
+        if p.phase == play::SET {
+            (self.grounded, self.loose, self.was) = (false, false, None);
+        }
+        self.grounded |= b.state == THROWN && b.live == 0 && margins::flight::low(&t) < 0.012;
+        let has = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|(e, a)| ([e.index, e.generation], *a));
+        if p.phase == play::LIVE && has.is_some() {
+            self.off_ground += std::mem::take(&mut self.grounded) as u32;
+            self.picked_up += std::mem::take(&mut self.loose) as u32;
+        }
+        self.loose |= b.state == margins::flight::LOOSE && p.phase == play::LIVE;
+        let Some((who, a)) = has.filter(|_| b.from != margins::NOBODY && p.phase == play::LIVE) else {
+            self.was = None;
+            return;
+        };
+        let k = body::fore(a.side as usize) as u32;
+        let Some((x, w)) = app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == who && l.limb == k).map(|(_, t, v)| (*t, *v)) else { return };
+        let at = x.rot.inverse() * (t.pos - x.pos);
+        let late = (b.clock > 0.8) as usize;
+        if let Some((was, _)) = self.was.filter(|w| w.1 == a.side) {
+            self.moves[late].0 += (at - was).length() as f64 * 60.0;
+            self.moves[late].1 += 1;
+            self.turns[late] += (v.ang - w.ang).length() as f64;
+        }
+        self.was = Some((at, a.side));
+    }
 }
 
 /// What happens once a play is over: who lies there how long, gets up, shoves (frames, and how many).
@@ -529,8 +593,12 @@ fn filmed(a: &Args) -> Result<(), String> {
     let (e, mut p) = game(&app);
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, menu: a.menu, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, cam: a.cam as usize, theater: a.theater, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
     let lane = a.drill == play::LANE;
+    if a.moves > 9 && !lane {
+        let (e, p) = game(&app);
+        app.world.insert(e, Play { auto: 0, ..p });
+    }
     if lane {
         let (e, mut p) = game(&app);
         p.auto = 0;
@@ -538,6 +606,10 @@ fn filmed(a: &Args) -> Result<(), String> {
     }
     let mut since = None;
     film::film(&mut app, &f, |app, n, _| {
+        if a.moves > 9 && !lane && game(app).1.phase == play::LIVE {
+            let (buttons, near) = [(margins::BOOM, 2.0), (margins::LOW, 2.0), (margins::ARM, 3.4), (margins::DIVE, 2.4)][(a.moves as usize - 10) % 4];
+            lane::meets(app, buttons, near);
+        }
         if lane && game(app).1.phase == play::LIVE {
             let from = *since.get_or_insert(n);
             lane::settled(app, a.agility);

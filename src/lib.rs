@@ -8,6 +8,7 @@
 //! same inputs give the same game, bit for bit.
 
 pub mod body;
+pub mod craft;
 pub mod flight;
 pub mod grip;
 pub mod mind;
@@ -135,6 +136,25 @@ pub struct Athlete {
     pub fooled: f32,
     pub fake: [f32; 2],
     pub bitten: f32,
+    /// A shoulder thrown into somebody ([`moves::boom`]): seconds since (below 0: none), how low, and whom it met.
+    pub boom: f32,
+    pub boom_low: f32,
+    /// Which way it goes, or the dive.
+    pub boom_way: [f32; 2],
+    pub boomed: u32,
+    /// Seconds a dive has been asked for and not yet begun; and 1 from a dive until it is back on its feet.
+    pub dive_for: f32,
+    pub dove: u32,
+    /// The ball goes over into the other hand: seconds since it began (below 0: it doesn't).
+    pub swaps: f32,
+    /// How well a throw is stood behind (0 to 1), summed up while the arm comes round; how much it was stepped into.
+    pub stance: f32,
+    pub steps: f32,
+    /// Off its route: seconds until it looks for room again; hands out against whoever covers it (s, below 0: rests).
+    pub roams: f32,
+    pub parts: f32,
+    /// What it makes of a pass that comes ([`seven`]): 0 undecided, then the ball or the hands.
+    pub reads: u32,
     /// Over somebody ([`moves::over`]): seconds since it left the ground (below 0: not), and how many it takes.
     pub hurdle: f32,
     pub flight: f32,
@@ -152,7 +172,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 
@@ -163,6 +183,8 @@ impl Default for Athlete {
 pub struct Pad {
     pub go: [f32; 2],
     pub aim: [f32; 2],
+    /// Which way the person looks, if they do ([`Athlete::ahead`] tries to follow); zero: wherever they run.
+    pub look: [f32; 2],
     /// How far the trigger is down.
     pub run: f32,
     pub buttons: u32,
@@ -190,6 +212,9 @@ pub const JUMP: u32 = 32768;
 /// Another player of theirs, and a time out.
 pub const SWITCH: u32 = 65536;
 pub const TIME_OUT: u32 = 131072;
+/// A shoulder into whoever is in front: to bring them down, or to run them over; and the same at their knees.
+pub const BOOM: u32 = 262144;
+pub const LOW: u32 = 524288;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

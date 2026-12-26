@@ -8,10 +8,10 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
-use crate::{seven, temper};
-use crate::traits::{AGILITY, AWARENESS, COVERAGE, Job, VISION};
-use crate::{A, ARM, B, DIVE, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
-use glam::Vec3;
+use crate::{craft, seven, temper};
+use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
+use crate::{A, ARM, B, BOOM, DIVE, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
+use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::{capped, level};
 
@@ -36,6 +36,13 @@ pub struct Order {
     /// Off the ground, that much faster; and whether that is a dive.
     pub leap: Vec3,
     pub dives: bool,
+    /// Through the air that way, now or as soon as its feet are good for it.
+    pub dive: Vec3,
+    /// A shoulder that way (true: at the knees).
+    pub boom: Option<bool>,
+    pub boom_way: Vec3,
+    /// The ball in both hands in front of the chest, ready to throw.
+    pub holds: bool,
     /// Over whoever is low in front of it, knees up.
     pub hurdles: bool,
     pub low: f32,
@@ -47,6 +54,8 @@ pub struct Order {
     pub waits: bool,
     pub room: Vec3,
     pub shows_off: bool,
+    /// A push against this one (by number), to get away from them.
+    pub parts: Option<usize>,
     /// Hands on the chest of this one (by number), to keep them off or get past them.
     pub block: Option<usize>,
     /// A hand at the ball, to knock it away.
@@ -86,7 +95,7 @@ pub fn ahead_of(m: &Man, t: f32) -> Vec3 {
 }
 
 /// The speed that takes `m` from `at` towards its place `next`; true once it is there.
-fn along(m: &Man, next: usize, at: Vec3, pace: f32) -> (Vec3, bool) {
+pub(crate) fn along(m: &Man, next: usize, at: Vec3, pace: f32) -> (Vec3, bool) {
     let p = m.a.path[next.min(3)];
     let d = Vec3::new(p[0], 0.0, p[1]) - at;
     let far = d.length();
@@ -97,7 +106,8 @@ fn along(m: &Man, next: usize, at: Vec3, pace: f32) -> (Vec3, bool) {
         1.0 - d.normalize_or_zero().dot(Vec3::new(q[0] - p[0], 0.0, q[1] - p[1]).normalize_or_zero())
     };
     let slow = 1.0 - 0.22 * sharp * (1.0 - nimble(&m.a)) * (1.0 - far / 4.0).max(0.0);
-    let v = d.normalize_or_zero() * if last { pace.min(far * 2.5) } else { pace * slow };
+    // (Only a route that comes back stops where it ends.)
+    let v = d.normalize_or_zero() * if last && (crate::craft::settles(&m.a, -99.0) || far < 0.8) { pace.min(far * 2.5) } else { pace * slow };
     (v, far < if last { 0.5 } else { 1.1 })
 }
 
@@ -144,12 +154,28 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     if p.phase != LIVE {
         return o;
     }
+    let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    let look = Vec3::new(pad.look[0], 0.0, pad.look[1]).normalize_or_zero();
     o.go = go * pace;
+    if look != Vec3::ZERO {
+        // They turn the way the person looks, as quickly as their feet let them; flat out the hips go with the run, and
+        // whoever runs sideways or backwards isn't as fast.
+        let run = go.normalize_or_zero();
+        let across = run.dot(ahead);
+        o.go *= if go.length() > 0.1 { 0.66 + 0.34 * ((across + 0.35) / 1.10).clamp(0.0, 1.0) } else { 1.0 };
+        let most = if o.sprint && m.a.job != Job::Passer as u32 { 0.75f32 } else { 3.2 };
+        let turn = libm::atan2f(run.cross(look).y, run.dot(look));
+        o.face = if run == Vec3::ZERO || turn.abs() <= most { look } else { Quat::from_axis_angle(Vec3::Y, most * turn.signum()) * run };
+    }
+    let boom = if fresh & BOOM != 0 { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
     if m.a.carries != 0 {
         o.churn = o.sprint;
         if m.a.job == Job::Passer as u32 && passes(p) && m.com.x < p.line - 0.5 {
-            // In the pocket: he looks downfield, and a button each throws to somebody.
-            o.face = Vec3::X;
+            // In the pocket: a button each throws to somebody, the ball ready in both hands until he runs.
+            if look == Vec3::ZERO {
+                o.face = Vec3::X;
+            }
+            o.holds = !(o.sprint && go.length() > 0.5);
             if p.button == 0 && let Some((b, _)) = TO.into_iter().find(|t| fresh & t.0 != 0) {
                 (p.button, p.held) = (b, 0.0);
             }
@@ -161,8 +187,8 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
                 if p.held >= 0.0 && (!down || p.held > 0.42) {
                     let slot = TO.iter().find(|t| t.0 == p.button).map_or(1, |t| t.1);
                     if let Some(r) = men.iter().find(|x| x.a.slot == slot) {
-                        // A tap is a lob, a held button a hard one.
-                        let zip = ((p.held - 0.10) / 0.30).clamp(0.0, 1.0);
+                        // A tap is a bullet; the longer it is held, the higher it goes.
+                        let zip = 1.0 - ((p.held - 0.12) / 0.28).clamp(0.0, 1.0);
                         o.throw = Some((id(r.e), zip, [go.x * 1.6, go.z * 1.6]));
                         o.face = level(ahead_of(r, 0.8) - m.com);
                     }
@@ -174,8 +200,13 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
                 }
                 if p.held > 0.0 {
                     // (Standing in to throw.)
-                    o.go *= 0.5;
+                    o.go *= 0.6;
                 }
+            }
+            if m.a.throws >= 0.0 && let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
+                // (Whoever throws looks at who it is for; where his feet go is still the person's.)
+                o.face = level(ahead_of(r, 0.6) - m.com);
+                o.go = if go.length() > 0.25 { go * 2.4 } else { o.face.normalize_or_zero() * 1.0 };
             }
             return o;
         }
@@ -194,16 +225,17 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             }
         }
         o.protect = on(RB);
+        if boom == Some(false) {
+            (o.boom, o.boom_way) = (boom, bump(men, i, o.go.normalize_or(ahead), 0.75));
+        }
         if on(X | ARM) {
-            let to = nearest(men, i).filter(|x| x.1 < 3.0).map(|(k, _)| men[k].chest() - m.chest());
+            let to = nearest(men, i).filter(|x| x.1 < 3.4).map(|(k, _)| men[k].chest() + level(men[k].vel - m.vel) * 0.10 - m.chest());
             o.stiff = to.unwrap_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])).normalize_or(Vec3::X);
         }
         if fresh & (A | DIVE) != 0 {
-            o.leap = o.go.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])) * 1.4 + Vec3::Y * 2.5;
-            o.dives = true;
+            o.dive = o.go.normalize_or(ahead);
         }
         o.hurdles = fresh & (Y | JUMP) != 0;
-        o.dives |= m.a.mode == crate::LEAP && m.a.hurdle < 0.0;
         return o;
     }
     // A pass on its way to them, or near.
@@ -218,23 +250,31 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         if level(pig.t.pos - m.com).length() < 6.0 && go.length() < 0.25 {
             o.face = level(pig.t.pos - m.com);
         }
+        // (The same button that wraps up gets a hand on a pass.)
+        o.swats = on(RB) && m.a.team == 1;
+    }
+    if fresh & DIVE != 0 || m.a.team == 1 && fresh & X != 0 {
+        // Where they run, or look: nobody is picked for it.
+        o.dive = o.go.normalize_or(if look != Vec3::ZERO { look } else { ahead });
     }
     if let Some(c) = carrier(men).filter(|c| men[*c].a.team != m.a.team) {
         let d = men[c].com - m.com;
         let near = level(d).length();
-        if near < 5.0 {
+        // (Whoever goes for somebody looks at them, wherever the person looks.)
+        let busy = on(RB) || m.a.boom >= 0.0 || m.n.hangs > 0.0;
+        if near < if look == Vec3::ZERO { 5.0 } else if busy { 4.0 } else { 1.3 } {
             o.face = level(d);
+        }
+        if boom.is_some() {
+            (o.boom, o.boom_way) = (boom, bump(men, i, o.go.normalize_or(if look != Vec3::ZERO { look } else { ahead }), 0.82));
         }
         if on(RB) {
             o.wrap = Some(c);
             o.low = if aim.x * d.x + aim.z * d.z < -0.3 { 0.75 } else { 0.35 };
             o.lean = level(d).normalize_or_zero() * 0.22;
         }
-        if fresh & (X | DIVE) != 0 {
-            dive(&mut o, m, &men[c], c);
-        }
         if m.a.mode == crate::LEAP {
-            (o.wrap, o.dives) = (Some(c), true);
+            o.wrap = Some(c);
         }
         hold_on(&mut o, men, i, c);
     }
@@ -261,13 +301,19 @@ pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, ..Default::default() }
 }
 
-/// Through the air at somebody.
+/// Which way a shoulder goes: `way`, or at whoever is about there (`near`: how much about, as a cosine).
+fn bump(men: &[Man], i: usize, way: Vec3, near: f32) -> Vec3 {
+    let m = &men[i];
+    nearest(men, i).filter(|x| x.1 < 3.2).map(|(k, _)| level(men[k].com + (men[k].vel - m.vel) * 0.10 - m.com).normalize_or(way)).filter(|d| d.dot(way) > near).unwrap_or(way)
+}
+
+/// Through the air to where somebody will be, by its own guess: once it is off the ground nothing is put right.
 fn dive(o: &mut Order, m: &Man, foe: &Man, k: usize) {
     let t = 0.30;
-    let d = level(foe.com + foe.vel * t - m.com - m.vel * t * 0.5);
+    let sees = 0.7 + 0.4 * m.a.live[AWARENESS] / 99.0;
+    let d = level(foe.com + foe.vel * t * sees - m.com - m.vel * t * 0.5);
     let way = d.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]));
-    o.leap = way * (1.9 + 1.2 * m.a.live[AGILITY] / 99.0) + Vec3::Y * 1.45;
-    (o.dives, o.wrap, o.face) = (true, Some(k), way);
+    (o.dive, o.wrap, o.face) = (way, Some(k), way);
 }
 
 /// Hands that have somebody: weight goes down and against them.
@@ -341,11 +387,11 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     if let Some(c) = theirs.filter(|c| men[*c].a.job != Job::Passer as u32 || p.drill == OPEN_FIELD || men[*c].com.x > p.line + 0.5) {
         return chase(men, i, c, rng, dt);
     }
-    if job == Job::Receiver as u32 || p.drill == MATCH && men[i].a.slot == seven::RUNNER {
-        return route(men, i, p.line);
+    if craft::runs(&men[i], p) {
+        return craft::route(men, i, p, rng, dt);
     }
     if job == Job::Cover as u32 || job == Job::Backer as u32 {
-        return cover(men, i);
+        return craft::cover(men, i, p);
     }
     Order::default()
 }
@@ -402,7 +448,13 @@ pub(crate) fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
         }
         if far < 1.9 {
             // Strong ones keep them off with an arm, others cover up.
-            if m.a.live[0] > 62.0 { o.stiff = (foe.chest() - m.chest()).normalize_or(ahead) } else { o.protect = true }
+            if m.a.live[0] > 66.0 && far < 1.6 && m.n.held == 0.0 && m.a.secure > 0.9 { o.stiff = (foe.chest() - m.chest()).normalize_or(ahead) } else { o.protect = true }
+            // And the strongest go straight through whoever stands square in their way.
+            let v = level(m.vel);
+            let square = d.normalize_or_zero().dot(v.normalize_or_zero());
+            if m.a.live[0] > 70.0 && m.a.boom < 0.0 && m.a.wait <= 0.0 && square > 0.88 && v.length() > 3.0 && rng.f32() < 0.014 * (m.a.live[0] - 66.0) / 30.0 {
+                (o.boom, o.boom_way) = (Some(false), d.normalize_or_zero());
+            }
         }
         if m.n.held > 0.0 && m.a.wait <= 0.0 && rng.f32() < 0.02 {
             o.shed = true;
@@ -468,61 +520,34 @@ pub(crate) fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32)
         o.low = 0.40;
         o.lean = d.normalize_or_zero() * 0.24;
     }
-    // Getting away: a dive is all that is left.
-    if m.feet() && m.a.footing > 0.6 && (1.05..2.3).contains(&far) && closing < 1.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 9.0 {
+    // Getting away: a dive is all that is left. (It is that or nothing: whoever misses is out of it.)
+    if m.feet() && m.a.footing > 0.6 && (1.05..1.9).contains(&far) && closing < -0.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 20.0 {
         dive(&mut o, m, foe, c);
     }
     // Head on, some go for the legs.
-    if meets && m.feet() && m.a.footing > 0.6 && (1.5..2.6).contains(&far) && closing > 4.0 && m.n.hangs <= 0.0 && rng.f32() < dt * 2.6 {
+    if meets && m.feet() && m.a.footing > 0.6 && (1.5..2.6).contains(&far) && closing > 4.0 && m.n.hangs <= 0.0 && rng.f32() < dt * 0.7 {
         dive(&mut o, m, foe, c);
-        o.leap.y = 0.5;
+    }
+    // Square on them, those who hit hard put a shoulder in: mostly high, sometimes at the legs.
+    let hits = (0.6 * m.a.live[TACKLING] + 0.4 * m.a.live[crate::traits::STRENGTH]) / 99.0;
+    let square = level(foe.com - m.com).normalize_or_zero().dot(level(m.vel).normalize_or_zero());
+    if m.feet() && m.a.boom < 0.0 && m.a.wait <= 0.0 && (0.9..1.9).contains(&far) && closing > 2.8 && square > 0.90 && m.n.hangs <= 0.0 && rng.f32() < dt * 17.0 * (hits - 0.45).max(0.0) {
+        (o.boom, o.boom_way) = (Some(rng.f32() < 0.22), d.normalize_or_zero());
+    }
+    if m.a.boom >= 0.0 {
+        o.wrap = None;
     }
     if m.a.mode == crate::LEAP {
-        (o.wrap, o.dives) = (Some(c), true);
+        o.wrap = Some(c);
     }
     hold_on(&mut o, men, i, c);
     o
 }
 
-/// Runs its route, then finds room.
-fn route(men: &mut [Man], i: usize, from: f32) -> Order {
-    let m = &men[i];
-    let pace = 0.93 * top_speed(&m.a);
-    let (go, done) = along(m, m.a.next as usize, level(m.com), pace);
-    let last = m.a.next + 1 >= m.a.places;
-    if done && !last {
-        men[i].a.next += 1;
-    }
-    let m = &men[i];
-    let mut o = Order { go, sprint: true, ..Default::default() };
-    if done && last || go.length() < 1.0 {
-        // Turned round to the passer.
-        o.face = level(Vec3::new(from - 6.0, 0.0, 0.0) - m.com);
-        o.sprint = false;
-    }
-    o
-}
-
-/// Stays with whom it covers: between them and the goal, as close as it dares.
-fn cover(men: &[Man], i: usize) -> Order {
-    let m = &men[i];
-    let Some(r) = men.iter().find(|x| x.is(m.a.mark)) else { return Order::default() };
-    let good = m.a.live[COVERAGE] / 99.0;
-    // It sees what the receiver did a moment ago.
-    let late = 0.34 - 0.26 * good;
-    let to = level(r.com) - level(r.vel) * late + level(r.vel) * 0.22 + Vec3::X * (1.7 - 0.9 * good);
-    let d = to - level(m.com);
-    let pace = top_speed(&m.a);
-    let v = level(r.vel) * 0.85 + d * 2.4;
-    let go = v * (pace / v.length().max(pace));
-    let back = go.x > 0.0 && level(r.com - m.com).length() > 2.5 && go.length() < 0.6 * pace;
-    Order { go, sprint: go.length() > 0.7 * pace, face: if back || go.length() < 1.0 { level(r.com - m.com) } else { Vec3::ZERO }, ..Default::default() }
-}
-
 /// In the pocket: a few steps back, a look at everyone, and to the one with the most room.
 fn pass(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
     let m = &men[i];
-    let mut o = Order { face: Vec3::X, ..Default::default() };
+    let mut o = Order { face: Vec3::X, holds: true, ..Default::default() };
     if p.clock < 0.8 {
         o.go = Vec3::NEG_X * 2.4;
     }
@@ -545,6 +570,7 @@ fn pass(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
     }
     if m.a.throws >= 0.0 && let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
         o.face = level(ahead_of(r, 0.7) - m.com);
+        o.go = o.face.normalize_or(Vec3::X) * 1.6;
     }
     o
 }
