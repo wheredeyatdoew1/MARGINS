@@ -81,6 +81,8 @@ pub struct Athlete {
     /// Where each sole stands, and whether it does.
     pub spot: [[f32; 2]; 2],
     pub stands: [u32; 2],
+    /// Which way it pushes off and how hard (m/s^2), evened out over a step.
+    pub drives: [f32; 2],
     /// How hard it came down (m/s, all it was stopped by); below 0: it has tried to get up since.
     pub slam: f32,
     /// Getting up: which way ([`rise`]), how far it is (0 to 1), and seconds it still shakes itself off.

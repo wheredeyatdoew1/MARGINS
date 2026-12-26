@@ -2,9 +2,10 @@
 //! starts: a struck pane rings in a few notes that don't quite fit together.
 
 use margins::play::{self, CATCHES, GRABS, Play, SHED, THROWS, TORN, TOUCHES};
-use margins::{Athlete, traits};
+use crate::steps::Step;
+use margins::{Athlete, Id, traits};
 use russet_audio::RATE;
-use russet_audio::mixer::{Bus, Cmd};
+use russet_audio::mixer::{Bus, Cmd, Place};
 use russet_audio::voice::Make;
 use russet_ecs::{Entity, World};
 use std::f32::consts::TAU;
@@ -85,6 +86,7 @@ pub struct Chime {
     good: Clip,
     flat: Clip,
     pub tick: Clip,
+    step: Clip,
     // What it was a frame ago.
     tally: [u32; 6],
     phase: u32,
@@ -107,6 +109,7 @@ impl Chime {
             good: panes(&[(note(0), 0.0, 0.8), (note(2), 0.07, 0.8), (note(5), 0.14, 0.9), (note(7), 0.21, 1.0)], 1.6, 0.0),
             flat: panes(&[(note(0), 0.0, 1.0), (note(-3), 0.12, 0.9)], 1.2, 0.0),
             tick: panes(&[(note(10), 0.0, 1.0)], 0.25, 0.0),
+            step: breath(260.0, 70.0, 0.10, 0.02),
             tally: [0; 6],
             phase: play::FRESH,
             shows: None,
@@ -116,6 +119,17 @@ impl Chime {
 
     pub fn ring(clip: &Clip, gain: f32) -> Cmd {
         Cmd::Play { key: 0, bus: Bus::Scene, make: Make::Clip { samples: clip.clone(), looped: false }, gain, p: 0.0, q: 0.0, place: None }
+    }
+
+    /// Shoes on turf: their own close by, the others from where they are.
+    pub fn steps(&self, steps: &[Step], me: Id) -> Vec<Cmd> {
+        steps
+            .iter()
+            .map(|s| {
+                let (gain, place) = if s.who == me { (0.30, None) } else { (0.34, Some(Place { pos: s.at, near: 1.5, far: 22.0, ..Default::default() })) };
+                Cmd::Play { key: 0, bus: Bus::Scene, make: Make::Clip { samples: self.step.clone(), looped: false }, gain: gain * (0.35 + 0.65 * s.hard), p: 0.0, q: 0.0, place }
+            })
+            .collect()
     }
 
     /// What rings for what happened since the last frame.
@@ -171,7 +185,7 @@ mod tests {
     #[test]
     fn every_sound_is_heard_and_ends_in_silence() {
         let c = Chime::new();
-        for v in c.traits.iter().chain([&c.knock, &c.shed, &c.torn, &c.touch, &c.catch_, &c.whoosh, &c.snap, &c.good, &c.flat, &c.tick]) {
+        for v in c.traits.iter().chain([&c.knock, &c.shed, &c.torn, &c.touch, &c.catch_, &c.whoosh, &c.snap, &c.good, &c.flat, &c.tick, &c.step]) {
             let top = v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
             assert!((0.3..=0.71).contains(&top) && v.iter().all(|x| x.is_finite()), "{top}");
             assert!(v.last().unwrap().abs() < 0.01);

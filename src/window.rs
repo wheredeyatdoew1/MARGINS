@@ -1,6 +1,7 @@
 //! The game in its window.
 
 use crate::chime::Chime;
+use crate::steps::Steps;
 use crate::eye::Eye;
 use crate::pads::{Ask, Controller, Hands, Keys};
 use crate::ui::Ui;
@@ -46,6 +47,7 @@ struct Game {
     player: Player,
     scape: Scape,
     chime: Chime,
+    steps: Steps,
     /// How hard the person's player was hit, a frame ago.
     jolt: f32,
     error: Option<String>,
@@ -92,6 +94,7 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
         player: Player::start(Out::Headphones, LOUD),
         scape: Scape::new(path.parent().unwrap_or(Path::new("."))),
         chime: Chime::new(),
+        steps: Steps::new(),
         jolt: 0.0,
         error: None,
     };
@@ -191,10 +194,12 @@ impl Game {
         let still = if self.paused { 0.0 } else { dt };
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {
+            let steps = self.steps.look(&mut self.app.world);
             let v = &self.eye.view;
             let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));
             let from = b.from;
             b.cmds.extend(self.chime.hear(&self.app.world, &p, dt).into_iter().map(|c| (from, c)));
+            b.cmds.extend(self.chime.steps(&steps, p.human).into_iter().map(|c| (from, c)));
             self.player.play(b);
             let jolt = self.app.world.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).map_or(0.0, |a| a.jolt);
             if jolt > self.jolt + 0.6 {
