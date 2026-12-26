@@ -72,7 +72,7 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
     eprintln!("[margins] seed {}", scene.seed);
     let mut app = App::from_scene(scene)?;
     let (seat, mut p) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("field.ron: nothing in it has a Play")?;
-    (p.drill, p.side) = (drill, side);
+    (p.drill, p.side, p.opens) = (drill, side, 2);
     app.world.insert(seat, p);
     let mut g = Game {
         app,
@@ -80,7 +80,7 @@ pub fn open(drill: u32, side: u32, seed: Option<u64>) -> Result<(), String> {
         renderer: None,
         window: None,
         eye: Eye::new(),
-        ui: Ui::new(),
+        ui: Ui::new(path.with_file_name("crew")),
         keys: Keys::default(),
         pad: Controller::new(),
         sent: Pad::default(),
@@ -209,7 +209,9 @@ impl Game {
             std::thread::sleep(Duration::from_millis(30));
             return;
         }
+        self.ui.crew.take(r, false);
         r.shapes = self.ui.draw(&self.app.world, &p, &self.eye, (size.width as f32, size.height as f32), still, self.paused);
+        r.insets = std::mem::take(&mut self.ui.insets);
         if r.render(&mut self.app.world, &self.eye.view).is_none() {
             r.resize(size.width, size.height);
         }

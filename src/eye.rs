@@ -104,6 +104,23 @@ impl Eye {
         self.view.fov_y_deg = self.fov;
     }
 
+    /// From the sideline, near, level with whoever has something to do with the ball: for pictures of hits.
+    pub fn beside(&mut self, w: &World, p: &Play, dt: f32) {
+        let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| p.drill != PASSING || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();
+        let Some(me) = limb(w, p.human, body::PELVIS).map(|x| x.0) else { return };
+        // (Both of them while they are near each other, else the person's own.)
+        let near: Vec<Vec3> = who.into_iter().filter(|x| level(*x - me).length() < 7.0).collect();
+        let mid = level(near.iter().sum::<Vec3>() / near.len().max(1) as f32);
+        let wide = near.iter().map(|x| level(*x - mid).length()).fold(0.0, f32::max);
+        let ease = |rate: f32| if self.play != p.count { 1.0 } else { 1.0 - (-rate * dt).exp() };
+        let to = mid + Vec3::Y * 0.85;
+        self.to += (to - self.to) * ease(8.0);
+        let at = self.to + Vec3::new(0.8, 0.45, 3.7 + 0.9 * wide);
+        self.at += (at - self.at) * ease(8.0);
+        self.play = p.count;
+        (self.view.eye, self.view.target, self.view.fov_y_deg) = (self.at, self.to, 42.0);
+    }
+
     /// The stick on the field: `x` to the right, `y` away.
     pub fn on_field(&self, x: f32, y: f32) -> [f32; 2] {
         let f = level(self.view.target - self.view.eye).normalize_or(Vec3::X);

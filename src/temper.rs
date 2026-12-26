@@ -2,7 +2,7 @@
 //! up and who shoves people off, who walks away and who has something to settle.
 
 use crate::body::{CHEST, HEAD, hand};
-use crate::grip::{TOUCH, between, line};
+use crate::grip::{TOUCH, line, touch};
 use crate::mind::Order;
 use crate::play::{AFTER, AWAY_CLEAN, LONGER, Man, NO_TIME, Play};
 use crate::traits::STRENGTH;
@@ -11,6 +11,8 @@ use glam::Vec3;
 use russet_core::components::Rng;
 use russet_core::grunge::Part;
 use russet_core::muscle::level;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 /// Walks away from it.
 pub const COOL: u32 = 0;
@@ -51,7 +53,7 @@ pub fn shoves(men: &mut [Man], parts: &[Part], dt: f32) {
         let (m, f) = (&men[i], &men[k]);
         let on = (0..2).filter(|side| {
             let h = line(&mine.limbs[hand(*side)], &m.b[hand(*side)]);
-            theirs.limbs.iter().zip(&f.b).any(|(l, b)| between(h, line(l, b)).2 < TOUCH)
+            theirs.limbs.iter().zip(&f.b).any(|(l, b)| touch(h, l, b).2 < TOUCH)
         }).count();
         if on == 0 {
             continue;
@@ -65,14 +67,23 @@ pub fn shoves(men: &mut [Man], parts: &[Part], dt: f32) {
     }
 }
 
-/// What a new player is like, and how worked up they come.
-pub fn draw(rng: &mut Rng) -> (u32, f32) {
-    let t = match rng.f32() {
+/// Who is what by nature: the pilots' tempers, by the names of their robots' parts (robots/crew.json).
+static CREW: LazyLock<HashMap<String, u32>> = LazyLock::new(|| {
+    let v: serde_json::Value = serde_json::from_str(include_str!("../robots/crew.json")).unwrap_or_default();
+    let of = |side: &str| v[side].as_object().into_iter().flatten().filter_map(|(n, x)| Some((format!("{side}_{n}"), NAMES.iter().position(|t| x["temper"] == **t)? as u32))).collect::<Vec<_>>();
+    ["home", "away"].iter().flat_map(|s| of(s)).collect()
+});
+
+/// What a player in the robot called `name` is like, and how worked up they come.
+pub fn draw(rng: &mut Rng, name: &str) -> (u32, f32) {
+    // (Drawn either way: what comes after stays the same.)
+    let any = match rng.f32() {
         u if u < 0.30 => COOL,
         u if u < 0.52 => GRITTY,
         u if u < 0.72 => SHOWY,
         _ => HOT,
     };
+    let t = CREW.get(name).copied().unwrap_or(any);
     (t, [0.05, 0.25, 0.30, 0.62][t as usize] + 0.20 * rng.f32())
 }
 

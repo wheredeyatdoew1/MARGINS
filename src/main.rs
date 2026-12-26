@@ -6,6 +6,7 @@ mod eye;
 mod film;
 mod letters;
 mod pads;
+mod pilot;
 mod ui;
 mod window;
 
@@ -21,12 +22,16 @@ use std::process::ExitCode;
 
 const HELP: &str = "margins [--drill 0|1] [--side 0|1] [--seed S]
                                            the game (run it beside `scenes`, or anywhere inside the checkout)
-margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING]
+margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
                                            N plays by themselves: how they end, and whether bodies stay whole
+                                           (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
+                                           heaviest, 2 the lightest, 0 whoever it falls to)
 margins pile [--plays N] [--threads T]     fourteen players in one heap: milliseconds a frame
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
-margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--size 1280x720] [--out shots]
-                                           pictures of those frames, as the window shows them";
+margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
+                                           [--size 1280x720] [--out shots]
+                                           pictures of those frames, as the window shows them (--beside 1: from the sideline;
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused)";
 
 struct Args {
     what: String,
@@ -43,16 +48,21 @@ struct Args {
     /// Strength of the runner and tackling of the tackler, if they are to be so.
     runner: Option<f32>,
     tackler: Option<f32>,
+    robots: [u32; 2],
+    beside: bool,
+    hand: bool,
+    menu: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None };
+    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
-        if let "--at" | "--size" | "--out" = x.as_str() {
+        if let "--at" | "--size" | "--out" | "--robots" = x.as_str() {
             let v = it.next().ok_or(format!("{x}: something has to follow"))?;
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
             match x.as_str() {
+                "--robots" => a.robots = numbers(',').and_then(|n| if let [r, t] = n[..] { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--at" => a.at = numbers(',')?,
                 "--size" => a.size = numbers('x').and_then(|n| if let [w, h] = n[..] { Ok((w as u32, h as u32)) } else { Err(format!("{x}: {v}?")) })?,
                 _ => a.out = v,
@@ -63,6 +73,9 @@ fn args() -> Result<Args, String> {
         let mut v = 0;
         match x.as_str() {
             "--drill" => number(&mut v).map(|_| a.drill = v as u32)?,
+            "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
+            "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
+            "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
             "--side" => number(&mut v).map(|_| a.side = v as u32)?,
             "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
             "--tackler" => number(&mut v).map(|_| a.tackler = Some(v as f32))?,
@@ -81,13 +94,13 @@ fn game(app: &App) -> (Entity, Play) {
 }
 
 /// A field on which nobody but the players themselves plays.
-fn alone(seed: u64, drill: u32) -> Result<App, String> {
+fn alone(seed: u64, drill: u32, robots: [u32; 2]) -> Result<App, String> {
     margins::plug_in();
     let mut s = russet_core::scene::Scene::load_text("scenes/field.ron", include_str!("../scenes/field.ron"))?;
     s.seed = seed;
     let mut app = App::from_scene(s)?;
     let (e, mut p) = game(&app);
-    (p.auto, p.drill) = (1, drill);
+    (p.auto, p.drill, p.robots) = (1, drill, robots);
     app.world.insert(e, p);
     Ok(app)
 }
@@ -116,7 +129,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let all: Vec<_> = runs
         .par_iter()
         .map(|r| -> Result<_, String> {
-            let mut app = alone(a.seed + r, a.drill)?;
+            let mut app = alone(a.seed + r, a.drill, a.robots)?;
             let mut ends = [0u32; 8];
             let (mut gain, mut long, mut bad, mut worst_ms) = (0.0f64, 0.0f32, Vec::new(), 0.0f64);
             let mut last = play::FRESH;
@@ -412,7 +425,7 @@ fn pile(a: &Args) -> Result<serde_json::Value, String> {
     let (mut ms, mut touching, mut bad) = (Vec::new(), 0usize, Vec::new());
     let mut parts = std::collections::BTreeMap::<String, f64>::new();
     for k in 0..a.plays.min(20) as u64 {
-        let mut app = alone(a.seed + k, play::PILE)?;
+        let mut app = alone(a.seed + k, play::PILE, a.robots)?;
         for f in 0..240 {
             app.frame(app.cfg.frame_ns);
             touching = touching.max(app.world.query_ref::<&grip::Grip>().filter(|g| g.kind == grip::ON_PLAYER).count());
@@ -437,7 +450,7 @@ fn pile(a: &Args) -> Result<serde_json::Value, String> {
 }
 
 fn trace(a: &Args) -> Result<(), String> {
-    let mut app = alone(a.seed, a.drill)?;
+    let mut app = alone(a.seed, a.drill, a.robots)?;
     let modes = ["up", "leap", "fall", "down", "rise"];
     for f in 0..60 * 14 {
         app.frame(app.cfg.frame_ns);
@@ -465,11 +478,11 @@ fn trace(a: &Args) -> Result<(), String> {
 }
 
 fn filmed(a: &Args) -> Result<(), String> {
-    let mut app = alone(a.seed, a.drill)?;
+    let mut app = alone(a.seed, a.drill, a.robots)?;
     let (e, mut p) = game(&app);
-    p.side = a.side;
+    (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone() };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, menu: a.menu, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
     film::film(&mut app, &f, |_, _, _| {})?.iter().for_each(|p| println!("{p}"));
     Ok(())
 }
