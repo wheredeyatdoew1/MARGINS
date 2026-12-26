@@ -138,6 +138,8 @@ pub struct Athlete {
     /// By how much its hands miss where the ball will be, and by how much it is out when it judges where that is.
     pub miss: [f32; 3],
     pub reads_it: [f32; 3],
+    /// How it goes along, without what each stride adds to it and takes away (m/s).
+    pub runs: [f32; 2],
     /// How it means to catch it ([`catch`]; 0: nothing yet), and with which hand if only one.
     pub catch: u32,
     pub catch_side: u32,
