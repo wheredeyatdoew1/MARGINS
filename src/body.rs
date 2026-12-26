@@ -574,6 +574,7 @@ const TOPPLE: f32 = 0.5;
 
 /// What the muscles go for: legs that run, a chest that turns against them, arms that swing, carry
 /// or reach.
+#[allow(clippy::too_many_arguments)]
 fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<Want>, (to, ahead, side, vel, hips, tall): (Quat, Vec3, Vec3, Vec3, Vec3, f32), (wants, calm): (f32, f32), dt: f32) {
     let limp = match a.mode {
         // (Legs that are thrown up hard.)
@@ -660,7 +661,7 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
             } else {
                 None
             };
-            ankle += hip + r * out.map_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 }, -0.80, 0.05 * sign(k)), |x| x) * tall;
+            ankle += hip + r * out.unwrap_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 }, -0.80, 0.05 * sign(k))) * tall;
         }
         let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, if upright_now { ahead } else { b[PELVIS].r * Vec3::X });
         knees[k] = hip + th * (g.knee - g.hip);

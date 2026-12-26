@@ -286,6 +286,7 @@ pub fn turn(agility: f32, turn: f32, n: u64) -> Result<serde_json::Value, String
     let count = all.len() as f32;
     let mut t: Vec<f32> = all.iter().map(|x| x.0.unwrap_or(9.0)).collect();
     t.sort_by(f32::total_cmp);
+    #[allow(clippy::type_complexity)]
     let mean = |f: &dyn Fn(&(Option<f32>, f32, f32, bool, bool)) -> f32| (all.iter().map(f).sum::<f32>() / count * 100.0).round() / 100.0;
     let at = |x: f32| (t[(x * (count - 1.0)) as usize] * 100.0).round() / 100.0;
     Ok(json!({"agility": agility, "turn": turn, "new_way_s": [at(0.1), at(0.5), at(0.9)], "slowest_m_s": mean(&|x| x.1), if turn == 0.0 { "side_m_s" } else { "old_way_m" }: mean(&|x| x.2), "stumbles": mean(&|x| x.3 as u32 as f32), "falls": mean(&|x| x.4 as u32 as f32)}))

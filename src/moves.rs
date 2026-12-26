@@ -292,7 +292,7 @@ pub fn boom(men: &mut [Man], i: usize, grips: &mut [Held], p: &mut Play, half: &
     if f.a.carries != 0 {
         // The ball too, more often out of one hand than out of two.
         let good = f.a.live[HANDS] / 99.0;
-        let odds = 0.13 * (much - 0.55).max(0.0) * (1.55 - good) * if low { 0.4 } else { 1.0 } * if f.o.protect { 0.30 } else if f.o.stiff != Vec3::ZERO { 1.7 } else { 1.0 };
+        let odds = 0.10 * (much - 0.55).max(0.0) * (1.55 - good) * if low { 0.4 } else { 1.0 } * if f.o.protect { 0.30 } else if f.o.stiff != Vec3::ZERO { 1.7 } else { 1.0 };
         if rng.f32() < odds {
             grips.iter_mut().filter(|x| x.g.by == id(f.e) && x.g.kind != grip::ON_PLAYER).for_each(|x| x.g.left = 0.0);
         }
@@ -339,7 +339,7 @@ pub fn stiff(men: &mut [Man], i: usize, shapes: &[&DollShape], p: &mut Play, dt:
     let (me, foe) = (&men[i], &men[j]);
     let (strong, holds) = (me.a.live[STRENGTH] / 99.0, foe.a.live[TACKLING] / 99.0);
     let d = level(foe.com - me.com).normalize_or(m.o.stiff);
-    let power = (5.0 + 13.0 * strong - 4.0 * holds) * me.a.mass / (0.5 * (me.a.mass + foe.a.mass));
+    let power = (4.0 + 10.0 * strong - 5.0 * holds).max(1.0) * me.a.mass / (0.5 * (me.a.mass + foe.a.mass));
     let (mf, mm) = (foe.a.mass, me.a.mass);
     let first = foe.a.foe != id(me.e) || foe.a.sore[0] <= 0.0;
     let mine = id(me.e);
@@ -347,8 +347,8 @@ pub fn stiff(men: &mut [Man], i: usize, shapes: &[&DollShape], p: &mut Play, dt:
     for x in f.b.iter_mut() {
         x.v.lin += d * power * dt;
     }
-    f.a.footing = (f.a.footing - (0.5 + 2.0 * strong - holds).max(0.2) * dt * 1.6).max(0.0);
-    f.a.sore = f.a.sore.map(|s| s.max(0.05 + 0.10 * strong));
+    f.a.footing = (f.a.footing - (0.3 + 1.6 * strong - holds).max(0.1) * dt * 1.6).max(0.0);
+    f.a.sore = f.a.sore.map(|s| s.max(0.02 + 0.05 * strong));
     f.a.foe = mine;
     for x in men[i].b.iter_mut() {
         x.v.lin -= d * power * 0.45 * mf / mm * dt;

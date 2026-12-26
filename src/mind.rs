@@ -309,8 +309,8 @@ fn bump(men: &[Man], i: usize, way: Vec3, near: f32) -> Vec3 {
 
 /// Through the air to where somebody will be, by its own guess: once it is off the ground nothing is put right.
 fn dive(o: &mut Order, m: &Man, foe: &Man, k: usize) {
-    let t = 0.26;
-    let sees = 0.5 + 0.5 * m.a.live[AWARENESS] / 99.0;
+    let t = 0.30;
+    let sees = 0.7 + 0.4 * m.a.live[AWARENESS] / 99.0;
     let d = level(foe.com + foe.vel * t * sees - m.com - m.vel * t * 0.5);
     let way = d.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]));
     (o.dive, o.wrap, o.face) = (way, Some(k), way);
@@ -448,11 +448,11 @@ pub(crate) fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
         }
         if far < 1.9 {
             // Strong ones keep them off with an arm, others cover up.
-            if m.a.live[0] > 62.0 && m.n.held == 0.0 && m.a.secure > 0.9 { o.stiff = (foe.chest() - m.chest()).normalize_or(ahead) } else { o.protect = true }
+            if m.a.live[0] > 66.0 && far < 1.6 && m.n.held == 0.0 && m.a.secure > 0.9 { o.stiff = (foe.chest() - m.chest()).normalize_or(ahead) } else { o.protect = true }
             // And the strongest go straight through whoever stands square in their way.
             let v = level(m.vel);
             let square = d.normalize_or_zero().dot(v.normalize_or_zero());
-            if m.a.live[0] > 70.0 && m.a.boom < 0.0 && m.a.wait <= 0.0 && square > 0.88 && v.length() > 3.0 && rng.f32() < 0.05 * (m.a.live[0] - 64.0) / 30.0 {
+            if m.a.live[0] > 70.0 && m.a.boom < 0.0 && m.a.wait <= 0.0 && square > 0.88 && v.length() > 3.0 && rng.f32() < 0.014 * (m.a.live[0] - 66.0) / 30.0 {
                 (o.boom, o.boom_way) = (Some(false), d.normalize_or_zero());
             }
         }
@@ -520,12 +520,12 @@ pub(crate) fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32)
         o.low = 0.40;
         o.lean = d.normalize_or_zero() * 0.24;
     }
-    // Getting away: a dive is all that is left.
-    if m.feet() && m.a.footing > 0.6 && (1.05..2.3).contains(&far) && closing < 1.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 9.0 {
+    // Getting away: a dive is all that is left. (It is that or nothing: whoever misses is out of it.)
+    if m.feet() && m.a.footing > 0.6 && (1.05..1.9).contains(&far) && closing < -0.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 20.0 {
         dive(&mut o, m, foe, c);
     }
     // Head on, some go for the legs.
-    if meets && m.feet() && m.a.footing > 0.6 && (1.5..2.6).contains(&far) && closing > 4.0 && m.n.hangs <= 0.0 && rng.f32() < dt * 1.7 {
+    if meets && m.feet() && m.a.footing > 0.6 && (1.5..2.6).contains(&far) && closing > 4.0 && m.n.hangs <= 0.0 && rng.f32() < dt * 0.7 {
         dive(&mut o, m, foe, c);
     }
     // Square on them, those who hit hard put a shoulder in: mostly high, sometimes at the legs.

@@ -125,7 +125,7 @@ fn stage(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play))
 fn staged(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
     let (to, coming) = channel();
     let scenes = scenes.to_path_buf();
-    std::thread::spawn(move || to.send(stage(&scenes, clubs, seed, set)));
+    std::thread::spawn(move || drop(to.send(stage(&scenes, clubs, seed, set))));
     coming
 }
 
@@ -147,7 +147,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> 
     ui.crew.bring(margins::stage::FIRST);
     let (to, coming) = channel();
     let versus = scenes.join("versus.ron");
-    std::thread::spawn(move || to.send(Scene::load(&versus.to_string_lossy()).and_then(App::from_scene)));
+    std::thread::spawn(move || drop(to.send(Scene::load(&versus.to_string_lossy()).and_then(App::from_scene))));
     let mut g = Game {
         app: App::new(LoopConfig::from_hz(120, 60, 8)),
         seat: Entity { index: 0, generation: u32::MAX },
@@ -261,6 +261,7 @@ impl Game {
                 self.notch = (self.notch + by).clamp(-MOST, MOST);
                 self.ui.say(format!("MOUSE {:+}", self.notch));
                 if let Some(f) = notes() {
+                    let _ = f.parent().map(std::fs::create_dir_all);
                     let _ = std::fs::write(f, self.notch.to_string());
                 }
             }

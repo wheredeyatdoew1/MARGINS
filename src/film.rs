@@ -27,6 +27,7 @@ pub struct Film {
     pub crew: std::path::PathBuf,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
     r.shapes = shapes;
     r.insets = insets.to_vec();

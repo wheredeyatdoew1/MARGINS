@@ -438,7 +438,7 @@ fn weight_decides_who_goes_down() {
         out
     };
     let share = |robots: [u32; 2]| {
-        let (n, down) = std::thread::scope(|s| [0..50, 50..100].map(|r| s.spawn(move || caught(robots, r))).map(|t| t.join().unwrap()).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)));
+        let (n, down) = std::thread::scope(|s| [0..45, 45..90, 90..135, 135..180].map(|r| s.spawn(move || caught(robots, r))).map(|t| t.join().unwrap()).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)));
         assert!(n >= 25, "only {n} plays with a grab");
         down as f32 / n as f32
     };
