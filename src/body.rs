@@ -138,6 +138,24 @@ pub fn weight(s: &DollShape, b: &[Body]) -> (Vec3, Vec3) {
     russet_core::muscle::weight(s, b)
 }
 
+/// The last of a push off the ground for a leap: whatever spin a stride had goes out through the foot that
+/// pushes, but for what brings it upright on the way.
+pub fn sprung(s: &DollShape, b: &mut [Body], com: Vec3, vel: Vec3, ahead: Vec3) {
+    let (mut l, mut i) = (Vec3::ZERO, 0.0);
+    for (x, q) in b.iter().zip(&s.limbs) {
+        let r = x.x.pos - com;
+        l += q.mass * r.cross(x.v.lin - vel);
+        i += q.mass * r.length_squared();
+    }
+    let off = vector((upright(ahead, Vec3::Y) * b[PELVIS].r.inverse()).unit());
+    // (Most of its weight is above and below, not beside: about as heavy to pitch as all of `i`.)
+    let turn = capped(off * 1.5 - l / i.max(0.1), 3.0);
+    for x in b.iter_mut() {
+        x.v.lin += turn.cross(x.x.pos - com);
+        x.v.ang += turn;
+    }
+}
+
 /// How high the hips are when it stands.
 pub fn standing(s: &DollShape) -> f32 {
     let g = &s.legs[0];
@@ -252,6 +270,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         _ => {}
     }
     a.shook = (a.shook - dt).max(0.0);
+    a.lands = (a.lands - dt).max(0.0);
     a.jolt *= 1.0 - 5.0 * dt;
     a.footing = (a.footing + dt * (0.55 + 0.65 * str + 0.35 * quick)).min(1.0);
     let (bears, feel) = ground(s, a, b, n, hips, dt);
@@ -280,7 +299,11 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         let (fell, was) = (a.mode == FALL, a.mode);
         (a.mode, a.clock) = (next, 0.0);
         if next == UP {
-            a.footing = if fell { 0.35 } else { 0.7 };
+            a.footing = if fell { 0.35 } else if a.hurdle >= 0.0 { 0.9 } else { 0.7 };
+            if a.hurdle >= 0.0 {
+                // (Down on the leg that went first, which takes it all up, and on.)
+                (a.lands, a.gait) = (LANDS, if a.bend > 0.0 { 0.04 } else { 0.54 });
+            }
             a.plant = 1.0;
             if n.over && a.rises > 0.0 {
                 a.shook = if a.temper == temper::GRITTY { 0.8 } else { 1.4 };
@@ -358,7 +381,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         let (bob, at) = (calm * st.going * (8.5 / (round * round).max(1.0)).min(0.035), 2.0 * (a.gait - 0.5 * (st.duty + 0.5)));
         let (cos, sin) = (wave(at + 0.25), wave(at));
         // (Down no quicker than it falls: feet don't pull.)
-        let most = G * (1.15 + 1.35 * str) * if a.mode == RISE { 1.0 } else { 0.35 + 0.65 * foothold };
+        let most = G * (1.15 + 1.35 * str + if a.lands > 0.0 { 3.6 } else { 0.0 }) * if a.mode == RISE { 1.0 } else { 0.35 + 0.65 * foothold };
         // (And up in one go only as far as legs push in a moment.)
         let high = if a.mode == RISE { high.min(hips.y + 0.10) } else { high };
         let rise = (G - bob * round * round * cos + 130.0 * (high + bob * cos - hips.y) - 19.0 * (vel.y + bob * round * sin)).clamp(0.0, most * bears);
@@ -532,6 +555,8 @@ fn stick(s: &DollShape, a: &Athlete, b: &mut [Body], foothold: f32, calm: f32, d
 }
 /// The most a sole holds on with, standing (N).
 const STUDS: f32 = 1200.0;
+/// How long legs give under somebody who comes down from a hurdle (s).
+const LANDS: f32 = 0.34;
 /// How long both feet may be off the ground (s) before it stops carrying: nobody near, and held or
 /// just hit. Then how long it takes to be gone.
 const FREE_FLIGHT: f32 = 0.18;
@@ -544,6 +569,8 @@ const TOPPLE: f32 = 0.5;
 /// or reach.
 fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<Want>, (to, ahead, side, vel, hips, tall): (Quat, Vec3, Vec3, Vec3, Vec3, f32), (wants, calm): (f32, f32), dt: f32) {
     let limp = match a.mode {
+        // (Legs that are thrown up hard.)
+        LEAP if a.hurdle >= 0.0 => 1.5,
         FALL => 0.45,
         DOWN => (0.35 - 0.25 * a.clock).max(0.10),
         _ => 1.0,
@@ -608,7 +635,19 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
         } else {
             // Off its feet: knees drawn up a little, legs trailing.
             let r = b[PELVIS].r;
-            ankle += hip + r * Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 }, -0.80, 0.05 * sign(k)) * tall;
+            let out = if a.mode == LEAP && a.hurdle >= 0.0 {
+                // Over somebody: one knee up and through, the other heel drawn up behind; then both down to land on.
+                let u = a.hurdle / a.flight.max(0.2);
+                let lead = (k == 0) == (a.bend > 0.0);
+                let (high, land) = if lead { (Vec3::new(0.40, -0.34, 0.03), Vec3::new(0.16, -0.95, 0.03)) } else { (Vec3::new(-0.42, -0.38, 0.10), Vec3::new(-0.10, -0.90, 0.04)) };
+                let up = (u / 0.18).min(1.0);
+                let down = ((u - 0.58) / 0.30).clamp(0.0, 1.0);
+                let x = Vec3::new(if lead { 0.10 } else { -0.35 }, -0.80, 0.04).lerp(high, up).lerp(land, down);
+                Some(Vec3::new(x.x, x.y, x.z * sign(k)))
+            } else {
+                None
+            };
+            ankle += hip + r * out.map_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 }, -0.80, 0.05 * sign(k)), |x| x) * tall;
         }
         let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, if upright_now { ahead } else { b[PELVIS].r * Vec3::X });
         knees[k] = hip + th * (g.knee - g.hip);

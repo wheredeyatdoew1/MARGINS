@@ -1,4 +1,4 @@
-// The pilots for their windows in the game: node tools/gen_crew.js writes scenes/crew/<side>_<number>.bin (their cages,
+// The pilots for their windows in the game: node tools/gen_crew.js writes scenes/crew/<club>_<number>.bin (their cages,
 // seated) and .png (their faces, open and shut, and the front of the suit). Who they are: robots/crew.json.
 // (Wants `npm install -g @napi-rs/canvas`.)
 const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
@@ -21,9 +21,9 @@ function cages(spec, kit) { // the pieces, those of the head apart from those of
 (async () => {
   const { createCanvas, loadImage } = require(path.join(execSync('npm root -g').toString().trim(), '@napi-rs/canvas')), sheet = await loadImage(at('scenes/tex/robots.png')), N = CELL;
   fs.mkdirSync(at('scenes/crew'), { recursive: true });
-  for (const [k, side] of ['home', 'away'].entries()) {
-    const id = MATCH.test_match[k], club = MATCH.clubs.findIndex((c) => c.id === id), kit = CLUBS[club].home;
-    for (const [number, { temper, look, faces = {} }] of Object.entries(CREW[side])) {
+  for (const [club, { id: side }] of MATCH.clubs.entries()) {
+    const kit = CLUBS[club].home;
+    for (const [number, { temper, look, faces = {} }] of Object.entries(CREW[side].men)) {
       const set = { ...MINDS.sets[temper], ...faces }, names = SLOTS.map((s) => set[s]); names.forEach((n) => { if (!F.FACES[n]) throw Error(`${side} ${number}: no face "${n}"`); });
       const [pieces, data] = cages(look, kit), wide = pieces.find((p) => p.paint === 2) && P.build(look, 'sit').find((p) => p.paint?.style === 'suit').paint.wide;
       const head = Buffer.from(JSON.stringify({ slots: MINDS.slots.map((x) => [x.rank, x.hold]), neck: [P.NECK[0], P.NECK[1], P.NECK[2]], a: rgb(kit.a), c: rgb(kit.c), half: HALF, mid: MID, faces: names.map((n) => { const f = F.face(n); return [f.nod, f.turn, f.roll, f.shake]; }), pieces }));

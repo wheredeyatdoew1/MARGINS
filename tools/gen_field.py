@@ -17,19 +17,53 @@ CLUB = {c["id"]: c for c in CLUBS["clubs"]}
 HOME = CLUB[CLUBS["test_match"][0]]
 
 
-# Seven robots to a side: a number, a head and a line of parts, with whatever is swapped in. The first
-# two of each are the heaviest and the lightest there is.
+# Seven robots to a club: a number, a head and a line of parts, with whatever is swapped in. The first two of each are
+# the heaviest and the lightest there is.
+W = robots.whole
 SQUAD = {
-    "home": [
-        (72, robots.whole("slab", "block")), (11, robots.whole("blade", "crest")), (7, robots.whole("stock", "cage")), (24, robots.whole("curve", "swept")),
-        (66, robots.whole("slab", "ram", legs="stock", feet="stock")), (18, robots.whole("curve", "hare", legs="blade", feet="blade")), (55, robots.whole("stock", "drum", shoulders="slab", arms="slab")),
+    "kites": [
+        (72, W("slab", "block")), (11, W("blade", "crest")), (7, W("stock", "cage")), (24, W("curve", "swept")),
+        (66, W("slab", "ram", legs="stock", feet="stock")), (18, W("curve", "hare", legs="blade", feet="blade")), (55, W("stock", "drum", shoulders="slab", arms="slab")),
     ],
-    "away": [
-        (74, robots.whole("slab", "block")), (80, robots.whole("blade", "hare")), (9, robots.whole("stock", "ram")), (3, robots.whole("curve", "visor")),
-        (90, robots.whole("stock", "cage", core="slab", shoulders="slab")), (21, robots.whole("blade", "crest", core="curve", hips="curve")), (34, robots.whole("stock", "drum", legs="blade", feet="curve")),
+    "herons": [
+        (77, W("slab", "drum")), (18, W("blade", "visor")), (5, W("curve", "visor", shoulders="stock")), (22, W("curve", "crest")),
+        (60, W("slab", "cage", arms="stock", legs="stock")), (83, W("blade", "swept", core="curve")), (44, W("stock", "visor", legs="curve", feet="curve")),
+    ],
+    "moths": [
+        (70, W("slab", "ram")), (13, W("blade", "swept")), (31, W("stock", "drum", arms="slab")), (20, W("curve", "drum")),
+        (63, W("slab", "drum", hips="stock", legs="stock")), (88, W("curve", "visor", arms="blade", legs="blade")), (52, W("stock", "swept", core="slab")),
+    ],
+    "hares": [
+        (75, W("slab", "cage")), (14, W("blade", "hare", hips="curve")), (10, W("stock", "hare")), (27, W("curve", "hare")),
+        (64, W("slab", "hare", shoulders="stock")), (81, W("blade", "hare", shoulders="curve")), (50, W("stock", "ram", legs="slab", feet="slab")),
+    ],
+    "mantas": [
+        (79, W("slab", "swept")), (15, W("blade", "crest")), (9, W("curve", "swept", shoulders="stock")), (28, W("curve", "visor")),
+        (67, W("slab", "block", legs="stock", feet="stock")), (84, W("blade", "swept")), (56, W("stock", "swept", shoulders="slab", arms="slab")),
+    ],
+    "lanterns": [
+        (71, W("slab", "block")), (17, W("blade", "drum")), (8, W("stock", "cage", legs="curve")), (33, W("curve", "cage")),
+        (55, W("slab", "cage", legs="stock", feet="stock", hips="stock")), (87, W("curve", "drum", legs="blade")), (48, W("stock", "block", core="slab")),
+    ],
+    "salamanders": [
+        (74, W("slab", "block")), (80, W("blade", "hare")), (9, W("stock", "ram")), (3, W("curve", "visor")),
+        (90, W("stock", "cage", core="slab", shoulders="slab")), (21, W("blade", "crest", core="curve", hips="curve")), (34, W("stock", "drum", legs="blade", feet="curve")),
+    ],
+    "yaks": [
+        (76, W("slab", "ram")), (19, W("blade", "crest")), (12, W("stock", "ram", shoulders="slab")), (30, W("curve", "cage")),
+        (68, W("slab", "ram", legs="stock")), (86, W("curve", "swept", feet="blade")), (54, W("stock", "block", legs="slab", feet="slab")),
     ],
 }
-TEAMS = [("%s_%d" % (side, n), robots.robot(club, n, **spec)) for (side, men), club in zip(SQUAD.items(), CLUBS["test_match"]) for n, spec in men]
+
+
+def team(club, side):
+    """The robots of a club as that side: what their parts are called, and what they are. (Everybody wears their home
+    kit: those can be told apart.)"""
+    return [("%s_%s_%d" % (side, club, n), robots.robot(club, n, **spec)) for n, spec in SQUAD[club]]
+
+
+MATCH = CLUBS["test_match"]
+TEAMS = team(MATCH[0], "home") + team(MATCH[1], "away")
 
 
 YARD = 0.9144
@@ -55,8 +89,16 @@ def marks():
     return "\n            ".join(out)
 
 
+def materials(men):
+    return "\n        ".join(robots.material(n, r["k"], r["club"], r["number"], r["away"]) for n, r in men)
+
+
+def parts(men):
+    return "\n".join(robots.player(n, r) for n, r in men)
+
+
 def scene():
-    mats = "\n        ".join(m for m in (robots.material(n, r["k"], r["club"], r["number"], r["away"]) for n, r in TEAMS))
+    mats = "// (robots)\n        " + materials(TEAMS) + "\n        // (all)"
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
     turf = "mix(mix(#a9dc9a, #9bd392, %s), %s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
     posts = []
@@ -79,6 +121,7 @@ def scene():
         %s
         (name: "turf", color: "%s", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
         (name: "chalk", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
+        (name: "mark", color: "base", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),
         (name: "leather", vars: [("lace", "step(abs(p.x), 0.058) * step(abs(p.z), 0.007) * step(0.0, p.y) + step(abs(p.x), 0.05) * step(abs(p.z), 0.022) * step(0.0, p.y) * step(0.5, fract(p.x / 0.024))"), ("ring", "step(abs(abs(p.x) - 0.098), 0.008)")],
          color: "mix(#c9805a, #fff6e6, sat(lace + ring))", cel: Some((shade: "mix(#8a4f66, #b9a9cf, sat(lace + ring))", ink: "41", round: 0.05))),
@@ -95,10 +138,12 @@ def scene():
         (components: {"Name": "game", "Pad": (), "Play": ()}),
         (components: {"Name": "turf", "Transform": (pos: (0, -0.5, 0)), "Shape": (box: (90, 0.5, 60)), "RigidBody": (mass: 0, friction: 0.9), "Material": (color: (0.65, 0.85, 0.6), shader: "turf")}),
         (components: {"Name": "lines", "Transform": (), "Shape": (part: "lines")}),
+        (components: {"Name": "line_ball", "Transform": (pos: (0, -1, 0)), "Shape": (box: (0.07, 0.005, 24.30)), "Material": (color: (0.33, 0.62, 1.0), shader: "mark")}),
+        (components: {"Name": "line_first", "Transform": (pos: (0, -1, 0)), "Shape": (box: (0.07, 0.005, 24.30)), "Material": (color: (1.0, 0.72, 0.10), shader: "mark")}),
         %s
     ],
 )
-""" % (mats, turf, "\n".join(robots.player(n, r) for n, r in TEAMS), marks(), "\n        ".join(posts))
+""" % (mats, turf, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", marks(), "\n        ".join(posts))
 
 
 if __name__ == "__main__":
@@ -113,3 +158,10 @@ if __name__ == "__main__":
     finally:
         plain.unlink()
     out.write_text(text)
+    # What a match between two other clubs has in place of it (src/stage.rs).
+    folder = HERE / "scenes" / "clubs"
+    folder.mkdir(exist_ok=True)
+    for club in SQUAD:
+        men = team(club, "SIDE")
+        text = ["== turf " + CLUB[club]["turf"]["endzone"], "== materials", materials(men), "== parts", parts(men)]
+        (folder / (club + ".ron")).write_text("\n".join(text) + "\n")

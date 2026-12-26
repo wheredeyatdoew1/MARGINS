@@ -47,6 +47,12 @@ pub fn steer(a: &Athlete, v: Vec3, go: Vec3) -> Vec3 {
     dir * along.clamp(-a.spring * on, a.spring * on) + capped(across, a.spring * turn)
 }
 
+/// How fast up it leaves the ground when it goes over somebody (m/s): nimble ones clear a body that comes at their
+/// knees, heavy ones hardly their own feet.
+pub fn over(a: &Athlete) -> f32 {
+    (2.35 + 1.55 * nimble(a) - 0.012 * (a.mass - 90.0)).clamp(1.9, 4.0)
+}
+
 // How a body catches itself.
 /// Its weight goes on the old way without its feet: long steps after it, arms going round.
 const LURCH: u32 = 0;

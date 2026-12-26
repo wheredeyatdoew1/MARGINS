@@ -1,21 +1,75 @@
 {
-  "about": "Who sits in which robot: a pilot's looks (robots/pilot.js, robots/face.js), temper, and any expression of theirs that differs from their temper's set (robots/minds.json, by slot). Read by tools/gen_crew.js and, for the temper, by the game.",
-  "home": {
-    "72": { "temper": "GRITTY", "look": { "body": "man", "build": "stocky", "face": "square", "hair": "curls", "wear": "round", "skin": 5, "tint": 0, "eye": 0 } },
-    "11": { "temper": "SHOWY", "look": { "body": "man", "build": "slim", "face": "heart", "hair": "sweep", "gloves": "off", "skin": 2, "tint": 3, "eye": 3 } },
-    "7": { "temper": "COOL", "look": { "body": "man", "build": "regular", "face": "round", "hair": "crop", "freckles": "few", "skin": 1, "tint": 1, "eye": 0 }, "faces": { "good": "grin" } },
-    "24": { "temper": "HOT", "look": { "body": "woman", "build": "regular", "face": "heart", "hair": "long", "lash": "wing", "lips": "red", "skin": 4, "tint": 0, "eye": 5 } },
-    "66": { "temper": "HOT", "look": { "body": "woman", "build": "stocky", "face": "round", "hair": "buns", "lash": "doll", "mark": "black", "lips": "brown", "skin": 4, "tint": 6, "eye": 4 } },
-    "18": { "temper": "COOL", "look": { "body": "woman", "build": "slim", "face": "round", "hair": "bob", "lash": "wing", "freckles": "many", "blush": "soft", "lips": "red", "wear": "round", "skin": 0, "tint": 5, "eye": 1 } },
-    "55": { "temper": "GRITTY", "look": { "body": "man", "build": "regular", "face": "square", "hair": "spikes", "mark": "black", "skin": 3, "tint": 4, "eye": 2 }, "faces": { "bad": "sad" } }
-  },
-  "away": {
-    "74": { "temper": "HOT", "look": { "body": "man", "build": "stocky", "face": "round", "hair": "crop", "blush": "sun", "skin": 0, "tint": 2, "eye": 3 } },
-    "80": { "temper": "SHOWY", "look": { "body": "woman", "build": "regular", "face": "heart", "hair": "tail", "lash": "full", "shadow": "gold", "lips": "rose", "gloves": "off", "skin": 3, "tint": 0, "eye": 5 } },
-    "9": { "temper": "COOL", "look": { "body": "man", "build": "regular", "face": "heart", "hair": "long", "wear": "square", "skin": 4, "tint": 0, "eye": 1 } },
-    "3": { "temper": "SHOWY", "look": { "body": "man", "build": "slim", "face": "round", "hair": "spikes", "mark": "star", "skin": 1, "tint": 6, "eye": 4 }, "faces": { "hit": "squeeze", "straining": "grit" } },
-    "90": { "temper": "GRITTY", "look": { "body": "woman", "build": "stocky", "face": "square", "hair": "crop", "lash": "flick", "freckles": "few", "skin": 2, "tint": 1, "eye": 2 } },
-    "21": { "temper": "HOT", "look": { "body": "woman", "build": "slim", "face": "round", "hair": "curls", "lash": "full", "lips": "plum", "skin": 5, "tint": 2, "eye": 5 } },
-    "34": { "temper": "COOL", "look": { "body": "woman", "build": "regular", "face": "heart", "hair": "sweep", "lash": "flick", "shadow": "plum", "lips": "plum", "skin": 1, "tint": 0, "eye": 4 } }
-  }
+ "about": "Who sits in which robot, by club and number: a pilot's looks (robots/pilot.js, robots/face.js), temper, and any expression of theirs that differs from their temper's set (robots/minds.json, by slot). Read by tools/gen_crew.js and, for the temper, by the game. `star`: who stands for the club on the versus screen.",
+ "kites": { "star": 7, "men": {
+  "72": {"temper": "GRITTY", "look": {"body": "man", "build": "stocky", "face": "square", "hair": "curls", "wear": "round", "skin": 5, "tint": 0, "eye": 0}},
+  "11": {"temper": "SHOWY", "look": {"body": "man", "build": "slim", "face": "heart", "hair": "sweep", "gloves": "off", "skin": 2, "tint": 3, "eye": 3}},
+  "7": {"temper": "COOL", "look": {"body": "man", "build": "regular", "face": "round", "hair": "crop", "freckles": "few", "skin": 1, "tint": 1, "eye": 0}, "faces": {"good": "grin"}},
+  "24": {"temper": "HOT", "look": {"body": "woman", "build": "regular", "face": "heart", "hair": "long", "lash": "wing", "lips": "red", "skin": 4, "tint": 0, "eye": 5}},
+  "66": {"temper": "HOT", "look": {"body": "woman", "build": "stocky", "face": "round", "hair": "buns", "lash": "doll", "mark": "black", "lips": "brown", "skin": 4, "tint": 6, "eye": 4}},
+  "18": {"temper": "COOL", "look": {"body": "woman", "build": "slim", "face": "round", "hair": "bob", "lash": "wing", "freckles": "many", "blush": "soft", "lips": "red", "wear": "round", "skin": 0, "tint": 5, "eye": 1}},
+  "55": {"temper": "GRITTY", "look": {"body": "man", "build": "regular", "face": "square", "hair": "spikes", "mark": "black", "skin": 3, "tint": 4, "eye": 2}, "faces": {"bad": "sad"}}
+ } },
+ "herons": { "star": 5, "men": {
+  "77": {"temper": "GRITTY", "look": {"body": "man", "build": "stocky", "face": "heart", "hair": "sweep", "blush": "soft", "mark": "star", "skin": 2, "tint": 0, "eye": 1}},
+  "18": {"temper": "SHOWY", "look": {"body": "man", "build": "slim", "face": "square", "hair": "crop", "mark": "black", "gloves": "off", "skin": 0, "tint": 1, "eye": 3}},
+  "5": {"temper": "COOL", "look": {"body": "man", "build": "slim", "face": "heart", "hair": "long", "skin": 3, "tint": 4, "eye": 1}},
+  "22": {"temper": "SHOWY", "look": {"body": "man", "build": "regular", "face": "heart", "hair": "crop", "freckles": "many", "wear": "round", "mark": "mole", "skin": 1, "tint": 5, "eye": 2}},
+  "60": {"temper": "HOT", "look": {"body": "woman", "build": "stocky", "face": "round", "hair": "curls", "lash": "full", "lips": "plum", "blush": "rosy", "wear": "square", "skin": 4, "tint": 3, "eye": 4}},
+  "83": {"temper": "GRITTY", "look": {"body": "woman", "build": "slim", "face": "heart", "hair": "spikes", "lash": "wing", "lips": "rose", "mark": "star", "gloves": "off", "skin": 5, "tint": 6, "eye": 1}},
+  "44": {"temper": "HOT", "look": {"body": "woman", "build": "regular", "face": "round", "hair": "tail", "lash": "wing", "lips": "red", "shadow": "sky", "skin": 3, "tint": 2, "eye": 0}}
+ } },
+ "moths": { "star": 31, "men": {
+  "70": {"temper": "SHOWY", "look": {"body": "woman", "build": "stocky", "face": "square", "hair": "sweep", "lash": "full", "lips": "red", "shadow": "gold", "blush": "soft", "wear": "square", "skin": 3, "tint": 6, "eye": 4}},
+  "13": {"temper": "HOT", "look": {"body": "woman", "build": "slim", "face": "heart", "hair": "tail", "lash": "flick", "lips": "red", "blush": "soft", "mark": "star", "skin": 4, "tint": 0, "eye": 5}},
+  "31": {"temper": "GRITTY", "look": {"body": "woman", "build": "regular", "face": "heart", "hair": "curls", "lash": "wing", "shadow": "plum", "lips": "plum", "mark": "mole", "skin": 4, "tint": 5, "eye": 5}},
+  "20": {"temper": "HOT", "look": {"body": "man", "build": "regular", "face": "heart", "hair": "curls", "freckles": "many", "wear": "square", "skin": 2, "tint": 3, "eye": 2}},
+  "63": {"temper": "GRITTY", "look": {"body": "man", "build": "stocky", "face": "square", "hair": "crop", "freckles": "few", "gloves": "off", "skin": 0, "tint": 1, "eye": 2}},
+  "88": {"temper": "GRITTY", "look": {"body": "woman", "build": "regular", "face": "square", "hair": "long", "lash": "wing", "lips": "plum", "freckles": "many", "skin": 5, "tint": 4, "eye": 1}},
+  "52": {"temper": "SHOWY", "look": {"body": "man", "build": "regular", "face": "square", "hair": "crop", "skin": 1, "tint": 2, "eye": 0}}
+ } },
+ "hares": { "star": 14, "men": {
+  "75": {"temper": "GRITTY", "look": {"body": "woman", "build": "stocky", "face": "square", "hair": "crop", "lash": "wing", "lips": "red", "shadow": "sky", "blush": "sun", "wear": "round", "mark": "black", "skin": 4, "tint": 1, "eye": 3}},
+  "14": {"temper": "SHOWY", "look": {"body": "woman", "build": "slim", "face": "round", "hair": "tail", "lash": "doll", "freckles": "many", "blush": "rosy", "lips": "rose", "gloves": "off", "skin": 1, "tint": 2, "eye": 3}},
+  "10": {"temper": "HOT", "look": {"body": "man", "build": "regular", "face": "square", "hair": "curls", "freckles": "many", "mark": "black", "gloves": "off", "skin": 0, "tint": 0, "eye": 4}},
+  "27": {"temper": "COOL", "look": {"body": "woman", "build": "slim", "face": "heart", "hair": "long", "lash": "flick", "lips": "brown", "mark": "black", "skin": 2, "tint": 5, "eye": 0}},
+  "64": {"temper": "COOL", "look": {"body": "man", "build": "stocky", "face": "square", "hair": "sweep", "mark": "mole", "skin": 5, "tint": 6, "eye": 4}},
+  "81": {"temper": "SHOWY", "look": {"body": "man", "build": "slim", "face": "round", "hair": "spikes", "mark": "black", "skin": 1, "tint": 3, "eye": 0}},
+  "50": {"temper": "GRITTY", "look": {"body": "woman", "build": "regular", "face": "round", "hair": "buns", "lash": "full", "lips": "rose", "freckles": "few", "gloves": "off", "skin": 3, "tint": 4, "eye": 5}}
+ } },
+ "mantas": { "star": 9, "men": {
+  "79": {"temper": "SHOWY", "look": {"body": "man", "build": "stocky", "face": "square", "hair": "curls", "freckles": "many", "gloves": "off", "skin": 0, "tint": 2, "eye": 0}},
+  "15": {"temper": "COOL", "look": {"body": "man", "build": "slim", "face": "heart", "hair": "spikes", "freckles": "few", "wear": "round", "mark": "black", "skin": 4, "tint": 4, "eye": 0}},
+  "9": {"temper": "SHOWY", "look": {"body": "woman", "build": "regular", "face": "round", "hair": "buns", "lash": "full", "shadow": "sky", "lips": "red", "skin": 2, "tint": 0, "eye": 2}},
+  "28": {"temper": "HOT", "look": {"body": "woman", "build": "regular", "face": "round", "hair": "crop", "lash": "doll", "lips": "plum", "shadow": "plum", "freckles": "many", "skin": 3, "tint": 6, "eye": 5}},
+  "67": {"temper": "GRITTY", "look": {"body": "woman", "build": "stocky", "face": "heart", "hair": "curls", "lash": "flick", "lips": "rose", "shadow": "rose", "wear": "square", "mark": "mole", "skin": 1, "tint": 3, "eye": 2}},
+  "84": {"temper": "GRITTY", "look": {"body": "woman", "build": "slim", "face": "heart", "hair": "tail", "lash": "flick", "lips": "brown", "shadow": "rose", "blush": "soft", "mark": "black", "skin": 2, "tint": 5, "eye": 2}},
+  "56": {"temper": "HOT", "look": {"body": "woman", "build": "regular", "face": "heart", "hair": "long", "lash": "flick", "lips": "red", "shadow": "sky", "wear": "square", "skin": 5, "tint": 1, "eye": 1}}
+ } },
+ "lanterns": { "star": 8, "men": {
+  "71": {"temper": "GRITTY", "look": {"body": "woman", "build": "stocky", "face": "heart", "hair": "tail", "lash": "doll", "lips": "rose", "freckles": "few", "skin": 2, "tint": 5, "eye": 3}},
+  "17": {"temper": "SHOWY", "look": {"body": "man", "build": "slim", "face": "round", "hair": "sweep", "freckles": "few", "mark": "black", "skin": 3, "tint": 4, "eye": 2}},
+  "8": {"temper": "HOT", "look": {"body": "man", "build": "regular", "face": "square", "hair": "spikes", "mark": "black", "skin": 5, "tint": 3, "eye": 5}},
+  "33": {"temper": "SHOWY", "look": {"body": "woman", "build": "regular", "face": "round", "hair": "buns", "lash": "doll", "lips": "rose", "shadow": "plum", "blush": "sun", "wear": "round", "skin": 4, "tint": 6, "eye": 3}},
+  "55": {"temper": "COOL", "look": {"body": "woman", "build": "stocky", "face": "round", "hair": "curls", "lash": "full", "lips": "plum", "blush": "sun", "skin": 1, "tint": 1, "eye": 4}},
+  "87": {"temper": "COOL", "look": {"body": "man", "build": "slim", "face": "heart", "hair": "long", "freckles": "many", "wear": "square", "gloves": "off", "skin": 5, "tint": 0, "eye": 3}},
+  "48": {"temper": "HOT", "look": {"body": "woman", "build": "regular", "face": "square", "hair": "crop", "lash": "wing", "lips": "rose", "shadow": "plum", "wear": "square", "skin": 0, "tint": 2, "eye": 2}}
+ } },
+ "salamanders": { "star": 80, "men": {
+  "74": {"temper": "HOT", "look": {"body": "man", "build": "stocky", "face": "round", "hair": "crop", "blush": "sun", "skin": 0, "tint": 2, "eye": 3}},
+  "80": {"temper": "SHOWY", "look": {"body": "woman", "build": "regular", "face": "heart", "hair": "tail", "lash": "full", "shadow": "gold", "lips": "rose", "gloves": "off", "skin": 3, "tint": 0, "eye": 5}},
+  "9": {"temper": "COOL", "look": {"body": "man", "build": "regular", "face": "heart", "hair": "long", "wear": "square", "skin": 4, "tint": 0, "eye": 1}},
+  "3": {"temper": "SHOWY", "look": {"body": "man", "build": "slim", "face": "round", "hair": "spikes", "mark": "star", "skin": 1, "tint": 6, "eye": 4}, "faces": {"hit": "squeeze", "straining": "grit"}},
+  "90": {"temper": "GRITTY", "look": {"body": "woman", "build": "stocky", "face": "square", "hair": "crop", "lash": "flick", "freckles": "few", "skin": 2, "tint": 1, "eye": 2}},
+  "21": {"temper": "HOT", "look": {"body": "woman", "build": "slim", "face": "round", "hair": "curls", "lash": "full", "lips": "plum", "skin": 5, "tint": 2, "eye": 5}},
+  "34": {"temper": "COOL", "look": {"body": "woman", "build": "regular", "face": "heart", "hair": "sweep", "lash": "flick", "shadow": "plum", "lips": "plum", "skin": 1, "tint": 0, "eye": 4}}
+ } },
+ "yaks": { "star": 12, "men": {
+  "76": {"temper": "HOT", "look": {"body": "man", "build": "stocky", "face": "square", "hair": "spikes", "wear": "square", "skin": 4, "tint": 3, "eye": 1}},
+  "19": {"temper": "COOL", "look": {"body": "man", "build": "slim", "face": "heart", "hair": "sweep", "freckles": "few", "wear": "round", "skin": 0, "tint": 0, "eye": 0}},
+  "12": {"temper": "GRITTY", "look": {"body": "man", "build": "stocky", "face": "round", "hair": "crop", "wear": "round", "blush": "sun", "skin": 0, "tint": 1, "eye": 2}},
+  "30": {"temper": "SHOWY", "look": {"body": "woman", "build": "regular", "face": "square", "hair": "bob", "lash": "full", "lips": "plum", "freckles": "few", "skin": 2, "tint": 4, "eye": 1}},
+  "68": {"temper": "GRITTY", "look": {"body": "woman", "build": "stocky", "face": "heart", "hair": "curls", "lash": "doll", "lips": "plum", "blush": "soft", "skin": 5, "tint": 6, "eye": 3}},
+  "86": {"temper": "GRITTY", "look": {"body": "woman", "build": "slim", "face": "heart", "hair": "sweep", "lash": "doll", "lips": "plum", "shadow": "sky", "wear": "square", "mark": "mole", "skin": 1, "tint": 5, "eye": 0}},
+  "54": {"temper": "HOT", "look": {"body": "man", "build": "regular", "face": "round", "hair": "sweep", "skin": 3, "tint": 2, "eye": 2}}
+ } }
 }

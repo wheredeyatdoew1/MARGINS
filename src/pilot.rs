@@ -3,7 +3,8 @@
 //! nothing here gets back into the game.
 
 use glam::{Quat, Vec3};
-use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, PASSING, Play, SET, TACKLED};
+use margins::stage::{CLUBS, who};
+use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, Play, SET, TACKLED, passes};
 use margins::traits::COUNT;
 use margins::{Athlete, DOWN, FALL, NOBODY, temper};
 use russet_render::inset::{Inset, Model, Piece, Point};
@@ -15,11 +16,11 @@ use std::sync::mpsc::{Receiver, channel};
 
 /// The slots, as robots/minds.json lists them.
 const WAITING: usize = 0;
-const LOCKED: usize = 1;
-const STRAINING: usize = 2;
+pub const LOCKED: usize = 1;
+pub const STRAINING: usize = 2;
 const DANGER: usize = 3;
 const HIT: usize = 4;
-const GOOD: usize = 5;
+pub const GOOD: usize = 5;
 const BAD: usize = 6;
 const RILED: usize = 7;
 
@@ -76,18 +77,40 @@ struct Pilot {
     parts: Parts,
 }
 
-/// Everybody's, by the names of their robots' parts. They come in while the game already runs.
+/// Everybody's, by club and number. They come in while the game already runs.
 pub struct Crew {
     ready: HashMap<String, Pilot>,
     coming: Option<Receiver<(String, Ready)>>,
+    dir: PathBuf,
+    /// Whose have been asked for.
+    asked: Vec<u32>,
 }
 
 impl Crew {
-    /// Begins to read those in `dir` (scenes/crew).
+    /// Nobody yet; they lie in `dir` (scenes/crew).
     pub fn new(dir: PathBuf) -> Crew {
+        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new() }
+    }
+
+    /// Begins to read the pilots of these clubs.
+    pub fn bring(&mut self, clubs: [u32; 2]) {
+        let new: Vec<u32> = clubs.into_iter().filter(|c| !self.asked.contains(c)).collect();
+        if new.is_empty() {
+            return;
+        }
+        self.asked.extend(&new);
+        let before = self.coming.take();
+        let ids: Vec<String> = new.iter().filter_map(|c| CLUBS.get(*c as usize)).map(|c| format!("{}_", c.id)).collect();
+        let dir = self.dir.clone();
         let (to, coming) = channel();
         std::thread::spawn(move || {
-            let mut names: Vec<PathBuf> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect()).unwrap_or_default();
+            // (Those that were still on their way first.)
+            for x in before.into_iter().flatten() {
+                if to.send(x).is_err() {
+                    return;
+                }
+            }
+            let mut names: Vec<PathBuf> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin") && ids.iter().any(|i| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(i.as_str())))).collect()).unwrap_or_default();
             names.sort();
             for p in names {
                 match read(&p) {
@@ -101,7 +124,7 @@ impl Crew {
                 }
             }
         });
-        Crew { ready: HashMap::new(), coming: Some(coming) }
+        self.coming = Some(coming);
     }
 
     /// Hands those that are there to the graphics card: one a frame, or `all` of them, waited for.
@@ -307,7 +330,7 @@ pub struct Mood {
 
 /// Whose way the play went: the team's number.
 fn went(p: &Play) -> u32 {
-    let far = p.result == AWAY_CLEAN || p.drill == PASSING && matches!(p.result, TACKLED | OUT);
+    let far = p.result == AWAY_CLEAN || passes(p) && matches!(p.result, TACKLED | OUT);
     !far as u32
 }
 
@@ -339,9 +362,19 @@ impl Mood {
         self.jolt = a.jolt;
     }
 
+    /// Shows this slot's face and nothing else (in a replay).
+    pub fn feel(&mut self, crew: &Crew, name: &str, slot: usize, dt: f32) {
+        self.left = self.left.min(0.0);
+        self.go(crew, name, dt, |_, out| out.push(slot));
+    }
+
     /// Goes on by `dt`; `near`: how far off the nearest of the others is (m).
     pub fn step(&mut self, crew: &Crew, name: &str, a: &Athlete, p: &Play, near: f32, dt: f32) {
-        let Some(who) = crew.ready.get(name) else { return };
+        self.go(crew, name, dt, |m, out| m.calls(a, p, near, out));
+    }
+
+    fn go(&mut self, crew: &Crew, name: &str, dt: f32, asks: impl FnOnce(&mut Mood, &mut Vec<usize>)) {
+        let Some(who) = crew.ready.get(who(name)) else { return };
         if dt <= 0.0 {
             return;
         }
@@ -349,7 +382,7 @@ impl Mood {
         self.since += dt;
         self.left -= dt;
         let mut calls = Vec::new();
-        self.calls(a, p, near, &mut calls);
+        asks(self, &mut calls);
         let rank = |s: usize| who.head.slots[s][0];
         let call = calls.into_iter().max_by(|a, b| rank(*a).total_cmp(&rank(*b)));
         let next = match call {
@@ -377,7 +410,7 @@ impl Mood {
 
     /// The window's picture, `size` pixels.
     pub fn picture(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
-        let who = crew.ready.get(name)?;
+        let who = crew.ready.get(who(name))?;
         let (t, jolt) = (self.clock, self.shaken);
         let [nod, turn, roll, shake] = self.held;
         let tremble = shake * 0.8;
@@ -429,16 +462,17 @@ mod tests {
     #[test]
     fn every_robot_has_a_pilot_that_can_be_read() {
         let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-        let field = std::fs::read_to_string(scenes.join("field.ron")).unwrap();
         let mut n = 0;
         for f in std::fs::read_dir(scenes.join("crew")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")) {
             let r = read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
-            assert!(field.contains(&format!("(name: \"{}\"", f.file_stem().unwrap().to_string_lossy())));
+            let name = f.file_stem().unwrap().to_string_lossy().into_owned();
+            let club = std::fs::read_to_string(scenes.join("clubs").join(format!("{}.ron", name.split('_').next().unwrap()))).unwrap();
+            assert!(club.contains(&format!("(name: \"SIDE_{name}\"")), "{name} has no robot");
             assert!(r.model.idx.iter().all(|i| (*i as usize) < r.model.points.len()));
             assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0);
             n += 1;
         }
-        assert_eq!(n, 14);
+        assert_eq!(n, 56);
     }
 
     #[test]

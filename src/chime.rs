@@ -1,7 +1,7 @@
 //! Sounds of glass for the interface and for what hands do. Each is worked out once, when the game
 //! starts: a struck pane rings in a few notes that don't quite fit together.
 
-use margins::play::{self, CATCHES, GRABS, Play, SHED, THROWS, TORN, TOUCHES};
+use margins::play::{self, CATCHES, GRABS, Play, SHED, SWATS, THROWS, TORN, TOUCHES};
 use crate::steps::Step;
 use margins::{Athlete, Id, traits};
 use russet_audio::RATE;
@@ -143,6 +143,7 @@ impl Chime {
             (TOUCHES, &self.touch, 0.40),
             (CATCHES, &self.catch_, 0.45),
             (THROWS, &self.whoosh, 0.38),
+            (SWATS, &self.touch, 0.50),
         ] {
             if more(k) {
                 out.push(Chime::ring(clip, gain));
