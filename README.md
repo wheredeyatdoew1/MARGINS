@@ -36,15 +36,15 @@ Russet Hub's PROJECTS page and `updater.exe` in the game's folder fetch it from 
 |---|---|---|
 | Run | left stick | W A S D |
 | Sprint, churn through a tackle | right trigger | Shift |
-| Cut, shake off a hand | right stick | arrows |
-| Snap, dive with the ball | A | Space |
+| Juke left, juke right; spin out of a grip | right stick, B | Q, E (or the arrows) |
+| Snap | A | Space |
 | Throw (tap: high, hold: hard) | A, X | 1, 2 |
-| Stiff arm, dive at the runner | X | R |
-| Spin out of a grip | B | Q |
-| Wrap up, cover the ball | RB | E |
-| Jump for the ball | Y | F |
+| Stiff arm | X | R |
+| Tuck the ball, wrap up | RB | F |
+| Dive | A with the ball, X at the runner | T |
+| Jump for the ball | Y | Space |
 | The other drill, the other side | View, LB | Tab, G |
-| The AI plays your player, on or off | D-pad right | T, or the switch in the upper right corner |
+| The AI plays your player, on or off | D-pad right | I, or the switch in the upper right corner |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, quit (paused) | | M, F11, Backspace |
 
@@ -66,6 +66,7 @@ off. What they are like decides the rest: the hot ones push off whoever lies on 
     cargo run --profile quick -- trials --plays 200 --drill 1    # passes
     cargo run --profile quick -- pile                            # fourteen in one heap: milliseconds a frame
     cargo run --profile quick -- lane                            # one robot alone: how fast it starts, stops and cuts, what its feet do
+    cargo run --profile quick -- turns                           # what agility makes of turns and jukes
     cargo run --profile quick -- stick --plays 140               # a stick thrown about: nobody falls over by themselves
     cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window
 
@@ -73,7 +74,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 ## Where things are
 
-- `src/traits.rs` the sixteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/grip.rs` hands;
+- `src/traits.rs` the sixteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands;
   `src/flight.rs` the ball; `src/rise.rs` getting up; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules; `src/lane.rs` measures how they run.
 - `src/window.rs`, `pads.rs`, `eye.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` is written by `tools/gen_field.py` (needs Pillow): edit that. Kits come from `clubs/clubs.json`.

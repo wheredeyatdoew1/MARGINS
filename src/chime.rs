@@ -88,7 +88,7 @@ pub struct Chime {
     pub tick: Clip,
     step: Clip,
     // What it was a frame ago.
-    tally: [u32; 6],
+    tally: [u32; play::COUNTS],
     phase: u32,
     shows: Option<u32>,
     /// Seconds since a trait last rang.
@@ -110,7 +110,7 @@ impl Chime {
             flat: panes(&[(note(0), 0.0, 1.0), (note(-3), 0.12, 0.9)], 1.2, 0.0),
             tick: panes(&[(note(10), 0.0, 1.0)], 0.25, 0.0),
             step: breath(260.0, 70.0, 0.10, 0.02),
-            tally: [0; 6],
+            tally: [0; play::COUNTS],
             phase: play::FRESH,
             shows: None,
             since: 1.0,

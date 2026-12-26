@@ -1,0 +1,250 @@
+//! Changing direction: what agility makes of it. Nimble ones plant a foot and are off the other way; the others
+//! go round in an arc, and those who ask too much of their feet at speed have to catch themselves first. And the
+//! juke: a step that lies, then one that doesn't.
+
+use crate::body::{Arm, Intent, sign, wave};
+use crate::play::{FOOLED, JUKES, LIVE, Man, Play, STUMBLES};
+use crate::traits::{AGILITY, AWARENESS, COVERAGE};
+use crate::{Athlete, UP};
+use glam::{Quat, Vec3};
+use russet_core::components::Rng;
+use russet_core::muscle::{capped, level};
+
+/// How nimble it is just now (0 to 1): what agility comes to in the feet. Most differ a lot here.
+pub fn nimble(a: &Athlete) -> f32 {
+    let x = ((a.live[AGILITY] - 42.0) / 53.0).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// What the feet of a body nobody holds give it (m/s^2, level), when it goes at `v` and wants to go at `go`.
+pub fn steer(a: &Athlete, v: Vec3, go: Vec3) -> Vec3 {
+    let q = nimble(a);
+    let quick = a.live[AGILITY] / 99.0;
+    let speed = v.length();
+    let push = 10.5 + 8.5 * quick;
+    if speed < 0.3 {
+        return capped((go - v) * 14.0, a.spring * push);
+    }
+    let dir = v / speed;
+    let mut goal = go;
+    let fast = ((speed - 2.5) / 3.0).clamp(0.0, 1.0);
+    let far = go.length();
+    if fast > 0.0 && far > 1.5 {
+        // Whoever can't plant and go keeps running and bends the way round.
+        let (cos, side) = (dir.dot(go / far).clamp(-1.0, 1.0), dir.cross(go).y);
+        let angle = libm::acosf(cos);
+        if angle < 2.3 {
+            let by = Quat::from_axis_angle(Vec3::Y, angle.min(0.55) * if side < 0.0 { -1.0 } else { 1.0 });
+            let bent = by * dir * (speed * (1.0 - 0.10 * angle)).max(far.min(speed));
+            goal = go.lerp(bent, (1.0 - q) * fast * (angle / 0.35).min(1.0));
+        }
+    }
+    let err = (goal - v) * 14.0;
+    let along = err.dot(dir);
+    let across = err - dir * along;
+    let on = if along > 0.0 { push * (1.0 - (0.085 * speed).min(0.72)) } else { 8.0 + 13.0 * q };
+    let turn = push + (5.0 + 22.0 * q - push) * ((speed - 1.5) / 3.5).clamp(0.0, 1.0);
+    dir * along.clamp(-a.spring * on, a.spring * on) + capped(across, a.spring * turn)
+}
+
+// How a body catches itself.
+/// Its weight goes on the old way without its feet: long steps after it, arms going round.
+const LURCH: u32 = 0;
+/// The planted foot goes from under it: down on a hand, and up again.
+const SLIP: u32 = 1;
+/// Many short steps that get it nowhere.
+const CHOP: u32 = 2;
+
+/// Seconds a lie takes to tell, and then the step that is meant.
+pub fn tell(a: &Athlete) -> f32 {
+    (0.21 - 0.10 * nimble(a)) * if a.jukes == STALL { 1.7 } else { 1.0 }
+}
+const GO: f32 = 0.15;
+/// And how long it is carried on by it.
+const ON: f32 = 0.22;
+
+/// A step to one side, or a stop that isn't one.
+const STEP: u32 = 0;
+const STALL: u32 = 1;
+
+/// What becomes of a juke asked for (`cut`), a turn too sharp for its feet, and all that goes on of either.
+/// `men[i]`'s body is told by `n`.
+pub fn feet(men: &mut [Man], i: usize, p: &mut Play, n: &mut Intent, rng: &mut Rng, dt: f32) {
+    let m = &mut men[i];
+    m.a.fooled = (m.a.fooled - dt).max(0.0);
+    if m.a.mode != UP || !matches!(p.phase, LIVE) || n.held + n.legs_held > 0.0 || n.hangs > 0.0 {
+        (m.a.reel, m.a.juke) = (0.0, -1.0);
+        return;
+    }
+    let v = level(m.vel);
+    let speed = v.length();
+    let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    let dir = if speed > 1.5 { v / speed } else { ahead };
+    let q = nimble(&m.a);
+    let cut = m.o.cut;
+    if cut != Vec3::ZERO && m.a.juke < 0.0 && m.a.wait <= 0.0 && m.a.reel <= 0.0 {
+        let across = Vec3::new(-dir.z, 0.0, dir.x);
+        let (side, on) = (cut.dot(across), cut.dot(dir));
+        let way = if on < -0.75 { dir } else { (across * if side < 0.0 { -1.0 } else { 1.0 } + dir * 0.45 * on.max(0.0)).normalize() };
+        if on < -0.75 || side.abs() > 0.30 {
+            m.a.jukes = if on < -0.75 { STALL } else { STEP };
+            (m.a.juke, m.a.juked, m.a.juke_v) = (0.0, [way.x, way.z], speed);
+            // The foot on the side of the lie comes down just when it is over.
+            let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+            let k = if right.dot(way) * sign(0) < 0.0 { 0.0 } else { 0.5 };
+            m.a.gait = (1.05 - 2.5 * tell(&m.a) - k).rem_euclid(1.0);
+            p.tally[JUKES] += 1;
+            fool(men, i, way, p, rng);
+        }
+    }
+    let m = &mut men[i];
+    if m.a.juke >= 0.0 {
+        juke(m, n, dir, p, rng, dt);
+    }
+    // A turn sharper than its feet are good for, at speed: some are off balance for a while.
+    let want = level(n.go);
+    let angle = if want.length() > 2.0 && speed > 0.5 { want.angle_between(v) } else { 0.0 };
+    if angle < 0.45 || speed < 2.5 {
+        m.a.turned = 0;
+    }
+    if m.a.turned == 0 && m.a.reel <= 0.0 && m.a.juke < 0.0 && speed > if m.a.bitten > 0.0 { 3.2 } else { 4.5 } && angle > 0.9 {
+        m.a.turned = 1;
+        let load = speed / 8.5 * (0.40 + 0.60 * ((angle - 0.7) / 1.6).min(1.0)) * if m.a.bitten > 0.0 { 1.6 } else { 1.0 };
+        stagger(&mut m.a, load, q, angle, dir, p, rng);
+    }
+    m.a.bitten = (m.a.bitten - dt).max(0.0);
+    if m.a.reel > 0.0 {
+        reel(m, n, speed, dt);
+    }
+}
+
+/// Whether what it asks of its feet (`load`, about 0 to 1) is too much for them, and by how much.
+fn stagger(a: &mut Athlete, load: f32, q: f32, angle: f32, dir: Vec3, p: &mut Play, rng: &mut Rng) {
+    let over = ((load - 0.42 - 0.75 * q) * 1.6).min(0.8);
+    let (roll, how, long) = (rng.f32(), rng.f32(), rng.f32());
+    if roll >= over {
+        return;
+    }
+    a.reels = 0.36 + 0.30 * over + 0.30 * long;
+    a.reel = a.reels;
+    a.reeled = [dir.x, dir.z];
+    a.reel_how = if angle > 2.1 { if how < 0.65 { LURCH } else { CHOP } } else if how < 0.45 { SLIP } else if how < 0.75 { LURCH } else { CHOP };
+    a.footing = (a.footing * 0.75).min(0.8);
+    p.tally[STUMBLES] += 1;
+}
+
+/// Catching itself.
+fn reel(m: &mut Man, n: &mut Intent, speed: f32, dt: f32) {
+    m.a.reel = (m.a.reel - dt).max(0.0);
+    let u = 1.0 - m.a.reel / m.a.reels.max(0.1);
+    // Quickly into it, slowly out.
+    let much = (u * 5.0).min(1.0) * (1.6 * (1.0 - u)).min(1.0);
+    let old = Vec3::new(m.a.reeled[0], 0.0, m.a.reeled[1]);
+    let new = level(n.go).normalize_or(old);
+    let right = Vec3::new(-m.a.ahead[1], 0.0, m.a.ahead[0]);
+    let t = m.a.reels - m.a.reel;
+    let free = |k: usize| m.a.carries == 0 || m.a.side != k as u32;
+    let from = |k: usize| m.chest() + right * sign(k) * 0.24 + Vec3::Y * 0.10;
+    n.slips = much * [0.62, 0.70, 0.55][m.a.reel_how as usize % 3];
+    match m.a.reel_how {
+        LURCH => {
+            n.go = n.go.lerp(old * speed * 0.72, much);
+            n.lean += old * 0.62 * much;
+            n.low = n.low.max(0.55 * much);
+            for k in (0..2).filter(|k| free(*k)) {
+                let w = 2.1 * t + 0.5 * k as f32;
+                let at = from(k) + right * sign(k) * (0.34 + 0.10 * wave(w)) + (old * wave(w) + Vec3::Y * wave(w + 0.25)) * 0.34;
+                n.arms[k] = Arm { at: Some(at), tone: 1.2, firm: 1.2 };
+            }
+        }
+        SLIP => {
+            n.go = n.go.lerp(old * speed * 0.55 + new * 1.0, much);
+            n.lean += new * 0.70 * much;
+            n.low = n.low.max(1.0 * much);
+            let inner = if right.dot(new) * sign(0) > 0.0 { 0 } else { 1 };
+            for k in (0..2).filter(|k| free(*k)) {
+                let at = if k == inner { level(m.com) + new * 0.62 + Vec3::Y * 0.08 } else { from(k) - new * 0.42 + Vec3::Y * 0.22 };
+                n.arms[k] = Arm { at: Some(from(k).lerp(at, much)), tone: 1.3, firm: 1.3 };
+            }
+        }
+        _ => {
+            n.go = n.go.lerp(old * speed * 0.50, much);
+            n.lean += (old * 0.14 - new * 0.10) * much;
+            n.low = n.low.max(0.45 * much);
+            n.chops = much;
+            for k in (0..2).filter(|k| free(*k)) {
+                let at = from(k) + right * sign(k) * 0.36 + Vec3::Y * (0.10 + 0.10 * wave(3.0 * t + 0.5 * k as f32));
+                n.arms[k] = Arm { at: Some(at), tone: 1.0, firm: 1.0 };
+            }
+        }
+    }
+}
+
+/// A juke that is under way: the lie, then the step.
+fn juke(m: &mut Man, n: &mut Intent, dir: Vec3, p: &mut Play, rng: &mut Rng, dt: f32) {
+    let q = nimble(&m.a);
+    let speed = m.a.juke_v;
+    m.a.juke += dt;
+    let (t, lie) = (m.a.juke, tell(&m.a));
+    let way = Vec3::new(m.a.juked[0], 0.0, m.a.juked[1]);
+    let right = Vec3::new(-m.a.ahead[1], 0.0, m.a.ahead[0]);
+    let keeps = 0.62 + 0.30 * q;
+    let side = (1.9 + 4.3 * q) * m.a.spring.min(1.1);
+    if t < lie {
+        let u = (2.0 * t / lie).min(1.0);
+        if m.a.jukes == STALL {
+            n.go = dir * speed * 0.55;
+            (n.low, n.chops) = (0.42 * u, 0.7 * u);
+            n.lean -= dir * 0.20 * u;
+        } else {
+            n.go = dir * speed * keeps;
+            n.kick = way * -(2.0 + 4.0 * q);
+            n.lean -= way * (0.26 + 0.20 * q) * u;
+            n.twist += 0.50 * right.dot(way) * u;
+            n.low = 0.32 * u;
+        }
+    } else if t >= lie + GO && t < lie + GO + ON && m.a.jukes == STEP {
+        n.go = n.go.normalize_or(dir) * speed * keeps + way * side;
+        n.lean += way * 0.10;
+    } else if t < lie + GO {
+        // Off the planted foot.
+        let burst = if m.a.jukes == STALL { (1.6 + 2.4 * q) * m.a.spring.min(1.1) } else { side };
+        n.go = if m.a.jukes == STALL { way * speed } else { dir * speed * keeps };
+        n.kick = way * burst / GO;
+        n.lean += way * (0.24 + 0.14 * q);
+        n.low = 0.30;
+    } else {
+        m.a.juke = -1.0;
+        m.a.wait = 0.95 - 0.60 * q;
+        // (It asked for it.)
+        let load = speed / 8.5 * 0.74;
+        stagger(&mut m.a, load, q, 1.2, (dir + way).normalize(), p, rng);
+    }
+}
+
+/// Whoever is near and looks for it may go with the lie. The better the feet that tell it, the more do; those who
+/// see it coming don't.
+fn fool(men: &mut [Man], i: usize, way: Vec3, p: &mut Play, rng: &mut Rng) {
+    let (q, lie, stall) = (nimble(&men[i].a), tell(&men[i].a), men[i].a.jukes == STALL);
+    let (at, team, me) = (level(men[i].com), men[i].a.team, crate::grip::id(men[i].e));
+    let person = (p.auto == 0).then_some(p.human);
+    for m in men.iter_mut().filter(|m| m.a.team != team && m.a.mode == UP) {
+        let roll = rng.f32();
+        let far = level(m.com - at).length();
+        if far > 6.0 || person == Some(crate::grip::id(m.e)) || m.a.reel > 0.0 {
+            continue;
+        }
+        // (From too far away there is time to see through it, from too near none to fall for it.)
+        let near = if far < 1.3 { 0.45 } else { ((6.5 - far) / 2.5).min(1.0) };
+        let sees = 0.6 * m.a.live[AWARENESS].max(m.a.live[COVERAGE]) / 99.0 + 0.25 * nimble(&m.a);
+        let falls = ((0.12 + 0.85 * q - 0.60 * sees) * near).clamp(0.03, 0.90);
+        if roll < falls {
+            m.a.fooled = lie + 0.04 + 0.22 * falls * (1.3 - sees);
+            m.a.bitten = m.a.fooled + 0.6;
+            // The other way than the step goes; a stall stops them where they are.
+            m.a.fake = if stall { [0.0; 2] } else { [-way.x, -way.z] };
+            m.a.foe = me;
+            p.tally[FOOLED] += 1;
+        }
+    }
+}
