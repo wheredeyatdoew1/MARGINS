@@ -96,21 +96,31 @@ pub fn hurdle(agility: f32, n: u64) -> Result<serde_json::Value, String> {
         (0..90 + (seed % 17) as u32).for_each(|_| app.frame(app.cfg.frame_ns));
         let feet = |app: &App| [0, 1].map(|k| crate::eye::limb(&app.world, game(app).1.human, foot(k)).map_or(0.0, |x| x.0.y)).into_iter().fold(f32::MAX, f32::min);
         let speed = |app: &App| crate::eye::limb(&app.world, game(app).1.human, body::PELVIS).map_or(0.0, |x| level(x.1).length());
-        let v0 = speed(&app);
-        app.world.insert(e, Pad { go: [1.0, 0.0], run: 1.0, buttons: margins::JUMP, ..Default::default() });
-        let (mut high, mut air, mut low, mut fell) = (0.0f32, 0, v0, false);
-        for k in 0..80 {
-            app.frame(app.cfg.frame_ns);
-            if k == 3 {
-                app.world.insert(e, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+        // (Three of them: the later ones begin wherever in its stride the one before left it.)
+        let (mut high, mut air, mut low, mut fell) = (0.0f32, 0, 1.0f32, 0);
+        for nth in 0..3 {
+            let (v0, mut fall) = (speed(&app), false);
+            app.world.insert(e, Pad { go: [1.0, 0.0], run: 1.0, buttons: margins::JUMP, ..Default::default() });
+            for k in 0..80 + (seed * 5 + nth * 7) % 23 {
+                app.frame(app.cfg.frame_ns);
+                if k == 3 {
+                    app.world.insert(e, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+                }
+                high = high.max(feet(&app));
+                let mode = app.world.query_ref::<&Athlete>().next().map_or(0, |a| a.mode);
+                air += (mode == margins::LEAP) as u32;
+                fall |= mode == margins::FALL || mode == margins::DOWN;
+                if !fall {
+                    low = low.min(speed(&app) / v0.max(0.1));
+                }
             }
-            high = high.max(feet(&app));
-            low = low.min(speed(&app));
-            let mode = app.world.query_ref::<&Athlete>().next().map_or(0, |a| a.mode);
-            air += (mode == margins::LEAP) as u32;
-            fell |= mode == margins::FALL || mode == margins::DOWN;
+            if fall {
+                fell += 1;
+                break;
+            }
         }
-        Ok([high, air as f32 / 60.0, low / v0.max(0.1), fell as u32 as f32, game(&app).1.tally[margins::play::HURDLES] as f32])
+        let over = game(&app).1.tally[margins::play::HURDLES].max(1) as f32;
+        Ok([high, air as f32 / 60.0 / over, low, fell as f32 / over, over])
     };
     let all = (0..n * 7).into_par_iter().map(one).collect::<Result<Vec<_>, _>>()?;
     let mean = |k: usize| (all.iter().map(|x| x[k]).sum::<f32>() / all.len() as f32 * 100.0).round() / 100.0;

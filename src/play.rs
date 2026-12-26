@@ -862,6 +862,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     if o.hurdles && m.feet() && m.a.footing > 0.45 && m.a.carries != 0 && held + legs == 0.0 && m.a.wait <= 0.0 && level(m.vel).length() > 2.5 {
         let up = moves::over(&m.a);
         body_leap(m, Vec3::Y * (up - m.vel.y));
+        if let Some(s) = parts[m.part].doll.as_ref() {
+            body::sprung(s, &mut m.b, m.com, m.vel, ahead);
+        }
         (m.a.hurdle, m.a.flight, m.a.wait, m.a.juke) = (0.0, 2.0 * up / body::G, 0.9, -1.0);
         p.tally[HURDLES] += 1;
     }

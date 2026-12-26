@@ -138,6 +138,24 @@ pub fn weight(s: &DollShape, b: &[Body]) -> (Vec3, Vec3) {
     russet_core::muscle::weight(s, b)
 }
 
+/// The last of a push off the ground for a leap: whatever spin a stride had goes out through the foot that
+/// pushes, but for what brings it upright on the way.
+pub fn sprung(s: &DollShape, b: &mut [Body], com: Vec3, vel: Vec3, ahead: Vec3) {
+    let (mut l, mut i) = (Vec3::ZERO, 0.0);
+    for (x, q) in b.iter().zip(&s.limbs) {
+        let r = x.x.pos - com;
+        l += q.mass * r.cross(x.v.lin - vel);
+        i += q.mass * r.length_squared();
+    }
+    let off = vector((upright(ahead, Vec3::Y) * b[PELVIS].r.inverse()).unit());
+    // (Most of its weight is above and below, not beside: about as heavy to pitch as all of `i`.)
+    let turn = capped(off * 1.5 - l / i.max(0.1), 3.0);
+    for x in b.iter_mut() {
+        x.v.lin += turn.cross(x.x.pos - com);
+        x.v.ang += turn;
+    }
+}
+
 /// How high the hips are when it stands.
 pub fn standing(s: &DollShape) -> f32 {
     let g = &s.legs[0];

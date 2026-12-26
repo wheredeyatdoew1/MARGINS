@@ -19,6 +19,8 @@ pub struct Eye {
     whose: Id,
     /// Given a knock by hits near by.
     knock: f32,
+    /// How far it is lifted over whoever walks past.
+    over: f32,
     fov: f32,
     pub view: View,
 }
@@ -35,7 +37,7 @@ pub fn limb(w: &World, who: Id, k: usize) -> Option<(Vec3, Vec3)> {
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: 400.0 };
-        Eye { at: view.eye, to: view.target, way: Vec3::X, play: 0, whose: margins::NOBODY, knock: 0.0, fov: view.fov_y_deg, view }
+        Eye { at: view.eye, to: view.target, way: Vec3::X, play: 0, whose: margins::NOBODY, knock: 0.0, over: 0.0, fov: view.fov_y_deg, view }
     }
 
     pub fn follow(&mut self, w: &World, p: &Play, dt: f32) {
@@ -91,6 +93,15 @@ impl Eye {
         let quick = (level(vel).length() / 9.0).min(1.0);
         let to = level(hips) + self.way * ahead + Vec3::Y * 0.95;
         let at = level(hips) - self.way * (back + 0.5 * quick) + Vec3::Y * up;
+        // Whoever walks past between them and the eye is looked over.
+        let line = level(to - at);
+        let past = p.phase == OVER && w.query_ref::<(Entity, &Athlete)>().map(|(e, _)| [e.index, e.generation]).filter(|e| *e != p.human && *e != a.foe).filter_map(|e| limb(w, e, body::PELVIS)).any(|(x, _)| {
+            let d = level(x - at);
+            let t = d.dot(line) / line.length_squared().max(0.01);
+            (-0.2..0.65).contains(&t) && (d - line * t).length() < 1.1
+        });
+        self.over += (past as u32 as f32 - self.over) * ease(if past { 5.0 } else { 1.2 });
+        let at = at + (Vec3::Y * 2.3 - self.way * 0.6) * self.over;
         self.at += (at - self.at) * ease(7.0);
         self.to += (to - self.to) * ease(9.0);
         // A hit shakes it, once.
