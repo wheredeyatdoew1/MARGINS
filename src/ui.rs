@@ -571,6 +571,7 @@ impl Ui {
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
             ("", "[ ]", "MOUSE SLOWER OR FASTER"),
             ("", "M", "SOUND ON OR OFF"),
+            ("", "F8", "A REPORT OF WHAT WENT WRONG"),
             ("", "BACKSPACE", "QUIT TO THE MENU"),
         ];
         let (w, h) = (780.0 * k, (120.0 + 46.0 * rows.len() as f32) * k);

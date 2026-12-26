@@ -8,7 +8,9 @@ mod lane;
 mod lens;
 mod letters;
 mod load;
+mod logbook;
 mod menu;
+mod monkey;
 mod pads;
 mod pilot;
 mod replay;
@@ -27,8 +29,9 @@ use russet_ecs::Entity;
 use serde_json::json;
 use std::process::ExitCode;
 
-const HELP: &str = "margins [--drill 4|0|1] [--side 0|1] [--seed S]
+const HELP: &str = "margins [--drill 4|0|1] [--side 0|1] [--seed S] [--fault 1|2|3]
                                            the game (run it beside `scenes`, or anywhere inside the checkout)
+                                           (--fault: a panic, a bad address or a freeze after ten seconds, to try the log)
 margins trials [--drill 0|1|4] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
                                            N plays by themselves: how they end, and whether bodies stay whole
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
@@ -38,6 +41,8 @@ margins lane [--robots R,0]                how a robot starts, stops, cuts and s
 margins stick [--plays N]                  twenty seconds of a stick thrown about, N times: who falls over by themselves
 margins turns [--plays N]                  what agility makes of a juke and of turns by 45, 90 and 170 degrees
 margins hurdles [--plays N]                and of a hurdle: how high, how long, and whether it comes down on its feet
+margins monkey [--plays N] [--seed S]      N times four minutes of a match with somebody who presses anything: what took long
+margins again TAPE                         plays a match again from what the log kept of it, and says where it was slow
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four seconds) and of the versus screen, where
                                            clubs are changed at 6 s and 8 s, and it begins at 11 s
@@ -77,10 +82,14 @@ struct Args {
     moves: u32,
     /// Every play of a match in a line.
     tell: bool,
+    /// What went into a match, from the log.
+    tape: String,
+    /// To see that the log tells of it: ten seconds in, 1 a panic, 2 a bad address, 3 a freeze.
+    fault: u32,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, cam: 0, theater: false, agility: 80.0, moves: 0, tell: false };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, cam: 0, theater: false, agility: 80.0, moves: 0, tell: false, tape: String::new(), fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
@@ -108,6 +117,7 @@ fn args() -> Result<Args, String> {
             "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
             "--tell" => number(&mut v).map(|_| a.tell = v != 0)?,
             "--moves" => number(&mut v).map(|_| a.moves = v as u32)?,
+            "--fault" => number(&mut v).map(|_| a.fault = v as u32)?,
             "--side" => number(&mut v).map(|_| a.side = v as u32)?,
             "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
             "--tackler" => number(&mut v).map(|_| a.tackler = Some(v as f32))?,
@@ -115,6 +125,7 @@ fn args() -> Result<Args, String> {
             "--seed" => number(&mut a.seed).map(|_| a.seeded = true)?,
             "--threads" => number(&mut v).map(|_| a.threads = v as usize)?,
             s if a.what.is_empty() && !s.starts_with('-') => a.what = x,
+            _ if a.what == "again" && a.tape.is_empty() => a.tape = x,
             _ => return Err(format!("{x}: no such option\n{HELP}")),
         }
     }
@@ -642,10 +653,12 @@ fn main() -> ExitCode {
                 println!("{falls} falls in {} runs of 20 s", all.len());
                 Ok(())
             }
+            "again" => logbook::again(&a.tape).map(|v| println!("{v:#}")),
+            "monkey" => (0..a.plays as u64).try_for_each(|k| monkey::plays(a.seed + k, 4.0).map(|v| println!("{v:#}"))),
             "trace" => trace(&a),
             "film" => filmed(&a),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
-            "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed)),
+            "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),
         }
     });

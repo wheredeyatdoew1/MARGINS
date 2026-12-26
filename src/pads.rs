@@ -17,6 +17,8 @@ pub enum Ask {
     View,
     Theater,
     Look(i32),
+    /// The log as a file to send.
+    Log,
 }
 
 /// The sticks as they are held (right, away) and the buttons.
@@ -149,6 +151,7 @@ impl Keys {
             KeyCode::KeyH => Some(Ask::Hints),
             KeyCode::KeyM => Some(Ask::Sound),
             KeyCode::F11 => Some(Ask::Full),
+            KeyCode::F8 => Some(Ask::Log),
             KeyCode::Backspace => Some(Ask::Quit),
             KeyCode::KeyC => Some(Ask::View),
             KeyCode::KeyV => Some(Ask::Theater),

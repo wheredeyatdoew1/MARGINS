@@ -833,9 +833,11 @@ name = "margins"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "crc32fast",
  "gilrs",
  "glam 0.30.10",
  "libm",
+ "miniz_oxide 0.8.9",
  "rayon",
  "russet_audio",
  "russet_core",
@@ -843,6 +845,7 @@ dependencies = [
  "russet_render",
  "serde",
  "serde_json",
+ "windows-sys 0.59.0",
  "winit",
 ]
 
