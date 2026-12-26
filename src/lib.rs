@@ -190,6 +190,10 @@ pub struct Athlete {
     pub path: [[f32; 2]; 4],
     pub places: u32,
     pub next: u32,
+    /// What it is there for while the others may pass ([`cover`]): a man, a zone, a deep one; and that zone: how deep
+    /// behind the line, where across the field, how far to each side (m).
+    pub duty: u32,
+    pub zone: [f32; 3],
     /// A mind's own notes: whom it covers, when it does something, which way it goes round.
     pub mark: Id,
     pub plan: f32,

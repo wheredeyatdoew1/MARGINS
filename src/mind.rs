@@ -8,7 +8,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
-use crate::{craft, seven, temper};
+use crate::{cover, craft, seven, temper};
 use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
 use crate::{A, ARM, B, BOOM, DIVE, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
 use glam::{Quat, Vec3};
@@ -506,7 +506,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         return craft::route(men, i, p, rng, dt);
     }
     if job == Job::Cover as u32 || job == Job::Backer as u32 {
-        return craft::cover(men, i, p);
+        return cover::man(men, i, p);
     }
     Order::default()
 }

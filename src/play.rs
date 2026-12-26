@@ -124,6 +124,8 @@ pub struct Play {
     pub matches: u32,
     pub opened: u32,
     pub seed: u32,
+    /// What the others have called against the pass ([`crate::cover::CALLS`]).
+    pub cover: u32,
     /// Which try it is, and where a new set begins (x); the play that is called, and which way round.
     pub down: u32,
     pub first: f32,
@@ -274,6 +276,9 @@ pub fn step(w: &mut World, f: &mut Field) {
     for m in men.iter_mut() {
         let by = Vec3::new(m.vel.x - m.a.runs[0], 0.0, m.vel.z - m.a.runs[1]) * if m.a.mode == UP { dt / 0.14 } else { 1.0 };
         m.a.runs = [m.a.runs[0] + by.x, m.a.runs[1] + by.z];
+    }
+    if p.drill == MATCH && p.phase == LIVE {
+        crate::cover::talk(men, &p);
     }
     for i in 0..men.len() {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
@@ -508,6 +513,9 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             path(w, e, &l.path);
             if let (Some(k), Some(a)) = (l.marks, w.get_mut::<Athlete>(e)) {
                 a.mark = id(who[k as usize]);
+            }
+            if let Some(a) = w.get_mut::<Athlete>(e) {
+                (a.duty, a.zone) = (l.duty, l.zone);
             }
         }
         first = who[0];

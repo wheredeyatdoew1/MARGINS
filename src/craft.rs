@@ -9,7 +9,7 @@ use crate::mind::{Order, ahead_of, along};
 use crate::moves::nimble;
 use crate::play::{FLAGS, LIVE, Man, Pig, Play, WIDE};
 use crate::seven::{self, END, YARD};
-use crate::traits::{COVERAGE, INTELLIGENCE, Job, STRENGTH};
+use crate::traits::{INTELLIGENCE, Job, STRENGTH};
 use crate::{DOWN, LEAP, UP};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
@@ -133,42 +133,6 @@ fn roam(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) {
     let m = &mut men[i];
     (m.a.path[0], m.a.places, m.a.next) = ([best.1.x, best.1.z], 1, 0);
     m.a.roams = 0.75 + 0.5 * rng.f32();
-}
-
-/// Stays with whom it covers: a little inside of him and between him and the goal, near enough for a hand and not so
-/// near that they run into each other. The clever ones know where he is going before he does.
-pub fn cover(men: &[Man], i: usize, p: &Play) -> Order {
-    let m = &men[i];
-    let Some(r) = men.iter().find(|x| x.is(m.a.mark)) else { return Order::default() };
-    let (good, smart) = (of(m, COVERAGE), of(m, INTELLIGENCE));
-    // It sees what the receiver did a moment ago.
-    let late = 0.34 - 0.24 * good;
-    let at = level(r.com) - level(r.vel) * late + level(r.vel) * 0.22;
-    let inside = Vec3::new(0.0, 0.0, -r.com.z.signum()) * if r.com.z.abs() > 4.0 { 0.60 } else { 0.25 };
-    let over = Vec3::X * (1.6 - 0.8 * good);
-    let mut to = at + over + inside;
-    // Where he breaks, if it can tell from how he runs.
-    if r.a.next + 1 < r.a.places && r.a.next < 3 {
-        let (a, b) = (r.a.path[r.a.next as usize], r.a.path[r.a.next as usize + 1]);
-        let left = (Vec3::new(a[0], 0.0, a[1]) - level(r.com)).length();
-        let turn = Vec3::new(b[0] - a[0], 0.0, b[1] - a[1]).normalize_or_zero();
-        let tells = ((smart - 0.55) / 0.40).clamp(0.0, 1.0);
-        to += turn * 1.1 * tells * (1.0 - left / 3.5).max(0.0);
-    }
-    let pace = top_speed(&m.a);
-    let d = to - level(m.com);
-    let mut v = level(r.vel) * 0.88 + d * 2.4;
-    // Not through him.
-    let gap = level(r.com - m.com);
-    if gap.length() < 0.85 {
-        let way = gap.normalize_or_zero();
-        let into = (v - level(r.vel)).dot(way);
-        v -= way * into.max(0.0) * (0.5 + 0.5 * smart);
-    }
-    let go = v * (pace / v.length().max(pace));
-    let back = go.x > 0.0 && gap.length() > 2.5 && go.length() < 0.6 * pace;
-    let _ = p;
-    Order { go, sprint: go.length() > 0.7 * pace, face: if back || go.length() < 1.0 { gap } else { Vec3::ZERO }, ..Default::default() }
 }
 
 /// A push with a hand against whoever covers `i`: he goes one way, the runner the other.

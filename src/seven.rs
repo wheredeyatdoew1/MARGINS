@@ -9,7 +9,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
 use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
-use crate::traits::{self, BLOCKING, COVERAGE, Job, RUSH, Row, VISION};
+use crate::traits::{self, BLOCKING, Job, RUSH, Row, VISION};
 use crate::{Athlete, DOWN, LEAP, UP, cover, craft};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
@@ -40,8 +40,8 @@ pub const RUNNER: u32 = 4;
 const BLOCKERS: [u32; 2] = [5, 6];
 pub const COVERS: [u32; 3] = [7, 8, 9];
 pub const BACKER: u32 = 10;
-const DEEP: u32 = 11;
-const RUSHERS: [u32; 2] = [12, 13];
+pub const DEEP: u32 = 11;
+pub const RUSHERS: [u32; 2] = [12, 13];
 
 /// A way to run: places from where it starts, so far downfield and so far towards the middle (m).
 type Route = &'static [[f32; 2]];
@@ -68,8 +68,10 @@ pub struct Place {
     pub which: usize,
     pub at: Vec3,
     pub path: Vec<[f32; 2]>,
-    /// Whom it covers (slot).
+    /// Whom it covers (slot), and what else it is there for ([`cover`]).
     pub marks: Option<u32>,
+    pub duty: u32,
+    pub zone: [f32; 3],
 }
 
 /// The ball belongs to club `club` now, at `spot`: four tries for ten yards.
@@ -100,9 +102,10 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     p.call = (rng.next_u64() % PLAYS.len() as u64) as u32;
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
+    p.cover = cover::pick(p, rng);
     let x = p.line;
     let mut out = Vec::new();
-    let mut add = |slot: u32, team: u32, job: Job, which: usize, at: [f32; 2], marks: Option<u32>| out.push(Place { slot, team, job, which, at: Vec3::new((x + at[0]).min(END - 1.5), 0.0, at[1]), path: Vec::new(), marks });
+    let mut add = |slot: u32, team: u32, job: Job, which: usize, at: [f32; 2], marks: Option<u32>| out.push(Place { slot, team, job, which, at: Vec3::new((x + at[0]).min(END - 1.5), 0.0, at[1]), path: Vec::new(), marks, duty: cover::MAN, zone: [0.0; 3] });
     let s = if p.flip == 0 { 1.0 } else { -1.0 };
     let wide = [rng.range(13.5, 17.0), rng.range(13.5, 17.0)];
     let zs = [-wide[0], wide[1], s * rng.range(6.0, 7.5), -s * 1.9];
@@ -114,17 +117,18 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     add(BLOCKERS[0], 0, Job::Blocker, 0, [-0.8, -1.05], None);
     add(BLOCKERS[1], 0, Job::Blocker, 1, [-0.8, 1.05], None);
     // Now and then they play right up on them.
-    let press = rng.f32() < 0.25;
+    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.35 } else { 0.0 };
     for k in 0..3u32 {
         let off = if press { rng.range(1.6, 2.2) } else { rng.range(4.0, 6.5) };
         add(COVERS[k as usize], 1, Job::Cover, 6 - k as usize, [off, zs[k as usize] * 0.96], Some(1 + k));
     }
-    // One in five times the one in the middle comes too.
-    let blitz = rng.f32() < 0.20;
+    // Now and then the one in the middle comes too.
+    let blitz = p.cover == cover::BLITZ;
     add(BACKER, 1, if blitz { Job::Rusher } else { Job::Backer }, 2, [if blitz { 2.5 } else { 5.0 }, zs[3] * 0.8], Some(RUNNER));
     add(DEEP, 1, Job::Deep, 3, [rng.range(12.0, 15.0), s * 2.0], None);
     add(RUSHERS[0], 1, Job::Rusher, 0, [0.95, -1.5], None);
     add(RUSHERS[1], 1, Job::Rusher, 1, [0.95, 1.5], None);
+    cover::assign(p, &mut out);
     routes(p, &mut out);
     out
 }
@@ -350,10 +354,8 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
             Some(c) if men[c].com.x < p.line + 0.3 => Some(rush(men, i, c, rng, dt)),
             _ => None,
         },
-        j if j == Job::Deep as u32 => match carrier {
-            Some(c) if men[c].com.x < p.line + 0.3 => Some(deep(men, i, p)),
-            _ => None,
-        },
+        // (While he has it behind the line. After that everybody goes after him.)
+        _ if team == 1 && carrier.is_some_and(|c| men[c].com.x < p.line + 0.3) => Some(cover::stays(men, i, p)),
         // (The passer, once it is thrown.)
         j if j == Job::Passer as u32 && team == 0 => Some(Order::default()),
         _ => None,
@@ -617,23 +619,6 @@ fn rush(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32) -> Order {
         }
     }
     o
-}
-
-/// Deeper than anybody goes, and between those who go deepest.
-fn deep(men: &[Man], i: usize, p: &Play) -> Order {
-    let m = &men[i];
-    let pace = top_speed(&m.a);
-    let good = m.a.live[COVERAGE] / 99.0;
-    let mut far: Vec<Vec3> = men.iter().filter(|x| (1..=RUNNER).contains(&x.a.slot) && x.a.team == 0).map(|x| level(x.com + x.vel * (0.25 + 0.35 * good))).collect();
-    far.sort_by(|a, b| b.x.total_cmp(&a.x));
-    let [first, second, ..] = far[..] else { return Order::default() };
-    let w = ((first.x - second.x) / 8.0).clamp(0.0, 0.7);
-    let z = 0.5 * (first.z + second.z) * (1.0 - w) + first.z * w * 0.85;
-    let x = (first.x + 4.5).max(p.line + 11.0).min(END - 3.0);
-    let d = Vec3::new(x, 0.0, z * 0.8) - level(m.com);
-    let go = (d * 1.6).clamp_length_max(pace);
-    let back = go.x > 0.5 && go.length() > 0.6 * pace;
-    Order { go, sprint: go.length() > 0.7 * pace, face: if back { Vec3::ZERO } else { Vec3::NEG_X }, ..Default::default() }
 }
 
 /// How hard somebody pushes whoever is in their way (m/s^2).
