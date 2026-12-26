@@ -9,7 +9,7 @@ use glam::{Quat, Vec3};
 use margins::flight::{Ball, THROWN};
 use margins::play::{CATCHES, FUMBLES, HITS, LIVE, OVER, Play, SET, TACKLED};
 use margins::{Athlete, Id, NOBODY, body};
-use russet_core::components::Transform;
+use russet_core::components::{Time, Transform};
 use russet_core::doll::Limb;
 use russet_ecs::{Entity, World};
 use russet_render::View;
@@ -139,13 +139,14 @@ pub fn faces(w: &World, who: Id) -> Option<(Vec3, f32)> {
 }
 
 impl Replay {
-    /// The game has gone on by `dt`.
-    pub fn watch(&mut self, w: &World, p: &Play, dt: f32) {
+    /// The game has gone on.
+    pub fn watch(&mut self, w: &World, p: &Play) {
         if p.count != self.play {
             // (The camera stays the one that was chosen.)
             *self = Replay { play: p.count, seen: [p.tally[CATCHES], p.tally[HITS], p.tally[FUMBLES]], angle: self.angle, ..Default::default() };
         }
-        self.t += dt;
+        // (The game's own clock: a slow computer's pictures are further apart, but the play is as long as it was.)
+        self.t = w.resource::<Time>().sim_seconds() as f32;
         let flew = std::mem::replace(&mut self.flies, w.query_ref::<&Ball>().next().is_some_and(|b| b.state == THROWN));
         let has = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|(e, a)| ([e.index, e.generation], a.foe));
         if p.phase == LIVE {
@@ -202,7 +203,7 @@ impl Replay {
 
     /// Whether it is time for one; from then on it is on.
     pub fn begins(&mut self, w: &World, p: &Play) -> bool {
-        if self.on() || self.shown || p.count != self.play || p.phase != OVER || p.clock < WAITS || self.tape.len() < 30 {
+        if self.on() || self.shown || p.count != self.play || p.phase != OVER || p.clock < WAITS || self.tape.len() < 8 {
             return false;
         }
         let (Some(snap), Some(end)) = (self.marks.first().copied(), self.marks.last().copied().filter(|m| m.what == What::Whistle)) else { return false };
@@ -305,10 +306,10 @@ impl Replay {
                     let u = (now - m.from) / (m.to - m.from);
                     Some(self.lens.close(to, Quat::from_rotation_y(-0.35 + 0.7 * u) * m.out * (4.4 - 0.8 * u), dt))
                 }
-                None => self.lens.broadcast(w, self.who, dt),
+                None => self.lens.broadcast(w, self.who, true, dt),
             },
-            Angle::Broadcast => self.lens.broadcast(w, self.who, dt),
-            Angle::Sideline => self.lens.sideline(w, self.who, dt),
+            Angle::Broadcast => self.lens.broadcast(w, self.who, true, dt),
+            Angle::Sideline => self.lens.sideline(w, self.who, true, dt),
             Angle::Behind | Angle::First => {
                 let (chest, yaw) = faces(w, self.who)?;
                 self.faces += around(self.faces, yaw) * if first_ { 1.0 } else { 1.0 - (-5.0 * dt).exp() };
@@ -362,7 +363,7 @@ mod tests {
         for _ in 0..60 * 60 {
             app.frame(app.cfg.frame_ns);
             let p = crate::game(&app).1;
-            r.watch(&app.world, &p, dt);
+            r.watch(&app.world, &p);
             if !r.begins(&app.world, &p) {
                 continue;
             }

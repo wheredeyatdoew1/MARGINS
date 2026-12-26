@@ -95,7 +95,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         app.frame(app.cfg.frame_ns);
         steps.look(&mut app.world);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
-        replay.watch(&app.world, &p, dt);
+        replay.watch(&app.world, &p);
         let shapes = if f.beside {
             eye.beside(&app.world, &p, f.on, dt);
             Vec::new()

@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec3};
 use crate::lens::{FAR, Lens, around, behind, first, head, toward, yaw_of};
 use margins::flight::Ball;
-use margins::play::{MATCH, Play, passes};
+use margins::play::{MATCH, OVER, Play, passes};
 use margins::traits::Job;
 use margins::{Athlete, Id, body};
 use russet_core::components::{Transform, Velocity};
@@ -136,9 +136,10 @@ impl Eye {
         let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.022;
         let quick = (level(vel).length() / 9.0).min(1.0);
         let way = toward(self.yaw, self.pitch);
+        let live = p.phase != OVER || p.clock < 0.7;
         let seen = match self.cam {
-            Cam::Broadcast => self.lens.broadcast(w, p.human, dt),
-            Cam::Sideline => self.lens.sideline(w, p.human, dt),
+            Cam::Broadcast => self.lens.broadcast(w, p.human, live, dt),
+            Cam::Sideline => self.lens.sideline(w, p.human, live, dt),
             Cam::First => head(w, p.human).map(|(at, _)| {
                 // (A robot's neck takes the worst out of each step.)
                 self.pivot = Vec3::new(at.x, if other || fresh { at.y } else { self.pivot.y + (at.y - self.pivot.y) * ease(16.0) }, at.z);

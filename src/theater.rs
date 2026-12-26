@@ -272,8 +272,8 @@ impl Theater {
         }
         self.hook = None;
         let seen = match self.seat {
-            Seat::Broadcast => self.lens.broadcast(w, r.who, dt),
-            Seat::Sideline => self.lens.sideline(w, r.who, dt),
+            Seat::Broadcast => self.lens.broadcast(w, r.who, true, dt),
+            Seat::Sideline => self.lens.sideline(w, r.who, true, dt),
             _ => None,
         };
         self.view = seen.unwrap_or_else(|| {
@@ -496,7 +496,7 @@ mod tests {
         for _ in 0..60 * 40 {
             app.frame(app.cfg.frame_ns);
             let p = crate::game(&app).1;
-            r.watch(&app.world, &p, dt);
+            r.watch(&app.world, &p);
             if r.begins(&app.world, &p) {
                 r.show(&mut app.world, dt, false);
                 return (app, r, p);

@@ -361,7 +361,6 @@ impl Game {
         }
         self.draw(&view, shapes);
         let left = self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize;
-        if std::env::var_os("MARGINS_LOAD").is_some() { eprintln!("left {left} dt {dt:.3} {:?}", self.renderer.as_ref().map(|r| (r.pending_meshes(), r.pending_images(), r.pending_shaders()))); }
         if l.look(left, dt) {
             // (What was slow until now isn't time that has gone by in the game.)
             self.last = Instant::now();
@@ -655,7 +654,7 @@ impl Game {
         let still = if self.paused { 0.0 } else { dt };
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {
-            self.replay.watch(&self.app.world, &p, dt);
+            self.replay.watch(&self.app.world, &p);
             let steps = self.steps.look(&mut self.app.world);
             let v = &self.eye.view;
             let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));

@@ -64,25 +64,29 @@ impl Lens {
     }
 
     /// What there is to see: the ball, and whoever it is about, as long as they are near each other.
-    fn both(w: &World, who: Id) -> Option<(Vec3, f32)> {
+    /// Once the play is over (`live` false) only them: the ball may be on its way into the stand.
+    fn both(w: &World, who: Id, live: bool) -> Option<(Vec3, f32)> {
         let ball = ball(w)?;
         let Some(me) = limb(w, who, body::PELVIS).map(|x| x.0) else { return Some((ball, 0.0)) };
+        if !live {
+            return Some((me, 6.0));
+        }
         let apart = level(me - ball).length();
         let share = 0.38 * (1.0 - ((apart - 14.0) / 16.0).clamp(0.0, 1.0));
         Some((ball.lerp(me, share), apart.min(26.0)))
     }
 
     /// High above the sideline, level with the ball, as on television.
-    pub fn broadcast(&mut self, w: &World, who: Id, dt: f32) -> Option<View> {
-        let (mid, apart) = Lens::both(w, who)?;
+    pub fn broadcast(&mut self, w: &World, who: Id, live: bool, dt: f32) -> Option<View> {
+        let (mid, apart) = Lens::both(w, who, live)?;
         let to = Vec3::new(mid.x, 1.0 + 0.10 * (mid.y - 1.0).max(0.0), mid.z * 0.80);
         let at = Vec3::new(mid.x * 0.94, 14.5, WIDE + 17.0);
         Some(self.go(at, to, 18.5 + 0.72 * apart, [2.6, 3.4], dt))
     }
 
     /// At the edge of the grass, as high as somebody who stands there.
-    pub fn sideline(&mut self, w: &World, who: Id, dt: f32) -> Option<View> {
-        let (mid, apart) = Lens::both(w, who)?;
+    pub fn sideline(&mut self, w: &World, who: Id, live: bool, dt: f32) -> Option<View> {
+        let (mid, apart) = Lens::both(w, who, live)?;
         let to = Vec3::new(mid.x, 1.0 + 0.30 * (mid.y - 1.0).max(0.0), mid.z);
         // (It steps back from whoever comes its way.)
         let at = Vec3::new(mid.x - 2.5, 1.65, (WIDE + 2.2).max(mid.z + 6.5));
