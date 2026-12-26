@@ -32,11 +32,12 @@ margins pile [--plays N] [--threads T]     fourteen players in one heap: millise
 margins lane [--robots R,0]                how a robot starts, stops, cuts and steps (0: all seven)
 margins stick [--plays N]                  twenty seconds of a stick thrown about, N times: who falls over by themselves
 margins turns [--plays N]                  what agility makes of a juke and of turns by 45, 90 and 170 degrees
+margins hurdles [--plays N]                and of a hurdle: how high, how long, and whether it comes down on its feet
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes)";
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles)";
 
 struct Args {
     what: String,
@@ -227,7 +228,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
@@ -550,6 +551,7 @@ fn main() -> ExitCode {
                 who.into_par_iter().map(lane::lane).collect::<Vec<_>>().into_iter().try_for_each(|r| r.map(|v| println!("{v}")))
             }
             "turns" => [0.0, 45.0, 90.0, 170.0].into_iter().try_for_each(|t| [45.0, 58.0, 70.0, 82.0, 95.0].into_iter().try_for_each(|a2| lane::turn(a2, t, a.plays.min(6) as u64).map(|v| println!("{v}")))),
+            "hurdles" => [45.0, 58.0, 70.0, 82.0, 95.0].into_iter().try_for_each(|x| lane::hurdle(x, a.plays.min(6) as u64).map(|v| println!("{v}"))),
             "stick" => {
                 use rayon::prelude::*;
                 let all = (0..a.plays as u64).into_par_iter().map(lane::thrown_about).collect::<Result<Vec<_>, _>>()?;

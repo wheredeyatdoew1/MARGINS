@@ -318,7 +318,9 @@ impl Ui {
         let time = format!("Q{} {}:{:02}", p.quarter, left / 60, left % 60);
         let scores = p.score.map(|n| n.to_string());
         let (pill, gap, wide) = (12.0 * k, 9.0 * k, 26.0 * k);
-        let club = |i: usize| pill + 2.4 * gap + width(CLUBS[i].0, s) + width(&scores[i], s);
+        // (A dot for each time out left, after the points.)
+        let outs = seven::OUTS as f32 * 9.0 * k;
+        let club = |i: usize| pill + 2.4 * gap + width(CLUBS[i].0, s) + width(&scores[i], s) + gap + outs;
         // (The clock keeps its place while its digits change.)
         let clock = width("Q4 0:00", s);
         let long = wide * 0.7 + club(0) + wide + club(1) + wide + clock + wide + width(&down, s) + wide * 0.7;
@@ -333,11 +335,29 @@ impl Ui {
             out.push(if has { spot } else { UiShape { rim: 2.4 * k, ..spot } });
             write(out, CLUBS[i].0, at + pill + gap, ty, s, see(WHITE, if has { 1.0 } else { 0.7 }));
             write(out, &scores[i], at + pill + 2.4 * gap + width(CLUBS[i].0, s), ty, s, see(AMBER, 1.0));
+            for j in 0..seven::OUTS {
+                let at = [at + club(i) - outs + (j as f32 + 0.8) * 9.0 * k, y + 0.5 * h];
+                dot(out, at, 5.0 * k, see(WHITE, if j < p.outs[i] { 0.95 } else { 0.22 }));
+            }
             at += club(i) + wide;
         }
         write(out, &time, at, ty, s, see(if p.left < 15.0 { [255, 168, 160] } else { WHITE }, 0.9));
         at += clock + wide;
         write(out, &down, at, ty, s, see(WHITE, 1.0));
+        // Under it: who has called time, or that it is about to be snapped for them.
+        let left = seven::SNAPS - p.clock;
+        let word = if p.called != 0 && p.phase == play::OVER {
+            Some(format!("TIME OUT {}", CLUBS[p.called.min(2) as usize - 1].0))
+        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 {
+            Some(format!("SNAP IN {}", left.ceil().max(0.0)))
+        } else {
+            None
+        };
+        if let Some(word) = word {
+            let x = x + long + 10.0 * k;
+            glass(out, x, y, width(&word, s) + 1.4 * wide, h, k, 1.0);
+            write(out, &word, x + wide * 0.7, ty, s, see(AMBER, 1.0));
+        }
         if p.phase == play::SET && p.side == 0 {
             let name = seven::PLAYS[p.call as usize % seven::PLAYS.len()].0;
             let show = (p.clock * 5.0).min(1.0);
@@ -397,19 +417,19 @@ impl Ui {
         let list: &[(&str, &str, &str)] = if p.auto != 0 {
             &[]
         } else if p.phase == play::OVER {
-            &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")]
+            if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")] }
         } else if pocket && p.phase == play::SET && seven {
             &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY")]
         } else if pocket && a.carries != 0 && seven {
             &[("A X Y B", "1 2 3 4", "THROW, HOLD FOR HARD"), ("RT", "SHIFT", "RUN")]
         } else if a.team == 1 && seven && a.carries == 0 {
-            &[("LB", "G", "NEAREST TO THE BALL"), ("RT", "SHIFT", "SPRINT"), ("RB", "F", "WRAP UP"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP FOR IT")]
+            &[("LB", "TAB", "SWITCH PLAYER"), ("RT", "SHIFT", "SPRINT"), ("RB", "F", "WRAP UP"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP FOR IT")]
         } else if pocket && p.phase == play::SET {
             &[("A", "SPACE", "SNAP")]
         } else if pocket && a.carries != 0 {
             &[("A X", "1 2", "THROW, HOLD FOR HARD"), ("RT", "SHIFT", "RUN")]
         } else if a.carries != 0 {
-            &[("RT", "SHIFT", "SPRINT, CHURN"), ("RS", "Q E", "JUKE, SPIN OUT"), ("X", "R", "STIFF ARM"), ("RB", "F", "TUCK"), ("A", "T", "DIVE")]
+            &[("RT", "SHIFT", "SPRINT, CHURN"), ("RS", "Q E", "JUKE, SPIN OUT"), ("X", "R", "STIFF ARM"), ("Y", "SPACE", "HURDLE"), ("RB", "F", "TUCK"), ("A", "T", "DIVE")]
         } else if a.team == 1 && p.drill == OPEN_FIELD || a.team == 1 && p.phase == play::LIVE {
             &[("RT", "SHIFT", "SPRINT"), ("RB", "F", "WRAP UP"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP FOR IT")]
         } else {
@@ -437,8 +457,8 @@ impl Ui {
         out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, see([0, 0, 0], 0.45)));
         let rows: &[(&str, &str, &str)] = &[
             ("MENU", "ESC", "GO ON"),
-            ("VIEW", "TAB", "MATCH OR DRILLS"),
-            ("LB", "G", "OTHER SIDE, NEXT DEFENDER"),
+            ("VIEW", "P", "PRACTICE DRILLS"),
+            ("LB", "G", "OTHER SIDE, IN A DRILL"),
             ("PAD UP", "ENTER", "PLAY AGAIN"),
             ("PAD RIGHT", "I", "AI PLAYS YOUR PLAYER"),
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),

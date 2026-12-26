@@ -8,7 +8,7 @@ use crate::body::top_speed;
 use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
-use crate::play::{FUMBLE, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
+use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
 use crate::traits::{self, AWARENESS, BLOCKING, COVERAGE, Job, RUSH, Row, VISION};
 use crate::{Athlete, DOWN, UP};
 use glam::{Quat, Vec3};
@@ -22,7 +22,11 @@ pub const END: f32 = 60.0 * YARD;
 /// Where a drive begins that nothing else decides.
 const FROM: f32 = -25.0 * YARD;
 /// A quarter, in seconds.
-pub const QUARTER: f32 = 120.0;
+pub const QUARTER: f32 = 300.0;
+/// Time outs a team has in a match.
+pub const OUTS: u32 = 2;
+/// How long they may stand there before the ball is snapped for them (s).
+pub const SNAPS: f32 = 25.0;
 /// Until there are kicks, a touchdown counts with its extra point.
 const TOUCHDOWNS: u32 = 7;
 
@@ -80,6 +84,7 @@ pub fn kick_off(p: &mut Play, rng: &mut Rng) {
     p.seed = rng.next_u64() as u32;
     p.opened = (rng.next_u64() >> 63) as u32;
     series(p, p.opened, FROM);
+    (p.outs, p.runs) = ([OUTS; 2], 0);
     p.matches += 1;
 }
 
@@ -91,6 +96,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     (p.club, p.line, p.down, p.first) = (p.then_club, p.then_spot, p.then_down, p.then_first);
     p.side = (p.club != p.mine) as u32;
     p.start = p.line;
+    p.called = 0;
     p.call = (rng.next_u64() % PLAYS.len() as u64) as u32;
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
@@ -195,15 +201,23 @@ pub fn whistle(p: &mut Play, at: f32) {
             }
         }
     }
+    // (It runs on after a tackle in the field, and stands until the next snap after everything else.)
+    p.runs = (matches!(p.result, TACKLED | FUMBLE | NO_TIME) && p.then_club == p.club) as u32;
     if p.left <= 0.0 {
-        p.quarter += 1;
-        p.left = QUARTER;
-        if p.quarter == 3 {
-            // (Whoever didn't have it first.)
-            series(p, 1 - p.opened, FROM);
-        } else if p.quarter > 4 {
-            (p.quarter, p.left, p.over) = (4, 0.0, 1);
-        }
+        quarter(p);
+    }
+}
+
+/// The clock is out: another quarter, or the match is over.
+fn quarter(p: &mut Play) {
+    p.runs = 0;
+    p.quarter += 1;
+    p.left = QUARTER;
+    if p.quarter == 3 {
+        // (Whoever didn't have it first.)
+        series(p, 1 - p.opened, FROM);
+    } else if p.quarter > 4 {
+        (p.quarter, p.left, p.over) = (4, 0.0, 1);
     }
 }
 
@@ -213,7 +227,33 @@ pub const STOPPED: u32 = 2;
 
 /// Whether the clock runs just now.
 pub fn ticks(p: &Play) -> bool {
-    p.phase == LIVE || p.phase == crate::play::OVER && matches!(p.result, TACKLED | FUMBLE | NO_TIME) && p.over == 0
+    p.over == 0 && (p.phase == LIVE || p.runs != 0)
+}
+
+/// The clock while the ball is dead: time outs, and quarters that end between two plays. `asks`: the person wants one.
+pub fn between(p: &mut Play, asks: bool) {
+    if p.phase == LIVE || p.over != 0 || p.runs == 0 {
+        return;
+    }
+    for club in 0..2u32 {
+        let k = club as usize;
+        // Whoever nobody plays for thinks of it near the end of a half, if time is what they need.
+        let behind = p.score[k] <= p.score[1 - k];
+        let needs = p.left < 60.0 && p.phase == OVER && p.clock > 0.6 && (p.quarter == 4 && behind || p.quarter == 2 && p.then_club == club && p.then_spot > -10.0 * YARD);
+        if p.outs[k] > 0 && if club == p.mine && p.auto == 0 { asks } else { needs } {
+            p.outs[k] -= 1;
+            (p.called, p.runs) = (club + 1, 0);
+            return;
+        }
+    }
+    if p.left <= 0.0 {
+        quarter(p);
+        if p.over != 0 {
+            (p.phase, p.clock) = (OVER, 0.01);
+        } else if p.phase == SET {
+            p.phase = FRESH;
+        }
+    }
 }
 
 /// Held up and going nowhere: that is as far as he gets. (`stuck`: for how long, s.)
@@ -623,5 +663,27 @@ mod tests {
         assert_eq!((p.quarter, next(&p)), (3, (0, -25, 1, 10)));
         let p = after(TACKLED, 2.0, |p| (p.left, p.quarter) = (0.0, 4));
         assert_eq!((p.quarter, p.over), (4, 1));
+    }
+
+    #[test]
+    fn the_clock_and_time_outs() {
+        assert_eq!(after(TACKLED, 2.0, |_| ()).runs, 1, "tackled in the field: it runs on");
+        assert_eq!([after(OUT, 2.0, |_| ()).runs, after(INCOMPLETE, 0.0, |_| ()).runs, after(INTERCEPTED, 0.0, |_| ()).runs], [0; 3]);
+        let mut p = after(TACKLED, 2.0, |p| (p.outs, p.mine, p.phase) = ([OUTS; 2], 1, OVER));
+        between(&mut p, false);
+        assert_eq!((p.runs, p.outs), (1, [2, 2]));
+        between(&mut p, true);
+        assert_eq!((p.runs, p.outs, p.called), (0, [2, 1], 2));
+        between(&mut p, true);
+        assert_eq!(p.outs, [2, 1], "it stands already");
+        // Behind, with the match nearly over: the computer's club takes one by itself.
+        let mut p = after(TACKLED, 2.0, |p| (p.outs, p.mine, p.phase, p.quarter, p.left, p.score, p.clock) = ([OUTS; 2], 1, OVER, 4, 30.0, [0, 7], 1.0));
+        between(&mut p, false);
+        assert_eq!((p.runs, p.outs), (0, [1, 2]));
+        // Out while they stand there: another quarter, from the same spot.
+        let mut p = after(TACKLED, 2.0, |p| p.phase = SET);
+        (p.phase, p.left) = (SET, 0.0);
+        between(&mut p, false);
+        assert_eq!((p.phase, p.quarter, p.left, next(&p)), (FRESH, 2, QUARTER, (1, -8, 3, 4)));
     }
 }

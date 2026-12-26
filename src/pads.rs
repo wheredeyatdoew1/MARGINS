@@ -1,6 +1,6 @@
 //! What the person's hands do: an Xbox controller, or the keyboard, whichever was touched last.
 
-use margins::{A, AGAIN, ARM, AUTO, B, DIVE, DRILL, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, RB, SIDES, SNAP, X, Y};
+use margins::{A, AGAIN, ARM, AUTO, B, DIVE, DRILL, JUKE_LEFT, JUKE_RIGHT, JUMP, RB, SIDES, SNAP, SWITCH, TIME_OUT, X, Y};
 use std::collections::BTreeSet;
 use winit::keyboard::KeyCode;
 
@@ -30,7 +30,7 @@ pub struct Keys {
     tapped: u32,
 }
 
-const BUTTONS: [(KeyCode, u32); 15] = [
+const BUTTONS: [(KeyCode, u32); 17] = [
     (KeyCode::Space, SNAP | JUMP),
     (KeyCode::Digit1, A),
     (KeyCode::Digit2, X),
@@ -41,8 +41,10 @@ const BUTTONS: [(KeyCode, u32); 15] = [
     (KeyCode::KeyQ, JUKE_LEFT),
     (KeyCode::KeyE, JUKE_RIGHT),
     (KeyCode::KeyF, RB),
-    (KeyCode::Tab, DRILL),
-    (KeyCode::KeyG, SIDES | LB),
+    (KeyCode::Tab, SWITCH),
+    (KeyCode::KeyO, TIME_OUT),
+    (KeyCode::KeyP, DRILL),
+    (KeyCode::KeyG, SIDES),
     (KeyCode::KeyI, AUTO),
     (KeyCode::Enter, AGAIN),
     (KeyCode::NumpadEnter, AGAIN),
@@ -112,7 +114,7 @@ mod real {
     use super::{Ask, Hands, stick};
     use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Replay, Ticks};
     use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
-    use margins::{A, AGAIN, AUTO, B, DRILL, LB, RB, SIDES, X, Y};
+    use margins::{A, AGAIN, AUTO, B, DRILL, LB, RB, SIDES, SWITCH, TIME_OUT, X, Y};
 
     pub struct Controller {
         g: Option<Gilrs>,
@@ -123,16 +125,17 @@ mod real {
         knock: Option<Effect>,
     }
 
-    const BUTTONS: [(Button, u32); 9] = [
+    const BUTTONS: [(Button, u32); 10] = [
         (Button::South, A),
         (Button::East, B),
         (Button::West, X),
         (Button::North, Y),
-        (Button::LeftTrigger, LB | SIDES),
+        (Button::LeftTrigger, LB | SIDES | SWITCH),
         (Button::RightTrigger, RB),
         (Button::Select, DRILL),
         (Button::DPadUp, AGAIN),
         (Button::DPadRight, AUTO),
+        (Button::DPadLeft, TIME_OUT),
     ];
 
     impl Controller {

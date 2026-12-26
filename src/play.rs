@@ -8,7 +8,7 @@ use crate::mind::{self, Order};
 use crate::{moves, seven};
 use crate::temper;
 use crate::traits::{self, Job, Wander};
-use crate::{A, B, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, UP, X, Y};
+use crate::{A, B, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, TIME_OUT, UP, X, Y};
 use bytemuck::{Pod, Zeroable};
 use glam::{Quat, Vec3};
 use russet_core::anim::Animator;
@@ -65,7 +65,8 @@ pub const FOOLED: usize = 7;
 pub const STUMBLES: usize = 8;
 /// Passes knocked away by a hand.
 pub const SWATS: usize = 9;
-pub const COUNTS: usize = 10;
+pub const HURDLES: usize = 10;
+pub const COUNTS: usize = 11;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -128,6 +129,10 @@ pub struct Play {
     pub news: u32,
     /// How long whoever has the ball has been held where they stand (s).
     pub stuck: f32,
+    /// Time outs left, by club, and who has just called one (club + 1); whether the clock runs while the ball is dead.
+    pub outs: [u32; 2],
+    pub called: u32,
+    pub runs: u32,
 }
 
 impl Default for Play {
@@ -215,6 +220,14 @@ pub fn step(w: &mut World, f: &mut Field) {
     if p.drill == MATCH && seven::ticks(&p) {
         p.left = (p.left - dt).max(0.0);
     }
+    if p.drill == MATCH {
+        seven::between(&mut p, fresh & TIME_OUT != 0);
+        if p.phase == FRESH {
+            clear(w);
+            line_up(w, &mut p, &parts, &mut rng);
+            lines(w, &p);
+        }
+    }
     // Who is there.
     f.spare.extend(f.men.drain(..).map(|m| m.b));
     let who: Vec<(Entity, Athlete, usize)> = w.query_ref::<(Entity, &Athlete, &Shape)>().map(|(e, a, s)| (e, *a, s.hull_index())).collect();
@@ -247,7 +260,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     }
     hands(w, men, &mut f.grips, &mut pig, &mut p, &parts, &mut rng, dt);
     for i in 0..men.len() {
-        bear(men, i, &f.grips, &pig, &p, &parts, dt);
+        bear(men, i, &f.grips, &pig, &mut p, &parts, dt);
         let mut n = men[i].n;
         moves::feet(men, i, &mut p, &mut n, &mut rng, dt);
         men[i].n = n;
@@ -480,7 +493,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
     };
     if p.phase == SET {
         let snap = p.pressed & (A | X | SNAP) != 0;
-        if p.clock > 0.7 && (!person || !passer || snap) {
+        if p.clock > 0.7 && (!person || !passer || snap || p.drill == MATCH && p.clock > seven::SNAPS) {
             (p.phase, p.clock) = (LIVE, 0.0);
             // (The button that snaps it throws nothing.)
             p.button = if passer && person { p.pressed & (A | X) } else { 0 };
@@ -807,7 +820,7 @@ pub fn wind_up(a: &Athlete) -> f32 {
 }
 
 /// What the order means for the body: feet, lean, and where the hands go.
-fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &[Part], dt: f32) {
+fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, parts: &[Part], dt: f32) {
     let me = id(men[i].e);
     let half = |k: usize, limb: usize| parts[k].doll.as_ref().map_or(glam::Vec2::splat(0.158), |d| d.limbs[limb].block.unwrap_or(glam::Vec2::splat(d.limbs[limb].wide)));
     let own = half(men[i].part, CHEST).x;
@@ -836,6 +849,17 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &
     }
     if o.leap != Vec3::ZERO && m.feet() && m.a.footing > 0.5 {
         body_leap(m, o.leap);
+    }
+    if m.a.mode != LEAP {
+        m.a.hurdle = -1.0;
+    } else if m.a.hurdle >= 0.0 {
+        m.a.hurdle += dt;
+    }
+    if o.hurdles && m.feet() && m.a.footing > 0.45 && m.a.carries != 0 && held + legs == 0.0 && m.a.wait <= 0.0 && level(m.vel).length() > 2.5 {
+        let up = moves::over(&m.a);
+        body_leap(m, Vec3::Y * (up - m.vel.y));
+        (m.a.hurdle, m.a.flight, m.a.wait, m.a.juke) = (0.0, 2.0 * up / body::G, 0.9, -1.0);
+        p.tally[HURDLES] += 1;
     }
     if m.a.mode == LEAP && o.dives {
         n.lean = ahead;
@@ -927,6 +951,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &
         e[traits::SPEED] = if o.sprint || speed > 0.75 * flat_out { 0.72 * speed / flat_out } else { 0.35 * speed / flat_out };
         let turn = (level(o.go) - level(m.vel)).length();
         e[traits::AGILITY] = if speed > 2.0 && turn > 2.5 { (0.16 * turn).min(0.85) } else { 0.0 } + if m.a.juke >= 0.0 || m.a.reel > 0.0 { 1.0 } else { 0.0 };
+    }
+    if m.a.hurdle >= 0.0 {
+        e[traits::AGILITY] = 1.2;
     }
     if held > 0.0 {
         e[traits::STRENGTH] = 1.1;

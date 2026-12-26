@@ -3,12 +3,14 @@
 
 use crate::body::top_speed;
 use crate::moves::{nimble, steer};
+use crate::body::CHEST;
 use crate::flight::{self, LOOSE, THROWN};
+use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
 use crate::{seven, temper};
 use crate::traits::{AGILITY, AWARENESS, COVERAGE, Job, VISION};
-use crate::{A, ARM, B, DIVE, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, X, Y};
+use crate::{A, ARM, B, DIVE, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
 use glam::Vec3;
 use russet_core::components::Rng;
 use russet_core::muscle::{capped, level};
@@ -34,6 +36,8 @@ pub struct Order {
     /// Off the ground, that much faster; and whether that is a dive.
     pub leap: Vec3,
     pub dives: bool,
+    /// Over whoever is low in front of it, knees up.
+    pub hurdles: bool,
     pub low: f32,
     pub lean: Vec3,
     /// Hands against this one (by number), and somebody lies on it.
@@ -122,8 +126,13 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         }
         return o;
     }
-    if p.drill == MATCH && p.side == 1 && fresh & LB != 0 && men[i].a.carries == 0 && let Some(k) = other(men, i, pig) {
-        p.human = id(men[k].e);
+    // Somebody else of theirs: whoever is nearest to the ball, or the next one along while they line up.
+    if p.drill == MATCH && fresh & SWITCH != 0 && men[i].a.carries == 0 && p.phase != OVER {
+        let next = if p.phase == SET { (1..men.len()).map(|d| (i + d) % men.len()).find(|k| men[*k].a.team == men[i].a.team) } else { other(men, i, pig) };
+        if let Some(k) = next {
+            p.human = id(men[k].e);
+        }
+        return o;
     }
     let m = &men[i];
     let flat_out = top_speed(&m.a);
@@ -193,7 +202,8 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             o.leap = o.go.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])) * 1.4 + Vec3::Y * 2.5;
             o.dives = true;
         }
-        o.dives |= m.a.mode == crate::LEAP;
+        o.hurdles = fresh & (Y | JUMP) != 0;
+        o.dives |= m.a.mode == crate::LEAP && m.a.hurdle < 0.0;
         return o;
     }
     // A pass on its way to them, or near.
@@ -401,6 +411,22 @@ pub(crate) fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
             men[i].a.plan = rng.f32();
         }
     }
+    // Somebody who comes flying at its legs, or lies in its way: over them, those who can.
+    let m = &men[i];
+    let v = level(m.vel);
+    let low = |x: &Man| {
+        let d = level(x.com - m.com);
+        let rel = v - level(x.vel);
+        let t = d.dot(rel) / rel.length_squared().max(1.0);
+        x.a.mode != crate::UP && x.b[CHEST].x.pos.y < 1.25 && d.dot(v) > 0.0 && rel.length() > 2.5 && (0.10..0.42).contains(&t) && (d - rel * t).length() < 0.85
+    };
+    if m.feet() && m.n.held == 0.0 && m.a.wait <= 0.0 && v.length() > 3.0 && men.iter().any(|x| x.a.slot != m.a.slot && low(x)) {
+        o.hurdles = m.a.plan < 0.25 + 0.75 * moves::nimble(&m.a);
+        if !o.hurdles {
+            men[i].a.wait = 0.3;
+        }
+        men[i].a.plan = rng.f32();
+    }
     o.go = go.normalize_or(ahead) * pace;
     o
 }
@@ -445,6 +471,11 @@ pub(crate) fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32)
     // Getting away: a dive is all that is left.
     if m.feet() && m.a.footing > 0.6 && (1.05..2.3).contains(&far) && closing < 1.5 && m.n.hangs <= 0.0 && rng.f32() < dt * 9.0 {
         dive(&mut o, m, foe, c);
+    }
+    // Head on, some go for the legs.
+    if meets && m.feet() && m.a.footing > 0.6 && (1.5..2.6).contains(&far) && closing > 4.0 && m.n.hangs <= 0.0 && rng.f32() < dt * 2.6 {
+        dive(&mut o, m, foe, c);
+        o.leap.y = 0.5;
     }
     if m.a.mode == crate::LEAP {
         (o.wrap, o.dives) = (Some(c), true);

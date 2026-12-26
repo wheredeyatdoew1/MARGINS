@@ -134,6 +134,11 @@ pub struct Athlete {
     pub fooled: f32,
     pub fake: [f32; 2],
     pub bitten: f32,
+    /// Over somebody ([`moves::over`]): seconds since it left the ground (below 0: not), and how many it takes.
+    pub hurdle: f32,
+    pub flight: f32,
+    /// Seconds its legs still take up the landing.
+    pub lands: f32,
     /// The way it runs: places, how many, and which one is next.
     pub path: [[f32; 2]; 4],
     pub places: u32,
@@ -146,7 +151,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 
@@ -168,7 +173,7 @@ pub const X: u32 = 4;
 pub const Y: u32 = 8;
 pub const LB: u32 = 16;
 pub const RB: u32 = 32;
-/// The next drill, the other side of the ball, and the play again.
+/// Practice (the next drill, and then the match again), the other side of the ball, and the play again.
 pub const DRILL: u32 = 64;
 pub const SIDES: u32 = 128;
 pub const AGAIN: u32 = 256;
@@ -181,6 +186,9 @@ pub const JUKE_RIGHT: u32 = 4096;
 pub const SNAP: u32 = 8192;
 pub const ARM: u32 = 16384;
 pub const JUMP: u32 = 32768;
+/// Another player of theirs, and a time out.
+pub const SWITCH: u32 = 65536;
+pub const TIME_OUT: u32 = 131072;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();
