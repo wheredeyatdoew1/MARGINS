@@ -62,6 +62,38 @@ fn a_person_runs_where_the_stick_points() {
     }
 }
 
+/// Every robot is off at once, stops in a few steps and cuts without falling over, on feet that hold the ground.
+#[test]
+fn running_answers_at_once() {
+    for robot in 1..=7 {
+        let mut app = field(5, play::LANE, 0, 0);
+        let (e, mut p) = seat(&app);
+        p.robots = [robot, 0];
+        app.world.insert(e, p);
+        while seat(&app).1.phase != play::LIVE {
+            frames(&mut app, 1);
+        }
+        let me = seat(&app).1.human;
+        let mut go = |go: [f32; 2], n: u32| {
+            hold(&mut app, Pad { go, run: 1.0, ..Default::default() });
+            frames(&mut app, n);
+            let a = app.world.query_ref::<&Athlete>().find(|a| a.team == 0).copied().unwrap();
+            assert_eq!(a.mode, margins::UP, "robot {robot} fell");
+            (hips(&app, me).1, body::top_speed(&a))
+        };
+        let (v, top) = go([1.0, 0.0], 60);
+        assert!(v.x > 0.85 * top, "robot {robot}: {:.1} of {top:.1} m/s after a second", v.x);
+        let (v, _) = go([0.0, 0.0], 40);
+        assert!(v.length() < 1.0, "robot {robot}: still {:.1} m/s", v.length());
+        go([1.0, 0.0], 60);
+        let (v, _) = go([0.0, 1.0], 50);
+        assert!(v.z > 0.6 * top && v.x < 0.3 * top, "robot {robot}: cuts to {v}");
+        let (v, _) = go([0.0, -1.0], 65);
+        assert!(v.z < -0.6 * top, "robot {robot}: turns to {v}");
+        go([0.0, 0.0], 60);
+    }
+}
+
 #[test]
 fn a_person_throws_with_a_button() {
     let mut caught = 0;
@@ -168,7 +200,7 @@ fn nobody_hangs_in_the_air() {
 /// After a tackle they lie there two to three seconds, get up by themselves, and are given the time.
 #[test]
 fn who_is_brought_down_gets_up_again() {
-    let (mut fell, mut stood, mut shoves) = (0, 0, 0);
+    let (mut fell, mut stood, mut shoves, mut waited) = (0, 0, 0, 0);
     for seed in 1..=12 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
         let mut lay = std::collections::BTreeMap::new();
@@ -181,22 +213,27 @@ fn who_is_brought_down_gets_up_again() {
             }
             let men: Vec<Athlete> = app.world.query_ref::<&Athlete>().copied().collect();
             if p.phase == play::OVER {
-                for a in men.iter().filter(|a| a.mode == margins::DOWN && a.slam >= 0.0) {
-                    *lay.entry(a.slot).or_insert(0u32) += 1;
+                // (In one go: whoever is shoved over again lies there twice.)
+                for a in &men {
+                    let (now, most) = lay.entry(a.slot).or_insert((0u32, 0u32));
+                    *now = if a.mode == margins::DOWN && a.slam >= 0.0 { *now + 1 } else { 0 };
+                    *most = (*most).max(*now);
                 }
                 last = men;
             }
         }
         shoves += last.iter().map(|a| a.shoves).sum::<u32>();
-        for (slot, n) in lay {
+        for (slot, (_, n)) in lay.into_iter().filter(|x| x.1.1 > 0) {
             let a = last.iter().find(|a| a.slot == slot).unwrap();
             fell += 1;
             stood += (a.mode == margins::UP) as u32;
-            // (Longer under somebody; and one who fell before the end has lain there for part of it.)
-            assert!(n as f32 / 60.0 < 4.7 || a.mode == margins::DOWN, "seed {seed}: {n} frames");
+            // (Longer under somebody, who gets up first: up to six seconds.)
+            assert!(n as f32 / 60.0 < 6.2 || a.mode == margins::DOWN, "seed {seed}: {n} frames");
+            waited += (n as f32 / 60.0 > 4.7) as u32;
         }
     }
     assert!(fell >= 8 && stood * 10 >= fell * 8, "{stood} of {fell} got up");
+    assert!(waited * 4 <= fell, "{waited} of {fell} lay there for long");
     assert!(shoves > 0, "nobody minds");
 }
 
@@ -305,28 +342,36 @@ fn getting_up_is_smooth() {
     assert!(rises.len() >= 6 && bends < 28.0 && whips < 10.0, "{} rises, {bends:.0} degrees, {whips:.1} rad/s", rises.len());
 }
 
-/// The heaviest robot is harder to bring down than the lightest, by the lightest and the heaviest.
+/// Once a hand has hold of them, the heaviest robot stays up against the lightest more often than the other way round.
+/// (Whether a hand gets there at all is a matter of quickness.)
 #[test]
 fn weight_decides_who_goes_down() {
-    let down = |robots: [u32; 2]| {
-        (0..40u64)
-            .filter(|seed| {
-                let mut app = field(100 + seed, OPEN_FIELD, 0, 1);
-                let (e, mut p) = seat(&app);
-                p.robots = robots;
-                app.world.insert(e, p);
-                while seat(&app).1.phase != play::OVER {
-                    frames(&mut app, 1);
-                }
-                seat(&app).1.result == play::TACKLED
-            })
-            .count()
+    // Of the plays with a grab in them: how many, and how many ended on the ground.
+    let caught = |robots: [u32; 2], seeds: std::ops::Range<u64>| {
+        let mut out = (0, 0);
+        for seed in seeds {
+            let mut app = field(100 + seed, OPEN_FIELD, 0, 1);
+            let (e, mut p) = seat(&app);
+            p.robots = robots;
+            app.world.insert(e, p);
+            while seat(&app).1.phase != play::OVER {
+                frames(&mut app, 1);
+            }
+            let p = seat(&app).1;
+            if p.tally[GRABS] > 0 {
+                out = (out.0 + 1, out.1 + (p.result == play::TACKLED) as u32);
+            }
+        }
+        out
     };
-    let (heavy, light) = std::thread::scope(|s| {
-        let a = s.spawn(|| down([1, 2]));
-        (a.join().unwrap(), down([2, 1]))
-    });
-    assert!(heavy + 4 <= light, "a Slab goes down {heavy} times of 40, a Blade {light}");
+    let share = |robots: [u32; 2]| {
+        let (n, down) = std::thread::scope(|s| [0..40, 40..80].map(|r| s.spawn(move || caught(robots, r))).map(|t| t.join().unwrap()).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)));
+        assert!(n >= 25, "only {n} plays with a grab");
+        down as f32 / n as f32
+    };
+    let (heavy, light) = (share([1, 2]), share([2, 1]));
+    println!("{heavy} {light}");
+    assert!(heavy + 0.08 <= light, "caught, a Slab goes down {heavy:.2} of the time, a Blade {light:.2}");
 }
 
 /// A hand meets a robot's armour where it is drawn: at the face of the box, not at a bone inside it.

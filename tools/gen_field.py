@@ -71,7 +71,7 @@ def scene():
     fixed_hz: 120, frame_hz: 60, max_substeps: 4,
     gravity: Some((0, -9.81, 0)),
     rigid: Some((later: 0.1)),
-    systems: (fixed: ["margins", "rigid"]),
+    systems: (fixed: ["margins", "rigid"], update: ["fx"]),
     look: Some((sun: (dir: (-0.46, 0.70, 0.40)), sky: (zenith: (0.07, 0.30, 0.85), horizon: (0.27, 0.62, 0.98), clouds: 0.35), shadows: (ao: 0), ink: (wide: 0.006, most: 5, color: (0.07, 0.05, 0.12)))),
     fx: Some((wind: (dir: (1.0, 0.0, 0.3), speed: 0.8))),
     sound: Some((wild: Some(0.3), crowd: Some(0.25))),

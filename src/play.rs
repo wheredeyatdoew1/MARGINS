@@ -24,6 +24,8 @@ pub const OPEN_FIELD: u32 = 0;
 pub const PASSING: u32 = 1;
 /// Thirteen round one: the worst a play can come to (not for playing: for measuring).
 pub const PILE: u32 = 2;
+/// One runner and nobody else, for as long as wanted (for measuring how they move).
+pub const LANE: u32 = 3;
 
 pub const FRESH: u32 = 0;
 /// Waiting for the snap.
@@ -305,7 +307,11 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
     p.opens = p.opens.saturating_sub(1);
     let first;
     let mut human;
-    if p.drill == OPEN_FIELD {
+    if p.drill == LANE {
+        p.start = 0.0;
+        first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::ZERO, Vec3::X, robots[0]);
+        human = first;
+    } else if p.drill == OPEN_FIELD {
         p.start = -8.0;
         let z = side(rng, 1.0);
         first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::new(p.start, 0.0, z), Vec3::X, robots[0]);
@@ -384,7 +390,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held]) {
         }
         return;
     }
-    if p.phase == OVER {
+    if p.phase == OVER || p.drill == LANE {
         return;
     }
     let carrier = men.iter().position(|m| m.a.carries != 0);
@@ -649,7 +655,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &
         (m.a.wait, m.a.lead) = (0.55, [o.cut.x, o.cut.z]);
     }
     if m.a.wait > 0.43 && m.a.spin <= 0.0 && m.a.lead != [0.0; 2] && m.a.carries != 0 && m.feet() {
-        n.kick = Vec3::new(m.a.lead[0], 0.0, m.a.lead[1]) * (6.0 + 11.0 * m.a.live[traits::AGILITY] / 99.0);
+        n.kick = Vec3::new(m.a.lead[0], 0.0, m.a.lead[1]) * (4.0 + 6.0 * m.a.live[traits::AGILITY] / 99.0);
     } else if m.a.throws < 0.0 {
         m.a.lead = [0.0; 2];
     }

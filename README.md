@@ -65,6 +65,8 @@ off. What they are like decides the rest: the hot ones push off whoever lies on 
     cargo run --profile quick -- trials --plays 1000             # tackles by themselves: how they end, no broken bodies
     cargo run --profile quick -- trials --plays 200 --drill 1    # passes
     cargo run --profile quick -- pile                            # fourteen in one heap: milliseconds a frame
+    cargo run --profile quick -- lane                            # one robot alone: how fast it starts, stops and cuts, what its feet do
+    cargo run --profile quick -- stick --plays 140               # a stick thrown about: nobody falls over by themselves
     cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window
 
 The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
@@ -72,8 +74,8 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 ## Where things are
 
 - `src/traits.rs` the sixteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/grip.rs` hands;
-  `src/flight.rs` the ball; `src/rise.rs` getting up; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules.
-- `src/window.rs`, `pads.rs`, `eye.rs`, `ui.rs`, `letters.rs`, `chime.rs` what a person sees, hears and holds.
+  `src/flight.rs` the ball; `src/rise.rs` getting up; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules; `src/lane.rs` measures how they run.
+- `src/window.rs`, `pads.rs`, `eye.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` is written by `tools/gen_field.py` (needs Pillow): edit that. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who
   plays is `SQUAD` in `tools/gen_field.py`. It writes `scenes/robots.ron` and `robots/parts.json`; `robots/index.html` is the garage where parts are swapped (needs a web server).

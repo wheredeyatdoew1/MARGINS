@@ -1,6 +1,7 @@
 //! Pictures of a play without a window: `margins film`.
 
 use crate::eye::Eye;
+use crate::steps::Steps;
 use crate::ui::Ui;
 use margins::play::Play;
 use russet_core::App;
@@ -29,12 +30,14 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
     let (mut eye, mut ui) = (Eye::new(), Ui::new(f.crew.clone()));
     ui.crew.take(&mut r, true);
+    let mut steps = Steps::new();
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let size = (f.size.0 as f32, f.size.1 as f32);
     let mut written = Vec::new();
     for n in 1..=f.frames {
         each(app, n, &eye);
         app.frame(app.cfg.frame_ns);
+        steps.look(&mut app.world);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         let shapes = if f.beside {
             eye.beside(&app.world, &p, dt);

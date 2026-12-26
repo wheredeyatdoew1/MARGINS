@@ -4,9 +4,11 @@
 mod chime;
 mod eye;
 mod film;
+mod lane;
 mod letters;
 mod pads;
 mod pilot;
+mod steps;
 mod ui;
 mod window;
 
@@ -27,6 +29,8 @@ margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRE
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
                                            heaviest, 2 the lightest, 0 whoever it falls to)
 margins pile [--plays N] [--threads T]     fourteen players in one heap: milliseconds a frame
+margins lane [--robots R,0]                how a robot starts, stops, cuts and steps (0: all seven)
+margins stick [--plays N]                  twenty seconds of a stick thrown about, N times: who falls over by themselves
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
@@ -483,7 +487,20 @@ fn filmed(a: &Args) -> Result<(), String> {
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
     let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, menu: a.menu, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
-    film::film(&mut app, &f, |_, _, _| {})?.iter().for_each(|p| println!("{p}"));
+    let lane = a.drill == play::LANE;
+    if lane {
+        let (e, mut p) = game(&app);
+        p.auto = 0;
+        app.world.insert(e, p);
+    }
+    let mut since = None;
+    film::film(&mut app, &f, |app, n, _| {
+        if lane && game(app).1.phase == play::LIVE {
+            let from = *since.get_or_insert(n);
+            lane::settle(app);
+            lane::hold(app, (n - from) as f32 / 60.0);
+        }
+    })?.iter().for_each(|p| println!("{p}"));
     Ok(())
 }
 
@@ -495,6 +512,19 @@ fn main() -> ExitCode {
         match a.what.as_str() {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
             "pile" => pile(&a).map(|v| println!("{v:#}")),
+            "lane" => {
+                use rayon::prelude::*;
+                let who: Vec<u32> = if a.robots[0] > 0 { vec![a.robots[0]] } else { (1..=7).collect() };
+                who.into_par_iter().map(lane::lane).collect::<Vec<_>>().into_iter().try_for_each(|r| r.map(|v| println!("{v}")))
+            }
+            "stick" => {
+                use rayon::prelude::*;
+                let all = (0..a.plays as u64).into_par_iter().map(lane::thrown_about).collect::<Result<Vec<_>, _>>()?;
+                let falls: u64 = all.iter().filter_map(|x| x["falls"].as_u64()).sum();
+                all.iter().filter(|x| x["falls"] != 0).for_each(|x| println!("{x}"));
+                println!("{falls} falls in {} runs of 20 s", all.len());
+                Ok(())
+            }
             "trace" => trace(&a),
             "film" => filmed(&a),
             "" => window::open(a.drill, a.side, a.seeded.then_some(a.seed)),

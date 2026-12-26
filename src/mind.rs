@@ -1,7 +1,7 @@
 //! What everyone on the field wants to do: read from the pad, or thought up by themselves. An
 //! [`Order`] asks the body for something and never gets more than the body can do.
 
-use crate::body::top_speed;
+use crate::body::{free_push, top_speed};
 use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::play::{LIVE, Man, OPEN_FIELD, OVER, PASSING, Pig, Play, TO, WIDE};
@@ -67,7 +67,7 @@ pub fn ahead_of(m: &Man, t: f32) -> Vec3 {
             next += 1;
         }
         let dv = go - v;
-        let most = (5.2 + 4.6 * m.a.live[AGILITY] / 99.0) * h;
+        let most = free_push(&m.a, v, dv) * h;
         v += dv * (most / dv.length().max(most));
         at += v * h;
         left -= h;
@@ -380,7 +380,7 @@ fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32) -> Order {
         // Beside them when they come by: most of it now, or it is too late.
         let come = (d.dot(-way) / (level(foe.vel).length() + 1.5)).max(0.12);
         let goes = level(foe.vel).dot(across) * sees;
-        let side = across * ((off * 1.5 / come).clamp(-pace, pace) + goes);
+        let side = across * ((off * 2.5 / come).clamp(-pace, pace) + goes);
         o.go = side + d.normalize_or_zero() * (1.2 + 0.35 * (9.0 - far));
         o.go *= pace / o.go.length().max(pace);
         o.sprint = false;
