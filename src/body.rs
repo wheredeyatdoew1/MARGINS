@@ -258,6 +258,8 @@ pub struct Intent {
     /// The play is over; somebody lies on it.
     pub over: bool,
     pub pinned: bool,
+    /// How much it matters to be on its feet again ([`rise::urge`]).
+    pub urge: f32,
     /// Somebody else gets up first: it stays, and makes room that way.
     pub waits: bool,
     pub room: Vec3,
@@ -316,8 +318,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         FALL if trunk < 0.03 => DOWN,
         FALL if a.clock > 2.5 => DOWN,
         // (Not from under somebody, unless they never move.)
-        DOWN if n.held < 0.5 && !n.waits && a.clock > rise::rest(a, n.over) * temper::hurry(a) + if n.pinned { 1.5 } else { 0.0 } => RISE,
-        RISE if a.rises >= 1.0 && up.y > 0.93 && spine.y > 0.9 && hips.y > 0.88 * tall => UP,
+        DOWN if n.held < 0.5 && !n.waits && a.clock > rise::rest(a, n.over, n.urge) * temper::hurry(a) + if n.pinned { 1.5 } else { 0.0 } => RISE,
+        RISE if a.rises >= 1.0 - 0.20 * n.urge && up.y > 0.93 - 0.20 * n.urge && spine.y > 0.9 - 0.25 * n.urge && hips.y > (0.88 - 0.12 * n.urge) * tall => UP,
         RISE if a.clock > 5.0 => DOWN,
         m => m,
     };
@@ -325,7 +327,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let (fell, was) = (a.mode == FALL, a.mode);
         (a.mode, a.clock) = (next, 0.0);
         if next == UP {
-            a.footing = if fell { 0.35 } else if a.hurdle >= 0.0 { 0.9 } else { 0.7 };
+            a.footing = if fell { 0.35 } else if a.hurdle >= 0.0 { 0.9 } else { 0.7 + 0.25 * n.urge };
             if a.hurdle >= 0.0 {
                 // (Down on the leg that went first, which takes it all up, and on.)
                 (a.lands, a.gait) = (LANDS, if a.bend > 0.0 { 0.04 } else { 0.54 });
@@ -368,9 +370,16 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     let mut push = Vec3::ZERO;
     let mut lean = Vec3::ZERO;
     if a.mode == RISE {
+        // (Off the ground it turns to where it has to go, on its way up.)
+        if n.urge > 0.3 && a.rises > 0.34 && n.go.length_squared() > 1.0 {
+            let old = Vec3::new(a.ahead[0], 0.0, a.ahead[1]);
+            let most = 5.5 * n.urge * dt;
+            let new = level(turned(Vec3::Y, vector(Quat::arc(old, n.go.normalize())).y.clamp(-most, most)) * old).normalize_or(old);
+            a.ahead = [new.x, new.z];
+        }
         // On to the next stage as fast as the body keeps up with it.
-        let goal = upright(Vec3::new(a.ahead[0], 0.0, a.ahead[1]), rise::up(a));
-        let (aim, left) = led(Quat::from_array(a.aim), goal, rise::TURNS * dt);
+        let goal = upright(Vec3::new(a.ahead[0], 0.0, a.ahead[1]), rise::up(a, n.urge));
+        let (aim, left) = led(Quat::from_array(a.aim), goal, rise::TURNS * (1.0 + 1.1 * n.urge) * dt);
         // (It doesn't run ahead of a body that something holds back.)
         let behind = vector((aim * b[PELVIS].r.inverse()).unit()).length();
         // (Flat on the ground it first has to get its hips up, before it can turn.)
@@ -379,17 +388,19 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             a.aim = aim.to_array();
         }
         if hips.y > (rise::high(a) - 0.20) * tall && (left < 0.45 && behind < slack || a.clock > 3.2) {
-            a.rises = (a.rises + dt / rise::takes(a, n.over)).min(1.0);
+            a.rises = (a.rises + dt / rise::takes(a, n.over, n.urge)).min(1.0);
         }
     }
     // Nobody has hold of it and nothing hit it: what it does is all its own.
     let calm = if a.mode == UP { 1.0 - (n.held + n.legs_held + (n.hangs > 60.0) as u32 as f32 + 0.6 * a.jolt).min(1.0) } else { 0.0 };
-    let err = if a.mode == RISE { Vec3::ZERO } else { n.go } - level(vel);
+    let off = if a.mode == RISE { rise::off(a, n.urge) } else { 1.0 };
+    // (What it still has of its speed it keeps, if that is the way.)
+    let err = if a.mode == RISE { (n.go * 0.85 * off).lerp(level(vel), if level(vel).dot(n.go) > 0.0 { n.urge * (1.0 - off) } else { 0.0 }) } else { n.go } - level(vel);
     a.expect = (vel - Vec3::Y * G * dt).to_array();
     if feet {
         // Pushing off: quick feet when free, strong legs against whoever holds on.
         let strong = a.drive * (2.6 + 9.5 * str) * if n.churn { 1.25 } else { 0.85 };
-        let own = foothold * if a.mode == RISE { 0.3 } else { 1.0 };
+        let own = foothold * if a.mode == RISE { 0.3 + 0.6 * off } else { 1.0 };
         push = if n.held + (n.hangs > 60.0) as u32 as f32 > 0.0 { capped(err * 14.0, strong * own) } else { moves::steer(a, level(vel), level(vel) + err) * own * (1.0 - n.slips) } + n.kick * foothold;
         // It comes from the feet: all of it while one stands, hardly any between two steps.
         let st = stride(a, n, level(vel).length(), err.length());
@@ -409,7 +420,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (Down no quicker than it falls: feet don't pull.)
         let most = G * (1.15 + 1.35 * str + if a.lands > 0.0 { 3.6 } else { 0.0 }) * if a.mode == RISE { 1.0 } else { 0.35 + 0.65 * foothold };
         // (And up in one go only as far as legs push in a moment.)
-        let high = if a.mode == RISE { high.min(hips.y + 0.10) } else { high };
+        let high = if a.mode == RISE { high.min(hips.y + 0.10 + 0.07 * n.urge) } else { high };
         let rise = (G - bob * round * round * cos + 130.0 * (high + bob * cos - hips.y) - 19.0 * (vel.y + bob * round * sin)).clamp(0.0, most * bears);
         push.y = if hips.y < high + 0.10 { rise } else { 0.0 };
         a.expect = (vel + (push - Vec3::Y * G) * dt).to_array();
@@ -461,7 +472,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     let behind = vector((to * b[PELVIS].r.inverse()).unit()).length();
     // Getting up, and just after, joints are led to where they go: nothing snaps.
     if a.mode == RISE || a.mode == UP && n.over && a.shove <= 0.0 {
-        let most = if a.mode == RISE { rise::BENDS } else { 2.0 * rise::BENDS } * dt;
+        let most = if a.mode == RISE { rise::BENDS * (1.0 + 1.6 * n.urge) } else { 2.0 * rise::BENDS } * dt;
         for (k, l) in s.limbs.iter().enumerate() {
             let Some(on) = l.on else { continue };
             let is = (b[on].r.inverse() * b[k].r).unit();
@@ -471,7 +482,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             want[k].to = led(is, to, 0.7).0;
             if a.mode == RISE {
                 // Arms and legs that push while it still lies crooked over them only throw it over.
-                want[k].tone *= (0.25 + 1.5 * a.clock).min(1.0) * if k > HEAD { (1.25 - 1.6 * behind).clamp(0.15, 1.0) } else { 1.0 };
+                want[k].tone *= (0.25 + 1.5 * (1.0 + 2.0 * n.urge) * a.clock).min(1.0) * if k > HEAD { (1.25 - 1.6 * behind).clamp(0.15, 1.0) } else { 1.0 };
             }
         }
     }

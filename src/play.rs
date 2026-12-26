@@ -1216,10 +1216,11 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         }).min_by(|a, b| a.2.total_cmp(&b.2)).filter(|x| x.0.distance(from) < 0.82).map(|x| (x.0, x.1))
     });
     let drag = grip::drag(grips, me, men[i].a.mass, |by| men.iter().find(|m| m.is(by)).map_or(0.0, |m| m.a.mass));
+    let urge = if matches!(men[i].a.mode, DOWN | RISE) { crate::rise::urge(men, i, pig, p) } else { 0.0 };
     let m = &mut men[i];
     m.a.drag = drag;
     let go = level(o.go).clamp_length_max(if drag > 0.0 { top_speed(&m.a) * (1.0 - drag) } else { 99.0 });
-    let mut n = Intent { go, face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, waits: o.waits, room: o.room, ..Default::default() };
+    let mut n = Intent { go, face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, waits: o.waits, room: o.room, urge, ..Default::default() };
     let r = m.b[CHEST].r;
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
