@@ -1,6 +1,6 @@
 //! MARGINS: football where a player is a range, not a number. This is the game without its window:
 //! players that are bodies all the time ([`body`]), hands that hold what they touch and nothing
-//! else ([`grip`]), traits that wander below their ceilings ([`traits`]), a ball that flies as it
+//! else ([`grip`]), with fingers that close by themselves ([`fingers`]), traits that wander below their ceilings ([`traits`]), a ball that flies as it
 //! was thrown ([`flight`]), minds for whoever nobody plays ([`mind`]) and the drills ([`play`]).
 //!
 //! Everything runs in one system, `margins`, before the engine's `rigid`. What a person does comes in
@@ -9,6 +9,7 @@
 
 pub mod body;
 pub mod craft;
+pub mod fingers;
 pub mod flight;
 pub mod grip;
 pub mod mind;
@@ -104,8 +105,11 @@ pub struct Athlete {
     pub shoves: u32,
     /// What becomes of the ball it still has when the play is over ([`temper`]).
     pub gives: u32,
-    /// Seconds until each hand may take hold again.
+    /// Seconds until each hand may take hold again, and how much of its fingers is round what it has (0 to 1).
     pub sore: [f32; 2],
+    pub grasp: [f32; 2],
+    /// Seconds its hands have been up for a ball that comes.
+    pub ready: f32,
     /// It has the ball, on this side.
     pub carries: u32,
     pub side: u32,
@@ -116,6 +120,13 @@ pub struct Athlete {
     pub target: Id,
     pub zip: f32,
     pub lead: [f32; 2],
+    /// By how much this one is off (across, up and in pace, before it is unsettled); what has shoved him since the arm
+    /// went back (m/s) and he hasn't made up for; and whether the arm comes through.
+    pub wild: [f32; 3],
+    pub shoved: [f32; 3],
+    pub whip: f32,
+    /// The speed the arm last gave the ball.
+    pub sent: [f32; 3],
     /// By how much its hands miss where the ball will be.
     pub miss: [f32; 3],
     /// Seconds until it can cut, spin or shed again, and how long a spin still goes.
@@ -222,6 +233,7 @@ pub fn register(w: &mut World) {
     w.register_pod::<play::Play>();
     w.register_pod::<grip::Grip>();
     w.register_pod::<flight::Ball>();
+    w.register_pod::<fingers::Fingers>();
 }
 
 static GAME: Added = Added {

@@ -276,15 +276,36 @@ def shoulder_curve(k, b, s, place):
 
 
 # ---- Arms: upper arm, forearm and hand ------------------------------------------------------
+# Fingers, from the thumb's side to the little one: where they start across the palm, and how long they are; how long
+# their three bones are, and how far each is bent when the hand does nothing. (src/fingers.rs reads all of it off the bones.)
+FINGERS = [(0.033, 0.95), (0.011, 1.0), (-0.011, 0.97), (-0.033, 0.82)]
+BONES = [(0.044, 14), (0.034, 34), (0.028, 50)]
+THUMB = [(0.046, 24), (0.036, 44)]
+
+
+def digit(k, b, name, s, place, start, way, bones, wide, thick, g):
+    """One finger: its bones one after the other from `start`, along `way` across the palm and more and more into it."""
+    at, side_ = np.array(start), np.array([-way[1], way[0], 0.0])
+    for j, (long, bend) in enumerate(bones):
+        a = math.radians(bend)
+        d, n = np.array([way[0] * math.cos(a), way[1] * math.cos(a), -math.sin(a)]), np.array([way[0] * math.sin(a), way[1] * math.sin(a), math.cos(a)])
+        end, bone = at + d * long, "%s%s%d_" % (b, name, j)
+        k.digits.append((bone, tuple(at)))
+        thin = 1 - 0.10 * j
+        tip = 0.72 if j == len(bones) - 1 else 0.96
+        pts = [tuple(p + side_ * u * wide * thin * q + n * v * thick * thin * q) for p, q in ((at - d * 0.003 * g, 1.0), (end, tip)) for u in (-1, 1) for v in (-1, 1)]
+        k.add(bone, FRAME, pts, 0, s, place)
+        at = end
+
+
 def hand(k, b, s, place, y, g):
-    """A palm, four fingers a little bent, a thumb ahead; `g`: its size. All rubber: it has to hold a ball."""
-    k.add(b, TRIM, side([(-0.040 * g, y), (0.040 * g, y), (0.044 * g, y - 0.080 * g), (-0.044 * g, y - 0.080 * g)], -0.006 * g, 0.026 * g, 0.12), 0.004, s, place)
-    k.add(b, FRAME, side([(-0.038 * g, y + 0.004), (0.038 * g, y + 0.004), (0.042 * g, y - 0.078 * g), (-0.042 * g, y - 0.078 * g)], -0.018 * g, 0.008 * g), 0.003, s, place)
-    for i in range(4):
-        x = (-0.033 + 0.022 * i) * g
-        k.add(b, FRAME, [(x + dx, y - v * g, w * g) for dx in (-0.0095 * g, 0.0095 * g) for v, w in ((0.074, -0.010), (0.074, 0.014), (0.122, -0.020), (0.126, 0.002))], 0.002, s, place)
-        k.add(b, FRAME, [(x + dx, y - v * g, w * g) for dx in (-0.0085 * g, 0.0085 * g) for v, w in ((0.120, -0.022), (0.126, 0.000), (0.152, -0.044), (0.164, -0.028))], 0.002, s, place)
-    k.add(b, FRAME, [(0.036 * g, y - 0.016 * g, -0.014 * g), (0.036 * g, y - 0.016 * g, 0.010 * g), (0.036 * g, y - 0.048 * g, -0.014 * g), (0.036 * g, y - 0.048 * g, 0.010 * g), (0.078 * g, y - 0.070 * g, -0.030 * g), (0.078 * g, y - 0.070 * g, -0.012 * g), (0.066 * g, y - 0.094 * g, -0.030 * g), (0.066 * g, y - 0.094 * g, -0.012 * g)], 0.003, s, place)
+    """A palm, four fingers and a thumb, each of bones of its own; `g`: its size. All rubber: it has to hold a ball."""
+    k.add(b, TRIM, side([(-0.040 * g, y), (0.040 * g, y), (0.044 * g, y - 0.076 * g), (-0.044 * g, y - 0.076 * g)], 0.004 * g, 0.026 * g, 0.12), 0.004, s, place)
+    k.add(b, FRAME, side([(-0.038 * g, y + 0.004), (0.038 * g, y + 0.004), (0.043 * g, y - 0.080 * g), (-0.043 * g, y - 0.080 * g)], -0.018 * g, 0.010 * g), 0.003, s, place)
+    k.digits = []
+    for i, (x, long) in enumerate(FINGERS):
+        digit(k, b, "f%d" % i, s, place, (x * g, y - 0.076 * g, -0.004 * g), (0, -1), [(q * long * g, a) for q, a in BONES], 0.0098 * g, 0.0092 * g, g)
+    digit(k, b, "t", s, place, (0.034 * g, y - 0.022 * g, -0.006 * g), (0.70, -0.714), [(q * g, a) for q, a in THUMB], 0.0112 * g, 0.0105 * g, g)
 
 
 def arm_stock(k, s, place, L, F):
@@ -480,6 +501,12 @@ def build(spec):
         k.bone("thigh_" + n, (0, j["hip"], s * z), "pelvis")
         k.bone("shin_" + n, (0, j["knee"], s * z), "thigh_" + n)
         k.bone("foot_" + n, (0, j["ankle"], s * z), "shin_" + n)
+    # (All of them in a row at the end: src/fingers.rs turns them itself.)
+    for n, s in (("r", 1), ("l", -1)):
+        for b, p in k.digits:
+            x, v, w = place(p)
+            up = b[:-2] + str(int(b[-2]) - 1) + "_" if b[-2] != "0" else "hand_"
+            k.bone(b + n, (x, v, s * w), up + n)
     k.j, k.spec = j, spec
     k.tall = max(p[1] for b in k.blocks for p in b["pts"])
     return k
@@ -829,7 +856,7 @@ def boxes(k):
     for bone in LIMBS:
         if bone.endswith("_l"):
             continue
-        own = [b for b in k.blocks if b["bone"] == bone]
+        own = [b for b in k.blocks if b["bone"] == bone or bone == "hand_r" and b["bone"].startswith("hand_") and b["bone"].endswith("_r")]
         vol = [volume(b["pts"]) for b in own]
         solid = [(b, v) for b, v in zip(own, vol) if not b["free"]]
         whole = sum(v for _, v in solid)
@@ -866,7 +893,7 @@ def body(k):
 
     upright("pelvis")
     upright("chest", swing=34, twist=32, rub=5)
-    upright("head", swing=38, twist=50, rub=2)
+    upright("head", swing=46, twist=78, rub=2)
     for n, s in (("r", 1), ("l", -1)):
         def along(bone, **more):
             lo, hi, _ = box[bone + "_r"]
@@ -880,7 +907,7 @@ def body(k):
                 limb(bone + "_" + n, at(hi[1]), at(lo[1]), min(half), block="Some((%s, %s))" % tuple(num(v) for v in half), **more)
         along("arm", cone="Some((0.62, -0.30, %.2f))" % (0.72 * s), swing=108, twist=80, rub=1.2)
         along("fore", hinge="Some((0, %.5f, %.5f))" % (R * s, R), least=-4, most=148, rub=0.6, apart="true")
-        along("hand", swing=62, twist=30, rub=0.2, apart="true")
+        along("hand", swing=62, twist=100, rub=0.2, apart="true")
         upright("thigh_" + n, s=s, cone="Some((0.62, -0.77, %.2f))" % (0.12 * s), swing=74, twist=34, rub=3)
         upright("shin_" + n, s=s, hinge="Some((0, 0, -1))", least=-2, most=145, rub=1.5, apart="true")
         lo, hi, _ = box["foot_r"]
@@ -964,6 +991,8 @@ def page(out):
                 if b["slot"] != slot or b["bone"].endswith("_l"):
                     continue
                 P, T = cut(b["pts"], b["r"])
+                # (The page has no fingers to bend: they belong to the hand there.)
+                b = dict(b, bone="hand_r") if b["bone"].startswith("hand_") else b
                 blocks.append([b["bone"].removesuffix("_r"), b["what"], int(b["free"]), round(volume(b["pts"]) * DENSITY[b["what"]], 3), [round(float(x), 4) for x in (P - at[b["bone"]]).ravel()], [int(i) for t in T for i in t]])
             parts[slot][name] = dict(joints=entry[1:], blocks=blocks)
     glsl = lambda e: e.replace("vec2<f32>", "vec2")  # noqa: E731

@@ -6,7 +6,7 @@
 //! player's own strength could: that is `Feet`. Off their feet they get none of it.
 
 use crate::traits::{AGILITY, SPEED, STRENGTH};
-use crate::{moves, rise, temper};
+use crate::{fingers, moves, rise, temper};
 use crate::{Athlete, DOWN, FALL, LEAP, RISE, UP};
 use glam::{Mat3, Quat, Vec3};
 use russet_core::components::{Transform, Velocity};
@@ -128,6 +128,16 @@ fn framed(a: Vec3, k: Vec3, d: Vec3, n: Vec3) -> Quat {
     Quat::from_mat3(&(of(d, n) * of(a, k).transpose())).unit()
 }
 
+/// A turn of the hand against the forearm (which goes `way`), no further than a wrist goes: round it, and off it.
+fn wrists(q: Quat, way: Vec3) -> Quat {
+    let along = Vec3::new(q.x, q.y, q.z).dot(way);
+    let round = Quat::from_xyzw(way.x * along, way.y * along, way.z * along, q.w);
+    let round = if round.length_squared() > 1e-8 { round.normalize() } else { Quat::IDENTITY };
+    let off = vector((q * round.inverse()).unit());
+    let round = vector(round.unit()).dot(way).clamp(-1.65, 1.65);
+    (turned(off.normalize_or(Vec3::X), off.length().min(0.95)) * turned(way, round)).unit()
+}
+
 /// Sine of a whole number of turns `u` (the same bits everywhere).
 pub fn wave(u: f32) -> f32 {
     libm::sinf(core::f32::consts::TAU * u)
@@ -227,6 +237,11 @@ pub struct Intent {
     pub held: f32,
     pub legs_held: f32,
     pub arms: [Arm; 2],
+    /// Which way each palm faces, and about which way its fingers go; and what the fingers do.
+    pub palms: [Option<(Vec3, Vec3)>; 2],
+    pub fingers: [fingers::Shape; 2],
+    /// Something it turns its head to (where that is).
+    pub look: Option<Vec3>,
     /// How the chest turns against the hips (radians, about up).
     pub twist: f32,
     /// What its own hands are pulled by (N).
@@ -249,7 +264,8 @@ pub struct Intent {
 }
 
 /// Moves one player's body on by a step: what its feet give it, and what its muscles go for.
-pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &Intent, want: &mut Vec<Want>, dt: f32) {
+#[allow(clippy::too_many_arguments)]
+pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &mut [Body], n: &Intent, want: &mut Vec<Want>, dt: f32) {
     let (com, vel) = weight(s, b);
     let hips = point(s, b, PELVIS, 0.5 * (s.legs[0].hip + s.legs[1].hip));
     let up = b[PELVIS].r * Vec3::Y;
@@ -262,8 +278,12 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     a.clock += dt;
     // A hit takes the footing: what changed its speed that it didn't do itself.
     let hit = ((vel - Vec3::from_array(a.expect)).length() - 0.015).max(0.0);
+    if a.throws >= 0.0 && hit > 0.10 {
+        // (It goes into a throw that is under way.)
+        a.shoved = (Vec3::from_array(a.shoved) + capped(vel - Vec3::from_array(a.expect), 4.0)).to_array();
+    }
     if a.mode == UP {
-        a.footing = (a.footing - hit * (0.50 - 0.50 * str - 0.08 * quick).max(0.05)).max(0.0);
+        a.footing = (a.footing - hit * (0.50 - 0.50 * str - 0.08 * quick).max(0.05) * (90.0 / a.mass)).max(0.0);
         a.jolt += hit;
     }
     // What the ground (and whoever comes down on top) stops it by.
@@ -436,7 +456,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     if !feet {
         a.stands = [0; 2];
     }
-    pose(s, a, b, n, want, (to, ahead, side, vel, hips, tall), (err.length(), calm), dt);
+    pose(s, hands, a, b, n, want, (to, ahead, side, vel, hips, tall), (err.length(), calm), dt);
     // How far the hips still lie from how they should.
     let behind = vector((to * b[PELVIS].r.inverse()).unit()).length();
     // Getting up, and just after, joints are led to where they go: nothing snaps.
@@ -459,8 +479,10 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         stick(s, a, b, foothold * (1.0 - (1.0 - calm) * (level(vel).length() / 5.0).min(1.0)), calm, dt);
     }
     // (A limb never whips round faster than this, whatever it is caught in.)
-    for x in b.iter_mut() {
-        x.v.ang = capped(x.v.ang, 45.0);
+    // (But for an arm that throws.)
+    let throws = if a.throws >= 0.0 { a.side.min(1) as usize } else { 9 };
+    for (k, x) in b.iter_mut().enumerate() {
+        x.v.ang = capped(x.v.ang, if throws < 2 && [arm(throws), fore(throws), hand(throws)].contains(&k) { 110.0 } else { 45.0 });
         if let Some(v) = w.get_mut::<Velocity>(x.e) {
             *v = x.v;
         }
@@ -575,7 +597,7 @@ const TOPPLE: f32 = 0.5;
 /// What the muscles go for: legs that run, a chest that turns against them, arms that swing, carry
 /// or reach.
 #[allow(clippy::too_many_arguments)]
-fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<Want>, (to, ahead, side, vel, hips, tall): (Quat, Vec3, Vec3, Vec3, Vec3, f32), (wants, calm): (f32, f32), dt: f32) {
+fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<Want>, (to, ahead, side, vel, hips, tall): (Quat, Vec3, Vec3, Vec3, Vec3, f32), (wants, calm): (f32, f32), dt: f32) {
     let limp = match a.mode {
         // (Legs that are thrown up hard.)
         LEAP if a.hurdle >= 0.0 => 1.5,
@@ -685,6 +707,18 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
         // (Where the chest goes, a little further up.)
         to * turned(Vec3::Z, 0.25)
     } else if upright_now { upright(ahead, Vec3::Y + 0.35 * capped(Vec3::ZERO, 1.0)) } else { b[CHEST].r * turned(Vec3::Z, if a.mode == LEAP { 0.5 } else { -0.35 }) };
+    let look = match n.look.filter(|_| matches!(a.mode, UP | LEAP) && shake == 0.0) {
+        // At something, as far as a neck goes: eyes first, the chest stays where it is.
+        Some(at) => {
+            let d = b[CHEST].r.inverse() * (at - b[HEAD].x.pos).normalize_or(ahead);
+            let far = libm::sqrtf(d.x * d.x + d.z * d.z);
+            let yaw = libm::atan2f(-d.z, d.x).clamp(-1.22, 1.22);
+            // (Behind it, it looks over its shoulder on the side it already looks to.)
+            let up = libm::atan2f(d.y, far).clamp(-0.55, 0.85);
+            b[CHEST].r * turned(Vec3::Y, yaw) * turned(Vec3::Z, up)
+        }
+        None => look,
+    };
     want[HEAD] = Want { to: (b[CHEST].r.inverse() * look * turned(Vec3::Y, shake)).unit(), tone: limp.max(0.4), firm: 1.5 };
     // Arms.
     let r = b[CHEST].r;
@@ -714,10 +748,12 @@ fn pose(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<W
         // The elbow points down, back and out.
         let out = r * Vec3::new(-0.55, -0.65, 0.40 * z);
         let d = at - shoulder;
-        let wrist = at - d.normalize_or(Vec3::NEG_Y) * palm;
+        // (A hand that faces something is bent at the wrist, so the wrist isn't in line with it.)
+        let bent = n.palms[k].zip(hands[k].as_ref()).map(|((f, along), h)| h.turned(f, along));
+        let wrist = at - bent.map_or(d.normalize_or(Vec3::NEG_Y) * palm, |q| q * (l[2].mid - l[2].at));
         let (up, lo) = reach(joints, l[1].axis, shoulder, wrist, out);
         want[arm(k)] = Want { to: (r.inverse() * up).unit(), tone, firm };
         want[fore(k)] = Want { to: (up.inverse() * lo).unit(), tone, firm };
-        want[hand(k)] = Want { to: Quat::IDENTITY, tone, firm: 1.0 };
+        want[hand(k)] = Want { to: bent.map_or(Quat::IDENTITY, |q| wrists((lo.inverse() * q).unit(), l[2].way)), tone, firm: if bent.is_some() { 1.8 } else { 1.0 } };
     }
 }

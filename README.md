@@ -49,7 +49,8 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 | Look | right stick | mouse ([ and ] for slower and faster) |
 | Another camera | right stick, pressed | C |
 | Juke left, juke right; spin out of a grip | left trigger and right stick, B | Q, E (or the arrows) |
-| Hit with the shoulder; run somebody over, with the ball | left trigger and right stick up | left click |
+| Hands up and head to the ball, for as long as you hold it | B | left click |
+| Hit with the shoulder, near whoever has the ball; run somebody over, with it | left trigger and right stick up | left click |
 | Hit low, on defence | left trigger and right stick down | right click |
 | Snap | A | Space |
 | Another play, before the snap | LB, RB | Q, E |
@@ -120,7 +121,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 ## Where things are
 
-- `src/traits.rs` the seventeen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands;
+- `src/traits.rs` the eighteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.

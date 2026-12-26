@@ -64,6 +64,9 @@ pub struct Order {
     pub crowd: f32,
     /// Opens the hands round the ball.
     pub drops: bool,
+    /// Hands up towards something that comes, and something to look at (where they are).
+    pub reach: Option<Vec3>,
+    pub look: Option<Vec3>,
     /// To whom, how hard (0 to 1), how far beside him.
     pub throw: Option<(Id, f32, [f32; 2])>,
 }
@@ -167,7 +170,13 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         let turn = libm::atan2f(run.cross(look).y, run.dot(look));
         o.face = if run == Vec3::ZERO || turn.abs() <= most { look } else { Quat::from_axis_angle(Vec3::Y, most * turn.signum()) * run };
     }
-    let boom = if fresh & BOOM != 0 { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
+    // The same button for a shoulder and for hands up: a shoulder where there is somebody with the ball to put it into.
+    let foe = carrier(men).filter(|c| men[*c].a.team != m.a.team).map(|c| level(men[c].com - m.com).length());
+    let up = m.a.carries == 0 && (on(BOOM) || on(B)) && foe.is_none_or(|x| x > SHOULDER) && m.a.boom < 0.0;
+    if up {
+        o.reach = Some(pig.t.pos);
+    }
+    let boom = if fresh & BOOM != 0 && !up { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
     if m.a.carries != 0 {
         o.churn = o.sprint;
         if m.a.job == Job::Passer as u32 && passes(p) && m.com.x < p.line - 0.5 {
@@ -242,7 +251,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     if pig.b.state == THROWN {
         let to_me = pig.b.to == id(m.e);
         if to_me && go.length() < 0.25 {
-            return Order { face: level(pig.t.pos - m.com), ..under_it(m, pig, flat_out) };
+            return Order { face: level(pig.t.pos - m.com), reach: o.reach, ..under_it(m, pig, flat_out) };
         }
         if fresh & (Y | JUMP) != 0 {
             o.leap = Vec3::Y * jump(m);
@@ -277,6 +286,66 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             o.wrap = Some(c);
         }
         hold_on(&mut o, men, i, c);
+    }
+    o
+}
+
+/// How near somebody with the ball has to be for a shoulder (m).
+const SHOULDER: f32 = 3.2;
+
+/// What they look at and hold their hands up for, all by themselves, besides what they do with their feet.
+pub fn eyes(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
+    let m = &men[i];
+    if p.phase != LIVE || !matches!(m.a.mode, crate::UP | crate::LEAP) {
+        return o;
+    }
+    let aware = m.a.live[AWARENESS] / 99.0;
+    let has = carrier(men);
+    let flies = pig.b.state == THROWN && pig.b.dead == 0 && (pig.b.from != id(m.e) || pig.b.touched > 0);
+    if o.reach.is_some() {
+        // (Asked for: the head goes with the hands.)
+        o.look = Some(pig.t.pos);
+        return o;
+    }
+    if m.a.carries != 0 {
+        if m.a.throws >= 0.0 {
+            o.look = men.iter().find(|x| x.is(m.a.target)).map(|x| x.b[crate::body::HEAD].x.pos);
+        }
+        return o;
+    }
+    if flies {
+        if m.com.distance(pig.t.pos) < 32.0 {
+            o.look = Some(pig.t.pos);
+        }
+        // How near it comes, and when: up in time for it, the sooner the more they see.
+        let me = m.chest() + Vec3::Y * 0.18;
+        let away = |t: f32| (flight::at(pig.t.pos, pig.v.lin, t, 0.0) - m.vel * t).distance(me);
+        let (t, d) = (0..22).map(|k| 0.05 * k as f32).map(|t| (t, away(t))).fold((9.0, 9.0), |b, x| if x.1 < b.1 { x } else { b });
+        if d < 1.35 && t < 0.50 + 0.38 * aware {
+            o.reach = Some(pig.t.pos);
+            o.go *= 0.98;
+        }
+        return o;
+    }
+    let Some(c) = has else {
+        o.look = Some(pig.t.pos);
+        return o;
+    };
+    let c = &men[c];
+    if c.a.team == m.a.team {
+        // Theirs has it: whoever waits for a pass looks back at him.
+        if passes(p) && c.a.job == Job::Passer as u32 && o.face.dot(c.com - m.com) > 0.0 {
+            o.look = Some(c.b[crate::body::HEAD].x.pos);
+        }
+        return o;
+    }
+    let d = level(c.com - m.com);
+    o.look = (d.length() < 16.0).then(|| c.chest());
+    // In front of somebody who throws, and too far off to get to him: hands into the way of it.
+    let facing = |a: &Man, way: Vec3| Vec3::new(a.a.ahead[0], 0.0, a.a.ahead[1]).dot(way.normalize_or_zero());
+    if c.a.throws > 0.10 && (1.3..4.6).contains(&d.length()) && o.wrap.is_none() && o.block.is_none() && m.a.boom < 0.0 && aware > 0.60 && facing(m, d) > 0.6 && facing(c, -d) > 0.75 {
+        o.reach = Some(c.b[crate::body::HEAD].x.pos + Vec3::Y * 0.75);
+        o.swats = true;
     }
     o
 }
