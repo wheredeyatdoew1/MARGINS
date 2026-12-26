@@ -9,6 +9,7 @@
 
 pub mod body;
 pub mod catch;
+pub mod cover;
 pub mod craft;
 pub mod fingers;
 pub mod flight;

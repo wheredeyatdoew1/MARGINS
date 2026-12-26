@@ -3,23 +3,19 @@
 //! only to be spoiled. How well it is done is up to awareness, coverage and intelligence.
 
 use crate::body::top_speed;
-use crate::flight::THROWN;
+use crate::flight::{self, CHEST_HIGH, THROWN};
 use crate::grip::id;
-use crate::mind::{self, Order, ahead_of, along};
+use crate::mind::{Order, ahead_of, along};
 use crate::moves::nimble;
 use crate::play::{FLAGS, LIVE, Man, Pig, Play, WIDE};
 use crate::seven::{self, END, YARD};
-use crate::traits::{AWARENESS, COVERAGE, HANDS, INTELLIGENCE, Job, STRENGTH};
+use crate::traits::{COVERAGE, INTELLIGENCE, Job, STRENGTH};
 use crate::{DOWN, LEAP, UP};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::level;
 
-/// What somebody makes of a pass that comes ([`crate::Athlete::reads`]).
-pub const HAWKS: u32 = 1;
-pub const SPOILS: u32 = 2;
-
-fn of(m: &Man, trait_: usize) -> f32 {
+pub(crate) fn of(m: &Man, trait_: usize) -> f32 {
     m.a.live[trait_] / 99.0
 }
 
@@ -175,63 +171,6 @@ pub fn cover(men: &[Man], i: usize, p: &Play) -> Order {
     Order { go, sprint: go.length() > 0.7 * pace, face: if back || go.length() < 1.0 { gap } else { Vec3::ZERO }, ..Default::default() }
 }
 
-/// A pass is on its way to whom `i` covers, or near it: is it there to be had?
-pub fn reads(men: &mut [Man], i: usize, pig: &Pig, rng: &mut Rng) {
-    if men[i].a.reads != 0 {
-        return;
-    }
-    let aim = level(Vec3::from_array(pig.b.aim));
-    let left = (pig.b.after - pig.b.clock).max(0.0);
-    let eta = |x: &Man| (level(x.com - aim).length() - 0.55).max(0.0) / top_speed(&x.a);
-    let m = &men[i];
-    let him = men.iter().find(|x| x.is(pig.b.to));
-    let ahead = him.map_or(1.0, |r| eta(r) - eta(m));
-    // In front of him as the ball sees it.
-    let way = level(pig.v.lin).normalize_or(Vec3::X);
-    let before = him.map_or(1.0, |r| level(r.com - m.com).dot(way)).clamp(-1.0, 1.5);
-    let sure = 1.6 * ahead + 0.45 * before + 1.9 * (of(m, HANDS) - 0.80) + if eta(m) < left { 0.10 } else { -0.8 };
-    let guess = (rng.f32() - 0.5) * 1.6 * (1.0 - 0.5 * (of(m, INTELLIGENCE) + of(m, AWARENESS)));
-    men[i].a.reads = if sure + guess > 0.75 { HAWKS } else { SPOILS };
-}
-
-/// Not first at the ball: next to whoever is, without touching him before it comes, and then a hand through it.
-pub fn spoil(men: &[Man], i: usize, pig: &Pig, pace: f32) -> Order {
-    let m = &men[i];
-    let aim = level(Vec3::from_array(pig.b.aim));
-    let left = pig.b.after - pig.b.clock;
-    let smart = 0.5 * (of(m, INTELLIGENCE) + of(m, AWARENESS));
-    let way = level(pig.v.lin).normalize_or(Vec3::X);
-    let him = men.iter().find(|x| x.is(pig.b.to));
-    let across = Vec3::new(-way.z, 0.0, way.x);
-    let side = if (level(m.com) - aim).dot(across) < 0.0 { -1.0 } else { 1.0 };
-    // Beside where he will have it, half a step towards the ball.
-    let to = aim + across * side * 0.52 - way * 0.18;
-    let d = to - level(m.com);
-    let need = d.length() / left.max(0.10);
-    let mut v = d.normalize_or_zero() * need.min(pace);
-    let ball = level(pig.t.pos - m.com);
-    let mut o = Order { sprint: need > 0.7 * pace, face: if ball.length() < 9.0 { ball } else { Vec3::ZERO }, crowd: 1.0, ..Default::default() };
-    if let Some(r) = him {
-        let gap = level(r.com - m.com);
-        let early = 0.26 - 0.16 * (1.0 - smart);
-        if gap.length() < 1.15 && left > early {
-            // (Those who know better wait for the ball; others are there too soon.)
-            let toward = gap.normalize_or_zero();
-            let into = (v - level(r.vel)).dot(toward);
-            v -= toward * into.max(0.0) * (0.25 + 0.75 * ((smart - 0.45) / 0.35).clamp(0.0, 1.0));
-        }
-    }
-    o.go = v;
-    let (t, up) = mind::apex(m, pig);
-    if left < 0.42 || pig.b.touched > 0 || t < 0.36 {
-        o.swats = true;
-    }
-    if (0.08..0.30).contains(&t) && (1.75..3.0).contains(&up) && m.feet() && level(m.vel).length() < 8.5 {
-        o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.45, 1.0);
-    }
-    o
-}
-
 /// A push with a hand against whoever covers `i`: he goes one way, the runner the other.
 pub fn parts(men: &mut [Man], i: usize, half: &[f32], pig: &Pig, p: &mut Play, rng: &mut Rng, dt: f32) {
     let m = &mut men[i];
@@ -274,9 +213,10 @@ pub fn watch(men: &[Man], pig: &Pig, p: &mut Play, held: impl Fn(crate::Id) -> b
     if p.flag != 0 || p.phase != LIVE || b.state != THROWN || b.touched != 0 || b.dead != 0 || b.live != 0 {
         return;
     }
-    let left = b.after - b.clock;
     let Some(r) = men.iter().find(|m| m.is(b.to) && m.a.team == 0) else { return };
-    let aim = level(Vec3::from_array(b.aim));
+    // (Where it really comes down: that is where they may both go for it.)
+    let (aim, left) = flight::down(pig.t.pos, pig.v.lin, CHEST_HIGH);
+    let aim = level(aim);
     // (Nothing to be had there: nothing to take from him. And at the line they may use their hands.)
     if left < 0.10 || (aim - level(r.com)).length() > 6.0 || aim.z.abs() > WIDE + 0.6 || r.com.x < p.line + 0.9 {
         return;

@@ -357,12 +357,8 @@ pub(crate) fn jump(m: &Man) -> f32 {
 /// Goes to where the ball comes down.
 pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     // Where it is at the height of the chest, on its way down.
-    let (p, v) = (pig.t.pos, pig.v.lin);
-    let h = 1.35;
-    let rise = v.y / crate::body::G;
-    let t = rise + (rise * rise + 2.0 * (p.y - h).max(0.0) / crate::body::G).max(0.0).sqrt();
-    let t = if v.y < 0.0 && p.y < h { 0.0 } else { t };
-    let at = flight::at(p, v, t, 1.0 / 120.0);
+    let (at, t) = flight::down(pig.t.pos, pig.v.lin, flight::CHEST_HIGH);
+    let v = pig.v.lin;
     // (It is met a little in front.)
     let d = level(at - m.com) - level(v).normalize_or_zero() * -0.25;
     let far = d.length();

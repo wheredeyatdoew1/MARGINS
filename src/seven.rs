@@ -9,8 +9,8 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
 use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
-use crate::traits::{self, AWARENESS, BLOCKING, COVERAGE, Job, RUSH, Row, VISION};
-use crate::{Athlete, DOWN, LEAP, UP, craft};
+use crate::traits::{self, BLOCKING, COVERAGE, Job, RUSH, Row, VISION};
+use crate::{Athlete, DOWN, LEAP, UP, cover, craft};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::level;
@@ -361,7 +361,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
 }
 
 /// The nearest of the other team who are on their feet: how far, and who.
-fn foes(men: &[Man], team: u32, at: Vec3) -> Option<(f32, usize)> {
+pub(crate) fn foes(men: &[Man], team: u32, at: Vec3) -> Option<(f32, usize)> {
     men.iter().enumerate().filter(|(_, x)| x.a.team != team && x.a.mode != DOWN).map(|(k, x)| (level(x.com - at).length(), k)).min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
@@ -494,58 +494,38 @@ fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
 /// The ball is on its way: who goes for it, and what the others do.
 fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng) -> Option<Order> {
     let m = &men[i];
-    let aim = level(Vec3::from_array(pig.b.aim));
-    let left = (pig.b.after - pig.b.clock).max(0.0);
     let pace = top_speed(&m.a);
-    let eta = |x: &Man| (level(x.com - aim).length() - 0.7).max(0.0) / top_speed(&x.a);
     let mine = pig.b.to == id(m.e);
-    let tipped = pig.b.touched > 0;
-    // Those who defend see it a moment later, the less aware the later.
-    let seen = pig.b.clock > 0.45 - 0.38 * m.a.live[AWARENESS] / 99.0;
-    let goes = mine || if m.a.team == 1 {
-        let before = men.iter().filter(|x| x.a.team == 1 && x.a.mode == UP && eta(x) < eta(m)).count();
-        seen && (m.a.mark == pig.b.to && eta(m) < left + 1.4 || before < 2 && eta(m) < left + 0.5)
-    } else {
-        tipped && level(m.com - pig.t.pos).length() < 5.0
-    };
-    if goes {
-        if m.a.team == 1 && !mine && !tipped {
-            craft::reads(men, i, pig, rng);
-            if men[i].a.reads == craft::SPOILS {
-                return Some(craft::spoil(men, i, pig, pace));
-            }
-        }
-        return Some(contest(men, i, pig, pace));
+    if m.a.team == 1 && !mine {
+        return cover::in_the_air(men, i, pig, p, rng);
     }
-    if m.a.team == 1 && seen {
-        // To where it comes down, to be there for whoever has it.
-        let d = aim - level(m.com);
-        // (Not into him before the ball is.)
-        let slow = ((d.length() - if left > 0.2 { 1.3 } else { 0.0 }) / 3.0).clamp(0.0, 1.0);
-        return Some(Order { go: d.normalize_or_zero() * pace * slow, sprint: true, face: if d.length() < 5.0 { d } else { Vec3::ZERO }, ..Default::default() });
+    if mine || pig.b.touched > 0 && level(m.com - pig.t.pos).length() < 5.0 {
+        return Some(contest(men, i, pig, pace, None));
     }
     if m.a.team == 0 && m.a.job != Job::Passer as u32 {
         // Towards whoever will have to be blocked for him.
+        let aim = level(Vec3::from_array(pig.b.aim));
         let k = foes(men, 0, aim)?.1;
         return Some(if m.a.job == Job::Blocker as u32 { wall(men, i, k, aim, 0.75) } else { return None });
     }
-    let _ = p;
     None
 }
 
 /// Under the ball, with whoever else wants it: up for it at its highest, hands in first, and if it can't be had, off
 /// its way with it.
-fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32) -> Order {
+pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(Vec3, f32)>) -> Order {
     let m = &men[i];
     // Who else is there for it?
     let other = foes(men, m.a.team, m.com).filter(|x| x.0 < 2.2);
-    // (Those who defend come to a stop under it, as they always did: a run after the ball is the receiver's.)
-    let (mut o, there) = if m.a.team == 0 {
-        mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0)))
-    } else {
-        let to = level(pig.t.pos - m.com);
-        let o = mind::under_it(m, pig, pace);
-        (Order { face: if to.length() < 9.0 || o.go.length() < 2.0 { to } else { Vec3::ZERO }, ..o }, false)
+    let (mut o, there) = match cut {
+        // Those who defend go where they can have it, and are there when it is.
+        Some((at, t)) => {
+            let to = level(pig.t.pos - m.com);
+            let d = at - level(m.com);
+            let need = d.length() / t.max(0.10);
+            (Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, face: if to.length() < 9.0 || need < 2.0 { to } else { Vec3::ZERO }, ..Default::default() }, false)
+        }
+        None => mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0))),
     };
     let (t, up) = mind::apex(m, pig);
     let (low, slow) = if other.is_some() { (1.80, 9.0) } else { (2.05, 6.0) };
