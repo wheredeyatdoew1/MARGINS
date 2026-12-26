@@ -73,7 +73,7 @@ pub fn release(a: &Athlete, p: Vec3, q: Vec3, t: f32, unsettled: f32, dt: f32, r
         v = throw(p, q, t, dt);
     }
     let v = capped(v, most);
-    let wild = (0.007 + 0.060 * (1.0 - a.live[ACCURACY] / 99.0)) * (1.0 + unsettled);
+    let wild = (0.007 + 0.062 * (1.0 - a.live[ACCURACY] / 99.0)) * (1.0 + unsettled);
     let mut bell = || rng.f32() + rng.f32() - 1.0;
     let (yaw, pitch, pace) = (bell() * wild * 1.4, bell() * wild, 1.0 + bell() * wild * 0.5);
     let side = v.cross(Vec3::Y).normalize_or(Vec3::Z);

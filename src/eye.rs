@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use margins::flight::{Ball, THROWN};
-use margins::play::{OVER, PASSING, Play};
+use margins::play::{MATCH, OVER, Play, passes};
 use margins::traits::Job;
 use margins::{Athlete, Id, body};
 use russet_core::components::{Transform, Velocity};
@@ -44,14 +44,15 @@ impl Eye {
         let Some((hips, vel)) = limb(w, p.human, body::PELVIS) else { return };
         let ball = w.query_ref::<(&Ball, &Transform)>().next().map(|(b, t)| (*b, t.pos));
         let carrier = w.query_ref::<(Entity, &Athlete)>().find(|(_, a)| a.carries != 0).map(|(e, a)| ([e.index, e.generation], a.team));
-        let passer = p.drill == PASSING && a.job == Job::Passer as u32;
+        let passer = passes(p) && a.job == Job::Passer as u32;
         // Behind them, looking the way that matters to them.
         let mut way = if a.team == 0 { Vec3::X } else { Vec3::NEG_X };
         let (mut back, mut up, mut ahead) = (4.1, 1.95, 4.5);
         // (Both receivers belong in a passer's picture.)
         let mut wide = 50.0;
         if passer && a.carries != 0 {
-            (back, up, ahead) = (7.6, 3.9, 9.0);
+            // (More of them, and further apart, in a match.)
+            (back, up, ahead) = if p.drill == MATCH { (9.0, 5.2, 13.0) } else { (7.6, 3.9, 9.0) };
             wide = 64.0;
         } else if let Some((c, _)) = carrier.filter(|c| c.1 != a.team && c.0 != p.human) {
             // Somebody to bring down: they stay in the picture.
@@ -67,7 +68,7 @@ impl Eye {
         } else if a.carries != 0 && level(vel).length() > 2.0 {
             // A little the way they run.
             way = (way * 2.2 + level(vel).normalize()).normalize();
-        } else if p.drill == PASSING {
+        } else if passes(p) {
             (back, up, ahead) = (6.6, 3.2, 6.0);
         }
         // After the play: from beside, so that both who met are seen.
@@ -106,7 +107,7 @@ impl Eye {
 
     /// From the sideline, near, level with whoever has something to do with the ball: for pictures of hits.
     pub fn beside(&mut self, w: &World, p: &Play, dt: f32) {
-        let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| p.drill != PASSING || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();
+        let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| !passes(p) || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();
         let Some(me) = limb(w, p.human, body::PELVIS).map(|x| x.0) else { return };
         // (Both of them while they are near each other, else the person's own.)
         let near: Vec<Vec3> = who.into_iter().filter(|x| level(*x - me).length() < 7.0).collect();

@@ -1,0 +1,627 @@
+//! Seven against seven: who plays where, the plays, downs and points, and what everyone who isn't a runner or a
+//! receiver has in mind.
+//!
+//! Whoever has the ball always goes the same way (+x) and is team 0; which club that is changes ([`Play::club`]). So
+//! when the ball changes hands the field turns round, and everything else stays as it is.
+
+use crate::body::top_speed;
+use crate::flight::{self, LOOSE, THROWN};
+use crate::grip::id;
+use crate::mind::{self, Order, ahead_of};
+use crate::play::{FUMBLE, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
+use crate::traits::{self, AWARENESS, BLOCKING, COVERAGE, Job, RUSH, Row, VISION};
+use crate::{Athlete, DOWN, UP};
+use glam::{Quat, Vec3};
+use russet_core::components::Rng;
+use russet_core::muscle::level;
+
+pub const YARD: f32 = 0.9144;
+/// From the middle of the field to a goal line, and to the end of it.
+pub const GOAL: f32 = 50.0 * YARD;
+pub const END: f32 = 60.0 * YARD;
+/// Where a drive begins that nothing else decides.
+const FROM: f32 = -25.0 * YARD;
+/// A quarter, in seconds.
+pub const QUARTER: f32 = 120.0;
+/// Until there are kicks, a touchdown counts with its extra point.
+const TOUCHDOWNS: u32 = 7;
+
+// More ways for a play to end (after those in `play`).
+pub const TOUCHDOWN: u32 = 8;
+pub const SAFETY: u32 = 9;
+pub const RETURNED: u32 = 10;
+
+// Who is who on the field, by slot.
+pub const RUNNER: u32 = 4;
+const BLOCKERS: [u32; 2] = [5, 6];
+pub const COVERS: [u32; 3] = [7, 8, 9];
+pub const BACKER: u32 = 10;
+const DEEP: u32 = 11;
+const RUSHERS: [u32; 2] = [12, 13];
+
+/// A way to run: places from where it starts, so far downfield and so far towards the middle (m).
+type Route = &'static [[f32; 2]];
+
+/// The plays: what they are called, and where these go: the wide one on the side of the slot, the wide one on the
+/// other side, the slot, the runner.
+pub const PLAYS: [(&str, [Route; 4]); 8] = [
+    ("FOUR VERTS", [&[[42.0, 0.0]], &[[42.0, 0.0]], &[[42.0, 1.5]], &[[3.0, -5.0], [4.0, -6.0]]]),
+    ("SLANTS", [&[[3.0, 0.0], [15.0, 10.0]], &[[3.0, 0.0], [15.0, 10.0]], &[[2.5, 0.0], [3.5, -8.0]], &[[5.0, 0.0], [4.2, 1.0]]]),
+    ("CURLS", [&[[11.5, 0.0], [9.0, 1.2]], &[[11.5, 0.0], [9.0, 1.2]], &[[7.0, 0.0], [5.4, 0.8]], &[[1.5, -7.0]]]),
+    ("FLOOD", [&[[42.0, 0.0]], &[[12.0, 0.0], [32.0, 12.0]], &[[9.0, 0.0], [10.5, -11.0]], &[[2.0, -9.0], [3.0, -12.0]]]),
+    ("MESH", [&[[13.0, 0.0], [28.0, 10.0]], &[[2.5, 1.0], [4.0, 24.0]], &[[4.0, 1.0], [5.5, 19.0]], &[[1.0, -7.0]]]),
+    ("CORNERS", [&[[6.0, 0.0], [4.8, 0.8]], &[[13.0, 0.0], [13.8, 14.0]], &[[11.0, 0.0], [27.0, -11.0]], &[[4.0, 0.0], [3.2, 0.8]]]),
+    ("OUTS", [&[[8.5, 0.0], [9.2, -8.0]], &[[8.5, 0.0], [9.2, -8.0]], &[[11.0, 0.0], [32.0, 6.0]], &[[4.0, 1.0]]]),
+    ("SCREEN", [&[[24.0, 3.0]], &[[24.0, 0.0]], &[[9.0, 4.0]], &[[-1.6, -6.0], [-1.0, -9.0]]]),
+];
+
+/// A place in the lineup.
+pub struct Place {
+    pub slot: u32,
+    pub team: u32,
+    pub job: Job,
+    /// Which of its club's seven, from the heaviest to the lightest.
+    pub which: usize,
+    pub at: Vec3,
+    pub path: Vec<[f32; 2]>,
+    /// Whom it covers (slot).
+    pub marks: Option<u32>,
+}
+
+/// The ball belongs to club `club` now, at `spot`: four tries for ten yards.
+fn series(p: &mut Play, club: u32, spot: f32) {
+    let spot = spot.clamp(-GOAL + YARD, GOAL - YARD);
+    (p.then_club, p.then_spot, p.then_down, p.then_first) = (club, spot, 1, (spot + 10.0 * YARD).min(GOAL));
+}
+
+/// A new match.
+pub fn kick_off(p: &mut Play, rng: &mut Rng) {
+    (p.score, p.quarter, p.left, p.over) = ([0; 2], 1, QUARTER, 0);
+    p.seed = rng.next_u64() as u32;
+    p.opened = (rng.next_u64() >> 63) as u32;
+    series(p, p.opened, FROM);
+    p.matches += 1;
+}
+
+/// The next play of a match: what the last one came to, and who lines up where.
+pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
+    if p.matches == 0 || p.over != 0 {
+        kick_off(p, rng);
+    }
+    (p.club, p.line, p.down, p.first) = (p.then_club, p.then_spot, p.then_down, p.then_first);
+    p.side = (p.club != p.mine) as u32;
+    p.start = p.line;
+    p.call = (rng.next_u64() % PLAYS.len() as u64) as u32;
+    // The slot stands on the right or on the left.
+    p.flip = (rng.next_u64() >> 63) as u32;
+    let x = p.line;
+    let mut out = Vec::new();
+    let mut add = |slot: u32, team: u32, job: Job, which: usize, at: [f32; 2], marks: Option<u32>| out.push(Place { slot, team, job, which, at: Vec3::new((x + at[0]).min(END - 1.5), 0.0, at[1]), path: Vec::new(), marks });
+    let s = if p.flip == 0 { 1.0 } else { -1.0 };
+    let wide = [rng.range(13.5, 17.0), rng.range(13.5, 17.0)];
+    let zs = [-wide[0], wide[1], s * rng.range(6.0, 7.5), -s * 1.9];
+    add(0, 0, Job::Passer, 3, [-5.0, 0.0], None);
+    for k in 0..3u32 {
+        add(1 + k, 0, Job::Receiver, 6 - k as usize, [if k == 2 { -1.6 } else { -0.7 }, zs[k as usize]], None);
+    }
+    add(RUNNER, 0, Job::Runner, 2, [-4.6, zs[3]], None);
+    add(BLOCKERS[0], 0, Job::Blocker, 0, [-0.8, -1.05], None);
+    add(BLOCKERS[1], 0, Job::Blocker, 1, [-0.8, 1.05], None);
+    // Now and then they play right up on them.
+    let press = rng.f32() < 0.25;
+    for k in 0..3u32 {
+        let off = if press { rng.range(1.6, 2.2) } else { rng.range(4.0, 6.5) };
+        add(COVERS[k as usize], 1, Job::Cover, 6 - k as usize, [off, zs[k as usize] * 0.96], Some(1 + k));
+    }
+    // One in five times the one in the middle comes too.
+    let blitz = rng.f32() < 0.20;
+    add(BACKER, 1, if blitz { Job::Rusher } else { Job::Backer }, 2, [if blitz { 2.5 } else { 5.0 }, zs[3] * 0.8], Some(RUNNER));
+    add(DEEP, 1, Job::Deep, 3, [rng.range(12.0, 15.0), s * 2.0], None);
+    add(RUSHERS[0], 1, Job::Rusher, 0, [0.95, -1.5], None);
+    add(RUSHERS[1], 1, Job::Rusher, 1, [0.95, 1.5], None);
+    routes(p, &mut out);
+    out
+}
+
+/// Writes the routes of the play that is called into the places.
+fn routes(p: &Play, out: &mut [Place]) {
+    for l in out.iter_mut().filter(|l| (1..=RUNNER).contains(&l.slot)) {
+        l.path = route(p, l.slot, l.at);
+    }
+}
+
+/// Where the one in `slot`, who starts at `from`, runs.
+pub fn route(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
+    let near = if p.flip == 0 { 2 } else { 1 };
+    let k = match slot {
+        RUNNER => 3,
+        3 => 2,
+        s if s == near => 0,
+        _ => 1,
+    };
+    let inside = -from.z.signum();
+    let to = PLAYS[p.call as usize % PLAYS.len()].1[k];
+    to.iter().map(|q| [(p.line + q[0]).min(END - 1.6), (from.z + inside * q[1]).clamp(-WIDE + 1.4, WIDE - 1.4)]).collect()
+}
+
+/// The next play or the one before, while they stand there.
+pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
+    p.call = (p.call as i32 + by).rem_euclid(PLAYS.len() as i32) as u32;
+    for m in men.iter_mut().filter(|m| (1..=RUNNER).contains(&m.a.slot)) {
+        let way = route(p, m.a.slot, m.com);
+        m.a.places = way.len() as u32;
+        m.a.path[..way.len()].copy_from_slice(&way);
+    }
+}
+
+/// What a player of a club is like: the same all through a match, whatever they play.
+pub fn drawn(p: &Play, club: u32, which: usize) -> (bool, Row, Row) {
+    let mut rng = Rng::stream(((p.seed as u64) << 8) | (club as u64) << 4 | which as u64, "roster");
+    let woman = rng.next_u64() >> 63 == 1;
+    let (attack, defend) = [(Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Runner, Job::Backer), (Job::Passer, Job::Deep), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover)][which % 7];
+    let (top, gap) = traits::draw_for(&mut rng, woman, &[attack, defend]);
+    (woman, top, gap)
+}
+
+/// The play is over, with whoever had the ball at `at`: points, downs, and whose ball it is next.
+pub fn whistle(p: &mut Play, at: f32) {
+    let (us, them) = (p.club, 1 - p.club.min(1));
+    p.news = 0;
+    match p.result {
+        TOUCHDOWN => {
+            p.score[us as usize] += TOUCHDOWNS;
+            series(p, them, FROM);
+        }
+        RETURNED => {
+            p.score[them as usize] += TOUCHDOWNS;
+            series(p, us, FROM);
+        }
+        SAFETY => {
+            p.score[them as usize] += 2;
+            series(p, them, FROM);
+        }
+        INTERCEPTED => series(p, them, if at > GOAL { FROM } else { -at }),
+        FUMBLE if p.got == 1 => series(p, them, -at),
+        _ => {
+            let at = if p.result == INCOMPLETE { p.line } else { at };
+            if at >= p.first {
+                series(p, us, at);
+                p.news = NEW_SET;
+            } else if p.down >= 4 {
+                series(p, them, -at);
+                p.news = STOPPED;
+            } else {
+                (p.then_club, p.then_spot, p.then_down, p.then_first) = (us, at.max(-GOAL + 0.5 * YARD), p.down + 1, p.first);
+            }
+        }
+    }
+    if p.left <= 0.0 {
+        p.quarter += 1;
+        p.left = QUARTER;
+        if p.quarter == 3 {
+            // (Whoever didn't have it first.)
+            series(p, 1 - p.opened, FROM);
+        } else if p.quarter > 4 {
+            (p.quarter, p.left, p.over) = (4, 0.0, 1);
+        }
+    }
+}
+
+/// What else there is to say about a play: a new set of downs, or stopped on the fourth.
+pub const NEW_SET: u32 = 1;
+pub const STOPPED: u32 = 2;
+
+/// Whether the clock runs just now.
+pub fn ticks(p: &Play) -> bool {
+    p.phase == LIVE || p.phase == crate::play::OVER && matches!(p.result, TACKLED | FUMBLE | NO_TIME) && p.over == 0
+}
+
+/// Held up and going nowhere: that is as far as he gets. (`stuck`: for how long, s.)
+pub fn stood_up(m: &Man, stuck: &mut f32, dt: f32) -> bool {
+    let on = m.a.mode == UP && m.n.held > 0.0 && level(m.vel).length() < 1.2;
+    *stuck = if on { *stuck + dt } else { (*stuck - 0.5 * dt).max(0.0) };
+    *stuck > 1.4
+}
+
+/// How the play ends because of where whoever has the ball is, if it does.
+pub fn ends(m: &Man) -> Option<u32> {
+    let x = m.com.x;
+    let down = m.a.mode == DOWN;
+    match m.a.team {
+        0 if x > GOAL => Some(TOUCHDOWN),
+        0 if down && x < -GOAL => Some(SAFETY),
+        1 if x < -GOAL => Some(RETURNED),
+        0 if down => Some(TACKLED),
+        _ if down => Some(INTERCEPTED),
+        t if m.com.z.abs() > WIDE || x.abs() > END => Some(if t == 0 { OUT } else { INTERCEPTED }),
+        _ => None,
+    }
+}
+
+// What they have in mind.
+
+/// What somebody in a match does of their own accord; `None`: what they would do in a drill.
+pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: f32) -> Option<Order> {
+    let m = &men[i];
+    let (team, job) = (m.a.team, m.a.job);
+    if m.a.carries != 0 {
+        return Some(if job == Job::Passer as u32 && m.com.x < p.line + 0.3 { pocket(men, i, p, rng) } else { run(men, i, rng) });
+    }
+    if pig.b.state == THROWN && pig.b.dead == 0 {
+        return in_the_air(men, i, pig, p);
+    }
+    if pig.b.state == LOOSE && pig.b.dead == 0 {
+        // The two nearest of each team go for it.
+        let far = |m: &Man| level(m.com - pig.t.pos).length();
+        let nearer = men.iter().filter(|x| x.a.team == team && x.a.mode != DOWN && far(x) < far(m)).count();
+        if nearer < 2 {
+            let mut o = mind::under_it(m, pig, top_speed(&m.a));
+            (o.face, o.low) = (level(pig.t.pos - m.com), if pig.t.pos.y < 0.8 { 0.6 } else { 0.0 });
+            return Some(o);
+        }
+    }
+    let carrier = men.iter().position(|x| x.a.carries != 0);
+    if let Some(c) = carrier.filter(|c| men[*c].a.team == team && men[*c].com.x > p.line + 0.3 || team == 1 && men[*c].a.team == 1) {
+        return Some(clears(men, i, c));
+    }
+    match job {
+        j if j == Job::Blocker as u32 => Some(protect(men, i, carrier, p)),
+        j if j == Job::Rusher as u32 => match carrier {
+            Some(c) if men[c].com.x < p.line + 0.3 => Some(rush(men, i, c, rng, dt)),
+            _ => None,
+        },
+        j if j == Job::Deep as u32 => match carrier {
+            Some(c) if men[c].com.x < p.line + 0.3 => Some(deep(men, i, p)),
+            _ => None,
+        },
+        // (The passer, once it is thrown.)
+        j if j == Job::Passer as u32 && team == 0 => Some(Order::default()),
+        _ => None,
+    }
+}
+
+/// The nearest of the other team who are on their feet: how far, and who.
+fn foes(men: &[Man], team: u32, at: Vec3) -> Option<(f32, usize)> {
+    men.iter().enumerate().filter(|(_, x)| x.a.team != team && x.a.mode != DOWN).map(|(k, x)| (level(x.com - at).length(), k)).min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// In the pocket: back, away from whoever comes, a look at everyone, and to the one it is worth it.
+fn pocket(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
+    let (o, flees) = looks(men, i, p, rng);
+    if flees {
+        // Nobody free, and no time left: out of there.
+        return Order { cut: Vec3::ZERO, ..run(men, i, rng) };
+    }
+    o
+}
+
+/// That, and whether it is time to run.
+fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
+    let m = &men[i];
+    let mut o = Order { face: Vec3::X, ..Default::default() };
+    if m.a.throws >= 0.0 {
+        if let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
+            o.face = level(ahead_of(r, 0.7) - m.com);
+        }
+        return (o, false);
+    }
+    let near = foes(men, 0, m.com);
+    let danger = near.map_or(9.0, |x| x.0);
+    // Back to seven metres, then sideways out of the way of who is nearest.
+    let back = p.line - 7.0;
+    o.go = Vec3::new((back - m.com.x).clamp(-3.2, 0.8), 0.0, (-m.com.z * 0.4).clamp(-1.0, 1.0));
+    if let Some((far, k)) = near.filter(|x| x.0 < 3.2) {
+        let away = level(m.com - men[k].com).normalize_or(Vec3::NEG_X);
+        o.go = Vec3::new(away.x * 0.5 + 0.3, 0.0, away.z).normalize_or(Vec3::Z) * (2.0 + 1.3 * (3.2 - far));
+        o.sprint = far < 2.0;
+    }
+    let sees = m.a.live[VISION] / 99.0;
+    // What each of them is worth: room when it comes down, a free way there, and how far it gets them.
+    let need = p.first - p.line;
+    let worth = |r: &Man| {
+        let mut q = ahead_of(r, 0.8);
+        let mut t = 0.8;
+        for _ in 0..2 {
+            t = flight::time(&m.a, level(q - m.com).length(), 0.55) + crate::play::wind_up(&m.a);
+            q = ahead_of(r, t);
+        }
+        let far = level(q - m.com);
+        let long = far.length().max(1.0);
+        let (mut room, mut lane) = (6.0f32, 3.0f32);
+        for d in men.iter().filter(|x| x.a.team == 1 && x.a.mode != DOWN) {
+            // Whoever runs with him is about as near then as now; the others get as far as their legs take them.
+            let there = if d.a.mark == id(r.e) { level(d.com - r.com).length() - 0.25 } else { level(level(q) - d.com - d.vel * 0.35).length() - 0.55 * top_speed(&d.a) * (t - 0.65).max(0.0) };
+            room = room.min(there);
+            let along = (level(d.com - m.com).dot(far) / long).clamp(0.0, long);
+            if along > 1.0 && along < 0.75 * long {
+                lane = lane.min((level(d.com - m.com) - far * (along / long)).length());
+            }
+        }
+        let gain = q.x - p.line;
+        let out = q.z.abs() > WIDE - 0.6 || q.x > END - 0.8 || long > 0.080 * flight::arm(&m.a).powi(2);
+        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.8) - 0.055 * (long - 15.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
+        if out { -9.0 } else { good }
+    };
+    let best = men.iter().filter(|x| (1..=RUNNER).contains(&x.a.slot) && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((r, good)) = best else { return (o, false) };
+    // It takes less the longer he waits and the nearer they are.
+    let hurry = (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (2.4 - danger).max(0.0) * 1.1;
+    let enough = 4.6 - 0.9 * m.a.plan - hurry;
+    let lead = crate::play::wind_up(&m.a);
+    if p.clock > 1.15 - 0.3 * sees && good > enough && r.a.places > 0 {
+        let far = level(ahead_of(r, 0.6) - m.com).length();
+        // Hard into small windows, soft over the top of them.
+        let zip = (0.95 - 0.028 * far + 0.12 * (3.0 - good.min(3.0)) + (rng.f32() - 0.5) * 0.5 * (1.0 - sees)).clamp(0.0, 1.0);
+        o.throw = Some((id(r.e), zip, [0.0; 2]));
+        o.face = level(ahead_of(r, lead) - m.com);
+    } else if (p.clock > 3.0 && danger < 3.0 || p.clock > 5.5) && good < enough - 0.4 {
+        return (o, true);
+    }
+    (o, false)
+}
+
+/// With the ball under the arm: where there is the most room on the way.
+fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
+    let m = &men[i];
+    let ahead = if m.a.team == 0 { Vec3::X } else { Vec3::NEG_X };
+    let pace = top_speed(&m.a);
+    let sees = 0.5 + 0.5 * m.a.live[VISION] / 99.0;
+    let mut best = (f32::MIN, ahead);
+    for k in -5i32..=5 {
+        let way = Quat::from_axis_angle(Vec3::Y, k as f32 * 0.27) * ahead;
+        let mut worth = 3.4 * way.dot(ahead) + 0.6 * way.dot(level(m.vel) / pace);
+        // Somebody of ours in between makes a way through.
+        for x in men.iter().filter(|x| x.a.team != m.a.team && x.a.mode != DOWN) {
+            let d = level(x.com - m.com);
+            let far = d.length();
+            if far > 14.0 {
+                continue;
+            }
+            let mut nearest = 9.0f32;
+            for t in [0.25, 0.5, 0.8, 1.2] {
+                // (They come for him.)
+                let them = d + level(x.vel) * t * 0.6;
+                nearest = nearest.min((them - way * pace * t).length() - 1.6 * t * (1.0 - 0.5 * sees));
+            }
+            let blocked = men.iter().any(|b| b.a.team == m.a.team && !b.is(id(m.e)) && level(b.com - x.com).length() < 1.3);
+            worth -= (2.6 - nearest).clamp(0.0, 2.6) * if blocked { 0.35 } else { 1.0 } * (14.0 - far) / 11.0;
+        }
+        let z = m.com.z + way.z * 6.0;
+        worth -= (z.abs() - (WIDE - 2.0)).max(0.0) * 0.8;
+        if worth > best.0 {
+            best = (worth, way);
+        }
+    }
+    // (What he does with whoever is right there is the same as in a drill.)
+    let mut o = mind::run(men, i, rng);
+    let near = foes(men, men[i].a.team, men[i].com).map_or(9.0, |x| x.0);
+    let own = o.go.normalize_or(ahead);
+    o.go = (best.1 * if near < 3.0 { 1.0 } else { 3.0 } + own).normalize_or(ahead) * pace;
+    o
+}
+
+/// The ball is on its way: who goes for it, and what the others do.
+fn in_the_air(men: &[Man], i: usize, pig: &Pig, p: &Play) -> Option<Order> {
+    let m = &men[i];
+    let aim = level(Vec3::from_array(pig.b.aim));
+    let left = (pig.b.after - pig.b.clock).max(0.0);
+    let pace = top_speed(&m.a);
+    let eta = |x: &Man| (level(x.com - aim).length() - 0.7).max(0.0) / top_speed(&x.a);
+    let mine = pig.b.to == id(m.e);
+    let tipped = pig.b.touched > 0;
+    // Those who defend see it a moment later, the less aware the later.
+    let seen = pig.b.clock > 0.45 - 0.38 * m.a.live[AWARENESS] / 99.0;
+    let goes = mine || if m.a.team == 1 {
+        let before = men.iter().filter(|x| x.a.team == 1 && x.a.mode == UP && eta(x) < eta(m)).count();
+        seen && (m.a.mark == pig.b.to && eta(m) < left + 1.4 || before < 2 && eta(m) < left + 0.5)
+    } else {
+        tipped && level(m.com - pig.t.pos).length() < 5.0
+    };
+    if goes {
+        return Some(contest(men, i, pig, pace));
+    }
+    if m.a.team == 1 && seen {
+        // To where it comes down, to be there for whoever has it.
+        let d = aim - level(m.com);
+        let slow = (d.length() / 4.0).min(1.0);
+        return Some(Order { go: d.normalize_or_zero() * pace * slow, sprint: true, face: if d.length() < 5.0 { d } else { Vec3::ZERO }, ..Default::default() });
+    }
+    if m.a.team == 0 && m.a.job != Job::Passer as u32 {
+        // Towards whoever will have to be blocked for him.
+        let k = foes(men, 0, aim)?.1;
+        return Some(if m.a.job == Job::Blocker as u32 { wall(men, i, k, aim, 0.75) } else { return None });
+    }
+    let _ = p;
+    None
+}
+
+/// Under the ball, with whoever else wants it: up for it at its highest, hands in first, and if it can't be had, off
+/// its way with it.
+fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32) -> Order {
+    let m = &men[i];
+    let mine = pig.b.to == id(m.e);
+    let mut o = mind::under_it(m, pig, pace);
+    let to = pig.t.pos - m.com;
+    let close = level(to).length() < 9.0;
+    o.face = if close || o.go.length() < 2.0 { level(to) } else { Vec3::ZERO };
+    let (t, up) = mind::apex(m, pig);
+    // Who else is there for it?
+    let other = foes(men, m.a.team, m.com).filter(|x| x.0 < 2.2);
+    let reach = m.a.live[traits::HANDS] / 99.0;
+    let (low, slow) = if other.is_some() { (1.80, 9.0) } else { (2.05, 6.0) };
+    if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && m.feet() && level(m.vel).length() < slow {
+        o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.55, 1.0);
+    }
+    if m.a.team == 1 && !mine && let Some((_, k)) = other {
+        // Behind him, or hands that don't catch: just get one on it.
+        let first = level(men[k].com - pig.t.pos).length() < level(m.com - pig.t.pos).length() + 0.15;
+        // (In front of him, with good hands, it may be more.)
+        o.swats = m.a.plan > if first { 0.08 * reach } else { 0.2 * reach };
+    }
+    o.crowd = other.map_or(0.0, |x| (1.9 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 1.2 } else { 0.0 };
+    o
+}
+
+/// Between `whom` (by number) and `at`, so far of the way, hands on their chest.
+fn wall(men: &[Man], i: usize, whom: usize, at: Vec3, share: f32) -> Order {
+    let (m, f) = (&men[i], &men[whom]);
+    let pace = top_speed(&m.a);
+    let from = level(f.com + f.vel * 0.18);
+    let d = level(at) - from;
+    let long = d.length();
+    let stand = from + d.normalize_or(Vec3::NEG_X) * (0.62f32).max((1.0 - share) * long).min(long * 0.6 + 0.3);
+    let go = stand - level(m.com);
+    let face = level(f.com - m.com);
+    let near = face.length() < 1.25;
+    Order { go: (go * 5.0 + level(f.vel) * 0.8).clamp_length_max(if near { 0.75 * pace } else { pace }), face, sprint: go.length() > 3.0, low: if near { 0.35 } else { 0.12 }, block: near.then_some(whom), ..Default::default() }
+}
+
+/// In front of the passer: each takes the rusher nobody else has, the nearest first.
+fn protect(men: &[Man], i: usize, carrier: Option<usize>, p: &Play) -> Order {
+    let at = carrier.map_or(Vec3::new(p.line - 6.0, 0.0, 0.0), |c| level(men[c].com));
+    let mut rush: Vec<usize> = (0..men.len()).filter(|k| men[*k].a.job == Job::Rusher as u32 && men[*k].a.team == 1 && men[*k].a.mode != DOWN).collect();
+    // (By who is nearest to him; those on the same side belong together.)
+    rush.sort_by(|a, b| level(men[*a].com - at).length().total_cmp(&level(men[*b].com - at).length()));
+    rush.truncate(2);
+    let us: Vec<usize> = (0..men.len()).filter(|k| men[*k].a.job == Job::Blocker as u32 && men[*k].a.mode != DOWN).collect();
+    let far = |a: usize, b: usize| level(men[a].com - men[b].com).length();
+    let whom = match (us.as_slice(), rush.as_slice()) {
+        ([a, b], [x, y]) => {
+            let straight = far(*a, *x) + far(*b, *y) <= far(*a, *y) + far(*b, *x);
+            Some(if (*a == i) == straight { *x } else { *y })
+        }
+        (_, [x, ..]) => Some(*x),
+        _ => None,
+    };
+    match whom {
+        Some(k) => wall(men, i, k, at, 0.80),
+        None => Order { go: (at + Vec3::X * 1.8 - level(men[i].com)).clamp_length_max(2.0), face: Vec3::X, ..Default::default() },
+    }
+}
+
+/// Ahead of whoever has the ball: takes the one of theirs who is nearest to him and not taken yet.
+fn clears(men: &[Man], i: usize, c: usize) -> Order {
+    let m = &men[i];
+    let at = level(men[c].com + men[c].vel * 0.4);
+    let mut foes: Vec<usize> = (0..men.len()).filter(|k| men[*k].a.team != m.a.team && men[*k].a.mode != DOWN).collect();
+    foes.sort_by(|a, b| level(men[*a].com - at).length().total_cmp(&level(men[*b].com - at).length()));
+    let far = |a: usize, k: usize| level(men[a].com - men[k].com).length();
+    for k in foes {
+        let taken = (0..men.len()).any(|x| x != i && x != c && men[x].a.team == m.a.team && men[x].a.mode == UP && far(x, k) + 0.2 < far(i, k) && far(x, k) < 6.0);
+        // (No use running after somebody who is long past.)
+        if !taken && far(i, k) < 13.0 {
+            return wall(men, i, k, at, 0.70);
+        }
+    }
+    Order { go: level(men[c].vel) * 0.9, sprint: true, ..Default::default() }
+}
+
+/// To the passer, by the way round whoever stands in it.
+fn rush(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32) -> Order {
+    let (m, foe) = (&men[i], &men[c]);
+    let pace = top_speed(&m.a);
+    let to = level(foe.com + foe.vel * 0.25 - m.com);
+    let (far, way) = (to.length(), to.normalize_or(Vec3::NEG_X));
+    let skill = m.a.live[RUSH] / 99.0;
+    if far < 2.4 {
+        // There: the same as with any other who has the ball.
+        return mind::chase(men, i, c, rng, dt);
+    }
+    let mut o = Order { go: way * pace, sprint: true, ..Default::default() };
+    let block = men.iter().enumerate().filter(|(_, x)| x.a.team == 0 && x.a.job == Job::Blocker as u32 && x.a.mode != DOWN).map(|(k, x)| (level(x.com - m.com), k)).filter(|(d, _)| d.length() < 1.7 && d.dot(way) > 0.1).min_by(|a, b| a.0.length().total_cmp(&b.0.length()));
+    if let Some((d, k)) = block {
+        // Round the outside, or the inside if he is given it.
+        let across = Vec3::new(-way.z, 0.0, way.x);
+        let off = d.dot(across);
+        let side = if off.abs() > 0.22 { -off.signum() } else if m.com.z > men[c].com.z { across.z.signum() } else { -across.z.signum() };
+        o.go = (way * (0.55 + 0.35 * skill) + across * side * 0.95).normalize() * pace;
+        o.block = (d.length() < 1.15).then_some(k);
+        o.low = 0.25;
+        // A quick step past him, more often by those who know how.
+        if m.a.wait <= 0.0 && m.a.juke < 0.0 && rng.f32() < dt * (0.25 + 1.5 * skill * skill) {
+            o.cut = across * side;
+        }
+    }
+    o
+}
+
+/// Deeper than anybody goes, and between those who go deepest.
+fn deep(men: &[Man], i: usize, p: &Play) -> Order {
+    let m = &men[i];
+    let pace = top_speed(&m.a);
+    let good = m.a.live[COVERAGE] / 99.0;
+    let mut far: Vec<Vec3> = men.iter().filter(|x| (1..=RUNNER).contains(&x.a.slot) && x.a.team == 0).map(|x| level(x.com + x.vel * (0.25 + 0.35 * good))).collect();
+    far.sort_by(|a, b| b.x.total_cmp(&a.x));
+    let [first, second, ..] = far[..] else { return Order::default() };
+    let w = ((first.x - second.x) / 8.0).clamp(0.0, 0.7);
+    let z = 0.5 * (first.z + second.z) * (1.0 - w) + first.z * w * 0.85;
+    let x = (first.x + 4.5).max(p.line + 11.0).min(END - 3.0);
+    let d = Vec3::new(x, 0.0, z * 0.8) - level(m.com);
+    let go = (d * 1.6).clamp_length_max(pace);
+    let back = go.x > 0.5 && go.length() > 0.6 * pace;
+    Order { go, sprint: go.length() > 0.7 * pace, face: if back { Vec3::ZERO } else { Vec3::NEG_X }, ..Default::default() }
+}
+
+/// How hard somebody pushes whoever is in their way (m/s^2).
+pub fn shoves(a: &Athlete) -> f32 {
+    let k = if a.team == 0 { a.live[BLOCKING] } else { a.live[RUSH] } / 99.0;
+    2.0 + 8.0 * k
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Club 1 has the ball on its own 40, second and 6; the play ends like this, so many yards on.
+    fn after(result: u32, gain: f32, change: impl Fn(&mut Play)) -> Play {
+        let line = -10.0 * YARD;
+        let mut p = Play { club: 1, line, start: line, down: 2, first: line + 6.0 * YARD, quarter: 1, left: 60.0, result, ..Default::default() };
+        change(&mut p);
+        let at = p.line + gain * YARD;
+        whistle(&mut p, at);
+        p
+    }
+
+    fn next(p: &Play) -> (u32, i32, u32, i32) {
+        let yards = |x: f32| (x / YARD).round() as i32;
+        (p.then_club, yards(p.then_spot), p.then_down, yards(p.then_first - p.then_spot))
+    }
+
+    #[test]
+    fn four_tries_for_ten_yards() {
+        assert_eq!(next(&after(TACKLED, 4.0, |_| ())), (1, -6, 3, 2));
+        assert_eq!(next(&after(TACKLED, -5.0, |_| ())), (1, -15, 3, 11));
+        assert_eq!(next(&after(INCOMPLETE, 20.0, |_| ())), (1, -10, 3, 6));
+        let new = after(OUT, 7.0, |_| ());
+        assert_eq!((next(&new), new.news), ((1, -3, 1, 10), NEW_SET));
+        // On the fourth, short of it: the others go the other way from there.
+        let stopped = after(TACKLED, 5.0, |p| p.down = 4);
+        assert_eq!((next(&stopped), stopped.news), ((0, 5, 1, 10), STOPPED));
+        // Near the goal it is only as far as the goal.
+        assert_eq!(next(&after(TACKLED, 8.0, |p| (p.line, p.first) = (35.0 * YARD, 42.0 * YARD))), (1, 43, 1, 7));
+    }
+
+    #[test]
+    fn points_and_who_has_it_then() {
+        let p = after(TOUCHDOWN, 60.0, |_| ());
+        assert_eq!((p.score, next(&p)), ([0, 7], (0, -25, 1, 10)));
+        let p = after(RETURNED, -40.0, |_| ());
+        assert_eq!((p.score, next(&p)), ([7, 0], (1, -25, 1, 10)));
+        let p = after(SAFETY, -40.0, |_| ());
+        assert_eq!((p.score, next(&p)), ([2, 0], (0, -25, 1, 10)));
+        assert_eq!(next(&after(INTERCEPTED, 30.0, |_| ())), (0, -20, 1, 10));
+        assert_eq!(next(&after(FUMBLE, 0.0, |p| p.got = 1)), (0, 10, 1, 10));
+        assert_eq!(next(&after(FUMBLE, 0.0, |p| p.got = 0)), (1, -10, 3, 6));
+    }
+
+    #[test]
+    fn four_quarters() {
+        let p = after(TACKLED, 2.0, |p| p.left = 0.0);
+        assert_eq!((p.quarter, p.left, next(&p)), (2, QUARTER, (1, -8, 3, 4)));
+        // After the half whoever didn't begin has it.
+        let p = after(TACKLED, 2.0, |p| (p.left, p.quarter, p.opened) = (0.0, 2, 1));
+        assert_eq!((p.quarter, next(&p)), (3, (0, -25, 1, 10)));
+        let p = after(TACKLED, 2.0, |p| (p.left, p.quarter) = (0.0, 4));
+        assert_eq!((p.quarter, p.over), (4, 1));
+    }
+}

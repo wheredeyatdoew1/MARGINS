@@ -3,7 +3,7 @@
 //! nothing here gets back into the game.
 
 use glam::{Quat, Vec3};
-use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, PASSING, Play, SET, TACKLED};
+use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, Play, SET, TACKLED, passes};
 use margins::traits::COUNT;
 use margins::{Athlete, DOWN, FALL, NOBODY, temper};
 use russet_render::inset::{Inset, Model, Piece, Point};
@@ -307,7 +307,7 @@ pub struct Mood {
 
 /// Whose way the play went: the team's number.
 fn went(p: &Play) -> u32 {
-    let far = p.result == AWAY_CLEAN || p.drill == PASSING && matches!(p.result, TACKLED | OUT);
+    let far = p.result == AWAY_CLEAN || passes(p) && matches!(p.result, TACKLED | OUT);
     !far as u32
 }
 

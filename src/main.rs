@@ -22,9 +22,9 @@ use russet_ecs::Entity;
 use serde_json::json;
 use std::process::ExitCode;
 
-const HELP: &str = "margins [--drill 0|1] [--side 0|1] [--seed S]
+const HELP: &str = "margins [--drill 4|0|1] [--side 0|1] [--seed S]
                                            the game (run it beside `scenes`, or anywhere inside the checkout)
-margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
+margins trials [--drill 0|1|4] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
                                            N plays by themselves: how they end, and whether bodies stay whole
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
                                            heaviest, 2 the lightest, 0 whoever it falls to)
@@ -60,10 +60,12 @@ struct Args {
     /// For a film of one robot alone: its agility, and a run with turns (1) or jukes (2) in place of the measured one.
     agility: f32,
     moves: u32,
+    /// Every play of a match in a line.
+    tell: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false, agility: 80.0, moves: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" = x.as_str() {
@@ -85,6 +87,7 @@ fn args() -> Result<Args, String> {
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
             "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
             "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
+            "--tell" => number(&mut v).map(|_| a.tell = v != 0)?,
             "--moves" => number(&mut v).map(|_| a.moves = v as u32)?,
             "--side" => number(&mut v).map(|_| a.side = v as u32)?,
             "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
@@ -95,6 +98,10 @@ fn args() -> Result<Args, String> {
             s if a.what.is_empty() && !s.starts_with('-') => a.what = x,
             _ => return Err(format!("{x}: no such option\n{HELP}")),
         }
+    }
+    // (The game itself opens with a match.)
+    if a.drill == u32::MAX {
+        a.drill = if a.what.is_empty() { play::MATCH } else { play::OPEN_FIELD };
     }
     Ok(a)
 }
@@ -140,11 +147,14 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         .par_iter()
         .map(|r| -> Result<_, String> {
             let mut app = alone(a.seed + r, a.drill, a.robots)?;
-            let mut ends = [0u32; 8];
+            let mut ends = [0u32; 11];
             let (mut gain, mut long, mut bad, mut worst_ms) = (0.0f64, 0.0f32, Vec::new(), 0.0f64);
             let mut last = play::FRESH;
             let mut left = chunk;
             let mut held = 0u32;
+            let mut ran = 0.0;
+            // Of the throw: when, where it came down (yd past the line), who else was near then (m), and when it was caught.
+            let (mut thrown, mut air, mut room, mut tallied) = (0.0f32, 0.0f32, 9.0f32, [0u32; 2]);
             let mut pair = [Athlete::default(); 2];
             let mut odds = Vec::new();
             let mut frames = 0u64;
@@ -180,28 +190,44 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                     use margins::traits::*;
                     let (r, t) = (&pair[0].live, &pair[1].live);
                     odds.push(([r[STRENGTH] - t[TACKLING], r[AGILITY] - t[AWARENESS], r[SPEED] - t[SPEED]], p.result == play::AWAY_CLEAN));
-                    ends[p.result.min(7) as usize] += 1;
+                    ends[p.result.min(10) as usize] += 1;
                     gain += p.gain as f64;
                     long = long.max(p.gain);
                     left -= 1;
+                }
+                if a.drill == play::MATCH && a.tell && p.phase == play::OVER && last != play::OVER {
+                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::PLAYS[p.call as usize % 8].0, ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED"][p.result as usize], p.gain / 0.9144, ran, thrown, air, room);
+                    (thrown, air, room) = (0.0, 0.0, 9.0);
+                }
+                if p.tally[play::THROWS] > tallied[0] {
+                    (thrown, tallied[0]) = (p.clock, p.tally[play::THROWS]);
+                }
+                if let Some(b) = app.world.query_ref::<&Ball>().next().filter(|b| b.state == THROWN && b.dead == 0) {
+                    let aim = glam::Vec3::from_array(b.aim);
+                    air = (aim.x - p.line) / 0.9144;
+                    let at = app.world.query_ref::<(&russet_core::doll::Limb, &Transform)>().filter(|(l, _)| l.limb == body::PELVIS as u32).filter(|(l, _)| app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).is_some_and(|a| a.team == 1)).map(|(_, t)| eye::level(t.pos - aim).length()).fold(9.0f32, f32::min);
+                    room = at;
+                }
+                if p.phase == play::LIVE {
+                    ran = p.clock;
                 }
                 last = p.phase;
             }
             Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles, ups))
         })
         .collect::<Result<_, _>>()?;
-    let mut ends = [0u32; 8];
+    let mut ends = [0u32; 11];
     let mut tally = [0u32; play::COUNTS];
     let mut hash = 0u64;
     all.iter().for_each(|x| {
-        (0..8).for_each(|k| ends[k] += x.0[k]);
+        (0..11).for_each(|k| ends[k] += x.0[k]);
         (0..play::COUNTS).for_each(|k| tally[k] += x.4[k]);
         hash = hash.rotate_left(7) ^ x.8;
     });
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
-    let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
@@ -462,10 +488,10 @@ fn pile(a: &Args) -> Result<serde_json::Value, String> {
 fn trace(a: &Args) -> Result<(), String> {
     let mut app = alone(a.seed, a.drill, a.robots)?;
     let modes = ["up", "leap", "fall", "down", "rise"];
-    for f in 0..60 * 14 {
+    for f in 0..60 * if a.plays < 60 { 30 * a.plays as usize } else { 14 } {
         app.frame(app.cfg.frame_ns);
         let (_, p) = game(&app);
-        if f % 6 == 0 {
+        if f % 6 == 0 && (a.plays == 100 || p.count == a.plays) {
             println!("t {:5.2} phase {} result {} tally {:?}", f as f32 / 60.0, p.phase, p.result, p.tally);
             let mut men: Vec<(Entity, Athlete)> = app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| (e, *a)).collect();
             men.sort_by_key(|m| m.1.slot);
@@ -480,7 +506,7 @@ fn trace(a: &Args) -> Result<(), String> {
                 println!("   ball {} {:6.2} {:5.2} {:6.2} v {:4.1}  {}", b.state, t.pos.x, t.pos.y, t.pos.z, v.lin.length(), holds.join(" | "));
             }
         }
-        if p.count > 1 {
+        if p.count > if a.plays < 60 { a.plays } else { 1 } {
             break;
         }
     }

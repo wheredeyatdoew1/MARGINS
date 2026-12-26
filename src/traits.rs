@@ -41,6 +41,11 @@ pub enum Job {
     Passer,
     Receiver,
     Cover,
+    /// In front of the passer; after him; in the middle; the last one back.
+    Blocker,
+    Rusher,
+    Backer,
+    Deep,
 }
 
 impl Job {
@@ -51,6 +56,10 @@ impl Job {
             Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION],
             Job::Receiver => &[SPEED, AGILITY, HANDS],
             Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS],
+            Job::Blocker => &[STRENGTH, BLOCKING, DURABILITY],
+            Job::Rusher => &[STRENGTH, RUSH, TACKLING],
+            Job::Backer => &[TACKLING, AWARENESS, COVERAGE],
+            Job::Deep => &[SPEED, COVERAGE, AWARENESS, TACKLING],
         }
     }
 }
@@ -58,6 +67,11 @@ impl Job {
 /// A new player: ceilings and gaps. Women and men start from other averages (more agile, stronger)
 /// and can become as good as each other at everything.
 pub fn draw(rng: &mut Rng, woman: bool, job: Job) -> (Row, Row) {
+    draw_for(rng, woman, &[job])
+}
+
+/// The same for somebody with several jobs.
+pub fn draw_for(rng: &mut Rng, woman: bool, jobs: &[Job]) -> (Row, Row) {
     let (mut top, mut gap) = ([0.0; COUNT], [0.0; COUNT]);
     for k in 0..COUNT {
         // (Two draws: most are near the middle.)
@@ -67,7 +81,7 @@ pub fn draw(rng: &mut Rng, woman: bool, job: Job) -> (Row, Row) {
             (AGILITY, false) | (STRENGTH, true) => -4.0,
             _ => 0.0,
         };
-        let job = if job.asks().contains(&k) { 13.0 } else { 0.0 };
+        let job = if jobs.iter().any(|j| j.asks().contains(&k)) { 13.0 } else { 0.0 };
         top[k] = (58.0 + 34.0 * u + lean + job).clamp(30.0, PEAK);
         // Some are steady, some are not.
         let v = rng.f32();

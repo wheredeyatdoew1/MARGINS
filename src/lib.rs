@@ -14,6 +14,7 @@ pub mod mind;
 pub mod moves;
 pub mod play;
 pub mod rise;
+pub mod seven;
 pub mod temper;
 pub mod traits;
 
@@ -179,6 +180,7 @@ pub const JUKE_LEFT: u32 = 2048;
 pub const JUKE_RIGHT: u32 = 4096;
 pub const SNAP: u32 = 8192;
 pub const ARM: u32 = 16384;
+pub const JUMP: u32 = 32768;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

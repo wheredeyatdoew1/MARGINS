@@ -79,6 +79,7 @@ def scene():
         %s
         (name: "turf", color: "%s", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
         (name: "chalk", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
+        (name: "mark", color: "base", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),
         (name: "leather", vars: [("lace", "step(abs(p.x), 0.058) * step(abs(p.z), 0.007) * step(0.0, p.y) + step(abs(p.x), 0.05) * step(abs(p.z), 0.022) * step(0.0, p.y) * step(0.5, fract(p.x / 0.024))"), ("ring", "step(abs(abs(p.x) - 0.098), 0.008)")],
          color: "mix(#c9805a, #fff6e6, sat(lace + ring))", cel: Some((shade: "mix(#8a4f66, #b9a9cf, sat(lace + ring))", ink: "41", round: 0.05))),
@@ -95,6 +96,8 @@ def scene():
         (components: {"Name": "game", "Pad": (), "Play": ()}),
         (components: {"Name": "turf", "Transform": (pos: (0, -0.5, 0)), "Shape": (box: (90, 0.5, 60)), "RigidBody": (mass: 0, friction: 0.9), "Material": (color: (0.65, 0.85, 0.6), shader: "turf")}),
         (components: {"Name": "lines", "Transform": (), "Shape": (part: "lines")}),
+        (components: {"Name": "line_ball", "Transform": (pos: (0, -1, 0)), "Shape": (box: (0.07, 0.005, 24.30)), "Material": (color: (0.33, 0.62, 1.0), shader: "mark")}),
+        (components: {"Name": "line_first", "Transform": (pos: (0, -1, 0)), "Shape": (box: (0.07, 0.005, 24.30)), "Material": (color: (1.0, 0.72, 0.10), shader: "mark")}),
         %s
     ],
 )

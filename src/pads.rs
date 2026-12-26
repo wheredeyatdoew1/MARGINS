@@ -1,6 +1,6 @@
 //! What the person's hands do: an Xbox controller, or the keyboard, whichever was touched last.
 
-use margins::{A, AGAIN, ARM, AUTO, DIVE, DRILL, JUKE_LEFT, JUKE_RIGHT, LB, RB, SIDES, SNAP, X, Y};
+use margins::{A, AGAIN, ARM, AUTO, B, DIVE, DRILL, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, RB, SIDES, SNAP, X, Y};
 use std::collections::BTreeSet;
 use winit::keyboard::KeyCode;
 
@@ -30,10 +30,12 @@ pub struct Keys {
     tapped: u32,
 }
 
-const BUTTONS: [(KeyCode, u32); 13] = [
-    (KeyCode::Space, SNAP | Y),
+const BUTTONS: [(KeyCode, u32); 15] = [
+    (KeyCode::Space, SNAP | JUMP),
     (KeyCode::Digit1, A),
     (KeyCode::Digit2, X),
+    (KeyCode::Digit3, Y),
+    (KeyCode::Digit4, B),
     (KeyCode::KeyR, ARM),
     (KeyCode::KeyT, DIVE),
     (KeyCode::KeyQ, JUKE_LEFT),
@@ -234,7 +236,7 @@ mod tests {
         let mut k = Keys::default();
         k.key(KeyCode::Space, true, false);
         k.key(KeyCode::Space, false, false);
-        assert_eq!(k.hands().buttons, SNAP | Y);
+        assert_eq!(k.hands().buttons, SNAP | JUMP);
         k.seen();
         assert_eq!(k.hands().buttons, 0);
         k.key(KeyCode::KeyW, true, false);
