@@ -416,7 +416,7 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
         let (mut room, mut lane) = (6.0f32, 3.0f32);
         for d in men.iter().filter(|x| x.a.team == 1 && x.a.mode != DOWN) {
             // Whoever runs with him is about as near then as now; the others get as far as their legs take them.
-            let there = if d.a.mark == id(r.e) { level(d.com - r.com).length() - 0.25 } else { level(level(q) - d.com - d.vel * 0.35).length() - 0.55 * top_speed(&d.a) * (t - 0.65).max(0.0) };
+            let there = if d.a.mark == id(r.e) { level(d.com - r.com).length() - 0.25 } else { level(level(q) - d.com - d.vel * 0.35).length() - 0.55 * top_speed(&d.a) * (t - 0.48).max(0.0) };
             room = room.min(there);
             let along = (level(d.com - m.com).dot(far) / long).clamp(0.0, long);
             if along > 1.0 && along < 0.75 * long {
@@ -534,7 +534,7 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
     if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && !(there && (other.is_none_or(|x| x.0 > 1.1) || level(m.vel).length() > 5.0)) && m.feet() && level(m.vel).length() < slow {
         o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.55, 1.0);
     }
-    o.crowd = other.map_or(0.0, |x| (1.9 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 1.2 } else { 0.0 };
+    o.crowd = other.map_or(0.0, |x| 1.6 * (1.8 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 2.1 } else { 0.0 };
     o
 }
 

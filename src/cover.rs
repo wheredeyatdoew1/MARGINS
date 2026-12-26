@@ -36,7 +36,7 @@ pub const CALLS: [&str; 4] = ["MAN FREE", "COVER 2", "COVER 3", "BLITZ"];
 /// What they call: more to be safe the further the others have to go, and more against the short one near the line.
 pub fn pick(p: &Play, rng: &mut Rng) -> u32 {
     let need = p.first - p.line;
-    let odds = if p.down >= 3 && need > 6.5 { [0.25, 0.30, 0.30, 0.15] } else if need < 3.5 { [0.45, 0.10, 0.20, 0.25] } else { [0.35, 0.22, 0.28, 0.15] };
+    let odds = if p.down >= 3 && need > 6.5 { [0.30, 0.20, 0.34, 0.16] } else if need < 3.5 { [0.45, 0.10, 0.20, 0.25] } else { [0.40, 0.14, 0.28, 0.18] };
     let mut u = rng.f32();
     for (k, o) in odds.into_iter().enumerate() {
         if u < o {
@@ -237,7 +237,7 @@ pub fn zone(men: &[Man], i: usize, p: &Play) -> Order {
     } else {
         let deep = p.line + depth;
         // (Whoever is through it is for those behind it, if somebody is there.)
-        let cared = |r: &Man| men.iter().any(|x| x.a.team == 1 && x.a.duty == DEEP && x.a.mode == UP && x.com.x > r.com.x + 0.5 && (r.com.z - x.a.zone[1]).abs() < x.a.zone[2] + 1.0);
+        let cared = |r: &Man| men.iter().any(|x| x.a.team == 1 && x.a.duty == DEEP && x.a.mode == UP && x.com.x > r.com.x + 0.8 && (r.com.z - x.com.z).abs() < 5.5);
         let own = men.iter().filter(|x| catches(x) && x.com.x > p.line - 2.5).map(|r| (r, soon(r))).filter(|(r, q)| side(*q) < 1.15 && (q.x < deep + 5.0 || !cared(r) && q.x < deep + 14.0)).min_by(|a, b| {
             let far = |(r, q): &(&Man, Vec3)| (*q - home).length() + 0.8 * level(r.com - m.com).length() - if q.x > p.line + 2.0 { 1.5 } else { 0.0 };
             far(a).total_cmp(&far(b))
@@ -336,7 +336,12 @@ pub fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, _p: &Play, rng: &mut Rng
         if m.a.reads == SPOILS {
             return Some(spoil(men, i, pig, pace, &read));
         }
-        return Some(seven::contest(men, i, pig, pace, Some(cut.map_or((read.at, read.left), |c| (c.0, c.1)))));
+        let mut o = seven::contest(men, i, pig, pace, Some(cut.map_or((read.at, read.left), |c| (c.0, c.1))));
+        // (With him right there it is no time to try and catch it, unless one's hands are as good as his.)
+        if seven::foes(men, 1, m.com).is_some_and(|(far, k)| far < 0.95 && of(&men[k], HANDS) > of(m, HANDS) - 0.08) {
+            o.swats = true;
+        }
+        return Some(o);
     }
     // To where it comes down, to be there for whoever has it: on the side of the goal.
     let d = read.at + Vec3::X * 0.8 - level(m.com);
@@ -354,7 +359,7 @@ fn decide(men: &mut [Man], i: usize, pig: &Pig, read: &Read, cut: Option<(Vec3, 
         far(a).total_cmp(&far(b))
     });
     // They have it before him, wherever that is: that is theirs, whatever they made of it before.
-    if let Some((at, t, _)) = cut && him.is_none_or(|r| takes(r, at) > t + 0.10) {
+    if let Some((at, t, _)) = cut && him.is_none_or(|r| takes(r, at) > t + 0.25 + 0.6 * (0.9 - of(m, HANDS)).max(0.0) || level(r.com + r.vel * t - at).length() > 1.8) {
         men[i].a.reads = HAWKS;
         return;
     }
@@ -368,7 +373,7 @@ fn decide(men: &mut [Man], i: usize, pig: &Pig, read: &Read, cut: Option<(Vec3, 
     let before = him.map_or(1.0, |r| level(r.com - m.com).dot(way)).clamp(-1.0, 1.5);
     let sure = 1.6 * ahead + 0.45 * before + 1.9 * (of(m, HANDS) - 0.80) + if eta(m) < read.left { 0.10 } else { -0.8 };
     let guess = (rng.f32() - 0.5) * 1.6 * (1.0 - 0.5 * (of(m, INTELLIGENCE) + of(m, AWARENESS)));
-    men[i].a.reads = if sure + guess > 0.75 { HAWKS } else { SPOILS };
+    men[i].a.reads = if sure + guess > 0.85 { HAWKS } else { SPOILS };
 }
 
 /// Not first at the ball: next to whoever is, without touching him before it comes, and then a hand through it.

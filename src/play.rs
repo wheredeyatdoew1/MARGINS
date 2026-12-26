@@ -935,10 +935,19 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 continue;
             }
             let m = &men[i];
-            if m.o.swats && pig.b.state == THROWN && pig.b.dead == 0 {
+            // (Those who defend look at a man first and at the ball last: what comes in hard often only bounces off them.)
+            let slips = m.a.team == 1 && !m.o.swats && pig.b.state == THROWN && pig.b.touched == 0 && pig.b.dead == 0 && !m.is(pig.b.to) && (pig.v.lin - m.vel).length() > 7.0 && grip::meets_ball(shape(m), &m.b, side, &pig.t).is_some() && {
+                let u = rng.f32();
+                u > 0.18 + 1.0 * (m.a.live[traits::HANDS] / 99.0 - 0.60).max(0.0)
+            };
+            if (m.o.swats || slips) && pig.b.state == THROWN && pig.b.dead == 0 {
                 // A hand through it, not round it.
                 if let Some(n) = grip::meets_ball(shape(m), &m.b, side, &pig.t) {
-                    let v = pig.v.lin * 0.30 + m.b[body::hand(side)].v.lin * 0.45 + n * 1.6 + Vec3::new(rng.f32() - 0.5, 0.6 * rng.f32(), rng.f32() - 0.5) * 2.0;
+                    let mut v = pig.v.lin * 0.30 + m.b[body::hand(side)].v.lin * 0.45 + n * 1.6 + Vec3::new(rng.f32() - 0.5, 0.6 * rng.f32(), rng.f32() - 0.5) * 2.0;
+                    // Down, as they are taught; now and then it goes up all the same, and is anybody's.
+                    if rng.f32() > 0.42 - 0.30 * m.a.live[traits::COVERAGE] / 99.0 {
+                        v.y = v.y.min(-0.6 - 1.6 * rng.f32());
+                    }
                     w.insert(pig.e, Velocity { lin: v, ang: Vec3::new(rng.f32() - 0.5, rng.f32() - 0.5, rng.f32() - 0.5) * 24.0 });
                     pig.v.lin = v;
                     pig.b.touched += 1;
