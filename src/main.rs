@@ -5,12 +5,15 @@ mod chime;
 mod eye;
 mod film;
 mod lane;
+mod lens;
 mod letters;
+mod load;
 mod menu;
 mod pads;
 mod pilot;
 mod replay;
 mod steps;
+mod theater;
 mod ui;
 mod window;
 
@@ -41,7 +44,7 @@ margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four 
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive)";
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive)";
 
 struct Args {
     what: String,
@@ -67,6 +70,8 @@ struct Args {
     on: Option<u32>,
     hand: bool,
     menu: bool,
+    cam: u32,
+    theater: bool,
     /// For a film of one robot alone: its agility, and a run with turns (1) or jukes (2) in place of the measured one.
     agility: f32,
     moves: u32,
@@ -75,7 +80,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, cam: 0, theater: false, agility: 80.0, moves: 0, tell: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
@@ -98,6 +103,8 @@ fn args() -> Result<Args, String> {
             "--on" => number(&mut v).map(|_| (a.on, a.beside) = (Some(v as u32), true))?,
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
             "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
+            "--cam" => number(&mut v).map(|_| a.cam = v as u32)?,
+            "--theater" => number(&mut v).map(|_| a.theater = v != 0)?,
             "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
             "--tell" => number(&mut v).map(|_| a.tell = v != 0)?,
             "--moves" => number(&mut v).map(|_| a.moves = v as u32)?,
@@ -586,7 +593,7 @@ fn filmed(a: &Args) -> Result<(), String> {
     let (e, mut p) = game(&app);
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, cam: a.cam as usize, theater: a.theater, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
     let lane = a.drill == play::LANE;
     if a.moves > 9 && !lane {
         let (e, p) = game(&app);

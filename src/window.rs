@@ -5,13 +5,17 @@ use crate::menu::{Act, Menu, Screen};
 use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::eye::Eye;
+use crate::load::Load;
 use crate::pads::{Ask, Controller, Hands, Keys};
+use crate::theater::Theater;
 use crate::ui::Ui;
 use margins::play::{MATCH, Play};
-use margins::{A, AGAIN, AUTO, Athlete, JUMP, Pad, SNAP};
+use margins::{A, AGAIN, AUTO, Athlete, BOOM, LOW, Pad, SNAP, Y};
+use glam::Vec3;
 use russet_audio::out::Player;
 use russet_audio::{Listener, Out, Scape};
 use russet_core::App;
+use russet_core::app::LoopConfig;
 use russet_core::components::Time;
 use russet_core::scene::Scene;
 use russet_ecs::Entity;
@@ -22,13 +26,21 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
+use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowId};
 
 const LOUD: f32 = 0.8;
+/// How far the view turns for a step of the mouse (radians), and how much quicker each notch makes it.
+const TURNS: f32 = 0.0021;
+const NOTCH: f32 = 1.16;
+/// The most notches either way.
+const MOST: i32 = 9;
+
+/// A scene on its way, made beside the window's own thread.
+type Coming = Receiver<Result<App, String>>;
 
 struct Game {
     app: App,
@@ -41,7 +53,13 @@ struct Game {
     menu: Menu,
     /// What stands on the versus screen: it is made while the menu shows already.
     front: Option<App>,
-    coming: Receiver<Result<App, String>>,
+    coming: Coming,
+    /// The next match, on its way.
+    next: Option<Coming>,
+    /// What waits until everything is there, and whether it is the versus screen's world that is drawn.
+    load: Option<Load>,
+    stands: bool,
+    loads: usize,
     /// The match before (what the graphics card was given stays until the next one's is there).
     old: Option<App>,
     scenes: PathBuf,
@@ -52,6 +70,11 @@ struct Game {
     /// Pressed on the screen since the game last looked.
     clicked: u32,
     tick: u64,
+    /// The mouse is the camera's: how far it has moved since the last frame, and how quickly that turns it.
+    holds: bool,
+    moved: [f32; 2],
+    notch: i32,
+    focused: bool,
     paused: bool,
     silent: bool,
     last: Instant,
@@ -80,8 +103,13 @@ fn field() -> Result<PathBuf, String> {
     places.into_iter().find(|p| p.is_file()).ok_or("scenes/field.ron is missing: keep the `scenes` folder beside the program".into())
 }
 
+/// Where the person's own choice of how quickly the mouse turns the view is kept.
+fn notes() -> Option<PathBuf> {
+    russet_core::cache::folder().map(|f| f.with_file_name("margins-mouse.txt"))
+}
+
 /// The game with these two clubs on the field, and where its [`Play`] is.
-fn stage(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play)) -> Result<(App, Entity), String> {
+fn stage(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
     let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &margins::stage::field(scenes, clubs)?)?;
     scene.seed = seed;
     eprintln!("[margins] seed {seed}");
@@ -90,7 +118,15 @@ fn stage(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play))
     p.clubs = clubs;
     set(&mut p);
     app.world.insert(seat, p);
-    Ok((app, seat))
+    Ok(app)
+}
+
+/// [`stage`], while something else is on the screen.
+fn staged(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
+    let (to, coming) = channel();
+    let scenes = scenes.to_path_buf();
+    std::thread::spawn(move || to.send(stage(&scenes, clubs, seed, set)));
+    coming
 }
 
 fn chance() -> u64 {
@@ -102,19 +138,19 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> 
     margins::plug_in();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let (app, seat) = stage(&scenes, margins::stage::FIRST, seed.unwrap_or_else(chance), |p| match drill {
+    let next = staged(&scenes, margins::stage::FIRST, seed.unwrap_or_else(chance), move |p| match drill {
         Some((drill, side)) => (p.drill, p.side, p.opens) = (drill, side, 2),
         // (Behind the menu a match plays by itself.)
         None => (p.drill, p.auto) = (MATCH, 1),
-    })?;
+    });
     let mut ui = Ui::new(scenes.join("crew"));
     ui.crew.bring(margins::stage::FIRST);
     let (to, coming) = channel();
     let versus = scenes.join("versus.ron");
     std::thread::spawn(move || to.send(Scene::load(&versus.to_string_lossy()).and_then(App::from_scene)));
     let mut g = Game {
-        app,
-        seat,
+        app: App::new(LoopConfig::from_hz(120, 60, 8)),
+        seat: Entity { index: 0, generation: u32::MAX },
         renderer: None,
         window: None,
         eye: Eye::new(),
@@ -122,6 +158,10 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> 
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
         front: None,
         coming,
+        next: Some(next),
+        load: Some(Load::new(None, 0.9, chance() as usize)),
+        stands: false,
+        loads: chance() as usize,
         old: None,
         scenes,
         seed,
@@ -130,6 +170,10 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> 
         sent: Pad::default(),
         clicked: 0,
         tick: 0,
+        holds: false,
+        moved: [0.0; 2],
+        notch: notes().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.trim().parse::<i32>().ok()).unwrap_or(0).clamp(-MOST, MOST),
+        focused: true,
         paused: false,
         silent: false,
         last: Instant::now(),
@@ -142,6 +186,8 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>) -> Result<(), String> 
         jolt: 0.0,
         error: None,
     };
+    // (What isn't there yet has a loading screen, so a choice in the menu goes through at once.)
+    g.menu.ready = true;
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut g).map_err(|e| e.to_string())?;
@@ -169,6 +215,13 @@ impl Game {
     fn ask(&mut self, el: &ActiveEventLoop, a: Ask) {
         match a {
             // (Escape is the way back from the versus screen; the menu has nothing behind it.)
+            Ask::Pause if self.load.as_ref().is_some_and(|l| !l.over()) => {}
+            // (Out of the theater, on with the game.)
+            Ask::Pause if self.replay.theater.is_some() => {
+                self.replay.end(&mut self.app.world);
+                self.scape.forget();
+                self.click(0.25);
+            }
             Ask::Pause if self.menu.at != Screen::Field => self.does(Act::Back),
             Ask::Pause => {
                 self.paused = !self.paused;
@@ -180,6 +233,7 @@ impl Game {
                     self.scape.forget();
                 }
             }
+            Ask::Hints if self.replay.theater.is_some() => self.replay.theater.iter_mut().for_each(|t| t.bare = !t.bare),
             Ask::Hints => self.ui.hints = !self.ui.hints,
             Ask::Sound => {
                 self.silent = !self.silent;
@@ -191,6 +245,25 @@ impl Game {
                 }
             }
             // (Only from the pause, so that no stray key ends a game: to the menu, and from there out.)
+            // (In a replay C and V belong to it.)
+            Ask::View if self.menu.at == Screen::Field && !self.paused => {
+                if self.replay.on() {
+                    self.replay.swap();
+                } else {
+                    let cam = self.eye.cam.next();
+                    self.eye.swap(cam);
+                    self.ui.say(cam.name());
+                }
+            }
+            Ask::Theater if self.replay.on() && self.replay.theater.is_none() => self.curtain(),
+            Ask::View | Ask::Theater => {}
+            Ask::Look(by) => {
+                self.notch = (self.notch + by).clamp(-MOST, MOST);
+                self.ui.say(format!("MOUSE {:+}", self.notch));
+                if let Some(f) = notes() {
+                    let _ = std::fs::write(f, self.notch.to_string());
+                }
+            }
             Ask::Quit if self.menu.at == Screen::Hub => el.exit(),
             Ask::Quit if self.paused => self.leave(),
             Ask::Quit => {}
@@ -202,10 +275,7 @@ impl Game {
         let begins = self.menu.act(a);
         self.click(if begins { 0.5 } else { 0.25 });
         if begins {
-            if let Err(e) = self.kick_off() {
-                eprintln!("[margins] {e}");
-                self.menu.show(Screen::Hub);
-            }
+            self.kick_off();
         }
     }
 
@@ -216,19 +286,136 @@ impl Game {
     }
 
     /// A match between the chosen clubs.
-    fn kick_off(&mut self) -> Result<(), String> {
+    fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
-        let (app, seat) = stage(&self.scenes, clubs, self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0))?;
-        self.old = Some(std::mem::replace(&mut self.app, app));
-        self.seat = seat;
-        self.begin();
+        self.next = Some(staged(&self.scenes, clubs, self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0)));
         self.ui.crew.bring(clubs);
-        Ok(())
+        self.wait(Some(clubs), 0.9);
+    }
+
+    fn wait(&mut self, clubs: Option<[u32; 2]>, least: f32) {
+        self.loads += 1;
+        self.load = Some(Load::new(clubs, least, self.loads));
+    }
+
+    /// A picture of the loading screen, with what is to come drawn behind it until none of it is missing.
+    fn loading(&mut self, dt: f32) {
+        self.keys.seen();
+        self.pad.seen();
+        self.moved = [0.0; 2];
+        let front = self.menu.at == Screen::Versus;
+        let Some(mut l) = self.load.take() else { return };
+        if !l.got {
+            let come = if front && self.front.is_some() {
+                Ok(None)
+            } else if front {
+                self.coming.try_recv().map(Some)
+            } else if let Some(n) = &self.next {
+                n.try_recv().map(Some)
+            } else {
+                Ok(None)
+            };
+            match come {
+                Ok(Some(Ok(app))) if front => (self.front, l.got) = (Some(app), true),
+                Ok(Some(Ok(app))) => {
+                    let Some((seat, p)) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)) else { return };
+                    self.old = Some(std::mem::replace(&mut self.app, app));
+                    (self.seat, self.next) = (seat, None);
+                    self.begin();
+                    self.eye.follow(&self.app.world, &p, 0.0);
+                    l.got = true;
+                }
+                Ok(None) => l.got = true,
+                Ok(Some(Err(e))) => {
+                    eprintln!("[margins] {e}");
+                    self.error = Some(e);
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.error = Some("a scene could not be loaded".into());
+                    return;
+                }
+                Err(_) => {}
+            }
+            if l.got {
+                self.stands = front;
+            }
+        }
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
+            std::thread::sleep(Duration::from_millis(30));
+            self.load = Some(l);
+            return;
+        };
+        let mut shapes = Vec::new();
+        l.draw(&mut shapes, (size.width as f32, size.height as f32));
+        self.ui.insets.clear();
+        if let (true, true, Some(f)) = (l.got, front, &mut self.front) {
+            self.menu.stand(&mut f.world);
+        }
+        // (Nobody sees what is behind it: the sky is quicker to draw, until there is nothing left to wait for.)
+        let sky = View { eye: Vec3::new(0.0, 30.0, 0.0), target: Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
+        let view = if !l.settles() { sky } else if front { self.menu.view() } else { self.eye.view };
+        if let Some(r) = &mut self.renderer {
+            // (Sharp from the first moment on, also what isn't in the picture yet.)
+            r.whole = l.got;
+        }
+        self.draw(&view, shapes);
+        let left = self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize;
+        if std::env::var_os("MARGINS_LOAD").is_some() { eprintln!("left {left} dt {dt:.3} {:?}", self.renderer.as_ref().map(|r| (r.pending_meshes(), r.pending_images(), r.pending_shaders()))); }
+        if l.look(left, dt) {
+            // (What was slow until now isn't time that has gone by in the game.)
+            self.last = Instant::now();
+            if self.menu.at != Screen::Field {
+                self.menu.show(self.menu.at);
+            }
+            self.scape.forget();
+            self.renderer.iter_mut().for_each(|r| r.whole = false);
+        }
+        self.load = Some(l);
+    }
+
+    /// The replay that is on becomes a theater.
+    fn curtain(&mut self) {
+        self.replay.theater = Some(Theater::new(&self.replay.seen_from));
+        self.keys.seen();
+        self.pad.seen();
+        self.click(0.35);
+    }
+
+    /// Takes the mouse for the camera, or gives it back.
+    fn hold_mouse(&mut self) {
+        let theater = self.replay.theater.as_ref();
+        let want = self.focused && self.load.is_none() && !self.paused && self.menu.at == Screen::Field && theater.is_none_or(|t| !t.cursor);
+        if want == self.holds {
+            return;
+        }
+        let Some(w) = &self.window else { return };
+        if want {
+            // (Not every system can lock it in place; kept inside the window it does as well.)
+            if w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined)).is_err() {
+                eprintln!("[margins] the mouse can't be held");
+            }
+            self.ui.mouse = None;
+        } else {
+            let _ = w.set_cursor_grab(CursorGrabMode::None);
+        }
+        w.set_cursor_visible(!want);
+        (self.holds, self.moved) = (want, [0.0; 2]);
+    }
+
+    /// How far the mouse has turned the view since it was last asked (radians, right and up).
+    fn turned(&mut self) -> [f32; 2] {
+        let k = TURNS * NOTCH.powi(self.notch);
+        let [x, y] = std::mem::take(&mut self.moved);
+        [x * k, -y * k]
     }
 
     /// Everything that remembers the match before starts over.
     fn begin(&mut self) {
+        // (The camera stays the one that was chosen.)
+        let cam = self.eye.cam;
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
+        self.eye.swap(cam);
         (self.sent, self.clicked, self.tick, self.jolt, self.paused) = (Pad::default(), 0, 0, 0.0, false);
         self.keys.seen();
         self.pad.seen();
@@ -256,20 +443,22 @@ impl Game {
         for a in self.menu.asks(hands) {
             self.does(a);
         }
-        if self.front.is_none() {
-            match self.coming.try_recv() {
-                Ok(Ok(app)) => (self.front, self.menu.ready) = (Some(app), true),
-                Ok(Err(e)) => eprintln!("[margins] {e}"),
-                Err(_) => {}
-            }
-        }
         self.menu.step(dt);
+        // (Another world on the screen: not before all of it is there.)
+        if self.load.as_ref().is_none_or(|l| l.over()) && (self.menu.at == Screen::Versus) != self.stands {
+            let least = if self.menu.at == Screen::Versus && self.front.is_none() { 0.8 } else { 0.25 };
+            self.wait(None, least);
+        }
+        if self.load.as_ref().is_some_and(|l| !l.over()) {
+            return self.loading(dt);
+        }
         let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
             std::thread::sleep(Duration::from_millis(30));
             return;
         };
         let hot = self.menu.under(self.ui.mouse);
-        let shapes = self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys, dt);
+        let mut shapes = self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys, dt);
+        self.lift(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.ui.insets.clear();
         match (self.menu.at, &mut self.front) {
             (Screen::Versus, Some(front)) => {
@@ -297,7 +486,14 @@ impl Game {
     /// The hands' ways are the picture's; the game's are the field's.
     fn play_on(&mut self, h: Hands) {
         let to = |s: [f32; 2]| self.eye.on_field(s[0], s[1]);
-        let pad = Pad { go: to(h.left), aim: to(h.right), run: h.run, buttons: h.buttons, ..Default::default() };
+        let (mut aim, mut buttons) = (h.right, h.buttons);
+        if h.skill && h.right[1].abs() > 0.6 && h.right[1].abs() > h.right[0].abs() {
+            // The right stick away: a shoulder; towards oneself: a low one.
+            (aim, buttons) = ([0.0; 2], buttons | if h.right[1] > 0.0 { BOOM } else { LOW });
+        } else if !self.ui.keys && self.eye.cam.free() && !h.skill {
+            aim = [0.0; 2];
+        }
+        let pad = Pad { go: to(h.left), aim: to(aim), look: self.eye.looks(), run: h.run, buttons };
         if pad != self.sent {
             // (As an order, not by hand: tapes write it down.)
             let e = self.seat.to_bits();
@@ -308,7 +504,7 @@ impl Game {
         }
     }
 
-    /// A catch once more, if it is time for it: the game stands still. False: there is none (any longer).
+    /// The play once more, if it is time for it: the game stands still. False: there is none (any longer).
     fn again(&mut self, dt: f32) -> bool {
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return false };
         let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
@@ -321,7 +517,16 @@ impl Game {
         } else if !self.replay.on() {
             return false;
         }
-        let Some(view) = self.replay.show(&mut self.app.world, dt, fresh & (A | SNAP | JUMP | AGAIN) != 0) else {
+        if self.replay.theater.is_none() && !self.ui.keys && fresh & Y != 0 {
+            self.curtain();
+        }
+        if self.replay.theater.is_some() {
+            self.show_theater(&p, dt);
+            return true;
+        }
+        self.moved = [0.0; 2];
+        let mouse = std::mem::take(&mut self.clicked) != 0;
+        let Some(view) = self.replay.show(&mut self.app.world, dt, mouse || fresh & (A | SNAP | AGAIN) != 0) else {
             // (What got on with it asks for nothing else.)
             self.keys.seen();
             self.pad.seen();
@@ -336,14 +541,60 @@ impl Game {
         true
     }
 
+    /// A frame of the theater.
+    fn show_theater(&mut self, p: &Play, dt: f32) {
+        let f = if self.ui.keys { self.keys.fly() } else { self.pad.fly() };
+        self.keys.seen();
+        self.pad.seen();
+        let mouse = self.turned();
+        let Some(mut t) = self.replay.theater.take() else { return };
+        t.drag(&mut self.replay, self.ui.mouse);
+        if t.time(&mut self.replay, &f, dt) {
+            // On with the game: the whole play has been seen.
+            self.replay.end(&mut self.app.world);
+            self.scape.forget();
+            self.click(0.25);
+            self.held = u32::MAX;
+            return;
+        }
+        self.replay.lay(&mut self.app.world);
+        let view = t.fly(&self.app.world, &self.replay, &f, mouse, dt);
+        if let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) {
+            self.ui.insets.clear();
+            let shapes = t.draw(&self.app.world, p, &self.replay, (size.width as f32, size.height as f32), self.ui.keys);
+            self.replay.theater = Some(t);
+            self.draw(&view, shapes);
+        } else {
+            self.replay.theater = Some(t);
+        }
+    }
+
+    /// What is left of the loading screen, on its way out.
+    fn lift(&mut self, shapes: &mut Vec<UiShape>, size: (f32, f32), dt: f32) {
+        if let Some(l) = &mut self.load {
+            if l.goes(dt) {
+                l.draw(shapes, size);
+            } else {
+                self.load = None;
+            }
+        }
+    }
+
     /// The picture of a frame.
     fn draw(&mut self, view: &View, shapes: Vec<UiShape>) {
         let (Some(r), Some(size)) = (self.renderer.as_mut(), self.window.as_ref().map(|w| w.inner_size())) else { return };
         self.ui.crew.take(r, false);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
-        let world = if self.menu.at == Screen::Versus && let Some(f) = &mut self.front { &mut f.world } else { &mut self.app.world };
-        if r.render(world, view).is_none() {
+        let inside = if self.stands || self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
+            None
+        } else if self.replay.on() {
+            self.replay.inside()
+        } else {
+            self.eye.inside()
+        };
+        let world = if self.stands && let Some(f) = &mut self.front { &mut f.world } else { &mut self.app.world };
+        if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
         r.wait_turn();
@@ -358,8 +609,16 @@ impl Game {
         if self.pad.look(&mut asks) {
             self.ui.keys = false;
         }
+        self.hold_mouse();
         for a in asks {
             self.ask(el, a);
+        }
+        if self.error.is_some() {
+            el.exit();
+            return;
+        }
+        if self.load.as_ref().is_some_and(|l| !l.over()) {
+            return self.loading(dt);
         }
         if self.menu.at != Screen::Field {
             return self.front(gone);
@@ -370,6 +629,13 @@ impl Game {
         if !self.paused {
             let mut hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
             hands.buttons |= self.clicked;
+            let mouse = self.turned();
+            self.eye.turn(mouse[0], mouse[1]);
+            if !self.ui.keys && !hands.skill {
+                // (Fine in the middle, quick at the rim.)
+                let [x, y] = hands.right;
+                self.eye.turn(x * x.abs() * 3.6 * dt, y * y.abs() * 2.0 * dt);
+            }
             self.play_on(hands);
             self.app.frame(gone.as_nanos() as u64);
             // What was tapped stays down until a step of the game has read it.
@@ -409,7 +675,9 @@ impl Game {
             std::thread::sleep(Duration::from_millis(30));
             return;
         }
-        let shapes = self.ui.draw(&self.app.world, &p, &self.eye, (size.width as f32, size.height as f32), still, self.paused);
+        let size = (size.width as f32, size.height as f32);
+        let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, still, self.paused);
+        self.lift(&mut shapes, size, dt);
         let view = self.eye.view;
         self.draw(&view, shapes);
     }
@@ -434,9 +702,12 @@ impl ApplicationHandler for Game {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
         match ev {
             WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Focused(true) => self.focused = true,
             WindowEvent::Focused(false) => {
+                self.focused = false;
                 self.keys.let_go();
-                if !self.paused && self.menu.at == Screen::Field {
+                // (A theater stands still anyway when somebody wants it to.)
+                if !self.paused && self.menu.at == Screen::Field && self.load.is_none() && !self.replay.on() {
                     self.ask(el, Ask::Pause);
                 }
             }
@@ -445,14 +716,35 @@ impl ApplicationHandler for Game {
                     r.resize(s.width, s.height);
                 }
             }
+            WindowEvent::CursorMoved { .. } if self.holds => {}
             WindowEvent::CursorMoved { position, .. } => {
                 self.ui.mouse = Some([position.x as f32, position.y as f32]);
                 if let Some(w) = &self.window {
-                    let on = if self.menu.at == Screen::Field { self.ui.over() } else { self.menu.under(self.ui.mouse).is_some() };
+                    let on = if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.menu.at == Screen::Field { self.ui.over() } else { self.menu.under(self.ui.mouse).is_some() };
                     w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
                 }
             }
             WindowEvent::CursorLeft { .. } => self.ui.mouse = None,
+            WindowEvent::MouseInput { .. } if self.load.as_ref().is_some_and(|l| !l.over()) => {}
+            WindowEvent::MouseInput { state, button, .. } if self.holds => {
+                let down = state == ElementState::Pressed;
+                self.ui.keys |= down;
+                if self.replay.on() && self.replay.theater.is_none() {
+                    // (A click goes on with the game.)
+                    self.clicked |= (down && button == MouseButton::Left) as u32;
+                } else {
+                    self.keys.mouse(button, down);
+                }
+            }
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if self.replay.theater.is_some() => {
+                let Some(mut t) = self.replay.theater.take() else { return };
+                let done = t.press(&mut self.replay, self.ui.mouse, state == ElementState::Pressed);
+                self.replay.theater = Some(t);
+                if done {
+                    self.ask(el, Ask::Pause);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } if self.replay.theater.is_some() => self.keys.mouse(button, state == ElementState::Pressed),
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.menu.at != Screen::Field => {
                 if let Some(a) = self.menu.under(self.ui.mouse) {
                     self.does(a);
@@ -470,6 +762,15 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::RedrawRequested => self.tick(el),
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta } = ev
+            && self.holds
+        {
+            self.moved[0] += delta.0 as f32;
+            self.moved[1] += delta.1 as f32;
         }
     }
 }
