@@ -20,13 +20,13 @@ use russet_ecs::{Entity, World};
 use russet_render::{Inset, UiShape};
 use std::path::PathBuf;
 
-const WHITE: [u8; 3] = [255, 255, 255];
+pub const WHITE: [u8; 3] = [255, 255, 255];
 /// Near the ceiling, in the middle, far down.
 const MINT: [f32; 3] = [150.0, 245.0, 205.0];
 const CREAM: [f32; 3] = [255.0, 244.0, 200.0];
 const ROSE: [f32; 3] = [255.0, 168.0, 160.0];
 
-fn see(c: [u8; 3], a: f32) -> [u8; 4] {
+pub fn see(c: [u8; 3], a: f32) -> [u8; 4] {
     [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
 }
 
@@ -36,8 +36,8 @@ fn blend(u: f32) -> [u8; 3] {
 }
 
 /// What stands on the grass, or on nothing: dark enough to read white against.
-const INK: [u8; 3] = [6, 7, 9];
-const AMBER: [u8; 3] = [255, 224, 150];
+pub const INK: [u8; 3] = [6, 7, 9];
+pub const AMBER: [u8; 3] = [255, 224, 150];
 
 /// Which club side `i` of a match is: what it is called for short, and its color.
 fn club_of(p: &Play, i: u32) -> (&'static str, [u8; 3]) {
@@ -46,7 +46,7 @@ fn club_of(p: &Play, i: u32) -> (&'static str, [u8; 3]) {
 
 /// A pane of black glass: a soft shadow, dark clear glass, a thin bright rim, and the light of the sky
 /// along its upper edge.
-fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
+pub fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
     let round = (h * 0.30).min(16.0 * k);
     out.push(UiShape { soft: 16.0 * k, ..UiShape::panel(x + 2.0 * k, y + 6.0 * k, w - 4.0 * k, h - 4.0 * k, round, see([0, 0, 0], 0.30 * show)) });
     out.push(UiShape::panel(x, y, w, h, round, see(INK, 0.94 * show)));
@@ -525,7 +525,7 @@ impl Ui {
             ("PAD RIGHT", "I", "AI PLAYS YOUR PLAYER"),
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
             ("", "M", "SOUND ON OR OFF"),
-            ("", "BACKSPACE", "QUIT"),
+            ("", "BACKSPACE", "QUIT TO THE MENU"),
         ];
         let (w, h) = (780.0 * k, (120.0 + 46.0 * rows.len() as f32) * k);
         let (x, y) = ((size.0 - w) * 0.5, (size.1 - h) * 0.5);

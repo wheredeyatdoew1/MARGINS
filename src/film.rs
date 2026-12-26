@@ -82,3 +82,49 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     }
     Ok(written)
 }
+
+/// Pictures of the menu and of the versus screen: into the one at 4 s, another club on each side at 6 and 8.
+pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, String> {
+    use crate::menu::{Act, Menu, Screen};
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let load = |n: &str| russet_core::scene::Scene::load(&scenes.join(n).to_string_lossy()).and_then(App::from_scene);
+    let t = std::time::Instant::now();
+    let (mut field, mut versus) = (load("field.ron")?, load("versus.ron")?);
+    eprintln!("[margins] both scenes: {:?}", t.elapsed());
+    let (e, p) = field.world.query_ref::<(russet_ecs::Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("no Play")?;
+    field.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, ..p });
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let (mut menu, mut eye, mut written) = (Menu::new(Screen::Hub), Eye::new(), Vec::new());
+    menu.ready = true;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, menu: false, crew: scenes.join("crew") };
+    let dt = field.cfg.frame_ns as f32 * 1e-9;
+    for n in 1..=shots.iter().copied().max().unwrap_or(1) {
+        match n {
+            240 => drop(menu.act(Act::Go)),
+            360 => drop(menu.act(Act::Club(0, 1))),
+            480 => drop(menu.act(Act::Club(1, 1))),
+            _ => {}
+        }
+        menu.step(dt);
+        let shapes = menu.draw((size.0 as f32, size.1 as f32), None, true, dt);
+        let hub = menu.at == Screen::Hub;
+        let app = if hub { &mut field } else { &mut versus };
+        app.frame(app.cfg.frame_ns);
+        let view = if hub {
+            let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
+            eye.about(&app.world, &p, dt);
+            eye.view
+        } else {
+            menu.stand(&mut app.world);
+            menu.view()
+        };
+        if shots.contains(&n) {
+            written.push(shot(&mut r, app, &f, n, &view, shapes, &[])?);
+        }
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}

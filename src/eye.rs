@@ -105,6 +105,18 @@ impl Eye {
         self.view.fov_y_deg = self.fov;
     }
 
+    /// From the stand, a little up, after the ball: what is behind the menu.
+    pub fn about(&mut self, w: &World, p: &Play, dt: f32) {
+        let Some(ball) = w.query_ref::<(&Ball, &Transform)>().next().map(|x| x.1.pos) else { return };
+        let ease = |rate: f32| if self.play != p.count { 1.0 } else { 1.0 - (-rate * dt).exp() };
+        // (To the right of the words.)
+        let to = Vec3::new(ball.x - 1.6, 1.0, ball.z * 0.9);
+        self.to += (to - self.to) * ease(1.8);
+        self.at = self.to + Vec3::new(2.4, 2.3, 9.4);
+        self.play = p.count;
+        (self.view.eye, self.view.target, self.view.fov_y_deg) = (self.at, self.to, 40.0);
+    }
+
     /// From the sideline, near, level with whoever has something to do with the ball: for pictures of hits.
     pub fn beside(&mut self, w: &World, p: &Play, dt: f32) {
         let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| !passes(p) || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();

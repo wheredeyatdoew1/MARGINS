@@ -6,6 +6,7 @@ mod eye;
 mod film;
 mod lane;
 mod letters;
+mod menu;
 mod pads;
 mod pilot;
 mod replay;
@@ -35,6 +36,8 @@ margins stick [--plays N]                  twenty seconds of a stick thrown abou
 margins turns [--plays N]                  what agility makes of a juke and of turns by 45, 90 and 170 degrees
 margins hurdles [--plays N]                and of a hurdle: how high, how long, and whether it comes down on its feet
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
+margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four seconds) and of the versus screen, where
+                                           clubs are changed at 6 s and 8 s, and it begins at 11 s
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline;
@@ -43,6 +46,8 @@ margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1]
 struct Args {
     what: String,
     drill: u32,
+    /// The drill was given (else the window opens with the menu).
+    asked: bool,
     plays: u32,
     seed: u64,
     /// The seed was given (else the clock gives one to the window).
@@ -69,7 +74,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, hand: false, menu: false, agility: 80.0, moves: 0, tell: false };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
@@ -87,7 +92,7 @@ fn args() -> Result<Args, String> {
         let mut number = |a: &mut u64| it.next().and_then(|v| v.parse().ok()).map(|v| *a = v).ok_or(format!("{x}: a number has to follow"));
         let mut v = 0;
         match x.as_str() {
-            "--drill" => number(&mut v).map(|_| a.drill = v as u32)?,
+            "--drill" => number(&mut v).map(|_| (a.drill, a.asked) = (v as u32, true))?,
             "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
             "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
@@ -104,9 +109,8 @@ fn args() -> Result<Args, String> {
             _ => return Err(format!("{x}: no such option\n{HELP}")),
         }
     }
-    // (The game itself opens with a match.)
-    if a.drill == u32::MAX {
-        a.drill = if a.what.is_empty() { play::MATCH } else { play::OPEN_FIELD };
+    if !a.asked {
+        a.drill = play::OPEN_FIELD;
     }
     Ok(a)
 }
@@ -568,7 +572,8 @@ fn main() -> ExitCode {
             }
             "trace" => trace(&a),
             "film" => filmed(&a),
-            "" => window::open(a.drill, a.side, a.seeded.then_some(a.seed)),
+            "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed)),
             _ => Err(HELP.into()),
         }
     });
