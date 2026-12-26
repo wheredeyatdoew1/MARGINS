@@ -373,7 +373,7 @@ fn nobody_keeps_the_ball() {
     let (mut had, mut thrown) = (0, 0);
     for seed in 1..=26 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
-        let (mut has, mut flew) = (false, false);
+        let (mut has, mut flew, mut before) = (false, false, None::<Athlete>);
         for _ in 0..60 * 26 {
             frames(&mut app, 1);
             let p = seat(&app).1;
@@ -381,7 +381,12 @@ fn nobody_keeps_the_ball() {
                 break;
             }
             if p.phase == play::OVER {
-                has = app.world.query_ref::<&Athlete>().any(|a| a.carries != 0);
+                let holder = app.world.query_ref::<&Athlete>().find(|a| a.carries != 0).copied();
+                // (Not while they lie there or get up, and not at once when they stand.)
+                if holder.is_none() && let Some(b) = before {
+                    assert!(b.mode == margins::UP && b.stood > 0.6, "seed {seed}: let go in mode {} after {:.2} s", b.mode, b.stood);
+                }
+                (before, has) = (holder, holder.is_some());
                 had += (has && p.clock < 0.02) as u32;
                 flew |= app.world.query_ref::<&margins::flight::Ball>().any(|b| b.state == margins::flight::THROWN);
             }
@@ -862,4 +867,124 @@ fn hands_go_up_for_the_ball_when_asked() {
     println!("{asked:?} {not:?}");
     assert!(asked.0.iter().all(|x| *x > 0.25) && asked.1.iter().all(|y| *y > 0.0) && asked.2 > 0.85, "{asked:?}");
     assert!(not.1.iter().all(|y| *y < 0.0), "{not:?}");
+}
+
+/// Somebody with the ball who falls with nobody near gets up and runs on; the play goes on all the while.
+#[test]
+fn who_falls_alone_runs_on() {
+    let mut again = 0;
+    for seed in 0..6u64 {
+        let mut app = field(700 + seed, OPEN_FIELD, 0, 1);
+        while seat(&app).1.phase != play::LIVE {
+            frames(&mut app, 1);
+        }
+        let (me, them) = (seat(&app).1.human, foe(&app));
+        app.world.get_mut::<Athlete>(Entity { index: them[0], generation: them[1] }).unwrap().pace = 0.01;
+        frames(&mut app, 40);
+        // His feet go from under him.
+        let legs: Vec<Entity> = app.world.query_ref::<(Entity, &russet_core::doll::Limb)>().filter(|(_, l)| l.of == me && l.limb >= 6 && !(9..12).contains(&l.limb)).map(|x| x.0).collect();
+        for e in legs {
+            app.world.get_mut::<Velocity>(e).unwrap().lin = glam::Vec3::new(-3.0, 2.5, 0.0);
+        }
+        app.world.get_mut::<Athlete>(Entity { index: me[0], generation: me[1] }).unwrap().footing = 0.0;
+        let (mut lay, mut from) = (false, 0.0);
+        for _ in 0..60 * 5 {
+            frames(&mut app, 1);
+            let a = of(&app, me);
+            if a.mode == margins::DOWN && !lay {
+                (lay, from) = (true, hips(&app, me).0.x);
+                assert_eq!(seat(&app).1.phase, play::LIVE, "seed {seed}: over, though nobody touched him");
+            }
+            if lay && a.mode == margins::UP && a.carries != 0 && hips(&app, me).0.x > from + 3.0 {
+                again += 1;
+                break;
+            }
+        }
+        assert!(lay, "seed {seed}: never fell");
+    }
+    assert!(again >= 5, "{again} of 6 ran on");
+}
+
+/// The weight of whoever hangs on slows a runner: half of it for a hand, all of it for two, never by more than nine
+/// tenths; and those who tackle badly don't hang on for long.
+#[test]
+fn hands_that_hold_weigh() {
+    use margins::grip::{Grip, Held, ON_PLAYER, drag, on_player, wrench};
+    let hand = |by: u32, side| Held { e: Entity { index: 9, generation: 0 }, g: Grip { by: [by, 0], side, kind: ON_PLAYER, on: [0, 0], ..Default::default() }, h: Default::default() };
+    let by = |all: &[Held], mass: f32| drag(all, [0, 0], mass, |who| [0.0, 70.0, 130.0][who[0] as usize]);
+    let (light, light2, heavy2) = (by(&[hand(1, 0)], 100.0), by(&[hand(1, 0), hand(1, 1)], 100.0), by(&[hand(2, 0), hand(2, 1)], 100.0));
+    assert!((light2 - 2.0 * light).abs() < 1e-5 && heavy2 > 1.8 * light2 && light > 0.15, "{light} {light2} {heavy2}");
+    assert_eq!(by(&[hand(1, 0), hand(1, 1), hand(2, 0), hand(2, 1)], 80.0), 0.9);
+    let one = |t: f32| Athlete { live: [t; margins::traits::COUNT], ..Default::default() };
+    let (good, bad, me) = (one(95.0), one(50.0), one(75.0));
+    assert!(on_player(&good, 0) > 1.6 * on_player(&bad, 0) && wrench(&me, &bad) > 1.8 * wrench(&me, &good));
+}
+
+/// Someone who stands there is thrown a ball that comes by there (up and to the right, from their chest): how they went
+/// for it at the last, and whether they have it.
+fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
+    use margins::flight::{Ball, HELD, THROWN, throw};
+    let mut app = field(800 + seed, PASSING, 0, 0);
+    while seat(&app).1.phase != play::SET {
+        frames(&mut app, 1);
+    }
+    let who: Vec<(margins::Id, u32)> = app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| ([e.index, e.generation], a.slot)).collect();
+    let me = who.iter().find(|x| x.1 == 1).unwrap().0;
+    let from = who.iter().find(|x| x.1 == 0).unwrap().0;
+    for a in app.world.query::<&mut Athlete>() {
+        (a.places, a.pace, a.throws) = (0, if a.slot == 1 { a.pace } else { 0.01 }, -1.0);
+    }
+    let e = Entity { index: me[0], generation: me[1] };
+    set(&mut app, me, &[(margins::traits::HANDS, good)]);
+    let grips: Vec<Entity> = app.world.query_ref::<(Entity, &grip::Grip)>().map(|x| x.0).collect();
+    grips.into_iter().for_each(|g| {
+        app.world.despawn(g);
+    });
+    app.world.get_mut::<Athlete>(Entity { index: from[0], generation: from[1] }).unwrap().carries = 0;
+    let (game, mut p) = seat(&app);
+    (p.phase, p.clock, p.human) = (play::LIVE, 0.5, me);
+    app.world.insert(game, p);
+    let chest = app.world.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == me && l.limb == body::CHEST as u32).map(|x| x.1.pos).unwrap();
+    let ball = Entity { index: p.ball[0], generation: p.ball[1] };
+    let at = chest + glam::Vec3::new(-12.0, 0.8, 0.0);
+    // (It looks to where the ball comes from: its right is towards -z.)
+    let v = throw(at, chest + glam::Vec3::new(-0.35, up, -right), 0.8, 1.0 / 120.0);
+    let x = app.world.get_mut::<Athlete>(e).unwrap();
+    // (As everybody is a little out about it, the less the better their hands.)
+    let bell = |k: u64| ((seed * 7 + 3 * k + 1) % 13) as f32 / 6.5 - ((seed * 5 + k) % 7) as f32 / 7.0 - 0.5;
+    x.ahead = [-1.0, 0.0];
+    x.miss = [0, 1, 2].map(|k| bell(k) * (0.035 + 0.16 * (1.0 - good / 99.0)));
+    x.reads_it = [3, 4, 5].map(bell);
+    app.world.get_mut::<Transform>(ball).unwrap().pos = at;
+    *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: v, ang: glam::Vec3::ZERO };
+    *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, clock: 1.0, after: 0.8, ..Default::default() };
+    let mut how = 0;
+    for _ in 0..75 {
+        frames(&mut app, 1);
+        let a = of(&app, me);
+        if a.catch != 0 && a.carries == 0 {
+            how = a.catch;
+        }
+    }
+    let b = *app.world.get::<Ball>(ball).unwrap();
+    (how, b.state == HELD && of(&app, me).carries != 0)
+}
+
+/// Where a ball comes by decides how it is taken: in front of the face with both hands, low against the body, wide with
+/// one; and good hands hold on to more of all of them.
+#[test]
+fn the_way_it_flies_decides_the_catch() {
+    use margins::catch::{BODY, ONE_HAND, TRIANGLE};
+    for (what, up, right, how) in [("high", 0.42, 0.0, TRIANGLE), ("belt", -0.25, 0.0, BODY), ("right", 0.15, 0.72, ONE_HAND), ("left", 0.15, -0.72, ONE_HAND)] {
+        let all: Vec<(u32, bool)> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..4).flat_map(|n| [92.0, 58.0].map(|g| thrown_at(4 * n + k, up, right, g))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+        let of = |good: usize| all.iter().skip(good).step_by(2).copied().collect::<Vec<_>>();
+        let share = |v: &[(u32, bool)], f: &dyn Fn(&(u32, bool)) -> bool| v.iter().filter(|x| f(x)).count();
+        let (good, bad) = (of(0), of(1));
+        let right_one = |x: &(u32, bool)| x.0 == how;
+        let has = |x: &(u32, bool)| x.1;
+        println!("{what}: good hands {} of 16 the right way, {} caught; bad ones {} and {}", share(&good, &right_one), share(&good, &has), share(&bad, &right_one), share(&bad, &has));
+        assert!(share(&good, &right_one) >= 13, "{what} {good:?}");
+        assert!(share(&good, &has) >= if how == ONE_HAND { 6 } else { 12 }, "{what} {good:?}");
+        assert!(how == ONE_HAND || share(&bad, &right_one) < share(&good, &right_one), "{what}: bad hands judge it as well");
+    }
 }

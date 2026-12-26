@@ -51,6 +51,9 @@ pub fn id(e: Entity) -> Id {
 /// How near counts as touching: skin and glove give that much.
 pub const TOUCH: f32 = 0.022;
 
+/// And how far in front of a palm the fingers have something.
+const FINGERS: f32 = 0.060;
+
 /// The ball: a capsule along its x axis.
 pub const BALL_LONG: f32 = 0.055;
 pub const BALL_WIDE: f32 = 0.086;
@@ -129,7 +132,8 @@ pub fn ball_line(t: &Transform) -> (Vec3, Vec3, f32) {
 /// A hand's grip on a runner (N): once it has them it stays on, unless they are a good deal stronger.
 pub fn on_player(a: &Athlete, side: usize) -> f32 {
     fingers::firm(a, side) * (
-    600.0 + 1300.0 * a.live[TACKLING] / 99.0 + 350.0 * a.live[STRENGTH] / 99.0)
+    // (Those who tackle well hold twice what those who don't can.)
+    libm::powf(a.live[TACKLING] / 99.0, 1.7) * 1900.0 + 350.0 * a.live[STRENGTH] / 99.0)
 }
 
 /// A hand's grip on the ball (N).
@@ -160,11 +164,12 @@ pub fn take_player(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), s
 }
 
 /// Hand `side` closes on the ball if it touches it. (A hold on the middle of it: fingers all round a ball turn it with
-/// the hand, `turn`, and nothing is left for it to swing about.)
-pub fn take_ball(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), side: usize, ball: (Entity, &Transform)) -> bool {
+/// the hand, `turn`, and nothing is left for it to swing about. In front of its palm the fingers of `open` get to it first.)
+pub fn take_ball(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), open: Option<&Hand>, side: usize, ball: (Entity, &Transform)) -> bool {
     let (l, h) = (&me.2.limbs[hand(side)], &me.3[hand(side)]);
     let (.., gap) = between(line(l, h), ball_line(ball.1));
-    if gap > TOUCH {
+    let front = open.is_some_and(|x| (ball.1.pos - h.x.pos).normalize_or_zero().dot(h.r * x.palm) > 0.70);
+    if gap > if front { FINGERS } else { TOUCH } {
         return false;
     }
     let g = Grip { by: id(me.0), side: side as u32, kind: ON_BALL, on: id(ball.0), limb: 0, ..Default::default() };
@@ -240,13 +245,13 @@ pub fn wear(g: &mut Grip, h: &Hold, by: &Athlete, on: &Athlete, churns: bool, dt
     let rate = if churns { 0.10 + 2.0 * shed * shed } else { 0.10 + 0.25 * shed };
     // (Somebody much heavier drags it along until it can't hold on any more.)
     let heavy = (on.mass / by.mass).powi(2).clamp(0.4, 2.4);
-    g.left -= 0.42 * heavy * dt * rate * (1.65 - 1.3 * hold) * (0.35 + 0.65 * pull);
+    g.left -= 0.42 * heavy * dt * rate * (0.36 + 3.6 * libm::powf(1.0 - hold, 1.25)) * (0.35 + 0.65 * pull);
 }
 
 /// A sudden twist or shove against every hand on them: what it takes off each.
 pub fn wrench(on: &Athlete, by: &Athlete) -> f32 {
     let me = 0.5 * (on.live[STRENGTH] + on.live[AGILITY]) / 99.0;
-    0.50 * (0.20 + 0.62 * me) * (1.45 - by.live[TACKLING] / 99.0)
+    0.50 * (0.20 + 0.62 * me) * (0.42 + 1.6 * (1.0 - by.live[TACKLING] / 99.0))
 }
 
 /// Is this grip lost? (Torn open further than a hand is long, or worn out.)
@@ -273,6 +278,15 @@ pub fn has_ball(all: &[Held], who: Id) -> usize {
 pub fn on(all: &[Held], who: Id) -> (f32, f32) {
     all.iter().filter(|x| x.g.kind == ON_PLAYER && x.g.on == who).fold((0.0, 0.0), |(n, l), x| (n + 1.0, l + if (6..9).contains(&x.g.limb) || x.g.limb >= 12 { 0.5 } else { 0.0 }))
 }
+
+/// How much of `who`'s speed the weight on it takes: half of whoever has one hand on, all of whoever has both.
+pub fn drag(all: &[Held], who: Id, mass: f32, weighs: impl Fn(Id) -> f32) -> f32 {
+    let on: f32 = all.iter().filter(|x| x.g.kind == ON_PLAYER && x.g.on == who).map(|x| 0.5 * weighs(x.g.by)).sum();
+    (DRAG * on / mass).min(0.9)
+}
+
+/// The share of a runner's speed that goes with a weight like their own.
+const DRAG: f32 = 0.62;
 
 /// What the ball is touched by while `who` carries it: everything but them.
 pub fn ball_mask(carrier: Option<u32>) -> u32 {

@@ -8,6 +8,7 @@
 //! same inputs give the same game, bit for bit.
 
 pub mod body;
+pub mod catch;
 pub mod craft;
 pub mod fingers;
 pub mod flight;
@@ -96,6 +97,13 @@ pub struct Athlete {
     /// How its hips are to be turned just now, on the way there.
     pub aim: [f32; 4],
     pub shook: f32,
+    /// How much of its speed the weight of whoever holds on to it takes (0 to 0.9).
+    pub drag: f32,
+    /// Seconds since one of the other team touched it, and 1 once it goes down, or lies there, with one of them on it.
+    pub met: f32,
+    pub felled: u32,
+    /// Seconds on its feet since the play was over.
+    pub stood: f32,
     /// What it is like ([`temper`]), how worked up it is (0 to 1), and over whom.
     pub temper: u32,
     pub heat: f32,
@@ -127,8 +135,12 @@ pub struct Athlete {
     pub whip: f32,
     /// The speed the arm last gave the ball.
     pub sent: [f32; 3],
-    /// By how much its hands miss where the ball will be.
+    /// By how much its hands miss where the ball will be, and by how much it is out when it judges where that is.
     pub miss: [f32; 3],
+    pub reads_it: [f32; 3],
+    /// How it means to catch it ([`catch`]; 0: nothing yet), and with which hand if only one.
+    pub catch: u32,
+    pub catch_side: u32,
     /// Seconds until it can cut, spin or shed again, and how long a spin still goes.
     pub wait: f32,
     pub spin: f32,
@@ -183,7 +195,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { met: 99.0, mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 

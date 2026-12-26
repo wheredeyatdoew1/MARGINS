@@ -1,0 +1,189 @@
+//! How a pass is caught. Everybody who goes for one judges from the way it flies where it will come by, and from that
+//! how to take it: both hands together out in front of it, thumbs and first fingers a triangle; against the body, hands
+//! under it; or with the one hand that gets there. How well it is judged is up to their hands: a bad guess is put right
+//! the nearer the ball comes, but whoever sees it too late has got ready for the wrong catch.
+
+use crate::body::{CHEST, sign};
+use crate::flight::{self, LOOSE, THROWN};
+use crate::play::{Man, Pig};
+use crate::traits::HANDS;
+use crate::{Athlete, DOWN, NOBODY};
+use glam::Vec3;
+use russet_core::muscle::level;
+
+pub const TRIANGLE: u32 = 1;
+pub const BODY: u32 = 2;
+pub const ONE_HAND: u32 = 3;
+
+/// Where a hand goes, where its palm faces and which way its fingers go.
+#[derive(Clone, Copy, Debug)]
+pub struct Goes {
+    pub at: Vec3,
+    pub palm: Vec3,
+    pub along: Vec3,
+}
+
+/// So long before it is there nobody changes their mind any more (s): good hands see to the last moment.
+fn sure(good: f32) -> f32 {
+    0.16 + 0.24 * (1.0 - good)
+}
+/// Hands are out all the way for it (s).
+const OUT: f32 = 0.36;
+
+/// By how much this one is out about where a ball will be that takes `t` seconds yet (m).
+pub fn astray(a: &Athlete, t: f32) -> Vec3 {
+    Vec3::from_array(a.reads_it) * (0.03 + 1.25 * (1.0 - a.live[HANDS] / 99.0)) * (t / 0.5).min(1.3)
+}
+
+/// Which catch is right for a ball that comes by there (as the chest sees it: ahead, up, to the right), for somebody
+/// with such hands and others so near; `now`: what they have in mind already. And the hand, if it is one.
+pub fn fits(there: Vec3, good: f32, crowd: f32, free: [bool; 2], now: u32) -> (u32, usize) {
+    let side = if there.z >= 0.0 { 0 } else { 1 };
+    // (Nobody goes to and fro between two that are as good.)
+    let keep = |k: u32| if now == k { 0.05 } else { 0.0 };
+    match free {
+        [true, false] => return (ONE_HAND, 0),
+        [false, true] => return (ONE_HAND, 1),
+        [false, false] => return (BODY, side),
+        _ => {}
+    }
+    // Further out than both hands get to, to the side or above.
+    if there.z.abs() > 0.44 - keep(ONE_HAND) || there.y > 0.86 - keep(ONE_HAND) {
+        return (ONE_HAND, side);
+    }
+    // Into the belt or the ribs: those with good hands still take it out in front if it is high enough, and with
+    // somebody at them they would rather have it against them.
+    let high = 0.36 - 0.38 * good + 0.05 * crowd + keep(BODY);
+    if there.z.abs() < 0.24 + keep(BODY) && (-0.55..high).contains(&there.y) { (BODY, side) } else { (TRIANGLE, side) }
+}
+
+/// What the hands of `m` do about the ball just now; `own`: how deep its chest is, `free`: which arms it can use. `None`
+/// while there is nothing to reach for.
+pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Option<[Option<Goes>; 2]> {
+    let (p, v) = (pig.t.pos, pig.v.lin);
+    if pig.b.state == LOOSE && pig.b.dead == 0 && p.y < 0.7 && m.a.throws < 0.0 && m.chest().distance(p) < 1.25 {
+        // On the ground: a hand on each side of it.
+        let ahead = level(p - m.com).normalize_or(Vec3::X);
+        let across = ahead.cross(Vec3::Y);
+        return Some([0, 1].map(|k| {
+            let at = p + v * 0.03 + across * sign(k) * 0.075;
+            Some(Goes { at, palm: (p - at).normalize_or(ahead), along: (Vec3::NEG_Y * 0.7 + ahead * 0.6).normalize() })
+        }));
+    }
+    let mine = pig.b.from == crate::grip::id(m.e) && pig.b.touched == 0;
+    if !matches!(pig.b.state, THROWN | LOOSE) || pig.b.dead != 0 || m.a.mode == DOWN || pig.b.state == THROWN && (mine || pig.b.from == NOBODY) {
+        m.a.catch = 0;
+        return None;
+    }
+    let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+    // When it is nearest to where hands are.
+    let where_at = |t: f32| flight::at(p, v, t, dt) - m.vel * t;
+    let past = |t: f32| v - m.vel - Vec3::Y * crate::body::G * t;
+    let hands = m.chest() + Vec3::Y * 0.18 + ahead * 0.35;
+    let (t, _) = (0..=60).map(|i| i as f32 / 60.0).map(|t| (t, where_at(t).distance(hands))).fold((9.0, 99.0f32), |b, x| if x.1 < b.1 { x } else { b });
+    // (Between two of those: it goes a hand's length in one.)
+    let t = (t - (where_at(t) - hands).dot(past(t)) / past(t).length_squared().max(1.0)).clamp((t - 0.017).max(0.0), t + 0.017);
+    let d = where_at(t).distance(hands);
+    // (Up as soon as they are asked to be, and in time in any case; too early slows a runner down.)
+    let soon = t <= 0.42 && d < if m.o.swats { 1.3 } else { 1.0 };
+    if !soon && (m.o.reach.is_none() || d > 1.35 || t > 0.95) {
+        m.a.catch = 0;
+        return None;
+    }
+    let good = m.a.live[HANDS] / 99.0;
+    let there = where_at(t) - m.chest() + astray(&m.a, t);
+    let seen = Vec3::new(there.dot(ahead), there.y, there.dot(right));
+    if m.a.catch == 0 || t > sure(good) {
+        let (how, side) = fits(seen, good, m.o.crowd.min(1.0), free, m.a.catch);
+        (m.a.catch, m.a.catch_side) = (how, side as u32);
+    }
+    let (how, one) = (m.a.catch, m.a.catch_side.min(1) as usize);
+    // Against the body it is there a little later.
+    let into = -past(t).dot(ahead);
+    let t = if how == BODY && into > 2.0 { (t + ((where_at(t) - m.chest()).dot(ahead) - own - crate::grip::BALL_WIDE - 0.02) / into).clamp(0.0, t + 0.12) } else { t };
+    let meets = where_at(t) + m.vel * dt;
+    let way = past(t).normalize_or(-ahead);
+    // (Hands that were up already are steadier.)
+    let miss = Vec3::from_array(m.a.miss) * (1.12 - 0.42 * (m.a.ready / 0.35).min(1.0)) * (1.0 + m.o.crowd * 2.2) * (0.4 + (t / 0.42).min(1.0) * 0.6) * if how == ONE_HAND { 2.4 } else { 1.0 };
+    // Out for it, the nearer it is; before that they wait in front, on its way.
+    let u = ((0.95 - t) / (0.95 - OUT)).clamp(0.0, 1.0);
+    let u = u * u * (3.0 - 2.0 * u);
+    Some([0, 1].map(|k| {
+        let z = sign(k);
+        let goes = match how {
+            ONE_HAND if k != one => return None,
+            ONE_HAND => {
+                // All of the arm, the palm behind it, fingers on along the arm.
+                let c = meets + way * 0.088 + miss;
+                let out = (c - m.chest() - right * z * 0.2).normalize_or(Vec3::Y);
+                Goes { at: c, palm: -way, along: (out + Vec3::Y * 0.4).normalize_or(Vec3::Y) }
+            }
+            BODY => {
+                // Under it, elbows in, the fingers of both towards each other; and up round it once it is there.
+                let from_me = meets - m.chest();
+                let c = m.chest() + ahead * (own + crate::grip::BALL_WIDE + 0.03) + Vec3::Y * from_me.y.clamp(-0.45, 0.16) + right * from_me.dot(right).clamp(-0.22, 0.22) + miss * 0.8;
+                let round = 1.0 - (t / 0.07).min(1.0);
+                let c = c.lerp(meets, round * round);
+                let under = (Vec3::NEG_Y * (1.0 - 0.45 * round) + ahead * (0.10 + 0.75 * round) + right * z * (0.72 + 0.10 * round)).normalize() * (0.118 - 0.012 * round);
+                Goes { at: c + under, palm: (-under.normalize() * 0.8 + Vec3::Y * 0.4 * (1.0 - round)).normalize_or(Vec3::Y), along: (ahead * 0.55 * (1.0 - round) - right * z * 0.80 + Vec3::Y * (0.10 + 0.7 * round)).normalize() }
+            }
+            _ => triangle(meets + miss, way, m.b[CHEST].x.pos, ahead, right, k),
+        };
+        if u >= 1.0 {
+            return Some(goes);
+        }
+        let wait = m.chest() + (goes.at - m.chest()) * if how == BODY { 0.9 } else { 0.62 } + ahead * if how == BODY { 0.10 } else { 0.05 };
+        Some(Goes { at: wait.lerp(goes.at, u), ..goes })
+    }))
+}
+
+/// Behind a ball that comes by `c` going `way`, both hands together: thumbs and first fingers make a triangle, its tip up
+/// for a high one; little fingers together and palms up for a low one or one over the shoulder.
+fn triangle(c: Vec3, way: Vec3, chest: Vec3, ahead: Vec3, right: Vec3, k: usize) -> Goes {
+    let z = sign(k);
+    let across = way.cross(Vec3::Y).normalize_or(right);
+    // (Which side of the ball is this hand's: its own.)
+    let across = if across.dot(right * z) < 0.0 { -across } else { across };
+    let high = c.y > chest.y - 0.12;
+    let f = if high { Vec3::Y * 0.9 + ahead * 0.35 } else { Vec3::NEG_Y * 0.7 + ahead * 0.6 };
+    let f = (f - way * f.dot(way)).normalize_or(ahead);
+    Goes { at: c + way * 0.078 + across * 0.068, palm: (-way - across * 0.62).normalize_or(-way), along: (f - across * 0.38).normalize() }
+}
+
+/// Hands up for a ball that isn't on its way here (yet), towards `at`.
+pub fn ready(m: &Man, at: Vec3, k: usize) -> Goes {
+    let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let from = m.chest() + Vec3::Y * 0.20;
+    let d = (at - from).normalize_or(ahead);
+    // (No further round than arms go together.)
+    let d = (d + ahead * (0.35 - d.dot(ahead)).max(0.0)).normalize_or(ahead);
+    triangle(from + (d + Vec3::Y * 0.12).normalize_or(ahead) * 0.46, -d, m.chest(), ahead, right, k)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_ball_has_its_catch() {
+        let both = [true; 2];
+        assert_eq!(fits(Vec3::new(0.4, 0.45, 0.1), 0.8, 0.0, both, 0).0, TRIANGLE);
+        assert_eq!(fits(Vec3::new(0.3, -0.25, 0.05), 0.8, 0.0, both, 0).0, BODY);
+        assert_eq!(fits(Vec3::new(0.3, 0.1, 0.8), 0.8, 0.0, both, 0), (ONE_HAND, 0));
+        assert_eq!(fits(Vec3::new(0.3, 0.1, -0.8), 0.8, 0.0, both, 0), (ONE_HAND, 1));
+        // With an arm held, the other one has to do.
+        assert_eq!(fits(Vec3::new(0.4, 0.45, 0.1), 0.8, 0.0, [false, true], 0), (ONE_HAND, 1));
+        // Those with good hands trust them; the others would rather have it against them.
+        let ribs = Vec3::new(0.3, 0.08, 0.0);
+        assert_eq!((fits(ribs, 0.95, 0.0, both, 0).0, fits(ribs, 0.5, 0.0, both, 0).0), (TRIANGLE, BODY));
+    }
+
+    #[test]
+    fn good_hands_judge_it_better() {
+        let one = |x: f32| Athlete { live: [x; crate::traits::COUNT], reads_it: [1.0, 0.0, 0.0], ..Default::default() };
+        assert!(astray(&one(95.0), 0.5).length() < 0.1 && astray(&one(55.0), 0.5).length() > 0.35);
+        assert!(astray(&one(55.0), 0.05).length() < 0.1);
+    }
+}

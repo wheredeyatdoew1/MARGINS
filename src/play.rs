@@ -2,6 +2,7 @@
 //! their mind, move hands and bodies, say when a play is over.
 
 use crate::body::{self, Arm, CHEST, HEAD, Intent, PELVIS, sign, top_speed, weight};
+use crate::catch;
 use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
@@ -72,7 +73,9 @@ pub const FUMBLES: usize = 11;
 pub const HITS: usize = 12;
 pub const ARMS: usize = 13;
 pub const FLAGS: usize = 14;
-pub const COUNTS: usize = 15;
+/// Catches with both hands out in front, against the body, and with one hand.
+pub const TRIANGLES: usize = 15;
+pub const COUNTS: usize = 18;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -226,7 +229,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         (p.auto, p.button, p.held) = (1 - p.auto.min(1), 0, 0.0);
     }
     let flies = p.phase == OVER && w.get::<Ball>(entity(p.ball)).is_some_and(|b| b.state == THROWN && b.clock < 2.0);
-    let busy = |a: &Athlete| flies || a.throws >= 0.0 || a.carries != 0 && a.gives != temper::LETS_GO || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
+    let busy = |a: &Athlete| flies || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
     if fresh & AGAIN != 0 || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
         p.phase = FRESH;
     }
@@ -272,6 +275,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
         men[i].o = mind::eyes(men, i, &pig, &p, o);
     }
+    meets(men, &f.grips, &parts, p.phase == OVER, dt);
     referee(men, &mut pig, &mut p, &f.grips, dt);
     if p.phase == OVER && p.clock == 0.0 {
         temper::decide(men, &p, &mut rng);
@@ -561,6 +565,38 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
     p.count += 1;
 }
 
+/// Who has been touched by one of the others, and whether that is what brought them down: only then is it over for whoever
+/// has the ball. Whoever just falls gets up again and goes on, unless somebody gets to them first.
+fn meets(men: &mut [Man], grips: &[Held], parts: &[Part], over: bool, dt: f32) {
+    let shape = |m: &Man| parts[m.part].doll.as_ref();
+    for i in 0..men.len() {
+        let m = &men[i];
+        let me = id(m.e);
+        // (Looked at again a moment later, while it stands: a hand is on it for longer than that.)
+        let on = m.a.carries != 0 && !over && (m.a.met > 0.04 || !m.feet()) && (grips.iter().any(|x| x.g.kind == ON_PLAYER && x.g.on == me) || men.iter().filter(|f| f.a.team != m.a.team && f.com.distance_squared(m.com) < 4.0).any(|f| {
+            let (Some(s), Some(d)) = (shape(m), shape(f)) else { return false };
+            s.limbs.iter().zip(&m.b).any(|(l, b)| {
+                let mine = grip::line(l, b);
+                d.limbs.iter().zip(&f.b).any(|(k, x)| b.x.pos.distance_squared(x.x.pos) < 0.5 && grip::between(mine, grip::line(k, x)).2 < 0.01)
+            })
+        }));
+        let a = &mut men[i].a;
+        a.met = if on { 0.0 } else { a.met + dt };
+        let up = matches!(a.mode, UP | LEAP);
+        // (What it was hit with a moment ago is still what brings it down.)
+        a.felled = (!up && (a.felled != 0 || a.met < if a.mode == FALL { BROUGHT } else { 0.05 })) as u32;
+        a.stood = if over && a.mode == UP { a.stood + dt } else { 0.0 };
+    }
+}
+
+/// For so long after a touch a fall is still because of it (s).
+const BROUGHT: f32 = 0.9;
+
+/// Whether somebody with the ball is down, and stays it.
+pub fn is_down(m: &Man) -> bool {
+    m.a.felled != 0 && matches!(m.a.mode, DOWN | RISE)
+}
+
 /// When it begins, and when it is over.
 fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32) {
     let person = p.auto == 0;
@@ -597,7 +633,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
         }
         let far = if m.a.team == 0 { m.com.x } else { -m.com.x };
         let away = if p.drill == PASSING { 40.0 } else { AWAY };
-        if m.a.mode == DOWN {
+        if is_down(m) {
             // (Nobody likes to be brought down hard.)
             m.a.heat = (m.a.heat + (0.04 * m.a.slam).clamp(0.0, 0.35)).min(1.0);
             let how = if m.a.team == 1 { INTERCEPTED } else { TACKLED };
@@ -699,6 +735,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             // (One hand holds worse than two, and one whose other hand is busy worst of all.)
             let two = m.a.carries == 0 || m.o.protect || m.o.holds;
             let lone = if m.a.throws >= 0.0 { 0.55 } else if two { 1.0 } else if m.a.swaps >= 0.0 { 0.62 } else if m.o.stiff != Vec3::ZERO { 0.72 } else { 0.90 };
+            // (To take a pass with one hand takes good ones.)
+            let lone = lone * if m.a.carries == 0 && m.a.catch == catch::ONE_HAND { 0.15 + 0.80 * (m.a.live[traits::HANDS] / 99.0).powi(3) } else { 1.0 };
             x.h.most = grip::on_ball(&m.a, two) * lone * fingers::firm(&m.a, x.g.side as usize) * if x.g.kind == CRADLE { 0.6 } else { 1.0 };
             if m.a.carries != 0 && m.a.jolt > 1.8 && p.phase == LIVE {
                 // Knocks wear at it.
@@ -713,7 +751,10 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         }
         if gone || grip::lost(x) {
             w.despawn(x.e);
-            men[by].a.sore[x.g.side as usize] = if x.g.kind == ON_PLAYER { 0.12 } else { 0.25 };
+            men[by].a.sore[x.g.side as usize] = if x.g.kind == ON_PLAYER {
+                // (Torn off, a hand is out of it for longer, the worse a tackler it belongs to.)
+                if gone { 0.12 } else { 0.12 + 1.1 * (1.0 - men[by].a.live[traits::TACKLING] / 99.0) }
+            } else { 0.25 };
             dropped |= x.g.kind != ON_PLAYER;
             return false;
         }
@@ -817,8 +858,9 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             // How well each who goes for it judges it.
             for m in men.iter_mut() {
                 // (One that wobbles is harder to get hold of, and one that was never meant for you.)
-                let off = (0.035 + 0.16 * (1.0 - m.a.live[traits::HANDS] / 99.0)) * (1.45 - 0.45 * pig.b.tight) * if m.a.team == a.team { 1.0 } else { 2.4 };
+                let off = (0.035 + 0.16 * (1.0 - m.a.live[traits::HANDS] / 99.0)) * (1.45 - 0.45 * pig.b.tight) * if m.a.team == a.team { 1.0 } else { 3.4 };
                 m.a.miss = [0; 3].map(|_| (rng.f32() + rng.f32() - 1.0) * off);
+                (m.a.reads_it, m.a.catch) = ([0; 3].map(|_| rng.f32() + rng.f32() - 1.0), 0);
             }
             // The person goes on as the one it is meant for.
             if p.side == 0 {
@@ -849,7 +891,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         }
         let there = moves::hands_on(grips, me);
         if (m.a.swaps >= 0.0 || m.o.holds) && !there[other] && m.a.sore[other] <= 0.0 {
-            grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), other, (pig.e, &pig.t));
+            grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), None, other, (pig.e, &pig.t));
         }
         if m.a.swaps >= 0.0 && there[other] {
             grips.retain(|x| {
@@ -897,7 +939,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 }
                 continue;
             }
-            if pig.b.state != HELD && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), side, (pig.e, &pig.t)) {
+            if pig.b.state != HELD && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), m.hands[side].as_ref(), side, (pig.e, &pig.t)) {
                 p.tally[TOUCHES] += 1;
                 pig.b.touched += 1;
                 continue;
@@ -968,6 +1010,9 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             pig.b.state = HELD;
             pig.b.clock = 0.0;
             p.tally[CATCHES] += 1;
+            if (1..=3).contains(&m.a.catch) {
+                p.tally[TRIANGLES + m.a.catch as usize - 1] += 1;
+            }
             // In a match the person is whoever of theirs has it.
             if p.drill == MATCH && m.a.team == p.side {
                 p.human = me;
@@ -1146,8 +1191,11 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             (at, (b.x.pos + by - at).normalize_or(m.b[CHEST].r * Vec3::X), at.distance(from) - 0.18 * (at - from).normalize_or_zero().dot(out))
         }).min_by(|a, b| a.2.total_cmp(&b.2)).filter(|x| x.0.distance(from) < 0.82).map(|x| (x.0, x.1))
     });
+    let drag = grip::drag(grips, me, men[i].a.mass, |by| men.iter().find(|m| m.is(by)).map_or(0.0, |m| m.a.mass));
     let m = &mut men[i];
-    let mut n = Intent { go: level(o.go), face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, waits: o.waits, room: o.room, ..Default::default() };
+    m.a.drag = drag;
+    let go = level(o.go).clamp_length_max(if drag > 0.0 { top_speed(&m.a) * (1.0 - drag) } else { 99.0 });
+    let mut n = Intent { go, face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, waits: o.waits, room: o.room, ..Default::default() };
     let r = m.b[CHEST].r;
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
@@ -1214,6 +1262,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         n.kick = level(at - m.chest()).normalize_or(ahead) * 9.0;
         n.lean = level(at - m.chest()).normalize_or(ahead) * 0.30;
     }
+    // (An arm somebody else has, or one that has somebody, is no good for a catch.)
+    let free = [0, 1].map(|k| !grips.iter().any(|x| x.g.kind == ON_PLAYER && (x.g.by == me && x.g.side == k as u32 || x.g.on == me && [body::arm(k), body::fore(k), body::hand(k)].contains(&(x.g.limb as usize)))));
+    let catches = if m.a.carries == 0 { catch::plan(m, pig, own, free, dt) } else { None };
     let speed = m.vel.length();
     // A ball in both hands: where it is to be, and how each hand lies on it (palms towards each other, fingers up its
     // sides and a little on, its nose the way he faces).
@@ -1287,12 +1338,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             }
             (palm, n.fingers[k]) = (Some((d, up(d))), fingers::Shape::Flat);
             Arm { at: Some(at + v * 0.03 - d * (deep + 0.02) + across - Vec3::Y * 0.04), tone: 1.3, firm: 1.6 }
-        } else if let Some(at) = catching(m, pig, k, dt) {
-            // Fingers up for a high one, down for a low one, and wide.
-            let high = pig.t.pos.y + pig.v.lin.y * 0.05 > m.chest().y - 0.12;
-            let f = if high { Vec3::Y * 0.9 + ahead * 0.35 } else { Vec3::NEG_Y * 0.7 + ahead * 0.6 };
-            (palm, n.fingers[k]) = (Some(((pig.t.pos - at).normalize_or(ball), f.normalize())), fingers::Shape::Wide);
-            Arm { at: Some(at), tone: 1.25, firm: 1.8 }
+        } else if let Some(h) = catches.as_ref().and_then(|c| c[k]) {
+            (palm, n.fingers[k]) = (Some((h.palm, h.along)), fingers::Shape::Wide);
+            Arm { at: Some(h.at), tone: 1.25, firm: 1.8 }
         } else if let Some(at) = shoved {
             // Hands to the chest, then out against theirs, and through.
             let d = (at - m.chest()).normalize_or(ahead);
@@ -1305,12 +1353,18 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             palm = Some(((at - m.chest()).normalize_or(ahead), up(ahead)));
             Arm { at: Some(at), tone: 1.6, firm: 2.0 }
         } else if let Some(at) = o.reach.filter(|_| foe.is_none() && !matches!(m.a.mode, DOWN | RISE)) {
-            // Up, and towards where it comes from: elbows bent, palms to it, fingers wide.
-            let d = (at - from).normalize_or(ahead);
-            let high = (d + Vec3::Y * 0.42).normalize_or(ahead);
-            let across = d.cross(Vec3::Y).normalize_or(right) * z;
-            (palm, n.fingers[k]) = (Some(((d - across * 0.25).normalize(), up(d))), fingers::Shape::Wide);
-            Arm { at: Some(from + high * 0.47 + across * 0.01), tone: 1.0, firm: 1.5 }
+            if o.swats {
+                // Both up into the way of it.
+                let d = (at - from).normalize_or(ahead);
+                let across = d.cross(Vec3::Y).normalize_or(right) * z;
+                (palm, n.fingers[k]) = (Some(((d - across * 0.25).normalize(), up(d))), fingers::Shape::Wide);
+                Arm { at: Some(from + (d + Vec3::Y * 0.42).normalize_or(ahead) * 0.47), tone: 1.0, firm: 1.5 }
+            } else {
+                // Ready for it: both together, where it will come through.
+                let h = catch::ready(m, at, k);
+                (palm, n.fingers[k]) = (Some((h.palm, h.along)), fingers::Shape::Wide);
+                Arm { at: Some(h.at), tone: 1.0, firm: 1.5 }
+            }
         } else if o.shows_off {
             n.fingers[k] = fingers::Shape::Fist;
             Arm { at: Some(from + Vec3::Y * 0.50 + right * z * 0.22), tone: 1.0, firm: 1.0 }
@@ -1478,45 +1532,6 @@ fn throwing(a: &Athlete, it: bool, from: Vec3, out: Vec3, way: Vec3, hand: Vec3,
         &[(0.0, -0.06), (0.18, 0.08), (0.38, 0.24), (0.60, 0.22), (1.0, 0.08), (1.18, -0.06), (1.6, -0.30), (2.0, -0.32)],
     ]);
     (Arm { at: Some(at), tone: if u > 1.0 { 1.0 } else { 1.9 }, firm: if u > 1.0 { 1.4 } else { 2.6 } }, face)
-}
-
-/// Where hand `k` goes to meet a ball that comes by: where it will be when it is nearest, as well
-/// as this player can tell. None while there is nothing to reach for.
-fn catching(m: &Man, pig: &Pig, k: usize, dt: f32) -> Option<Vec3> {
-    if pig.b.state == LOOSE && pig.b.dead == 0 && pig.t.pos.y < 0.7 && m.a.throws < 0.0 && m.chest().distance(pig.t.pos) < 1.25 {
-        // On the ground: a hand on each side of it.
-        let across = level(pig.t.pos - m.com).normalize_or(Vec3::X).cross(Vec3::Y);
-        return Some(pig.t.pos + pig.v.lin * 0.03 + across * sign(k) * 0.075);
-    }
-    if pig.b.state == HELD || pig.b.dead != 0 || matches!(m.a.mode, DOWN) || pig.b.state == THROWN && pig.b.from == id(m.e) && pig.b.touched == 0 {
-        return None;
-    }
-    let (p, v) = (pig.t.pos, pig.v.lin);
-    let me = m.chest() + Vec3::Y * 0.18;
-    let away = |t: f32| (flight::at(p, v, t, dt) - m.vel * t).distance(me + Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]) * 0.35);
-    let mut best = (0.0, away(0.0));
-    for i in 1..=36 {
-        let t = i as f32 / 60.0;
-        let d = away(t);
-        if d < best.1 {
-            best = (t, d);
-        }
-    }
-    let (t, d) = best;
-    // Hands go up as late as that player dares: too early slows a runner down.
-    if d > if m.o.swats { 1.3 } else { 1.0 } || t > 0.42 {
-        return None;
-    }
-    let rel = v - m.vel - Vec3::Y * crate::body::G * t;
-    let way = rel.normalize_or(Vec3::NEG_X);
-    let across = way.cross(Vec3::Y).normalize_or(Vec3::Z);
-    // (Which side of the ball is this hand's: its own.)
-    let own = Vec3::new(-m.a.ahead[1], 0.0, m.a.ahead[0]) * sign(k);
-    let across = if across.dot(own) < 0.0 { -across } else { across };
-    // (Hands that were up already are steadier.)
-    let miss = Vec3::from_array(m.a.miss) * (1.12 - 0.42 * (m.a.ready / 0.35).min(1.0)) * (1.0 + m.o.crowd * 2.2) * (0.4 + (t / 0.42).min(1.0) * 0.6);
-    // Behind it, a hand each side: it runs into both.
-    Some(flight::at(p, v, t, dt) - m.vel * t + m.vel * dt + way * 0.075 + across * 0.072 + miss)
 }
 
 /// Its traits wander on, and the one that is asked for most is the one that shows.

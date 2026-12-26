@@ -232,7 +232,7 @@ pub fn boom(men: &mut [Man], i: usize, grips: &mut [Held], p: &mut Play, half: &
     }
     let strong = m.a.live[STRENGTH] / 99.0;
     let gone = m.a.boomed != 0;
-    m.n.go = way * level(m.vel).length().max(crate::body::top_speed(&m.a));
+    m.n.go = way * level(m.vel).length().max(crate::body::top_speed(&m.a)) * (1.0 - m.a.drag);
     m.n.kick = if gone { way * 3.0 } else { way * (8.0 + 7.0 * strong) };
     let share = if gone { 0.25 } else { 1.0 };
     m.n.lean += way * if low { 0.62 } else if gone { -0.12 } else { 0.16 };

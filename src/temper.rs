@@ -122,7 +122,7 @@ fn yields(men: &[Man], i: usize, k: usize) -> bool {
     }
 }
 
-/// The play is over: what whoever has the ball does with it, and when they let go of it.
+/// The play is over: what whoever has the ball does with it, and when they let go of it, from when they stand.
 pub fn decide(men: &mut [Man], p: &Play, rng: &mut Rng) {
     for m in men.iter_mut().filter(|m| m.a.carries != 0) {
         let a = &mut m.a;
@@ -170,12 +170,13 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     let m = &men[i];
     let foe = men.iter().position(|f| f.is(m.a.foe));
     // (No time left for it, or nobody to throw it at.)
-    if m.a.throws < 0.0 && (p.clock > AFTER + LONGER - 2.0 || m.a.gives == AT_HEAD && foe.is_none_or(|k| level(men[k].com - m.com).length() > 9.0)) {
+    if m.a.throws < 0.0 && (p.clock > AFTER + LONGER - 2.0 && m.a.stood > 2.5 || m.a.gives == AT_HEAD && foe.is_none_or(|k| level(men[k].com - m.com).length() > 9.0)) {
         men[i].a.gives = LETS_GO;
     }
     let (m, foe) = (&men[i], foe.map(|k| &men[k]));
     if m.a.gives == LETS_GO {
-        o.drops = p.clock > m.a.plan;
+        // (On their feet first; and then it takes them a moment.)
+        o.drops = m.a.mode == UP && m.a.stood > m.a.plan;
         return o;
     }
     if m.a.mode != UP || level(m.vel).length() > 2.4 {
@@ -190,7 +191,7 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     }
     let turned = m.a.ahead[0] * way.x + m.a.ahead[1] * way.z > 0.90;
     let there = m.a.gives == TO_CROWD || d.length() > 1.1 && foe.is_some_and(|f| f.a.mode == UP || f.a.mode == RISE && f.a.rises > 0.7);
-    if turned && there && m.a.shook <= 0.0 && level(m.vel).length() < 1.4 {
+    if turned && there && m.a.stood > m.a.plan && m.a.shook <= 0.0 && level(m.vel).length() < 1.4 {
         o.throw = Some((NOBODY, 0.5, [0.0; 2]));
     }
     o
