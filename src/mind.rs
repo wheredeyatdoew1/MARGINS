@@ -1,16 +1,17 @@
 //! What everyone on the field wants to do: read from the pad, or thought up by themselves. An
 //! [`Order`] asks the body for something and never gets more than the body can do.
 
-use crate::body::{free_push, top_speed};
+use crate::body::top_speed;
+use crate::moves::{nimble, steer};
 use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::play::{LIVE, Man, OPEN_FIELD, OVER, PASSING, Pig, Play, TO, WIDE};
 use crate::temper;
 use crate::traits::{AGILITY, AWARENESS, COVERAGE, Job, VISION};
-use crate::{A, B, DOWN, Id, Pad, RB, X, Y};
+use crate::{A, ARM, B, DIVE, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, Pad, RB, X, Y};
 use glam::Vec3;
 use russet_core::components::Rng;
-use russet_core::muscle::level;
+use russet_core::muscle::{capped, level};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Order {
@@ -66,9 +67,8 @@ pub fn ahead_of(m: &Man, t: f32) -> Vec3 {
         if done && next + 1 < m.a.places as usize {
             next += 1;
         }
-        let dv = go - v;
-        let most = free_push(&m.a, v, dv) * h;
-        v += dv * (most / dv.length().max(most));
+        let dv = steer(&m.a, v, go) * h;
+        v += capped(dv, (go - v).length());
         at += v * h;
         left -= h;
     }
@@ -81,7 +81,13 @@ fn along(m: &Man, next: usize, at: Vec3, pace: f32) -> (Vec3, bool) {
     let d = Vec3::new(p[0], 0.0, p[1]) - at;
     let far = d.length();
     let last = next + 1 >= m.a.places as usize;
-    let v = d.normalize_or_zero() * if last { pace.min(far * 2.5) } else { pace };
+    // (Whoever doesn't turn well slows down before a corner, a little.)
+    let sharp = if last { 0.0 } else {
+        let q = m.a.path[(next + 1).min(3)];
+        1.0 - d.normalize_or_zero().dot(Vec3::new(q[0] - p[0], 0.0, q[1] - p[1]).normalize_or_zero())
+    };
+    let slow = 1.0 - 0.22 * sharp * (1.0 - nimble(&m.a)) * (1.0 - far / 4.0).max(0.0);
+    let v = d.normalize_or_zero() * if last { pace.min(far * 2.5) } else { pace * slow };
     (v, far < if last { 0.5 } else { 1.1 })
 }
 
@@ -147,18 +153,26 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             }
             return o;
         }
+        // A juke to its own left or right; in somebody's hands, a spin out of them.
+        let side = (fresh & JUKE_RIGHT != 0) as i32 - (fresh & JUKE_LEFT != 0) as i32;
+        if side != 0 && m.n.held > 0.0 {
+            o.shed = m.a.wait <= 0.0;
+        } else if side != 0 {
+            let way = if level(m.vel).length() > 1.5 { level(m.vel).normalize() } else { Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]) };
+            o.cut = Vec3::new(-way.z, 0.0, way.x) * side as f32;
+        }
         if m.a.wait <= 0.0 {
-            o.shed = fresh & B != 0;
+            o.shed |= fresh & B != 0;
             if aim.length() > 0.6 {
                 if m.n.held > 0.0 { o.shed = true } else { o.cut = aim.normalize() }
             }
         }
         o.protect = on(RB);
-        if on(X) {
+        if on(X | ARM) {
             let to = nearest(men, i).filter(|x| x.1 < 3.0).map(|(k, _)| men[k].chest() - m.chest());
             o.stiff = to.unwrap_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])).normalize_or(Vec3::X);
         }
-        if fresh & A != 0 {
+        if fresh & (A | DIVE) != 0 {
             o.leap = o.go.normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1])) * 1.4 + Vec3::Y * 2.5;
             o.dives = true;
         }
@@ -189,7 +203,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             o.low = if aim.x * d.x + aim.z * d.z < -0.3 { 0.75 } else { 0.35 };
             o.lean = level(d).normalize_or_zero() * 0.22;
         }
-        if fresh & X != 0 {
+        if fresh & (X | DIVE) != 0 {
             dive(&mut o, m, &men[c], c);
         }
         if m.a.mode == crate::LEAP {
@@ -259,6 +273,13 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         return Order::default();
     }
     let has = men[i].a.carries != 0;
+    if !has && men[i].a.fooled > 0.0 {
+        // Gone with a lie.
+        let m = &men[i];
+        let fake = Vec3::new(m.a.fake[0], 0.0, m.a.fake[1]);
+        let d = men.iter().find(|x| x.is(m.a.foe)).map_or(Vec3::ZERO, |x| level(x.com - m.com));
+        return Order { go: fake * top_speed(&m.a) * 0.60 + d.normalize_or_zero() * 2.0, face: d, low: 0.25, ..Order::default() };
+    }
     let theirs = carrier(men).filter(|c| men[*c].a.team != men[i].a.team);
     let job = men[i].a.job;
     if has && job == Job::Passer as u32 && p.drill == PASSING && men[i].com.x < 1.0 {
@@ -337,8 +358,9 @@ fn run(men: &mut [Man], i: usize, rng: &mut Rng) -> Order {
             // The side they are not on, and the quicker one the later.
             let way = if d.z.abs() > 0.5 { -d.z.signum() } else { m.a.bend };
             go += across * way * (1.25 - far / 6.0) * (0.45 + 0.5 * m.a.live[VISION] / 99.0);
-            if far < 2.6 && m.a.wait <= 0.0 && m.n.held == 0.0 && m.a.plan < 0.35 + 0.5 * quick {
-                o.cut = (across * way + ahead * 0.25).normalize();
+            // (Early enough for the lie to be seen, and more often by those who are good at it.)
+            if far < 3.6 && m.a.wait <= 0.0 && m.a.juke < 0.0 && m.n.held == 0.0 && m.a.plan < 0.35 + 0.5 * quick {
+                o.cut = if m.a.plan < 0.10 { -level(m.vel).normalize_or(ahead) } else { across * way };
             }
         }
         if far < 1.9 {

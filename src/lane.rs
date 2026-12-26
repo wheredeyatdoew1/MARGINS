@@ -34,8 +34,12 @@ struct Frame {
 
 /// The trait values it runs with: a good one, the same all the time.
 pub fn settle(app: &mut App) {
+    settled(app, 80.0);
+}
+
+pub fn settled(app: &mut App, agility: f32) {
     for a in app.world.query::<&mut Athlete>() {
-        for (k, v) in [(SPEED, 80.0), (AGILITY, 80.0), (STRENGTH, 78.0)] {
+        for (k, v) in [(SPEED, 80.0), (AGILITY, agility), (STRENGTH, 78.0)] {
             (a.top[k], a.gap[k]) = (v, 0.0);
         }
         a.form = 0.0;
@@ -54,6 +58,24 @@ pub fn hold(app: &mut App, t: f32) -> Option<usize> {
         left -= long;
     }
     None
+}
+
+/// What a film of one robot shows: the measured run (0), turns (1), or jukes (2).
+pub fn show(app: &mut App, moves: u32, t: f32) {
+    let e = game(app).0;
+    let pad = match moves {
+        0 => {
+            hold(app, t);
+            return;
+        }
+        1 => Pad { go: if t < 1.6 { [1.0, 0.0] } else if t < 3.2 { [0.0, -1.0] } else if t < 4.8 { [0.0, 1.0] } else { [-1.0, 0.0] }, ..Default::default() },
+        _ => {
+            let k = ((t - 1.5) / 1.3).floor();
+            let on = t >= 1.5 && t - 1.5 - 1.3 * k < 0.08;
+            Pad { go: [1.0, 0.0], aim: if on { [[0.0, 1.0], [0.0, -1.0], [-1.0, 0.0]][k as usize % 3] } else { [0.0; 2] }, ..Default::default() }
+        }
+    };
+    app.world.insert(e, Pad { run: 1.0, ..pad });
 }
 
 fn look(app: &App, s: &DollShape, part: usize, t: f32) -> Option<Frame> {
@@ -160,4 +182,48 @@ pub fn thrown_about(seed: u64) -> Result<serde_json::Value, String> {
         was = mode;
     }
     Ok(json!({"seed": seed, "robot": robot, "falls": falls, "first": first, "up_s": up as f32 / 60.0}))
+}
+
+/// Flat out, then `turn` degrees to the side, at one agility: how long until they go the new way, how far the old
+/// way took them, and what became of their feet. Over all robots and `n` tries each. (Turn 0: a juke.)
+pub fn turn(agility: f32, turn: f32, n: u64) -> Result<serde_json::Value, String> {
+    use rayon::prelude::*;
+    let one = |seed: u64| -> Result<(Option<f32>, f32, f32, bool, bool), String> {
+        let mut app = crate::alone(300 + seed, LANE, [(seed % 7) as u32 + 1, 0])?;
+        let (e, mut p) = game(&app);
+        p.auto = 0;
+        app.world.insert(e, p);
+        while game(&app).1.phase != LIVE {
+            app.frame(app.cfg.frame_ns);
+        }
+        settled(&mut app, agility);
+        let (sin, cos) = turn.to_radians().sin_cos();
+        app.world.insert(e, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+        (0..100 + (seed % 13) as u32).for_each(|_| app.frame(app.cfg.frame_ns));
+        let go = if turn == 0.0 { [1.0, 0.0] } else { [cos, sin] };
+        let hips = |app: &App| crate::eye::limb(&app.world, game(app).1.human, body::PELVIS).map(|x| (level(x.0), level(x.1))).unwrap_or_default();
+        let (from, v0) = hips(&app);
+        let (mut when, mut slowest, mut wide, mut fell) = (None, f32::MAX, 0.0f32, false);
+        for k in 0..110 {
+            app.world.insert(e, Pad { go, aim: if turn == 0.0 && k < 6 { [0.0, 1.0] } else { [0.0; 2] }, run: 1.0, ..Default::default() });
+            app.frame(app.cfg.frame_ns);
+            let (at, v) = hips(&app);
+            let (side, on) = ((at - from).z, (at - from).x);
+            slowest = slowest.min(v.length());
+            wide = wide.max(if turn == 0.0 { v.z } else { on });
+            let new = if turn == 0.0 { side > 1.0 } else { v.length() > 0.55 * v0.length() && v.angle_between(Vec3::new(go[0], 0.0, go[1])) < 0.30 };
+            if new && when.is_none() {
+                when = Some(k as f32 / 60.0);
+            }
+            fell |= app.world.query_ref::<&Athlete>().any(|a| a.mode != margins::UP);
+        }
+        Ok((when, slowest, wide, game(&app).1.tally[margins::play::STUMBLES] > 0, fell))
+    };
+    let all = (0..n * 7).into_par_iter().map(one).collect::<Result<Vec<_>, _>>()?;
+    let count = all.len() as f32;
+    let mut t: Vec<f32> = all.iter().map(|x| x.0.unwrap_or(9.0)).collect();
+    t.sort_by(f32::total_cmp);
+    let mean = |f: &dyn Fn(&(Option<f32>, f32, f32, bool, bool)) -> f32| (all.iter().map(f).sum::<f32>() / count * 100.0).round() / 100.0;
+    let at = |x: f32| (t[(x * (count - 1.0)) as usize] * 100.0).round() / 100.0;
+    Ok(json!({"agility": agility, "turn": turn, "new_way_s": [at(0.1), at(0.5), at(0.9)], "slowest_m_s": mean(&|x| x.1), if turn == 0.0 { "side_m_s" } else { "old_way_m" }: mean(&|x| x.2), "stumbles": mean(&|x| x.3 as u32 as f32), "falls": mean(&|x| x.4 as u32 as f32)}))
 }

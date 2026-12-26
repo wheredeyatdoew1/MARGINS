@@ -197,7 +197,7 @@ impl Ui {
         out.push(UiShape::line(knob, knob, 12.0 * k, see(c, if on { 1.0 } else { 0.85 })));
         write(out, if on { "ON" } else { "OFF" }, x + 108.0 * k, ty, s, see(c, if on { 1.0 } else { 0.75 }));
         if self.keys {
-            write(out, "T", x + w - 28.0 * k, ty, s, see(WHITE, 0.45));
+            write(out, "I", x + w - 28.0 * k, ty, s, see(WHITE, 0.45));
         }
     }
 
@@ -290,11 +290,11 @@ impl Ui {
         } else if pocket && a.carries != 0 {
             &[("A X", "1 2", "THROW, HOLD FOR HARD"), ("RT", "SHIFT", "RUN")]
         } else if a.carries != 0 {
-            &[("RT", "SHIFT", "SPRINT, CHURN"), ("RS", "ARROWS", "CUT, SHED"), ("X", "R", "STIFF ARM"), ("RB", "E", "COVER UP"), ("A", "SPACE", "DIVE")]
+            &[("RT", "SHIFT", "SPRINT, CHURN"), ("RS", "Q E", "JUKE, SPIN OUT"), ("X", "R", "STIFF ARM"), ("RB", "F", "TUCK"), ("A", "T", "DIVE")]
         } else if a.team == 1 && p.drill == OPEN_FIELD || a.team == 1 && p.phase == play::LIVE {
-            &[("RT", "SHIFT", "SPRINT"), ("RB", "E", "WRAP UP"), ("X", "R", "DIVE"), ("Y", "F", "JUMP FOR IT")]
+            &[("RT", "SHIFT", "SPRINT"), ("RB", "F", "WRAP UP"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP FOR IT")]
         } else {
-            &[("Y", "F", "JUMP FOR IT"), ("LS", "WASD", "RUN UNDER IT")]
+            &[("Y", "SPACE", "JUMP FOR IT"), ("LS", "WASD", "RUN UNDER IT")]
         };
         if list.is_empty() {
             return;
@@ -321,7 +321,7 @@ impl Ui {
             ("VIEW", "TAB", "OTHER DRILL"),
             ("LB", "G", "OTHER SIDE OF THE BALL"),
             ("PAD UP", "ENTER", "PLAY AGAIN"),
-            ("PAD RIGHT", "T", "AI PLAYS YOUR PLAYER"),
+            ("PAD RIGHT", "I", "AI PLAYS YOUR PLAYER"),
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
             ("", "M", "SOUND ON OR OFF"),
             ("", "BACKSPACE", "QUIT"),

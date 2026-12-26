@@ -6,7 +6,7 @@
 //! player's own strength could: that is `Feet`. Off their feet they get none of it.
 
 use crate::traits::{AGILITY, SPEED, STRENGTH};
-use crate::{rise, temper};
+use crate::{moves, rise, temper};
 use crate::{Athlete, DOWN, FALL, LEAP, RISE, UP};
 use glam::{Mat3, Quat, Vec3};
 use russet_core::components::{Transform, Velocity};
@@ -158,15 +158,6 @@ pub fn top_speed(a: &Athlete) -> f32 {
     (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.965 } else { 1.0 }
 }
 
-/// How hard feet push a body nobody holds (m/s^2), when it goes at `v` and wants to change that by `err`: off a
-/// standstill the hardest, less the faster it already goes that way, and always hard against it.
-pub fn free_push(a: &Athlete, v: Vec3, err: Vec3) -> f32 {
-    let quick = a.live[AGILITY] / 99.0;
-    let speed = v.length();
-    let on = if speed > 0.1 { (err.dot(v) / (speed * err.length().max(0.01))).clamp(-1.0, 1.0) } else { 1.0 };
-    a.spring * (10.5 + 8.5 * quick) * (1.0 - on.max(0.0) * (0.085 * speed).min(0.72))
-}
-
 /// Rounds of both legs a second at `pace` (m/s), for legs of a metre: quick steps, long ones only at speed.
 fn rounds(pace: f32) -> f32 {
     pace / (0.80 + 0.30 * pace)
@@ -185,8 +176,9 @@ struct Stride {
 fn stride(a: &Athlete, n: &Intent, speed: f32, wants: f32) -> Stride {
     let pace = if n.churn && n.held > 0.0 { speed.max(0.55 * n.go.length()) } else { speed.max((0.45 * wants).min(3.2)) };
     let urge = if a.mode == UP { (wants / 4.0).min(1.0) } else { 0.0 };
+    let pace = pace * (1.0 - 0.45 * n.chops);
     let duty = (0.64 - 0.045 * pace).clamp(0.32, 0.64);
-    let rate = rounds(pace).max(if pace > 0.25 { 0.9 } else { 0.0 }).max(2.5 * urge);
+    let rate = rounds(pace).max(if pace > 0.25 { 0.9 } else { 0.0 }).max(2.5 * urge) * (1.0 + 0.7 * n.chops);
     // (Off the ground it hurries to get a foot down.)
     let flies = [0.0, 0.5].iter().all(|k| (a.gait + k).fract() >= duty);
     let rate = if flies { rate * (1.0 + 1.2 * urge) } else { rate };
@@ -223,6 +215,9 @@ pub struct Intent {
     pub hangs: f32,
     /// A hard push off one foot (m/s^2), for a cut.
     pub kick: Vec3,
+    /// How much of their hold its feet have lost, and how much it only takes short quick steps (0 to 1).
+    pub slips: f32,
+    pub chops: f32,
     /// The play is over; somebody lies on it.
     pub over: bool,
     pub pinned: bool,
@@ -314,7 +309,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         let f = face.normalize();
         let angle = vector(Quat::arc(old, f)).y;
         // (After the play nobody whips round.)
-        let most = if n.over { 3.2 } else { 8.0 + 8.0 * quick } * dt;
+        let most = if n.over { 3.2 } else { 6.0 + 8.5 * moves::nimble(a) } * dt;
         let new = turned(Vec3::Y, angle.clamp(-most, most)) * old;
         let new = level(new).normalize_or(old);
         a.ahead = [new.x, new.z];
@@ -344,10 +339,9 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
     a.expect = (vel - Vec3::Y * G * dt).to_array();
     if feet {
         // Pushing off: quick feet when free, strong legs against whoever holds on.
-        let free = free_push(a, level(vel), err);
         let strong = a.drive * (2.6 + 9.5 * str) * if n.churn { 1.25 } else { 0.85 };
-        let most = if n.held + (n.hangs > 60.0) as u32 as f32 > 0.0 { strong } else { free } * foothold * if a.mode == RISE { 0.3 } else { 1.0 };
-        push = capped(err * 14.0, most) + n.kick * foothold;
+        let own = foothold * if a.mode == RISE { 0.3 } else { 1.0 };
+        push = if n.held + (n.hangs > 60.0) as u32 as f32 > 0.0 { capped(err * 14.0, strong * own) } else { moves::steer(a, level(vel), level(vel) + err) * own * (1.0 - n.slips) } + n.kick * foothold;
         // It comes from the feet: all of it while one stands, hardly any between two steps.
         let st = stride(a, n, level(vel).length(), err.length());
         let stands = [0.0, 0.5].iter().any(|k| (a.gait + k).fract() < st.duty);
@@ -371,7 +365,7 @@ pub fn drive(w: &mut World, s: &DollShape, a: &mut Athlete, b: &mut [Body], n: &
         push.y = if hips.y < high + 0.10 { rise } else { 0.0 };
         a.expect = (vel + (push - Vec3::Y * G) * dt).to_array();
         // Leaning into it.
-        lean = capped(level(vel) * (0.016 + 0.010 * calm) + drives * 0.028 + n.lean, 0.62);
+        lean = capped(level(vel) * (0.016 + 0.010 * calm) + drives * 0.028 + n.lean, 0.62 + 0.18 * n.slips);
     }
     let to = if a.mode == RISE { Quat::from_array(a.aim) } else { upright(ahead, (Vec3::Y + lean).normalize()) };
     if feet {

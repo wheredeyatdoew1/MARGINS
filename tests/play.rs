@@ -62,6 +62,77 @@ fn a_person_runs_where_the_stick_points() {
     }
 }
 
+/// Gives everyone just this much agility.
+fn nimble(app: &mut App, agility: f32) {
+    for a in app.world.query::<&mut Athlete>() {
+        (a.top[margins::traits::AGILITY], a.gap[margins::traits::AGILITY]) = (agility, 0.0);
+    }
+}
+
+/// Agility decides how a turn goes: the nimble cut, the others go round, and some have to catch themselves first.
+#[test]
+fn agility_decides_how_somebody_turns() {
+    let turns = |agility: f32| {
+        let (mut wide, mut stumbles) = (0.0, 0);
+        for seed in 0..14u64 {
+            let mut app = field(40 + seed, play::LANE, 0, 0);
+            let (e, mut p) = seat(&app);
+            p.robots = [seed as u32 % 7 + 1, 0];
+            app.world.insert(e, p);
+            while seat(&app).1.phase != play::LIVE {
+                frames(&mut app, 1);
+            }
+            nimble(&mut app, agility);
+            hold(&mut app, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+            frames(&mut app, 90);
+            let me = seat(&app).1.human;
+            let from = hips(&app, me).0.x;
+            hold(&mut app, Pad { go: [0.0, 1.0], run: 1.0, ..Default::default() });
+            frames(&mut app, 90);
+            wide += (hips(&app, me).0.x - from) / 14.0;
+            stumbles += seat(&app).1.tally[play::STUMBLES];
+        }
+        (wide, stumbles)
+    };
+    let (low, middle, high) = (turns(45.0), turns(68.0), turns(92.0));
+    assert!(low.0 > middle.0 + 1.0 && middle.0 > high.0 + 0.3 && high.0 < 2.0, "{low:?} {middle:?} {high:?}");
+    assert!(low.1 >= 3 && high.1 == 0, "{low:?} {high:?}");
+}
+
+/// A juke takes a nimble runner a lane over, and more of those who come for them go with the lie.
+#[test]
+fn agility_decides_what_a_juke_is_worth() {
+    let jukes = |agility: f32| {
+        let (mut side, mut fooled) = (0.0, 0);
+        for seed in 0..24u64 {
+            let mut app = field(60 + seed, OPEN_FIELD, 0, 0);
+            while seat(&app).1.phase != play::LIVE {
+                frames(&mut app, 1);
+            }
+            let me = seat(&app).1.human;
+            for a in app.world.query::<&mut Athlete>().filter(|a| a.slot == 0) {
+                (a.top[margins::traits::AGILITY], a.gap[margins::traits::AGILITY]) = (agility, 0.0);
+            }
+            hold(&mut app, Pad { go: [1.0, 0.0], run: 1.0, ..Default::default() });
+            let foe = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == 1).map(|x| [x.0.index, x.0.generation]).unwrap();
+            for _ in 0..90 {
+                frames(&mut app, 1);
+                if hips(&app, me).0.distance(hips(&app, foe).0) < 4.0 {
+                    break;
+                }
+            }
+            let from = hips(&app, me).0.z;
+            hold(&mut app, Pad { go: [1.0, 0.0], run: 1.0, buttons: margins::JUKE_RIGHT, ..Default::default() });
+            frames(&mut app, 32);
+            side += (hips(&app, me).0.z - from) / 24.0;
+            fooled += seat(&app).1.tally[play::FOOLED];
+        }
+        (side, fooled)
+    };
+    let (low, high) = (jukes(48.0), jukes(92.0));
+    assert!(high.0 > low.0 + 0.6 && high.1 >= low.1 + 5, "{low:?} {high:?}");
+}
+
 /// Every robot is off at once, stops in a few steps and cuts without falling over, on feet that hold the ground.
 #[test]
 fn running_answers_at_once() {
@@ -74,6 +145,7 @@ fn running_answers_at_once() {
             frames(&mut app, 1);
         }
         let me = seat(&app).1.human;
+        nimble(&mut app, 85.0);
         let mut go = |go: [f32; 2], n: u32| {
             hold(&mut app, Pad { go, run: 1.0, ..Default::default() });
             frames(&mut app, n);
@@ -365,7 +437,7 @@ fn weight_decides_who_goes_down() {
         out
     };
     let share = |robots: [u32; 2]| {
-        let (n, down) = std::thread::scope(|s| [0..40, 40..80].map(|r| s.spawn(move || caught(robots, r))).map(|t| t.join().unwrap()).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)));
+        let (n, down) = std::thread::scope(|s| [0..50, 50..100].map(|r| s.spawn(move || caught(robots, r))).map(|t| t.join().unwrap()).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)));
         assert!(n >= 25, "only {n} plays with a grab");
         down as f32 / n as f32
     };

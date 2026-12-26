@@ -5,9 +5,10 @@ use crate::body::{self, Arm, CHEST, HEAD, Intent, PELVIS, sign, top_speed, weigh
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
+use crate::moves;
 use crate::temper;
 use crate::traits::{self, Job, Wander};
-use crate::{A, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, UP, X};
+use crate::{A, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, UP, X};
 use bytemuck::{Pod, Zeroable};
 use glam::{Quat, Vec3};
 use russet_core::anim::Animator;
@@ -52,6 +53,10 @@ pub const TORN: usize = 2;
 pub const TOUCHES: usize = 3;
 pub const CATCHES: usize = 4;
 pub const THROWS: usize = 5;
+pub const JUKES: usize = 6;
+pub const FOOLED: usize = 7;
+pub const STUMBLES: usize = 8;
+pub const COUNTS: usize = 9;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -84,8 +89,9 @@ pub struct Play {
     pub pressed: u32,
     pub held: f32,
     pub button: u32,
-    /// Grabs, grabs shed, grabs torn off, hands on a pass, catches, throws: since the start.
-    pub tally: [u32; 6],
+    /// Grabs, grabs shed, grabs torn off, hands on a pass, catches, throws, jukes, whoever fell for one, and feet
+    /// that had to be caught up with: since the start.
+    pub tally: [u32; COUNTS],
 }
 
 impl Default for Play {
@@ -197,6 +203,9 @@ pub fn step(w: &mut World, f: &mut Field) {
     hands(w, men, &mut f.grips, &mut pig, &mut p, &parts, &mut rng, dt);
     for i in 0..men.len() {
         bear(men, i, &f.grips, &pig, &p, &parts, dt);
+        let mut n = men[i].n;
+        moves::feet(men, i, &mut p, &mut n, &mut rng, dt);
+        men[i].n = n;
     }
     temper::shoves(men, &parts, dt);
     for m in men.iter_mut() {
@@ -264,6 +273,9 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
     let Some(s) = parts.get(part).and_then(|p| p.doll.as_ref()) else { return Entity { index: 0, generation: u32::MAX } };
     let mass = weighs(&parts[part]);
     let [pace, spring, drive] = body::heft(mass, body::standing(s));
+    // (Big frames turn worse, small ones better, and it differs more than anything else.)
+    let (mut top, gap) = (top, gap);
+    top[traits::AGILITY] = (74.0 + 1.6 * (top[traits::AGILITY] - 78.0) + (100.0 - mass) * 0.22).clamp(34.0, traits::PEAK);
     let mut a = Athlete { pace, spring, drive, team, slot, job: job as u32, woman: woman as u32, mass, top, gap, form: rng.range(-0.5, 0.6), ahead: [ahead.x, ahead.z], gait: rng.f32(), bend: if rng.f32() < 0.5 { -1.0 } else { 1.0 }, plan: rng.f32(), ..Default::default() };
     for k in 0..traits::COUNT {
         let u = rng.f32();
@@ -381,7 +393,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held]) {
         (p.phase, p.clock, p.result, p.gain) = (OVER, 0.0, how, at - p.start);
     };
     if p.phase == SET {
-        let snap = p.pressed & (A | X) != 0;
+        let snap = p.pressed & (A | X | SNAP) != 0;
         if p.clock > 0.7 && (!person || !passer || snap) {
             (p.phase, p.clock) = (LIVE, 0.0);
             // (The button that snaps it throws nothing.)
@@ -651,12 +663,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &
         // It turns out of the hands, and drives.
         m.a.effort[traits::STRENGTH] += 0.3;
     }
-    if o.cut != Vec3::ZERO {
-        (m.a.wait, m.a.lead) = (0.55, [o.cut.x, o.cut.z]);
-    }
-    if m.a.wait > 0.43 && m.a.spin <= 0.0 && m.a.lead != [0.0; 2] && m.a.carries != 0 && m.feet() {
-        n.kick = Vec3::new(m.a.lead[0], 0.0, m.a.lead[1]) * (4.0 + 6.0 * m.a.live[traits::AGILITY] / 99.0);
-    } else if m.a.throws < 0.0 {
+    if m.a.throws < 0.0 {
         m.a.lead = [0.0; 2];
     }
     if m.a.spin > 0.0 {
@@ -746,7 +753,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &Play, parts: &
     if m.feet() {
         e[traits::SPEED] = if o.sprint || speed > 0.75 * flat_out { 0.72 * speed / flat_out } else { 0.35 * speed / flat_out };
         let turn = (level(o.go) - level(m.vel)).length();
-        e[traits::AGILITY] = if speed > 2.0 && turn > 2.5 { (0.16 * turn).min(0.85) } else { 0.0 } + if n.kick != Vec3::ZERO { 1.0 } else { 0.0 };
+        e[traits::AGILITY] = if speed > 2.0 && turn > 2.5 { (0.16 * turn).min(0.85) } else { 0.0 } + if m.a.juke >= 0.0 || m.a.reel > 0.0 { 1.0 } else { 0.0 };
     }
     if held > 0.0 {
         e[traits::STRENGTH] = 1.1;

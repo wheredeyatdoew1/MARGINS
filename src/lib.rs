@@ -11,6 +11,7 @@ pub mod body;
 pub mod flight;
 pub mod grip;
 pub mod mind;
+pub mod moves;
 pub mod play;
 pub mod rise;
 pub mod temper;
@@ -117,6 +118,21 @@ pub struct Athlete {
     /// Seconds until it can cut, spin or shed again, and how long a spin still goes.
     pub wait: f32,
     pub spin: f32,
+    /// A juke ([`moves`]): seconds since it began (below 0: none), what kind, and where the step goes.
+    pub juke: f32,
+    pub jukes: u32,
+    pub juked: [f32; 2],
+    pub juke_v: f32,
+    /// Catching itself after a turn its feet weren't good for: seconds left, of how many, how, and the way it went.
+    pub reel: f32,
+    pub reels: f32,
+    pub reel_how: u32,
+    pub reeled: [f32; 2],
+    pub turned: u32,
+    /// Going with somebody's lie: seconds left, which way, and seconds its feet still pay for it.
+    pub fooled: f32,
+    pub fake: [f32; 2],
+    pub bitten: f32,
     /// The way it runs: places, how many, and which one is next.
     pub path: [[f32; 2]; 4],
     pub places: u32,
@@ -129,7 +145,7 @@ pub struct Athlete {
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 
@@ -157,6 +173,12 @@ pub const SIDES: u32 = 128;
 pub const AGAIN: u32 = 256;
 /// The computer plays the person's player too, or no longer.
 pub const AUTO: u32 = 512;
+/// What a keyboard has a key of its own for: a dive, a juke to each side, the snap alone, an arm held out.
+pub const DIVE: u32 = 1024;
+pub const JUKE_LEFT: u32 = 2048;
+pub const JUKE_RIGHT: u32 = 4096;
+pub const SNAP: u32 = 8192;
+pub const ARM: u32 = 16384;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

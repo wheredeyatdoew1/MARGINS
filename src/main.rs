@@ -31,11 +31,12 @@ margins trials [--drill 0|1] [--plays N] [--seed S] [--threads T] [--runner STRE
 margins pile [--plays N] [--threads T]     fourteen players in one heap: milliseconds a frame
 margins lane [--robots R,0]                how a robot starts, stops, cuts and steps (0: all seven)
 margins stick [--plays N]                  twenty seconds of a stick thrown about, N times: who falls over by themselves
+margins turns [--plays N]                  what agility makes of a juke and of turns by 45, 90 and 170 degrees
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused)";
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes)";
 
 struct Args {
     what: String,
@@ -56,10 +57,13 @@ struct Args {
     beside: bool,
     hand: bool,
     menu: bool,
+    /// For a film of one robot alone: its agility, and a run with turns (1) or jukes (2) in place of the measured one.
+    agility: f32,
+    moves: u32,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false };
+    let mut a = Args { what: String::new(), drill: 0, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], beside: false, hand: false, menu: false, agility: 80.0, moves: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--size" | "--out" | "--robots" = x.as_str() {
@@ -80,6 +84,8 @@ fn args() -> Result<Args, String> {
             "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
             "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
+            "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
+            "--moves" => number(&mut v).map(|_| a.moves = v as u32)?,
             "--side" => number(&mut v).map(|_| a.side = v as u32)?,
             "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
             "--tackler" => number(&mut v).map(|_| a.tackler = Some(v as f32))?,
@@ -185,17 +191,17 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         })
         .collect::<Result<_, _>>()?;
     let mut ends = [0u32; 8];
-    let mut tally = [0u32; 6];
+    let mut tally = [0u32; play::COUNTS];
     let mut hash = 0u64;
     all.iter().for_each(|x| {
         (0..8).for_each(|k| ends[k] += x.0[k]);
-        (0..6).for_each(|k| tally[k] += x.4[k]);
+        (0..play::COUNTS).for_each(|k| tally[k] += x.4[k]);
         hash = hash.rotate_left(7) ^ x.8;
     });
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
@@ -497,8 +503,8 @@ fn filmed(a: &Args) -> Result<(), String> {
     film::film(&mut app, &f, |app, n, _| {
         if lane && game(app).1.phase == play::LIVE {
             let from = *since.get_or_insert(n);
-            lane::settle(app);
-            lane::hold(app, (n - from) as f32 / 60.0);
+            lane::settled(app, a.agility);
+            lane::show(app, a.moves, (n - from) as f32 / 60.0);
         }
     })?.iter().for_each(|p| println!("{p}"));
     Ok(())
@@ -517,6 +523,7 @@ fn main() -> ExitCode {
                 let who: Vec<u32> = if a.robots[0] > 0 { vec![a.robots[0]] } else { (1..=7).collect() };
                 who.into_par_iter().map(lane::lane).collect::<Vec<_>>().into_iter().try_for_each(|r| r.map(|v| println!("{v}")))
             }
+            "turns" => [0.0, 45.0, 90.0, 170.0].into_iter().try_for_each(|t| [45.0, 58.0, 70.0, 82.0, 95.0].into_iter().try_for_each(|a2| lane::turn(a2, t, a.plays.min(6) as u64).map(|v| println!("{v}")))),
             "stick" => {
                 use rayon::prelude::*;
                 let all = (0..a.plays as u64).into_par_iter().map(lane::thrown_about).collect::<Result<Vec<_>, _>>()?;
