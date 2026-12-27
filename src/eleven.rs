@@ -280,14 +280,36 @@ pub fn off(m: &Man) -> f32 {
     (Vec3::new(m.a.post[0], 0.0, m.a.post[1]) - level(m.com)).length()
 }
 
-/// To their place, looking at the others.
-pub fn sets(m: &Man, o: &mut Order) {
+/// To their place, round whoever is in the way, looking at the others.
+pub fn sets(men: &[Man], i: usize) -> [Vec3; 2] {
+    let m = &men[i];
     let d = Vec3::new(m.a.post[0], 0.0, m.a.post[1]) - level(m.com);
     let face = if m.a.team == 0 { Vec3::X } else { Vec3::NEG_X };
     if d.length() > 0.30 {
-        (o.go, o.face) = (d.normalize() * (2.2 * d.length()).min(4.6), if d.length() > 3.0 { Vec3::ZERO } else { face });
+        // (Along the line only behind the others: straight through them they trip over each other.)
+        let behind = face.x * if m.a.team == 0 { 1.7 } else { 1.4 };
+        let back = d.x - behind;
+        let to = if d.z.abs() < 0.9 { d } else { Vec3::new(back, 0.0, if back * face.x < -0.5 { 0.25 * d.z.clamp(-3.0, 3.0) } else { d.z }) };
+        let way = to.normalize_or(d);
+        let mut most = 3.8;
+        let mut go = way * (2.2 * d.length()).min(3.8);
+        for (k, x) in men.iter().enumerate().filter(|(k, _)| *k != i) {
+            let e = level(m.com + m.vel * 0.35 - x.com - x.vel * 0.35);
+            let near = 1.15 - e.length();
+            // (Those who stand where they belong too: only as far as there is room for both.)
+            let shares = ((d.length() - 0.5) / 1.5).clamp(0.0, 1.0);
+            if near > 0.0 {
+                let away = e.normalize_or(if k < i { Vec3::X } else { Vec3::NEG_X });
+                // (Round them on the side it is going anyway, and behind them if it is all the same.)
+                let across = Vec3::new(-away.z, 0.0, away.x);
+                let across = across * if across.dot(way - face * 0.35) < 0.0 { -1.0 } else { 1.0 };
+                go += (away * 0.7 + across * 0.7) * near * 5.0 * shares;
+                most = 2.4;
+            }
+        }
+        [go.clamp_length_max(most), if d.length() > 3.0 { Vec3::ZERO } else { face }]
     } else {
-        (o.go, o.face) = (d * 2.0, face);
+        [d * 2.0, face]
     }
 }
 
@@ -888,7 +910,7 @@ use crate::catch::Goes;
 
 /// Is anybody still on the way to their place?
 pub fn unready(men: &[Man], p: &Play) -> bool {
-    p.eleven != 0 && p.phase == SET && men.iter().any(|m| off(m) > 0.55)
+    p.eleven != 0 && p.phase == SET && men.iter().any(|m| off(m) > 0.55 && m.a.mode == UP)
 }
 
 /// Where whoever throws may look, a moment from now.

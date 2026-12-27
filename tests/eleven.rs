@@ -1,0 +1,239 @@
+//! Eleven against eleven: everybody has a place, the ball goes from one pair of hands into another, and what the person
+//! with it presses is what happens. And what only comes up in whole matches: covers under a ball that comes down short.
+
+use margins::play::{self, HANDED, MATCH, Play, THROWS};
+use margins::{A, Athlete, B, Id, JUKE_RIGHT, JUMP, LB, NOBODY, Pad, SNAP, UP, body, eleven, stage};
+use russet_core::App;
+use russet_core::components::{Transform, Velocity};
+use russet_core::doll::Limb;
+use russet_core::scene::Scene;
+use russet_ecs::Entity;
+use std::path::Path;
+
+/// A match of eleven a side; `call`: the play the offence comes out in.
+fn field(seed: u64, auto: u32) -> App {
+    margins::plug_in();
+    let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut s = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &stage::field(&scenes, stage::FIRST, true).unwrap()).unwrap();
+    s.seed = seed;
+    let mut app = App::from_scene(s).unwrap();
+    let (e, mut p) = seat(&app);
+    (p.drill, p.auto, p.eleven) = (MATCH, auto, 1);
+    app.world.insert(e, p);
+    app
+}
+
+fn seat(app: &App) -> (Entity, Play) {
+    app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).unwrap()
+}
+
+fn frames(app: &mut App, n: u32) {
+    (0..n).for_each(|_| app.frame(app.cfg.frame_ns));
+}
+
+/// These buttons for so many frames, then none.
+fn press(app: &mut App, buttons: u32, n: u32) {
+    let e = seat(app).0;
+    app.world.insert(e, Pad { buttons, ..Default::default() });
+    frames(app, n);
+    app.world.insert(e, Pad::default());
+    frames(app, 1);
+}
+
+fn hips(app: &App) -> Vec<(Id, glam::Vec3)> {
+    app.world.query_ref::<(&Limb, &Transform)>().filter(|x| x.0.limb == body::PELVIS as u32).map(|x| (x.0.of, x.1.pos)).collect()
+}
+
+fn men(app: &App) -> Vec<(Id, Athlete)> {
+    app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| ([e.index, e.generation], *a)).collect()
+}
+
+/// Up to the line in that play, everybody in place, and the ball snapped. (A seed where the person's club begins.)
+fn snapped(name: &str) -> App {
+    let mut app = field(1, 0);
+    frames(&mut app, 30);
+    assert_eq!(seat(&app).1.side, 0);
+    for _ in 0..eleven::PLAYS.len() {
+        if eleven::called(&seat(&app).1).name == name {
+            break;
+        }
+        press(&mut app, JUKE_RIGHT, 2);
+    }
+    assert_eq!(eleven::called(&seat(&app).1).name, name);
+    let mut n = 0;
+    while seat(&app).1.phase == play::SET {
+        // (Not before everybody is where they belong.)
+        press(&mut app, SNAP, 2);
+        n += 3;
+        assert!(n < 600, "they never get there: {:?}", { let h = hips(&app); men(&app).iter().map(|(w, a)| { let q = h.iter().find(|x| x.0 == *w).unwrap().1; (a.slot, a.mode, ((q.x - a.post[0]) * 10.0) as i32, ((q.z - a.post[1]) * 10.0) as i32) }).filter(|x| x.2.abs().max(x.3.abs()) > 3).collect::<Vec<_>>() });
+    }
+    app
+}
+
+#[test]
+fn eleven_against_eleven_line_up() {
+    let mut app = field(1, 0);
+    frames(&mut app, 30);
+    for _ in 0..4 {
+        let p = seat(&app).1;
+        let all = men(&app);
+        assert_eq!([0, 1].map(|t| all.iter().filter(|a| a.1.team == t).count()), [11, 11]);
+        let mut slots: Vec<u32> = all.iter().map(|a| a.1.slot).collect();
+        slots.sort();
+        assert_eq!(slots, (0..22).collect::<Vec<_>>());
+        // Another play from another formation: they walk over to it.
+        while eleven::called(&seat(&app).1).from == eleven::called(&p).from {
+            press(&mut app, JUKE_RIGHT, 2);
+        }
+        frames(&mut app, 300);
+        let p = seat(&app).1;
+        assert_eq!(p.phase, play::SET);
+        let at = hips(&app);
+        let mut late = Vec::new();
+        for (who, a) in men(&app) {
+            let q = at.iter().find(|h| h.0 == who).unwrap().1;
+            if a.mode != UP || glam::Vec2::new(q.x - a.post[0], q.z - a.post[1]).length() > 0.6 {
+                late.push(a.slot);
+            } else {
+                assert!(if a.team == 0 { q.x < p.line } else { q.x > p.line });
+            }
+        }
+        // (Now and then two of them trip over each other on the way.)
+        assert!(late.len() < 3, "{late:?} aren't in their places in {}", eleven::called(&p).name);
+    }
+}
+
+/// On a run the passer hands it over by himself and the person goes with the ball; LB (or Space) keeps it; and where it
+/// may be thrown, a receiver's button throws it.
+#[test]
+fn what_happens_to_the_ball_is_up_to_the_person() {
+    let slot = |app: &App, who: Id| men(app).iter().find(|m| m.0 == who).map(|m| m.1.slot);
+    let has = |app: &App| men(app).iter().find(|m| m.1.carries != 0).map(|m| m.1.slot);
+    let mut handed = 0;
+    let runs = ["INSIDE ZONE", "OUTSIDE ZONE", "POWER", "COUNTER"];
+    for name in runs {
+        let mut app = snapped(name);
+        for _ in 0..130 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            if p.phase == play::LIVE && has(&app) == Some(4) {
+                handed += 1;
+                assert_eq!(p.tally[HANDED], 1);
+                frames(&mut app, 1);
+                assert_eq!(slot(&app, seat(&app).1.human), Some(4), "the person goes with it");
+                break;
+            }
+        }
+    }
+    assert!(handed >= 3, "{handed} of {}", runs.len());
+    for keep in [LB, JUMP] {
+        let mut app = snapped("ZONE READ");
+        frames(&mut app, 22);
+        press(&mut app, keep, 3);
+        frames(&mut app, 40);
+        assert_eq!((has(&app), seat(&app).1.tally[HANDED]), (Some(0), 0));
+        assert_eq!(slot(&app, seat(&app).1.human), Some(0));
+    }
+    for button in [A, B] {
+        let mut app = snapped("RPO SLANT");
+        frames(&mut app, 25);
+        press(&mut app, button, 5);
+        frames(&mut app, 60);
+        assert_eq!((seat(&app).1.tally[THROWS], seat(&app).1.tally[HANDED]), (1, 0));
+    }
+}
+
+/// Every play ends, handoffs come off, and somebody gets somewhere on the ground.
+#[test]
+fn a_match_of_eleven_plays_on() {
+    let all: Vec<([u32; play::COUNTS], u32, Vec<f32>)> = std::thread::scope(|s| {
+        let runs: Vec<_> = (0..4u64)
+            .map(|k| {
+                s.spawn(move || {
+                    let mut app = field(40 + k, 1);
+                    let (mut n, mut last, mut gains) = (0, 0, Vec::new());
+                    while n < 6 {
+                        frames(&mut app, 1);
+                        let (e, mut p) = seat(&app);
+                        if p.phase == play::LIVE {
+                            assert!(p.clock < 40.0, "it never ends");
+                        }
+                        if p.phase == play::OVER && last == play::LIVE {
+                            n += 1;
+                            if p.given != 0 {
+                                gains.push(p.gain);
+                            }
+                        } else if p.phase == play::OVER && p.clock < 50.0 {
+                            // (Not all of what comes after.)
+                            p.clock = 90.0;
+                            app.world.insert(e, p);
+                        }
+                        last = p.phase;
+                    }
+                    (seat(&app).1.tally, n, gains)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let handed: u32 = all.iter().map(|x| x.0[HANDED]).sum();
+    let gains: Vec<f32> = all.iter().flat_map(|x| x.2.clone()).collect();
+    println!("{handed} handed over, {gains:?}");
+    assert!(handed >= 5 && gains.iter().any(|g| *g > 2.0), "{handed} {gains:?}");
+}
+
+/// A pass comes down four metres short of where it was meant to: whoever covers goes to where it really comes down.
+#[test]
+fn covers_go_where_the_ball_goes() {
+    use margins::flight::{Ball, THROWN, throw};
+    let flat = |v: glam::Vec3| v.with_y(0.0);
+    let all: Vec<f32> = std::thread::scope(|s| {
+        let runs: Vec<_> = (0..4u64)
+            .map(|k| {
+                s.spawn(move || {
+                    margins::plug_in();
+                    let mut s = Scene::load_text(concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/field.ron"), include_str!("../scenes/field.ron")).unwrap();
+                    s.seed = 60 + k;
+                    let mut app = App::from_scene(s).unwrap();
+                    let (e, mut p) = seat(&app);
+                    (p.drill, p.auto) = (MATCH, 1);
+                    app.world.insert(e, p);
+                    let (mut out, mut now) = (Vec::new(), None::<f32>);
+                    while seat(&app).1.count < 12 {
+                        frames(&mut app, 1);
+                        let (e, mut p) = seat(&app);
+                        if p.phase == play::OVER && p.clock > 0.1 && p.clock < 50.0 {
+                            p.clock = 90.0;
+                            app.world.insert(e, p);
+                        }
+                        let (ball, b, at, v) = app.world.query_ref::<(Entity, &Ball, &Transform, &Velocity)>().next().map(|x| (x.0, *x.1, x.2.pos, x.3.lin)).unwrap();
+                        let aim = glam::Vec3::from_array(b.aim);
+                        let long = flat(aim - at).length();
+                        if p.phase == play::LIVE && b.state == THROWN && b.dead == 0 && now.is_none() && b.clock < 0.03 && b.to != NOBODY && long > 12.0 {
+                            let q = aim - flat(aim - at).normalize() * 4.0;
+                            app.world.get_mut::<Velocity>(ball).unwrap().lin = throw(at, q, b.after * (1.0 - 2.4 / long), 1.0 / 120.0);
+                            now = Some(99.0);
+                        }
+                        if let Some(d) = &mut now {
+                            if b.state == THROWN && b.touched == 0 && at.y < 2.0 && v.y < 0.0 {
+                                let h = hips(&app);
+                                let near = men(&app).iter().filter(|m| m.1.team == 1 && m.1.mode == UP).map(|m| flat(h.iter().find(|x| x.0 == m.0).unwrap().1 - at).length()).fold(99.0f32, f32::min);
+                                *d = d.min(near);
+                            }
+                            if b.touched != 0 || p.phase != play::LIVE || b.state != THROWN {
+                                out.extend(now.take().filter(|d| *d < 90.0));
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        runs.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    let mut d = all;
+    d.sort_by(f32::total_cmp);
+    println!("{} throws, the nearest cover {d:.1?} m away", d.len());
+    // (Before they did, one in twelve was within a metre, and half of them more than three away.)
+    assert!(d.len() >= 6 && d.iter().filter(|x| **x < 2.0).count() * 5 >= d.len() * 2, "{d:?}");
+}

@@ -299,7 +299,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         if p.phase == LIVE {
             low::down_to_it(&men[i], &pig, &mut o);
         } else if p.phase == SET && p.eleven != 0 {
-            eleven::sets(&men[i], &mut o);
+            [o.go, o.face] = eleven::sets(men, i);
         }
         men[i].o = o;
     }
@@ -1111,6 +1111,16 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
 
 /// The ball held out, and somebody's hands on it: whoever holds it lets go.
 fn passes_on(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p: &mut Play) {
+    if p.keeps != 0 && p.given == 0 && p.phase == LIVE && let Some(q) = men.iter().find(|m| m.a.carries != 0 && m.a.slot == 0) {
+        // (Pulled back out of the runner's arms: those let it go.)
+        grips.retain(|x| {
+            let his = x.g.kind != ON_PLAYER && !q.is(x.g.by) && men.iter().any(|m| m.is(x.g.by) && m.a.team == q.a.team);
+            if his {
+                w.despawn(x.e);
+            }
+            !his
+        });
+    }
     let Some(q) = men.iter().position(|m| m.o.gives.is_some() && m.a.carries != 0) else { return };
     let r = men[q].o.gives.unwrap_or(q);
     if r == q || p.phase != LIVE {
