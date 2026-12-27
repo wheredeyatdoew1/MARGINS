@@ -320,7 +320,7 @@ pub fn stood_up(m: &Man, stuck: &mut f32, dt: f32) -> bool {
 pub fn ends(m: &Man, p: &mut Play) -> Option<u32> {
     let x = m.com.x;
     let down = crate::play::is_down(m);
-    if p.lost != 0 && (down || m.com.z.abs() > WIDE) && !(m.a.team == 0 && x < -GOAL) {
+    if p.lost != 0 && (down || m.out) && !(m.a.team == 0 && x < -GOAL) {
         // Whoever picked it up is down with it.
         p.got = m.a.team;
         return Some(FUMBLE);
@@ -331,7 +331,7 @@ pub fn ends(m: &Man, p: &mut Play) -> Option<u32> {
         1 if x < -GOAL => Some(RETURNED),
         0 if down => Some(TACKLED),
         _ if down => Some(INTERCEPTED),
-        t if m.com.z.abs() > WIDE || x.abs() > END => Some(if t == 0 { OUT } else { INTERCEPTED }),
+        t if m.out || crate::lines::over(m.com, true) > 1.0 => Some(if t == 0 { OUT } else { INTERCEPTED }),
         _ => None,
     }
 }

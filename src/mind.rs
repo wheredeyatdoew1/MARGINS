@@ -434,6 +434,8 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option
         let (along, over) = (comes.dot(way), comes.dot(across).abs());
         let aside = if runs { ((PAST - 0.30 * over) / along.max(0.3)).clamp(0.0, PAST) * ((along - 0.15) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
         let d = level(q) - me - way * 0.30 - across * side * aside;
+        // (Next to a line the feet stay in, and the hands go out for it.)
+        let d = crate::lines::keeps_in(&m.a, me + d, level(q), true) - me;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
         let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);

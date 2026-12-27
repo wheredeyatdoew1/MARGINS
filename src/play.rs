@@ -7,7 +7,7 @@ use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
-use crate::{craft, eleven, low, moves, seven};
+use crate::{craft, eleven, lines, low, moves, seven};
 use crate::temper;
 use crate::traits::{self, Job, Wander};
 use crate::{A, B, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, FIFTH, RB, TIME_OUT, UP, X, Y};
@@ -17,6 +17,7 @@ use russet_core::anim::Animator;
 use russet_core::components::{Name, Rng, RngStreams, Time, Transform, Velocity};
 use russet_core::doll::{Doll, DollShape, Limb};
 use russet_core::grunge::{Part, Parts};
+use russet_core::hull::Hulls;
 use russet_core::muscle::{Body, Want, level, upright};
 use russet_core::rigid::{Collider, RigidBody, Shape};
 use russet_ecs::{Entity, World};
@@ -80,7 +81,9 @@ pub const SLIDES: usize = 18;
 pub const SCOOPS: usize = 19;
 /// From one pair of hands into another's.
 pub const HANDED: usize = 20;
-pub const COUNTS: usize = 21;
+/// Caught with the feet just inside of a line.
+pub const TOES: usize = 21;
+pub const COUNTS: usize = 22;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -138,6 +141,8 @@ pub struct Play {
     pub given: u32,
     /// 1 once the person asked for the ball before everybody was in place.
     pub hike: u32,
+    /// Who has a pass in their hands, but not yet both feet down with it ([`lines`]).
+    pub unsure: Id,
     /// Which try it is, and where a new set begins (x); the play that is called, and which way round.
     pub down: u32,
     pub first: f32,
@@ -170,7 +175,7 @@ pub struct Play {
 
 impl Default for Play {
     fn default() -> Self {
-        Play { human: NOBODY, ball: NOBODY, flagged: NOBODY, clubs: crate::stage::FIRST, ..Zeroable::zeroed() }
+        Play { human: NOBODY, ball: NOBODY, flagged: NOBODY, unsure: NOBODY, clubs: crate::stage::FIRST, ..Zeroable::zeroed() }
     }
 }
 
@@ -189,6 +194,9 @@ pub struct Man {
     pub hands: [Option<Hand>; 2],
     /// The speed its throw is to leave the hand with, while the arm comes through.
     pub whip: Option<Vec3>,
+    /// Its feet on the ground, and whether anything of it is out ([`lines`]).
+    pub steps: [lines::Step; 2],
+    pub out: bool,
 }
 
 impl Man {
@@ -219,6 +227,8 @@ pub struct Field {
     pub grips: Vec<Held>,
     want: Vec<Want>,
     spare: Vec<Vec<Body>>,
+    /// The shoes of every part, once they are looked up.
+    soles: Vec<lines::Soles>,
 }
 
 fn entity(i: Id) -> Entity {
@@ -248,6 +258,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         p.phase = FRESH;
     }
     if p.phase == FRESH {
+        p.unsure = NOBODY;
         clear(w);
         line_up(w, &mut p, &parts, &mut rng);
         lines(w, &p);
@@ -273,7 +284,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         if body::gather(w, s, e, &mut b) {
             let (com, vel) = weight(s, &b);
             let hands = [0, 1].map(|k| Hand::of(&parts[part], &s.limbs[body::hand(k)], k));
-            f.men.push(Man { e, a, part, b, com, vel, o: Order::default(), n: Intent::default(), hands, whip: None });
+            f.men.push(Man { e, a, part, b, com, vel, o: Order::default(), n: Intent::default(), hands, whip: None, steps: Default::default(), out: false });
         }
     }
     f.men.sort_by_key(|m| m.a.slot);
@@ -281,6 +292,16 @@ pub fn step(w: &mut World, f: &mut Field) {
     let (Some(b), Some(t), Some(v)) = (w.get::<Ball>(ball).copied(), w.get::<Transform>(ball).copied(), w.get::<Velocity>(ball).copied()) else { return };
     let mut pig = Pig { e: ball, b, t, v };
     grip::all(w, &mut f.grips);
+    if f.soles.len() != parts.len() {
+        let hulls = w.try_resource::<Hulls>().map(|h| h.0.clone()).unwrap_or_default();
+        f.soles = parts.iter().map(|p| lines::soles(p, &hulls)).collect();
+    }
+    for m in f.men.iter_mut() {
+        let holds = m.a.carries != 0 || grip::has_ball(&f.grips, id(m.e)) > 0;
+        if let Some(d) = parts[m.part].doll.as_ref() {
+            lines::tread(m, d, &f.soles[m.part], holds, p.drill);
+        }
+    }
     // What everyone wants.
     let men = &mut f.men;
     // (Whoever the person changes to begins with the next step.)
@@ -299,6 +320,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &mut p, &mut rng, dt) };
         let mut o = mind::eyes(men, i, &pig, &p, o);
         if p.phase == LIVE {
+            o.go = lines::holds_back(&men[i], o.go);
             low::down_to_it(&men[i], &pig, &mut o);
         } else if p.phase == SET && p.eleven != 0 {
             [o.go, o.face] = eleven::sets(men, i);
@@ -319,6 +341,11 @@ pub fn step(w: &mut World, f: &mut Field) {
         bear(men, i, &f.grips, &pig, &mut p, &parts, dt);
         let mut n = men[i].n;
         moves::feet(men, i, &mut p, &mut n, &mut rng, dt);
+        if p.phase == LIVE && lines::over(men[i].com, true) > -2.0 && let Some(d) = parts[men[i].part].doll.as_ref() {
+            let m = &men[i];
+            let comes = (pig.b.state == THROWN && m.a.catch != 0).then(|| mind::apex(m, &pig).0).filter(|t| *t < 0.5);
+            n.edge = lines::minds(m, d, &f.soles[m.part], comes, m.a.carries != 0 || m.a.tread != 0, m.is(p.unsure) || m.a.carries == 0 && m.a.tread != 0, p.drill);
+        }
         men[i].n = n;
     }
     // Shoulders, and hands held out: what they do to whoever they meet.
@@ -660,6 +687,19 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
     let carrier = men.iter().position(|m| m.a.carries != 0);
     if let Some(c) = carrier {
         let m = &mut men[c];
+        if m.is(p.unsure) {
+            if m.a.tread & lines::OUT != 0 {
+                // Never in with it.
+                p.unsure = NOBODY;
+                p.tally[CATCHES] -= p.tally[CATCHES].min(1);
+                return end(p, INCOMPLETE, p.start);
+            }
+            if !lines::complete(m.a.tread) {
+                return time(p, x_of(men, c));
+            }
+            p.unsure = NOBODY;
+            p.tally[TOES] += (lines::over(m.com, p.drill == MATCH) > -0.5) as u32;
+        }
         if p.drill == MATCH {
             let stopped = seven::stood_up(m, &mut p.stuck, dt).then_some(if m.a.team == 0 { TACKLED } else { INTERCEPTED });
             if let Some(how) = seven::ends(m, p).or(stopped) {
@@ -678,7 +718,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
             m.a.heat = (m.a.heat + (0.04 * m.a.slam).clamp(0.0, 0.35)).min(1.0);
             let how = if m.a.team == 1 { INTERCEPTED } else { TACKLED };
             end(p, how, m.com.x);
-        } else if m.com.z.abs() > WIDE {
+        } else if m.out {
             end(p, OUT, m.com.x);
         } else if far > away || m.a.team == 1 && pig.b.clock > 4.0 {
             end(p, if m.a.team == 1 { INTERCEPTED } else { AWAY_CLEAN }, m.com.x);
@@ -1074,6 +1114,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             let handed = p.given != 0 && p.lost == 0 && m.a.slot == seven::RUNNER;
             p.tally[HANDED] += handed as u32;
             p.tally[SCOOPS] += (pig.b.state == LOOSE && m.a.mode == UP && !handed) as u32;
+            // (A fumble is anybody's who gets hold of it; a pass has to be caught with both feet in.)
+            p.unsure = if pig.b.state == THROWN && pig.b.live == 0 && !handed && !lines::complete(m.a.tread) { me } else { NOBODY };
             pig.b.state = HELD;
             pig.b.clock = 0.0;
             p.tally[CATCHES] += !handed as u32;
@@ -1094,7 +1136,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         pig.b = if p.phase == LIVE && forward {
             p.tally[THROWS] += 1;
             Ball { state: THROWN, from: had, to: NOBODY, aim: flight::at(pig.t.pos, pig.v.lin, 0.6, dt).to_array(), after: 0.6, touched: 1, tight: 0.2, ..Default::default() }
-        } else if p.phase == LIVE && pig.b.from != NOBODY && pig.b.live == 0 && pig.b.clock < 0.45 {
+        } else if p.phase == LIVE && pig.b.from != NOBODY && pig.b.live == 0 && (pig.b.clock < 0.45 || p.unsure == had && had != NOBODY) {
             // Never quite had it: it is still that pass.
             Ball { state: THROWN, touched: pig.b.touched + 1, clock: pig.b.after, ..pig.b }
         } else {

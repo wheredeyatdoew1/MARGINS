@@ -265,6 +265,8 @@ pub struct Intent {
     pub dips: f32,
     /// How much it matters to be on its feet again ([`rise::urge`]).
     pub urge: f32,
+    /// A line its feet stay inside of ([`crate::lines`]).
+    pub edge: Option<crate::lines::Edge>,
     /// Somebody else gets up first: it stays, and makes room that way.
     pub waits: bool,
     pub room: Vec3,
@@ -736,6 +738,18 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 // (Where the step was meant to land; the shoe gets there or lets go.)
                 (a.stands[k], a.spot[k]) = (1, [ankle.x, ankle.z]);
             }
+            if let Some(e) = n.edge {
+                let far = ankle.dot(e.way) - (e.at - e.reach[k]);
+                if far > 0.0 || e.drags {
+                    ankle -= e.way * far.max(0.0);
+                    a.stands[k] = 0;
+                }
+                if e.drags {
+                    // Toes on the grass, dragged along while the body goes over them.
+                    ankle.y = 0.02 - g.sole.y;
+                    toe = -0.75 * ((hips - ankle).dot(e.way) / 0.35).clamp(0.0, 1.0);
+                }
+            }
         } else {
             // Off its feet: knees drawn up a little, legs trailing.
             let r = b[PELVIS].r;
@@ -759,11 +773,18 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
             } else {
             // (And one knee comes in, for the foot that goes first.)
             let draws = if (sign(k) * a.bend < 0.0) as usize == 0 { stirs } else { 0.0 };
+            if let Some(e) = n.edge.filter(|e| e.drags && matches!(a.mode, LEAP | FALL)) {
+                // Off its feet and on its way out: legs down and back in for the grass.
+                let at = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * 0.12;
+                ankle = at - e.way * (at.dot(e.way) - (e.at - e.reach[k])).max(0.0) + Vec3::Y * (0.02 - g.sole.y);
+            } else {
             ankle += hip + r * out.unwrap_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 - 0.10 * draws }, -0.80 + 0.34 * draws, (0.05 + 0.12 * draws) * sign(k))) * tall;
+            }
             }
         }
         let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, if upright_now { ahead } else { b[PELVIS].r * Vec3::X });
         knees[k] = hip + th * (g.knee - g.hip);
+        let limp = if n.edge.is_some_and(|e| e.drags) { limp.max(2.0) } else { limp };
         want[thigh(k)] = Want { to: (b[PELVIS].r.inverse() * th).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };
         want[shin(k)] = Want { to: (th.inverse() * sh).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };
         let flat = if upright_now { upright(ahead, Vec3::Y) * turned(Vec3::Z, toe) } else { sh };
