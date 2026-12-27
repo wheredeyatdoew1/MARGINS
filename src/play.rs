@@ -415,6 +415,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         None => {}
     }
     w.insert(ball, pig.b);
+    crate::refs::step(w, &p, &f.men, &pig, &parts, dt);
     w.insert(game, p);
     *w.resource_mut::<RngStreams>().get("margins") = rng;
 }

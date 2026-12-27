@@ -21,6 +21,7 @@ pub mod low;
 pub mod mind;
 pub mod moves;
 pub mod play;
+pub mod refs;
 pub mod rise;
 pub mod seven;
 pub mod stage;
@@ -267,6 +268,8 @@ pub fn register(w: &mut World) {
     w.register_pod::<grip::Grip>();
     w.register_pod::<flight::Ball>();
     w.register_pod::<fingers::Fingers>();
+    w.register_pod::<refs::Crew>();
+    w.register_pod::<refs::Bit>();
 }
 
 static GAME: Added = Added {

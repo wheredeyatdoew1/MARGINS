@@ -742,8 +742,8 @@ POSES = {
 
 
 def pose(k, name):
-    """Bone turns (degrees) and the hips' move for a pose."""
-    p, j = POSES[name], k.j
+    """Bone turns (degrees) and the hips' move for a pose (its name, or what it says; `ankles`: where those are, in metres)."""
+    p, j = POSES[name] if isinstance(name, str) else name, k.j
     at = {n: np.array(v) for n, v, _ in k.bones}
     up = {n: u for n, _, u in k.bones}
     G = {"pelvis": turned(*p["body"]), "chest": turned(*p["chest"]), "head": turned(*p["head"])}
@@ -759,6 +759,9 @@ def pose(k, name):
         start = hips + G["pelvis"] @ (at[a] - at["pelvis"])
         (fx, fy, fo), tip, toe = p["feet"][i]
         end = np.array([fx * leg, j["ankle"] + fy * leg, s * (j["hip_z"] + fo * leg * 0.6)])
+        if "ankles" in p:
+            x, y, o = p["ankles"][i]
+            end = np.array([x, y, s * (j["hip_z"] + o)])
         aim = turned(0, toe, 0)
         G[a], G["shin_" + n] = chain([at[a], at["shin_" + n], at["foot_" + n]], start, end, aim @ np.array([1.0, 0.12, 0.0]), np.array([0, 0, -1.0]))
         G["foot_" + n] = turned(0, toe, tip)

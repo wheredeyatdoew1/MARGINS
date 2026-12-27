@@ -9,6 +9,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE.parent.parent / "tools"))
+import gen_refs  # noqa: E402
 import gen_robots as robots  # noqa: E402
 import grunge_lint  # noqa: E402
 
@@ -112,6 +113,7 @@ def parts(men):
 
 def scene():
     mats = "// (robots)\n        " + materials(TEAMS) + "\n        // (all)"
+    ref_mats, ref_parts = gen_refs.text()
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
     turf = "mix(mix(#a9dc9a, #9bd392, %s), %s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
     posts = []
@@ -138,6 +140,7 @@ def scene():
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),
         (name: "leather", vars: [("lace", "step(abs(p.x), 0.058) * step(abs(p.z), 0.007) * step(0.0, p.y) + step(abs(p.x), 0.05) * step(abs(p.z), 0.022) * step(0.0, p.y) * step(0.5, fract(p.x / 0.024))"), ("ring", "step(abs(abs(p.x) - 0.098), 0.008)")],
          color: "mix(#c9805a, #fff6e6, sat(lace + ring))", cel: Some((shade: "mix(#8a4f66, #b9a9cf, sat(lace + ring))", ink: "41", round: 0.05))),
+        %s
     ],
     parts: [
 %s
@@ -145,6 +148,7 @@ def scene():
         (name: "lines", loose: true, pieces: [
             %s
         ]),
+%s
     ],
     spawn: [
         (components: {"Name": "camera", "Transform": (pos: (-9, 3.2, 0)), "Camera": (target: (0, 1.2, 0), fov_y_deg: 52)}),
@@ -156,7 +160,7 @@ def scene():
         %s
     ],
 )
-""" % (mats, turf, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", marks(), "\n        ".join(posts))
+""" % (mats, turf, ref_mats, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", marks(), ref_parts, "\n        ".join(posts))
 
 
 if __name__ == "__main__":

@@ -8,8 +8,9 @@ use crate::theater::Theater;
 use glam::{Quat, Vec3};
 use margins::flight::{Ball, THROWN};
 use margins::play::{CATCHES, FUMBLES, HITS, LIVE, OVER, Play, SET, TACKLED};
+use margins::refs::Bit;
 use margins::{Athlete, Id, NOBODY, body};
-use russet_core::anim::Turns;
+use russet_core::anim::{Animator, Turns};
 use russet_core::components::{Time, Transform};
 use russet_core::doll::Limb;
 use russet_ecs::{Entity, World};
@@ -52,6 +53,8 @@ struct Shot {
     at: Vec<(Entity, Vec3, Quat)>,
     /// And everybody's fingers.
     turns: Vec<(Entity, Turns)>,
+    /// The lamps on their hands, and what the referees and their flag do.
+    looks: Vec<(Entity, Animator)>,
 }
 
 /// A part of the play that is seen from near by, slowly.
@@ -113,6 +116,7 @@ pub struct Replay {
     /// Where everything really is.
     real: Vec<(Entity, Transform)>,
     fingers: Vec<(Entity, Turns)>,
+    looks: Vec<(Entity, Animator)>,
     pub clock: f32,
     pub theater: Option<Theater>,
     /// The last picture of it was seen from here.
@@ -124,17 +128,40 @@ impl Default for Replay {
         let seen_from = View { eye: Vec3::new(0.0, 14.0, 40.0), target: Vec3::Y, fov_y_deg: 40.0, near: 0.12, far: 400.0 };
         Replay {
             tape: Vec::new(), marks: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
-            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), fingers: Vec::new(), clock: 0.0, theater: None, seen_from,
+            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), clock: 0.0, theater: None, seen_from,
         }
     }
 }
 
-/// Limbs, robots and the ball.
+/// Limbs, robots, the ball, and all there is of the referees.
 fn things(w: &World) -> Vec<(Entity, Transform)> {
     let mut all: Vec<(Entity, Transform)> = w.query_ref::<(Entity, &Limb, &Transform)>().map(|(e, _, t)| (e, *t)).collect();
     all.extend(w.query_ref::<(Entity, &Athlete, &Transform)>().map(|(e, _, t)| (e, *t)));
     all.extend(w.query_ref::<(Entity, &Ball, &Transform)>().map(|(e, _, t)| (e, *t)));
+    all.extend(w.query_ref::<(Entity, &Bit, &Transform)>().map(|(e, _, t)| (e, *t)));
     all
+}
+
+fn looks(w: &World) -> Vec<(Entity, Animator)> {
+    w.query_ref::<(Entity, &Animator)>().map(|(e, a)| (e, *a)).collect()
+}
+
+/// `a` or `b`, whichever is nearer (`u`: how far it is from the one to the other), and in between where that makes sense: a
+/// stride goes on, a pose that is torn doesn't.
+fn between(a: &Animator, b: &Animator, u: f32) -> Animator {
+    let mut x = if u < 0.5 { *a } else { *b };
+    if (a.clip, a.from) != (b.clip, b.from) {
+        return x;
+    }
+    // (Round once a stride: the short way.)
+    let on = |a: f32, b: f32| {
+        let d = b - a - (b - a).round();
+        (d.abs() < 0.12).then_some(a + d * u)
+    };
+    x.time = if (b.time - a.time).abs() < 0.12 { a.time + (b.time - a.time) * u } else { on(a.time, b.time).unwrap_or(x.time) };
+    x.from_time = on(a.from_time, b.from_time).unwrap_or(x.from_time);
+    x.fade = a.fade + (b.fade - a.fade) * u;
+    x
 }
 
 fn fingers(w: &World) -> Vec<(Entity, Turns)> {
@@ -185,7 +212,7 @@ impl Replay {
         if !matches!(p.phase, SET | LIVE | OVER) || self.shown || last.is_some_and(|c| self.t > c + AFTER + 0.1) || self.tape.last().is_some_and(|s| self.t - s.t < 1.0 / RATE) {
             return;
         }
-        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w) });
+        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w), looks: looks(w) });
         // (Before the snap only the last moments count.)
         if self.marks.is_empty() {
             let old = self.tape.partition_point(|s| s.t < self.t - BEFORE - 0.1);
@@ -217,7 +244,7 @@ impl Replay {
         let (Some(snap), Some(end)) = (self.marks.first().copied(), self.marks.last().copied().filter(|m| m.what == What::Whistle)) else { return false };
         (self.from, self.to) = ((snap.t - BEFORE).max(self.tape[0].t), (end.t + AFTER).min(self.tape[self.tape.len() - 1].t - 0.01));
         (self.now, self.shown, self.clock, self.near) = (Some(self.from), true, 0.0, None);
-        (self.real, self.fingers) = (things(w), fingers(w));
+        (self.real, self.fingers, self.looks) = (things(w), fingers(w), looks(w));
         self.lens.cut();
         // (Nobody has a pass that comes down: then it is whoever is nearest to it.)
         let mut end = end;
@@ -340,13 +367,19 @@ impl Replay {
         let u = ((now - a.t) / (b.t - a.t).max(1e-4)).clamp(0.0, 1.0);
         for (x, y) in a.at.iter().zip(&b.at) {
             if let Some(t) = w.get_mut::<Transform>(x.0) {
-                (t.pos, t.rot) = if x.0 == y.0 { (x.1.lerp(y.1, u), x.2.slerp(y.2, u)) } else { (x.1, x.2) };
+                // (What isn't there in one of the two is in no place in between.)
+                (t.pos, t.rot) = if x.0 == y.0 && x.1.distance_squared(y.1) < 25.0 { (x.1.lerp(y.1, u), x.2.slerp(y.2, u)) } else { (x.1, x.2) };
             }
         }
         for ((e, x), (_, y)) in a.turns.iter().zip(&b.turns) {
             if let Some(t) = w.get_mut::<Turns>(*e) {
                 let turn = std::array::from_fn(|i| if i < x.n as usize { Quat::from_array(x.turn[i]).lerp(Quat::from_array(y.turn[i]), u).to_array() } else { x.turn[i] });
                 *t = Turns { turn, ..*x };
+            }
+        }
+        for ((e, x), (f, y)) in a.looks.iter().zip(&b.looks) {
+            if let Some(t) = w.get_mut::<Animator>(*e) {
+                *t = if e == f { between(x, y, u) } else { *x };
             }
         }
     }
@@ -361,6 +394,11 @@ impl Replay {
         for (e, t) in self.fingers.drain(..) {
             if let Some(x) = w.get_mut::<Turns>(e) {
                 *x = t;
+            }
+        }
+        for (e, a) in self.looks.drain(..) {
+            if let Some(x) = w.get_mut::<Animator>(e) {
+                *x = a;
             }
         }
         self.now = None;
