@@ -1,4 +1,4 @@
-//! A player is a range, not a number: nineteen traits, each with a ceiling and a gap below it, and
+//! A player is a range, not a number: twenty traits, each with a ceiling and a gap below it, and
 //! what is there of it now, which wanders between the two.
 //!
 //! What it is now is what the body gets to work with (how fast it can go, how hard it can hold)
@@ -6,7 +6,7 @@
 
 use russet_core::components::Rng;
 
-pub const COUNT: usize = 19;
+pub const COUNT: usize = 20;
 pub type Row = [f32; COUNT];
 
 pub const STRENGTH: usize = 0;
@@ -30,9 +30,11 @@ pub const INTELLIGENCE: usize = 16;
 pub const TUP: usize = 17;
 /// Keeping the ball: how well it sits in hands that have only just got it, and what knocks do to it later.
 pub const SECURITY: usize = 18;
+/// Running routes: sharp, and without telling whoever covers him where to.
+pub const ROUTES: usize = 19;
 
 pub const NAMES: [&str; COUNT] = [
-    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY", "INTELLIGENCE", "TUP", "BALL SECURITY",
+    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY", "INTELLIGENCE", "TUP", "BALL SECURITY", "ROUTE RUNNING",
 ];
 
 /// The best anyone can be, woman or man.
@@ -59,7 +61,7 @@ impl Job {
             Job::Runner => &[STRENGTH, SPEED, AGILITY, VISION, SECURITY],
             Job::Tackler => &[STRENGTH, TACKLING, SPEED, AWARENESS],
             Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION, INTELLIGENCE, TUP],
-            Job::Receiver => &[SPEED, AGILITY, HANDS],
+            Job::Receiver => &[SPEED, AGILITY, HANDS, ROUTES],
             Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS, INTELLIGENCE],
             Job::Blocker => &[STRENGTH, BLOCKING, DURABILITY],
             Job::Rusher => &[STRENGTH, RUSH, TACKLING],

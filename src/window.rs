@@ -662,6 +662,9 @@ impl Game {
             self.eye.inside()
         };
         let world = if self.stands && let Some(f) = &mut self.front { &mut f.world } else { &mut self.app.world };
+        // (A play that is on is seen through the eyes of whoever the person plays.)
+        let live = self.menu.at == Screen::Field && !self.stands && !self.replay.on();
+        crate::lens::through(world, live);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }

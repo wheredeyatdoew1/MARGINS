@@ -622,7 +622,13 @@ fn filmed(a: &Args) -> Result<(), String> {
         app.world.insert(e, p);
     }
     let mut since = None;
-    film::film(&mut app, &f, |app, n, _| {
+    film::film(&mut app, &f, |app, n, eye| {
+        // (A person looks where their view points, and has the ball snapped after a moment.)
+        let p = game(app).1;
+        let snap = p.phase == play::SET && p.clock > 0.8 && n % 2 == 0;
+        if a.hand && !lane && a.moves < 10 && let Some(pad) = app.world.query::<&mut margins::Pad>().next() {
+            (pad.look, pad.buttons) = (eye.looks(), if snap { margins::SNAP } else { 0 });
+        }
         if a.moves > 9 && !lane && game(app).1.phase == play::LIVE {
             let (buttons, near) = [(margins::BOOM, 2.0), (margins::LOW, 2.0), (margins::ARM, 3.4), (margins::DIVE, 2.4)][(a.moves as usize - 10) % 4];
             lane::meets(app, buttons, near);

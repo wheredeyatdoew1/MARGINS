@@ -9,7 +9,7 @@ use crate::mind::{Order, ahead_of, along};
 use crate::moves::nimble;
 use crate::play::{FLAGS, LIVE, Man, Pig, Play, WIDE};
 use crate::seven::{self, END, YARD};
-use crate::traits::{INTELLIGENCE, Job, STRENGTH};
+use crate::traits::{INTELLIGENCE, Job, ROUTES, STRENGTH};
 use crate::{DOWN, LEAP, UP};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
@@ -35,6 +35,7 @@ pub fn settles(a: &crate::Athlete, from: f32) -> bool {
 /// Runs its route, and gets loose on the way.
 pub fn route(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, dt: f32) -> Order {
     let near = closest(men, i);
+    leaks(&mut men[i], p, rng, dt);
     let m = &mut men[i];
     m.a.roams = (m.a.roams - dt).max(0.0);
     let top = top_speed(&m.a);
@@ -65,7 +66,7 @@ pub fn route(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, dt: f32) -> Ord
     let d = &men[k];
     let next = m.a.path[m.a.next.min(3) as usize];
     let left = Vec3::new(next[0], 0.0, next[1]) - level(m.com);
-    let craft = 0.45 * nimble(&m.a) + 0.55 * of(m, INTELLIGENCE);
+    let craft = 0.40 * nimble(&m.a) + 0.60 * of(m, ROUTES);
     if !last {
         // The way it is about to break: a step the other way first, for whoever believes it.
         let q = m.a.path[(m.a.next + 1).min(3) as usize];
@@ -95,6 +96,29 @@ pub fn route(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, dt: f32) -> Ord
         o.parts = Some(k);
     }
     o
+}
+
+/// What a receiver's body says before he breaks: a shoulder, a shorter step, a look to where he is going. Good ones keep it
+/// to themselves, others show it early.
+fn leaks(m: &mut Man, p: &Play, rng: &mut Rng, dt: f32) {
+    m.a.leaks = (m.a.leaks - dt).max(0.0);
+    let next = m.a.next;
+    if next + 1 >= m.a.places.min(4) || p.clock < 0.3 {
+        return;
+    }
+    let good = ((of(m, ROUTES) - 0.50) / 0.45).clamp(0.0, 1.0);
+    let turn = next + 1;
+    if m.a.told != turn {
+        // (Once for each break: whether, and how long before it.)
+        let shows = rng.f32() < 0.92 - 0.84 * good;
+        (m.a.told, m.a.early) = (turn, if shows { 1.0 + (2.6 - 1.6 * good) * rng.f32() } else { 0.0 });
+    }
+    let (a, b) = (m.a.path[next as usize], m.a.path[turn as usize]);
+    let left = level(Vec3::new(a[0], 0.0, a[1]) - m.com).length();
+    if m.a.early > 0.0 && left < m.a.early + 1.1 {
+        let way = Vec3::new(b[0] - a[0], 0.0, b[1] - a[1]).normalize_or_zero();
+        (m.a.leak, m.a.leaks, m.a.early) = ([way.x, way.z], 0.45, 0.0);
+    }
 }
 
 fn to_passer(men: &[Man], i: usize, p: &Play) -> Vec3 {
@@ -188,7 +212,7 @@ pub fn watch(men: &[Man], pig: &Pig, p: &mut Play, held: impl Fn(crate::Id) -> b
     if held(id(r.e)) {
         return flag(p, 2, r.com.x, id(r.e));
     }
-    if r.a.jolt < 1.05 {
+    if r.a.jolt < 1.25 {
         return;
     }
     let by = men.iter().filter(|d| d.a.team == 1 && level(d.chest() - r.chest()).length() < 0.80).min_by(|a, c| level(a.com - r.com).length().total_cmp(&level(c.com - r.com).length()));
@@ -197,7 +221,7 @@ pub fn watch(men: &[Man], pig: &Pig, p: &mut Play, held: impl Fn(crate::Id) -> b
     let plays = left < 0.35 && Vec3::new(d.a.ahead[0], 0.0, d.a.ahead[1]).dot(level(pig.t.pos - d.com).normalize_or_zero()) > 0.35;
     let to = level(r.com - d.com).normalize_or_zero();
     let into = level(d.vel - r.vel).dot(to);
-    if !plays && (into > 0.4 || d.a.mode == LEAP) {
+    if !plays && (into > 1.0 || d.a.mode == LEAP) {
         flag(p, 2, r.com.x, id(r.e));
     }
 }

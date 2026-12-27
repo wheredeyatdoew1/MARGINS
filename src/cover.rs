@@ -8,7 +8,7 @@ use crate::fight::{self, takes};
 use crate::body::top_speed;
 use crate::craft::{of, settles};
 use crate::flight::{self, CHEST_HIGH};
-use crate::mind::{self, Order, ahead_of};
+use crate::mind::{self, Order};
 use crate::play::{Man, Pig, Play, WIDE};
 use crate::seven::{self, END, Place};
 use crate::traits::{AWARENESS, COVERAGE, HANDS, INTELLIGENCE, Job};
@@ -133,7 +133,7 @@ pub fn stays(men: &[Man], i: usize, p: &Play) -> Order {
 
 /// Whom the passer is about to throw to, if `m` can tell: his arm is back, and he looks there.
 fn betrays<'a>(men: &'a [Man], m: &Man) -> Option<&'a Man> {
-    let q = men.iter().find(|x| x.a.carries != 0 && x.a.team == 0 && x.a.throws > 0.02)?;
+    let q = men.iter().enumerate().find(|(k, x)| x.a.carries != 0 && x.a.team == 0 && x.a.throws > 0.02 && m.s.sees(*k))?.1;
     let late = 0.05 + 0.30 * (1.0 - reader(m));
     if q.a.throws < late || reader(m) < 0.25 {
         return None;
@@ -172,19 +172,16 @@ pub fn man(men: &[Man], i: usize, p: &Play) -> Order {
     // Behind him already: not after him, but to where he will be.
     let beaten = v.x > 3.0 && r.com.x > m.com.x + 0.4 && gap.length() > 1.4;
     let mut to = if beaten { level(r.com) + v * (0.35 + 0.10 * gap.length()).min(0.9) + inside * 0.6 } else { at + Vec3::X * over + inside };
-    // Where he breaks, if it can tell from how he runs.
-    if r.a.next + 1 < r.a.places && r.a.next < 3 {
-        let (a, b) = (r.a.path[r.a.next as usize], r.a.path[r.a.next as usize + 1]);
-        let left = (Vec3::new(a[0], 0.0, a[1]) - level(r.com)).length();
-        let turn = Vec3::new(b[0] - a[0], 0.0, b[1] - a[1]).normalize_or_zero();
-        to += turn * (1.5 * tells + 0.4 * good) * (1.0 - left / 3.5).max(0.0);
+    // Where he breaks, if his body has given it away ([`crate::sight`]): right or wrong, that is where it goes.
+    if m.s.hinted > 0.0 {
+        to += Vec3::new(m.s.hint[0], 0.0, m.s.hint[1]) * (1.0 + 0.7 * tells) * (m.s.hinted * 5.0).min(1.0);
     } else if settles(&r.a, p.line) && r.a.next + 1 >= r.a.places && v.length() < 3.5 {
         // (He has sat down: up to him, on the side of the ball.)
         to = level(r.com) + (at_passer(men, p) - level(r.com)).normalize_or_zero() * 0.45 * tells + Vec3::X * 0.55 * (1.0 - tells);
     }
     if betrays(men, m).is_some_and(|x| x.is(m.a.mark)) {
         // It comes to him, now: in front of him.
-        let there = ahead_of(r, 0.45);
+        let there = level(r.com + r.vel * 0.45);
         to = to.lerp(there + (at_passer(men, p) - there).normalize_or_zero() * 0.55 + inside * 0.4, 0.75 * reader(m));
     }
     let d = to - level(m.com);
@@ -222,7 +219,7 @@ pub fn zone(men: &[Man], i: usize, p: &Play) -> Order {
     let mut home = Vec3::new((p.line + depth).min(END - 2.5), 0.0, across);
     let passer = at_passer(men, p);
     // Where they will be in a moment, as well as it can tell.
-    let soon = |r: &Man| if smart > 0.62 { ahead_of(r, 0.10 + 0.25 * reads) } else { level(r.com + r.vel * 0.10) };
+    let soon = |r: &Man| level(r.com + r.vel * if smart > 0.62 { 0.10 + 0.25 * reads } else { 0.10 });
     let mut with = Vec3::ZERO;
     let side = |q: Vec3| (q.z - across).abs() / wide.max(1.0);
     if m.a.duty == DEEP {
@@ -266,7 +263,7 @@ pub fn zone(men: &[Man], i: usize, p: &Play) -> Order {
     }
     if let Some(r) = betrays(men, m) {
         // The ball goes there next: on the way already.
-        let there = ahead_of(r, 0.5);
+        let there = level(r.com + r.vel * 0.5);
         if (there - level(m.com)).length() < 9.0 {
             let to = if m.a.duty == DEEP { there + Vec3::X * 0.8 } else { there + (passer - there).normalize_or_zero() * 0.6 };
             home = home.lerp(to, 0.7 * reads);
@@ -319,10 +316,6 @@ fn cuts(m: &Man, pig: &Pig, read: &Read) -> Option<(Vec3, f32, f32)> {
 pub fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, _p: &Play, rng: &mut Rng) -> Option<Order> {
     let m = &men[i];
     let pace = top_speed(&m.a);
-    // They see it a moment later, the less aware the later.
-    if pig.b.touched == 0 && pig.b.clock < 0.45 - 0.38 * of(m, AWARENESS) {
-        return None;
-    }
     let read = sees(m, pig);
     let cut = cuts(m, pig, &read);
     // Who has the most to do with it: those who can have it soonest, and whoever covers him.

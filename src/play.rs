@@ -7,6 +7,7 @@ use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
+use crate::sight::{self, Eyes};
 use crate::{craft, eleven, lines, low, moves, seven};
 use crate::temper;
 use crate::traits::{self, Job, Wander};
@@ -197,6 +198,9 @@ pub struct Man {
     /// Its feet on the ground, and whether anything of it is out ([`lines`]).
     pub steps: [lines::Step; 2],
     pub out: bool,
+    /// What it sees, and whether it knows that there is a ball to be caught.
+    pub s: Eyes,
+    pub knows: bool,
 }
 
 impl Man {
@@ -229,6 +233,7 @@ pub struct Field {
     spare: Vec<Vec<Body>>,
     /// The shoes of every part, once they are looked up.
     soles: Vec<lines::Soles>,
+    undo: sight::Undo,
 }
 
 fn entity(i: Id) -> Entity {
@@ -284,7 +289,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         if body::gather(w, s, e, &mut b) {
             let (com, vel) = weight(s, &b);
             let hands = [0, 1].map(|k| Hand::of(&parts[part], &s.limbs[body::hand(k)], k));
-            f.men.push(Man { e, a, part, b, com, vel, o: Order::default(), n: Intent::default(), hands, whip: None, steps: Default::default(), out: false });
+            f.men.push(Man { e, a, part, b, com, vel, o: Order::default(), n: Intent::default(), hands, whip: None, steps: Default::default(), out: false, s: w.get::<Eyes>(e).copied().unwrap_or_default(), knows: false });
         }
     }
     f.men.sort_by_key(|m| m.a.slot);
@@ -316,16 +321,31 @@ pub fn step(w: &mut World, f: &mut Field) {
             eleven::marks(men, &p);
         }
     }
+    sight::look(men, &pig, &p, &mut rng, dt);
     for i in 0..men.len() {
-        let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &mut p, &mut rng, dt) };
-        let mut o = mind::eyes(men, i, &pig, &p, o);
+        let by_hand = men[i].is(person) && p.auto == 0;
+        let given = by_hand.then(|| mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt));
+        // (From here on the field is what this one takes it for.)
+        let real = pig.t.pos;
+        let pig = sight::believe(men, i, &pig, &p, &mut f.undo);
+        let o = given.unwrap_or_else(|| mind::think(men, i, &pig, &mut p, &mut rng, dt));
+        let mut o = mind::eyes(men, i, (&pig, real), &p, o, (&mut rng, dt));
+        if by_hand && o.reach.is_none() && let Some(at) = mind::looks_to(men, i, &p, &pad) {
+            o.look = Some(at);
+        }
+        sight::plays_the_hands(men, i, &p, &mut o);
+        f.undo.undo(men);
+        men[i].knows = sight::knows(&men[i], &o, &p);
         if p.phase == LIVE {
             o.go = lines::holds_back(&men[i], o.go);
-            low::down_to_it(&men[i], &pig, &mut o);
+            if men[i].knows {
+                low::down_to_it(&men[i], &pig, &mut o);
+            }
         } else if p.phase == SET && p.eleven != 0 {
             [o.go, o.face] = eleven::sets(men, i);
         }
         men[i].o = o;
+        sight::turn(&mut men[i], dt);
     }
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
     referee(men, &mut pig, &mut p, &f.grips, dt);
@@ -499,9 +519,10 @@ fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, 
         a.live[k] = traits::live(&a.top, &a.gap, &a.at, a.form, k);
     }
     (a.temper, a.heat) = temper::draw(rng, &parts[part].name);
+    a.style = crate::runner::style(&a);
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
-    let e = w.spawn((a, Fingers::default(), Transform { pos: at + Vec3::Y * s.high, rot: turn, scale: 1.0 }, Velocity::default(), Shape::part(part as u32), Doll { mix: 1.0, ..Default::default() }, Animator { clip: 1, ..Default::default() }));
+    let e = w.spawn((a, Eyes { way: [ahead.x, ahead.z], half: sight::half(&a), ..Default::default() }, Fingers::default(), Transform { pos: at + Vec3::Y * s.high, rot: turn, scale: 1.0 }, Velocity::default(), Shape::part(part as u32), Doll { mix: 1.0, ..Default::default() }, Animator { clip: 1, ..Default::default() }));
     w.insert(e, Name(parts[part].name.clone()));
     body::embody(w, e, &a, s, at, ahead);
     e
@@ -1017,6 +1038,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
     // New ones.
     let has = men.iter().position(|m| m.a.carries != 0);
     for i in 0..men.len() {
+        let mut on_it = grips.iter().any(|x| x.g.kind == ON_BALL && x.g.by == id(men[i].e));
         for side in 0..2 {
             let m = &mut men[i];
             m.a.sore[side] = (m.a.sore[side] - dt).max(0.0);
@@ -1031,6 +1053,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 let u = rng.f32();
                 u > 0.18 + 1.0 * (m.a.live[traits::HANDS] / 99.0 - 0.60).max(0.0)
             };
+            // (Knocked off its way it tumbles: hard to get hold of, for anybody.)
+            let slips = slips || !on_it && !m.o.swats && pig.b.state == THROWN && pig.b.touched > 0 && pig.b.dead == 0 && m.knows && (pig.v.lin - m.vel).length() > 2.5 && grip::meets_ball(shape(m), &m.b, side, &pig.t).is_some() && rng.f32() > 0.10 + 0.75 * ((m.a.live[traits::HANDS] - 50.0) / 49.0).clamp(0.0, 1.0);
             if (m.o.swats || slips) && pig.b.state == THROWN && pig.b.dead == 0 {
                 // A hand through it, not round it.
                 if let Some(n) = grip::meets_ball(shape(m), &m.b, side, &pig.t) {
@@ -1054,11 +1078,16 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 }
                 continue;
             }
+            // (Nobody catches what they don't know is there: it bounces off them.)
+            if !m.knows && pig.b.state != HELD {
+                continue;
+            }
             // (Out of the hands of whoever holds it out to him.)
             let given = m.o.takes.is_some_and(|q| men[q].o.gives == Some(i) && men[q].a.carries != 0);
             if (pig.b.state != HELD || given) && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), m.hands[side].as_ref(), side, (pig.e, &pig.t)) {
                 p.tally[TOUCHES] += 1;
                 pig.b.touched += 1;
+                on_it = true;
                 continue;
             }
             // Whoever has the ball and is touched by a hand of the others is held by it, whatever it was there for. (Not by
@@ -1443,7 +1472,10 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     }
     // (An arm somebody else has, or one that has somebody, is no good for a catch.)
     let free = [0, 1].map(|k| !grips.iter().any(|x| x.g.kind == ON_PLAYER && (x.g.by == me && x.g.side == k as u32 || x.g.on == me && [body::arm(k), body::fore(k), body::hand(k)].contains(&(x.g.limb as usize)))));
-    let catches = if m.a.carries == 0 { catch::plan(m, pig, own, free, dt) } else { None };
+    let catches = if m.a.carries == 0 && m.knows { catch::plan(m, pig, own, free, dt) } else { None };
+    if !m.knows {
+        m.a.catch = 0;
+    }
     let speed = m.vel.length();
     // A ball in both hands: where it is to be, and how each hand lies on it (palms towards each other, fingers up its
     // sides and a little on, its nose the way he faces).
@@ -1744,6 +1776,7 @@ fn shown(w: &mut World, m: &Man, s: &DollShape) {
     w.insert(m.e, Transform { pos: mid.x.pos - mid.r * s.limbs[PELVIS].mid, rot: mid.r, scale: 1.0 });
     w.insert(m.e, mid.v);
     w.insert(m.e, m.a);
+    w.insert(m.e, m.s);
 }
 
 /// Buttons a throw goes by, and whom to.
