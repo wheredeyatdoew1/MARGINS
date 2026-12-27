@@ -110,7 +110,10 @@ the spot and a first down; a receiver who pushes off for it costs ten yards. How
 Beside your player floats a window with their pilot, live: what they feel shows, each in their own way. The tag next to it
 shows the one trait that is asked for most. Its number is made of dots: the further the trait is from its ceiling and the
 wider its gap, the worse they hold their places. After a play it shows the pilot's temper instead.
-The player nearest to yours has the same, once they are close.
+So has whoever has the ball, and whichever opponent is nearest to them, once they are close. Nobody else.
+
+Three referees follow the play: one behind it, one along the sideline, one deep. They signal how it ended and throw the
+flag. Nothing can touch them: whoever runs through one goes on, and the referee is a broken picture for as long.
 
 Whoever has the ball at the end mostly just lets go of it. By temper they may throw it into the stand (showy, after a good
 play) or at the head of whoever was in the way (hot), who won't like it.
@@ -121,6 +124,10 @@ off. What they are like decides the rest: the hot ones push off whoever lies on 
 A runner is down when one of the others brought them down or touches them on the ground. Whoever falls by themselves gets up
 and goes on. Whoever holds on slows a runner by their weight: half of it with one hand, all of it with two, by nine tenths at
 most; the worse they tackle, the sooner they are shaken off.
+
+A catch at the sideline counts with both feet, or any other part of the body, down inside before anything touches the line. The
+better the awareness, the more a receiver does for that: shorter steps, toes that tap or drag. The bar on the back of the hands
+lights up as soon as the ball is theirs.
 
 Passes are caught in three ways, judged from how the ball flies: with both hands in front of it, against the body, or with one
 hand. Better hands judge it better.

@@ -174,3 +174,38 @@ pub fn keeps_in(a: &Athlete, at: Vec3, ball: Vec3, ends: bool) -> Vec3 {
     if far <= 0.0 || ball.dot(way) - most > 0.95 { at } else { at - way * far }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two feet, or anything else of the body; and nothing outside before that.
+    #[test]
+    fn two_feet_make_a_catch() {
+        assert!(complete(3) && complete(BODY_IN) && complete(1 | BODY_IN));
+        assert!(!complete(0) && !complete(1) && !complete(2));
+        assert!(!complete(3 | OUT) && !complete(BODY_IN | OUT));
+    }
+
+    /// Every robot's shoe is measured from what is drawn: longer than wide, ahead of the ankle and behind it, and no two
+    /// lines of feet the same.
+    #[test]
+    fn shoes_are_as_they_are_drawn() {
+        let app = crate::field_built_in().unwrap();
+        let parts = app.world.resource::<russet_core::grunge::Parts>().0.clone();
+        let hulls = app.world.resource::<russet_core::hull::Hulls>().0.clone();
+        let mut sizes: Vec<[i32; 2]> = Vec::new();
+        for p in parts.iter().filter(|p| p.doll.is_some()) {
+            for sole in soles(p, &hulls) {
+                let span = |f: fn(&Vec3) -> f32| sole.iter().map(f).fold([f32::MAX, f32::MIN], |a, x| [a[0].min(x), a[1].max(x)]);
+                let (x, z) = (span(|v| v.x), span(|v| v.z));
+                let (long, wide) = (x[1] - x[0], z[1] - z[0]);
+                assert!(sole.len() >= 4 && (0.2..0.45).contains(&long) && (0.07..0.25).contains(&wide), "{}: {long:.3} by {wide:.3}", p.name);
+                sizes.push([(long * 1000.0) as i32, (wide * 1000.0) as i32]);
+            }
+        }
+        sizes.sort();
+        sizes.dedup();
+        assert!(sizes.len() >= 3, "{sizes:?}");
+    }
+}

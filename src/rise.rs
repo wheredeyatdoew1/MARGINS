@@ -195,3 +195,21 @@ pub fn hand(a: &Athlete, k: usize, shoulder: Vec3, knee: Vec3) -> Option<Vec3> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nobody is up at once: there is always a moment in which they can't, longer after a hard hit and after a dive.
+    #[test]
+    fn a_moment_down_comes_first() {
+        let soft = Athlete { slam: 5.0, ..Default::default() };
+        let hard = Athlete { slam: 14.0, ..soft };
+        let dove = Athlete { dove: crate::low::DIVE, ..soft };
+        for urge in [0.0, 0.5, 1.0] {
+            let [a, b, c] = [soft, hard, dove].map(|a| rest(&a, false, urge));
+            assert!(a > 0.5 && b > a + 0.5 && c > a + 0.3, "at {urge}: {a:.2} s, hit hard {b:.2} s, after a dive {c:.2} s");
+        }
+        assert!(rest(&hard, false, 1.0) < rest(&hard, false, 0.0), "in a hurry it is a little shorter");
+    }
+}
