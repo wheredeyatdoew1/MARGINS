@@ -379,7 +379,7 @@ pub fn step(w: &mut World, f: &mut Field) {
             whip(w, s, m, &mut pig, v, dt);
         }
         range(&mut m.a, &mut rng, dt);
-        shown(w, m, s, part, &p);
+        shown(w, m, s, &p);
     }
     curl(w, &mut f.men, &f.grips, &pig, &parts, dt);
     // The ball.
@@ -1717,35 +1717,12 @@ fn range(a: &mut Athlete, rng: &mut Rng, dt: f32) {
     }
 }
 
-/// Faces, by number + 1 of the clip in tools/gen_field.py.
-const CALM: u32 = 1;
-const RUN: u32 = 2;
-const STRAIN: u32 = 3;
-const GLAD: u32 = 4;
-const OUCH: u32 = 5;
-const SHOUT: u32 = 6;
-const AWED: u32 = 7;
-const DAZED: u32 = 8;
-
-/// Where it is drawn, and the face it makes.
-fn shown(w: &mut World, m: &Man, s: &DollShape, _part: &Part, p: &Play) {
+/// Where it is drawn, and whether its lamps are on.
+fn shown(w: &mut World, m: &Man, s: &DollShape, p: &Play) {
     let mid = &m.b[PELVIS];
-    let won = p.phase == OVER && (m.a.team == 0) == matches!(p.result, AWAY_CLEAN) && p.result != NO_TIME;
-    let face = match m.a.mode {
-        DOWN if m.o.shove.is_some() => SHOUT,
-        DOWN => DAZED,
-        _ if m.a.shove > 0.0 => SHOUT,
-        RISE => STRAIN,
-        FALL => OUCH,
-        LEAP => SHOUT,
-        _ if won => GLAD,
-        _ if m.n.held > 0.0 || m.n.hangs > 0.0 || m.a.jolt > 1.5 => STRAIN,
-        _ if m.a.effort[traits::HANDS] > 0.6 => AWED,
-        _ if level(m.vel).length() > 3.0 => RUN,
-        _ => CALM,
-    };
+    // (The lamps on its hands are on while the ball is theirs, and counts as that.)
     if let Some(a) = w.get_mut::<Animator>(m.e) {
-        a.clip = face;
+        a.clip = 1 + (m.a.carries != 0 && !m.is(p.unsure)) as u32;
     }
     w.insert(m.e, Transform { pos: mid.x.pos - mid.r * s.limbs[PELVIS].mid, rot: mid.r, scale: 1.0 });
     w.insert(m.e, mid.v);
