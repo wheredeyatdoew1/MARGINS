@@ -329,7 +329,7 @@ impl Ui {
             for (i, (button, slot)) in play::TO.into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
                 let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
-                let name = if self.keys { ["1", "2", "3", "4"][i] } else { ["A", "X", "Y", "B"][i] };
+                let name = if self.keys { ["1", "2", "3", "4", "5"][i] } else { ["A", "X", "Y", "B", "RB"][i] };
                 let lit = p.button == button && p.held > 0.0;
                 let d = 34.0 * k;
                 out.push(UiShape { soft: 10.0 * k, ..UiShape::line(at, at, d, see([0, 0, 0], 0.30)) });
@@ -461,7 +461,7 @@ impl Ui {
             write(out, &word, x + wide * 0.7, ty, s, see(AMBER, 1.0));
         }
         if p.phase == play::SET && p.side == 0 {
-            let name = seven::PLAYS[p.call as usize % seven::PLAYS.len()].0;
+            let name = seven::name(p);
             let show = (p.clock * 5.0).min(1.0);
             let y = y + h + 10.0 * k;
             glass(out, x, y, width(name, s) + 2.0 * wide * 0.7, h, k, show);

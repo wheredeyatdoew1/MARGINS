@@ -1,7 +1,7 @@
 """Writes scenes/field.ron: the two teams, the ball and a marked field.
 Edit and re-run (needs numpy and scipy, and a built russet for the model check).
 
-The teams are the robots of tools/gen_robots.py, seven each, in club paint (scenes/tex/robots.png is
+The teams are the robots of tools/gen_robots.py, seven each (and four more for eleven on eleven), in club paint (scenes/tex/robots.png is
 written there). +x is ahead, +z right, sizes in metres."""
 import json
 import pathlib
@@ -56,10 +56,23 @@ SQUAD = {
 }
 
 
-def team(club, side):
+# Four more to a club for eleven on eleven: three for the line and one who blocks and catches.
+MORE = {
+    "kites": [(78, W("slab", "cage")), (64, W("slab", "drum", arms="stock")), (59, W("stock", "block", core="slab", shoulders="slab", hips="slab")), (85, W("stock", "swept", legs="curve", feet="curve"))],
+    "herons": [(71, W("slab", "block")), (65, W("slab", "visor", legs="stock", feet="stock")), (56, W("stock", "crest", core="slab", arms="slab")), (87, W("stock", "swept", shoulders="curve"))],
+    "moths": [(76, W("slab", "swept", feet="stock")), (67, W("slab", "block", arms="stock")), (58, W("stock", "ram", shoulders="slab", hips="slab")), (82, W("stock", "visor", arms="curve"))],
+    "hares": [(79, W("slab", "hare", legs="stock")), (68, W("slab", "hare", arms="stock", feet="stock")), (57, W("stock", "hare", core="slab", shoulders="slab")), (86, W("stock", "hare", legs="blade", feet="blade"))],
+    "mantas": [(74, W("slab", "crest")), (62, W("slab", "ram", hips="stock")), (53, W("stock", "visor", core="slab", arms="slab")), (89, W("stock", "crest", legs="curve"))],
+    "lanterns": [(77, W("slab", "drum")), (63, W("slab", "swept", shoulders="stock")), (52, W("stock", "cage", core="slab", hips="slab")), (81, W("stock", "drum", shoulders="curve", arms="curve"))],
+    "salamanders": [(70, W("slab", "ram")), (66, W("slab", "visor", legs="stock")), (51, W("stock", "drum", shoulders="slab", arms="slab")), (88, W("stock", "swept", core="curve"))],
+    "yaks": [(73, W("slab", "block", shoulders="stock")), (61, W("slab", "cage", arms="stock")), (50, W("stock", "ram", core="slab", hips="slab")), (84, W("stock", "crest", arms="curve", legs="curve"))],
+}
+
+
+def team(club, side, who=SQUAD):
     """The robots of a club as that side: what their parts are called, and what they are. (Everybody wears their home
     kit: those can be told apart.)"""
-    return [("%s_%s_%d" % (side, club, n), robots.robot(club, n, **spec)) for n, spec in SQUAD[club]]
+    return [("%s_%s_%d" % (side, club, n), robots.robot(club, n, **spec)) for n, spec in who[club]]
 
 
 MATCH = CLUBS["test_match"]
@@ -165,3 +178,5 @@ if __name__ == "__main__":
         men = team(club, "SIDE")
         text = ["== turf " + CLUB[club]["turf"]["endzone"], "== materials", materials(men), "== parts", parts(men)]
         (folder / (club + ".ron")).write_text("\n".join(text) + "\n")
+        men = team(club, "SIDE", MORE)
+        (folder / (club + "_more.ron")).write_text("\n".join(["== materials", materials(men), "== parts", parts(men)]) + "\n")

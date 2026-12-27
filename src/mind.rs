@@ -8,7 +8,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
-use crate::{cover, craft, seven, temper};
+use crate::{cover, craft, eleven, seven, temper};
 use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
 use crate::{A, ARM, B, BOOM, DIVE, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
 use glam::{Quat, Vec3};
@@ -23,6 +23,9 @@ pub struct Order {
     pub sprint: bool,
     /// Legs that keep driving against hands that hold.
     pub churn: bool,
+    /// The ball held out to this one (by number), and arms open to get it from that one.
+    pub gives: Option<usize>,
+    pub takes: Option<usize>,
     /// A sudden twist against every hand on it.
     pub shed: bool,
     pub cut: Vec3,
@@ -180,6 +183,16 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         o.reach = Some(pig.t.pos);
     }
     let boom = if fresh & BOOM != 0 && !up { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
+    if m.a.carries != 0 && m.a.slot == 0 && eleven::meets(p) {
+        // On a run he finds the runner by himself. Before the ball is gone the person can throw it, or keep it.
+        let throws = TO.into_iter().any(|t| fresh & t.0 != 0 && t.0 != Y) || fresh & Y != 0 && fresh & JUMP == 0;
+        if p.clock > 0.15 && (throws || fresh & (JUMP | LB) != 0) {
+            p.keeps = if throws { eleven::THROWS } else { eleven::KEEPS };
+        } else if let Some(o) = eleven::gives(men, i, p, true) {
+            return o;
+        }
+    }
+    let m = &men[i];
     if m.a.carries != 0 {
         o.churn = o.sprint;
         if m.a.job == Job::Passer as u32 && passes(p) && m.com.x < p.line - 0.5 {
@@ -459,7 +472,7 @@ fn hold_on(o: &mut Order, men: &[Man], i: usize, c: usize) {
 }
 
 /// What a player does of their own accord.
-pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: f32) -> Order {
+pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, dt: f32) -> Order {
     if p.phase == OVER {
         return temper::after(men, i, p, dt);
     }
@@ -476,6 +489,14 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     }
     let theirs = carrier(men).filter(|c| men[*c].a.team != men[i].a.team);
     let job = men[i].a.job;
+    if p.drill == MATCH && p.eleven != 0 {
+        if has && men[i].a.slot == 0 && eleven::meets(p) && let Some(o) = eleven::gives(men, i, p, false) {
+            return o;
+        }
+        if let Some(o) = eleven::think(men, i, pig, p, rng, dt) {
+            return o;
+        }
+    }
     if p.drill == MATCH && let Some(o) = seven::think(men, i, pig, p, rng, dt) {
         return o;
     }

@@ -14,6 +14,7 @@ pub mod craft;
 pub mod fingers;
 pub mod flight;
 pub mod grip;
+pub mod eleven;
 pub mod low;
 pub mod mind;
 pub mod moves;
@@ -199,6 +200,8 @@ pub struct Athlete {
     pub mark: Id,
     pub plan: f32,
     pub bend: f32,
+    /// Where it belongs before the snap (x, z; [`eleven`]).
+    pub post: [f32; 2],
     /// How far its back is bent down to a ball (0 to 1, [`low`]).
     pub dips: f32,
 }
@@ -248,6 +251,8 @@ pub const TIME_OUT: u32 = 131072;
 /// A shoulder into whoever is in front: to bring them down, or to run them over; and the same at their knees.
 pub const BOOM: u32 = 262144;
 pub const LOW: u32 = 524288;
+/// A throw to a fifth one.
+pub const FIFTH: u32 = 1048576;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

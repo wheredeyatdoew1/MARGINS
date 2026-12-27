@@ -31,13 +31,21 @@ pub const MAN_FREE: u32 = 0;
 pub const COVER_2: u32 = 1;
 pub const COVER_3: u32 = 2;
 pub const BLITZ: u32 = 3;
-pub const CALLS: [&str; 4] = ["MAN FREE", "COVER 2", "COVER 3", "BLITZ"];
+/// Four of them deep, and only with eleven.
+pub const QUARTERS: u32 = 4;
+pub const CALLS: [&str; 5] = ["MAN FREE", "COVER 2", "COVER 3", "BLITZ", "QUARTERS"];
 
 /// What they call: more to be safe the further the others have to go, and more against the short one near the line.
 pub fn pick(p: &Play, rng: &mut Rng) -> u32 {
     let need = p.first - p.line;
     let odds = if p.down >= 3 && need > 6.5 { [0.30, 0.20, 0.34, 0.16] } else if need < 3.5 { [0.45, 0.10, 0.20, 0.25] } else { [0.40, 0.14, 0.28, 0.18] };
     let mut u = rng.f32();
+    if p.eleven != 0 && u < if need > 6.5 { 0.26 } else { 0.14 } {
+        return QUARTERS;
+    }
+    if p.eleven != 0 {
+        u = rng.f32();
+    }
     for (k, o) in odds.into_iter().enumerate() {
         if u < o {
             return k as u32;

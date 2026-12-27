@@ -115,23 +115,23 @@ fn notes() -> Option<PathBuf> {
 }
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
-fn stage(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &margins::stage::field(scenes, clubs)?)?;
+fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
+    let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &margins::stage::field(scenes, clubs, eleven)?)?;
     scene.seed = seed;
     eprintln!("[margins] seed {seed}");
     let mut app = App::from_scene(scene)?;
     let (seat, mut p) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("field.ron: nothing in it has a Play")?;
-    p.clubs = clubs;
+    (p.clubs, p.eleven) = (clubs, eleven as u32);
     set(&mut p);
     app.world.insert(seat, p);
     Ok(app)
 }
 
 /// [`stage`], while something else is on the screen.
-fn staged(scenes: &Path, clubs: [u32; 2], seed: u64, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
+fn staged(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
     let (to, coming) = channel();
     let scenes = scenes.to_path_buf();
-    std::thread::spawn(move || drop(to.send(stage(&scenes, clubs, seed, set))));
+    std::thread::spawn(move || drop(to.send(stage(&scenes, clubs, eleven, seed, set))));
     coming
 }
 
@@ -145,7 +145,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     let fell = logbook::open();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let next = staged(&scenes, margins::stage::FIRST, seed.unwrap_or_else(chance), move |p| match drill {
+    let next = staged(&scenes, margins::stage::FIRST, false, seed.unwrap_or_else(chance), move |p| match drill {
         Some((drill, side)) => (p.drill, p.side, p.opens) = (drill, side, 2),
         // (Behind the menu a match plays by itself.)
         None => (p.drill, p.auto) = (MATCH, 1),
@@ -344,7 +344,7 @@ impl Game {
     /// A match between the chosen clubs.
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
-        self.next = Some(staged(&self.scenes, clubs, self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0)));
+        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0)));
         self.ui.crew.bring(clubs);
         self.wait(Some(clubs), 0.9);
     }

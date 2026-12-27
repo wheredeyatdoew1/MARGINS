@@ -44,7 +44,7 @@ pub const DEEP: u32 = 11;
 pub const RUSHERS: [u32; 2] = [12, 13];
 
 /// A way to run: places from where it starts, so far downfield and so far towards the middle (m).
-type Route = &'static [[f32; 2]];
+pub(crate) type Route = &'static [[f32; 2]];
 
 /// The plays: what they are called, and where these go: the wide one on the side of the slot, the wide one on the
 /// other side, the slot, the runner.
@@ -64,7 +64,7 @@ pub struct Place {
     pub slot: u32,
     pub team: u32,
     pub job: Job,
-    /// Which of its club's seven, from the heaviest to the lightest.
+    /// Which of its club's seven, from the heaviest to the lightest; from the eighth on those who are only there with eleven.
     pub which: usize,
     pub at: Vec3,
     pub path: Vec<[f32; 2]>,
@@ -103,6 +103,11 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
     p.cover = cover::pick(p, rng);
+    if p.eleven != 0 {
+        (p.keeps, p.given) = (0, 0);
+        p.call = crate::eleven::choose(p, rng);
+        return crate::eleven::line_up(p);
+    }
     let x = p.line;
     let mut out = Vec::new();
     let mut add = |slot: u32, team: u32, job: Job, which: usize, at: [f32; 2], marks: Option<u32>| out.push(Place { slot, team, job, which, at: Vec3::new((x + at[0]).min(END - 1.5), 0.0, at[1]), path: Vec::new(), marks, duty: cover::MAN, zone: [0.0; 3] });
@@ -140,6 +145,16 @@ fn routes(p: &Play, out: &mut [Place]) {
     }
 }
 
+/// What the play that is called is called.
+pub fn name(p: &Play) -> &'static str {
+    if p.eleven != 0 { crate::eleven::called(p).name } else { PLAYS[p.call as usize % PLAYS.len()].0 }
+}
+
+/// Whom a pass may go to.
+pub fn eligible(slot: u32) -> bool {
+    (1..=RUNNER).contains(&slot) || slot == crate::eleven::TIGHT
+}
+
 /// Where the one in `slot`, who starts at `from`, runs.
 pub fn route(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
     let near = if p.flip == 0 { 2 } else { 1 };
@@ -149,8 +164,12 @@ pub fn route(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
         s if s == near => 0,
         _ => 1,
     };
+    path(p, PLAYS[p.call as usize % PLAYS.len()].1[k], from, slot == RUNNER)
+}
+
+/// A way to run, from the table to the field.
+pub(crate) fn path(p: &Play, to: Route, from: Vec3, runner: bool) -> Vec<[f32; 2]> {
     let inside = -from.z.signum();
-    let to = PLAYS[p.call as usize % PLAYS.len()].1[k];
     let (wide, deep) = (WIDE - 1.3, END - 1.6);
     let mut way: Vec<[f32; 2]> = to.iter().map(|q| [(p.line + q[0]).min(deep), (from.z + inside * q[1]).clamp(-wide, wide)]).collect();
     // What doesn't come back goes on the same way for as long as there is field (a runner only a little further).
@@ -160,7 +179,7 @@ pub fn route(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
     let long = (leg[0] * leg[0] + leg[1] * leg[1]).sqrt();
     if leg[0] >= -0.4 && long > 0.5 {
         let end = way[n - 1];
-        let mut far = if slot == RUNNER { 8.0f32 } else { 90.0 };
+        let mut far = if runner { 8.0f32 } else { 90.0 };
         for (at, by, lo, hi) in [(end[0], leg[0] / long, -deep, deep), (end[1], leg[1] / long, -wide, wide)] {
             if by.abs() > 1e-3 {
                 far = far.min(((if by > 0.0 { hi } else { lo }) - at) / by);
@@ -173,6 +192,9 @@ pub fn route(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
 
 /// The next play or the one before, while they stand there.
 pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
+    if p.eleven != 0 {
+        return crate::eleven::call(men, p, by);
+    }
     p.call = (p.call as i32 + by).rem_euclid(PLAYS.len() as i32) as u32;
     for m in men.iter_mut().filter(|m| (1..=RUNNER).contains(&m.a.slot)) {
         let way = route(p, m.a.slot, m.com);
@@ -185,7 +207,7 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
 pub fn drawn(p: &Play, club: u32, which: usize) -> (bool, Row, Row) {
     let mut rng = Rng::stream(((p.seed as u64) << 8) | (club as u64) << 4 | which as u64, "roster");
     let woman = rng.next_u64() >> 63 == 1;
-    let (attack, defend) = [(Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Runner, Job::Backer), (Job::Passer, Job::Deep), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover)][which % 7];
+    let (attack, defend) = [(Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Runner, Job::Backer), (Job::Passer, Job::Deep), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Blocker, Job::Backer), (Job::Receiver, Job::Deep)][which % 11];
     let (top, gap) = traits::draw_for(&mut rng, woman, &[attack, defend]);
     (woman, top, gap)
 }
@@ -362,31 +384,9 @@ fn pocket(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
     o
 }
 
-/// That, and whether it is time to run.
-fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
+/// Whom the passer would throw to now, and how good that looks.
+pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f32)> {
     let m = &men[i];
-    let mut o = Order { face: Vec3::X, holds: true, ..Default::default() };
-    let near = foes(men, 0, m.com);
-    let danger = near.map_or(9.0, |x| x.0);
-    if m.a.throws >= 0.0 {
-        if let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
-            o.face = level(ahead_of(r, 0.7) - m.com);
-            // Steps into it, unless somebody is right there.
-            let to = o.face.normalize_or(Vec3::X);
-            let crowded = near.is_some_and(|(far, k)| far < 1.5 && level(men[k].com - m.com).dot(to) > 0.0);
-            o.go = to * if crowded { -0.4 } else { 1.6 };
-        }
-        return (o, false);
-    }
-    // Back to seven metres, then sideways out of the way of who is nearest.
-    let back = p.line - 7.0;
-    o.go = Vec3::new((back - m.com.x).clamp(-3.2, 0.8), 0.0, (-m.com.z * 0.4).clamp(-1.0, 1.0));
-    if let Some((far, k)) = near.filter(|x| x.0 < 3.2) {
-        let away = level(m.com - men[k].com).normalize_or(Vec3::NEG_X);
-        o.go = Vec3::new(away.x * 0.5 + 0.3, 0.0, away.z).normalize_or(Vec3::Z) * (2.0 + 1.3 * (3.2 - far));
-        o.sprint = far < 2.0;
-    }
-    let sees = m.a.live[VISION] / 99.0;
     // What each of them is worth: room when it comes down, a free way there, and how far it gets them.
     let need = p.first - p.line;
     let worth = |r: &Man| {
@@ -413,7 +413,35 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
         let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.8) - 0.055 * (long - 15.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
         if out { -9.0 } else { good }
     };
-    let best = men.iter().filter(|x| (1..=RUNNER).contains(&x.a.slot) && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1));
+    men.iter().filter(|x| eligible(x.a.slot) && x.a.places > 0 && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// That, and whether it is time to run.
+fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
+    let m = &men[i];
+    let mut o = Order { face: Vec3::X, holds: true, ..Default::default() };
+    let near = foes(men, 0, m.com);
+    let danger = near.map_or(9.0, |x| x.0);
+    if m.a.throws >= 0.0 {
+        if let Some(r) = men.iter().find(|x| x.is(m.a.target)) {
+            o.face = level(ahead_of(r, 0.7) - m.com);
+            // Steps into it, unless somebody is right there.
+            let to = o.face.normalize_or(Vec3::X);
+            let crowded = near.is_some_and(|(far, k)| far < 1.5 && level(men[k].com - m.com).dot(to) > 0.0);
+            o.go = to * if crowded { -0.4 } else { 1.6 };
+        }
+        return (o, false);
+    }
+    // Back to seven metres, then sideways out of the way of who is nearest.
+    let back = p.line - 7.0;
+    o.go = Vec3::new((back - m.com.x).clamp(-3.2, 0.8), 0.0, (-m.com.z * 0.4).clamp(-1.0, 1.0));
+    if let Some((far, k)) = near.filter(|x| x.0 < 3.2) {
+        let away = level(m.com - men[k].com).normalize_or(Vec3::NEG_X);
+        o.go = Vec3::new(away.x * 0.5 + 0.3, 0.0, away.z).normalize_or(Vec3::Z) * (2.0 + 1.3 * (3.2 - far));
+        o.sprint = far < 2.0;
+    }
+    let sees = m.a.live[VISION] / 99.0;
+    let best = best(men, i, p);
     let Some((r, good)) = best else { return (o, false) };
     // It takes less the longer he waits and the nearer they are.
     let lead = crate::play::wind_up(&m.a);
@@ -422,7 +450,8 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
         let d = level(x.com - m.com);
         d.length() - ((m.vel - x.vel).dot(d.normalize_or(Vec3::X))).max(0.0) * (lead + 0.1)
     }).fold(9.0, f32::min);
-    let hurry = (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
+    // (Behind a line that blocks for a run there is no time.)
+    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::THROWS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { 0.0 } + (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
     // (Never just anywhere; and with hands on him already, only those who can still do something with it.)
     let enough = (4.6 - 0.9 * m.a.plan - hurry).max(1.5 + 0.7 * sees);
     let able = m.n.held < 0.5 + flight::cool(&m.a);
@@ -528,7 +557,7 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
 }
 
 /// Between `whom` (by number) and `at`, so far of the way, hands on their chest.
-fn wall(men: &[Man], i: usize, whom: usize, at: Vec3, share: f32) -> Order {
+pub(crate) fn wall(men: &[Man], i: usize, whom: usize, at: Vec3, share: f32) -> Order {
     let (m, f) = (&men[i], &men[whom]);
     let pace = top_speed(&m.a);
     let from = level(f.com + f.vel * 0.18);
