@@ -780,9 +780,13 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             // (To take a pass with one hand takes good ones.)
             let lone = lone * if m.a.carries == 0 && m.a.catch == catch::ONE_HAND { 0.15 + 0.80 * (m.a.live[traits::HANDS] / 99.0).powi(3) } else { 1.0 };
             x.h.most = grip::on_ball(&m.a, two) * lone * fingers::firm(&m.a, x.g.side as usize) * if x.g.kind == CRADLE { 0.6 } else { 1.0 };
+            if p.eleven != 0 && m.a.carries != 0 && m.a.throws < 0.0 && !m.o.holds {
+                // (In a crowd like that it is squeezed with all there is.)
+                x.h.most *= 1.5;
+            }
             if m.a.carries != 0 && m.a.jolt > 1.8 && p.phase == LIVE {
                 // Knocks wear at it.
-                x.g.left -= dt * (m.a.jolt - 1.8) * 0.14 * (1.35 - m.a.live[traits::HANDS] / 99.0) * if m.a.throws >= 0.0 { 5.0 } else if two { 0.35 } else { 1.0 / lone };
+                x.g.left -= dt * (m.a.jolt - 1.8) * 0.14 * (1.35 - m.a.live[traits::HANDS] / 99.0) * if p.eleven != 0 { 0.5 } else { 1.0 } * if m.a.throws >= 0.0 { 5.0 } else if two { 0.35 } else { 1.0 / lone };
             }
             if let Some(h) = &m.hands[x.g.side as usize] {
                 grip::settle(x, s, h, under_arm(m, x.g.side as usize), dt);
@@ -1284,7 +1288,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     let drag = grip::drag(grips, me, men[i].a.mass, |by| men.iter().find(|m| m.is(by)).map_or(0.0, |m| m.a.mass));
     let urge = if matches!(men[i].a.mode, DOWN | RISE) { crate::rise::urge(men, i, pig, p) } else { 0.0 };
     // Where whoever is to get the ball will have his arms.
-    let belly = o.gives.map(|k| men[k].chest() - Vec3::Y * 0.22 + (men[k].vel - men[i].vel) * 0.04);
+    let belly = o.gives.map(|k| men[k].chest() - Vec3::Y * 0.22 + (men[k].vel - men[i].vel) * 0.10);
     let m = &mut men[i];
     m.a.drag = drag;
     let go = level(o.go).clamp_length_max(if drag > 0.0 { top_speed(&m.a) * (1.0 - drag) } else { 99.0 });
@@ -1443,7 +1447,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             let d = level(at - m.chest()).normalize_or(ahead);
             let across = Vec3::new(-d.z, 0.0, d.x) * z * 0.15;
             if level(at - m.chest()).length() < 0.95 + deep {
-                n.kick = d * seven::shoves(&m.a);
+                n.kick = d * seven::shoves(&m.a) * if p.eleven != 0 && eleven::runs(p) { eleven::FIRES[m.a.team.min(1) as usize] } else { 1.0 };
             }
             (palm, n.fingers[k]) = (Some((d, up(d))), fingers::Shape::Flat);
             Arm { at: Some(at + v * 0.03 - d * (deep + 0.02) + across - Vec3::Y * 0.04), tone: 1.3, firm: 1.6 }

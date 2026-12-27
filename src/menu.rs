@@ -415,7 +415,8 @@ mod tests {
         assert!(m.at == Screen::Versus);
         m.act(Act::Back);
         m.act(Act::Row(1));
-        assert!(!m.act(Act::Go) && m.at == Screen::Hub, "eleven a side isn't there yet");
+        assert!(!m.act(Act::Go) && m.at == Screen::Versus && m.eleven());
+        m.act(Act::Back);
         m.act(Act::Row(0));
         assert!(!m.act(Act::Go) && m.at == Screen::Versus);
         assert_eq!(m.clubs(), FIRST);

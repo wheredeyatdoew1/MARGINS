@@ -451,7 +451,7 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
         d.length() - ((m.vel - x.vel).dot(d.normalize_or(Vec3::X))).max(0.0) * (lead + 0.1)
     }).fold(9.0, f32::min);
     // (Behind a line that blocks for a run there is no time.)
-    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::THROWS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { 0.0 } + (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
+    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::PULLS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { 0.0 } + (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
     // (Never just anywhere; and with hands on him already, only those who can still do something with it.)
     let enough = (4.6 - 0.9 * m.a.plan - hurry).max(1.5 + 0.7 * sees);
     let able = m.n.held < 0.5 + flight::cool(&m.a);
