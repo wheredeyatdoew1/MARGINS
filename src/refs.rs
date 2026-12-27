@@ -206,10 +206,10 @@ pub fn step(w: &mut World, p: &Play, men: &[Man], pig: &Pig, parts: &[Part], dt:
     if c.count != p.count {
         // A new play: everybody is in their place.
         (c.count, c.flags, c.called, c.flag) = (p.count, p.tally[FLAGS], 0, 0);
-        for k in 0..REFS {
+        for (k, r) in c.refs.iter_mut().enumerate() {
             let at = belongs(k, p, level(ball));
             let to = flat(level(ball - at).normalize_or(Vec3::X));
-            c.refs[k] = Ref { at: flat(at), legs: to, faces: to, stride: 0.31 * k as f32, idle: 0.31 * k as f32, ..Default::default() };
+            *r = Ref { at: flat(at), legs: to, faces: to, stride: 0.31 * k as f32, idle: 0.31 * k as f32, ..Default::default() };
         }
     }
     let far = |c: &Crew, k: usize, x: Vec3| up(c.refs[k].at).distance(x);

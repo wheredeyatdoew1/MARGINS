@@ -626,6 +626,7 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
 
 /// One player's pilot and trait, hung to the left of them or to the right. `others`: where windows hang
 /// already, which it keeps clear of; `wanted`: whether it stays or fades out.
+#[allow(clippy::too_many_arguments)]
 fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, others: &[([f32; 2], bool)], wanted: bool) {
     let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
