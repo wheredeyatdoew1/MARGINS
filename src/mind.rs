@@ -323,6 +323,10 @@ const SHOULDER: f32 = 3.2;
 /// What they look at and hold their hands up for, all by themselves, besides what they do with their feet.
 pub fn eyes(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
     let m = &men[i];
+    if p.phase == LIVE && matches!(m.a.mode, DOWN | crate::RISE) {
+        // (Down, they look for it already.)
+        o.look = Some(carrier(men).filter(|c| *c != i).map_or(pig.t.pos, |c| men[c].chest()));
+    }
     if p.phase != LIVE || !matches!(m.a.mode, crate::UP | crate::LEAP) {
         return o;
     }

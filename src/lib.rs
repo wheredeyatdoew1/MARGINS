@@ -98,6 +98,8 @@ pub struct Athlete {
     /// Getting up: which way ([`rise`]), how far it is (0 to 1), and seconds it still shakes itself off.
     pub route: u32,
     pub rises: f32,
+    /// How much of a hurry it gets up in (0 to 1).
+    pub hurries: f32,
     /// How its hips are to be turned just now, on the way there.
     pub aim: [f32; 4],
     pub shook: f32,
