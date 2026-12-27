@@ -31,8 +31,8 @@ use std::process::ExitCode;
 
 const HELP: &str = "margins [--drill 4|0|1] [--side 0|1] [--seed S] [--fault 1|2|3]
                                            the game (run it beside `scenes`, or anywhere inside the checkout)
-                                           (--fault: a panic, a bad address or a freeze after ten seconds, to try the log)
-margins trials [--drill 0|1|4] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
+                                           (--drill 9: a match of eleven a side; --fault: a panic, a bad address or a freeze after ten seconds, to try the log)
+margins trials [--drill 0|1|4|9] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
                                            N plays by themselves: how they end, and whether bodies stay whole
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
                                            heaviest, 2 the lightest, 0 whoever it falls to)
