@@ -1,5 +1,6 @@
 //! The game in its window.
 
+use crate::bench::{Bench, Does};
 use crate::chime::Chime;
 use crate::menu::{Act, Menu, Screen};
 use crate::replay::Replay;
@@ -52,6 +53,7 @@ struct Game {
     eye: Eye,
     ui: Ui,
     menu: Menu,
+    bench: Bench,
     /// What stands on the versus screen: it is made while the menu shows already.
     front: Option<App>,
     coming: Coming,
@@ -162,6 +164,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         window: None,
         eye: Eye::new(),
         ui,
+        bench: Bench::default(),
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
         front: None,
         coming,
@@ -242,6 +245,20 @@ impl Game {
                 self.click(0.25);
             }
             Ask::Pause if self.menu.at != Screen::Field => self.does(Act::Back),
+            Ask::Pause | Ask::Bench if self.bench.open => {
+                self.bench.shut();
+                self.keys.seen();
+                self.pad.seen();
+                self.scape.forget();
+            }
+            // (Not over a replay, and only where there is a club to look after.)
+            Ask::Bench if self.menu.at == Screen::Field && !self.paused && !self.replay.on() && self.app.world.get::<Play>(self.seat).is_some_and(|p| p.drill == MATCH) => {
+                self.bench.show();
+                self.keys.seen();
+                self.pad.seen();
+                self.click(0.25);
+            }
+            Ask::Bench => {}
             Ask::Pause => {
                 self.paused = !self.paused;
                 logbook::note(if self.paused { "paused" } else { "goes on" });
@@ -443,7 +460,7 @@ impl Game {
     /// Takes the mouse for the camera, or gives it back.
     fn hold_mouse(&mut self) {
         let theater = self.replay.theater.as_ref();
-        let want = self.focused && self.load.is_none() && !self.paused && self.menu.at == Screen::Field && theater.is_none_or(|t| !t.cursor);
+        let want = self.focused && self.load.is_none() && !self.paused && !self.bench.open && self.menu.at == Screen::Field && theater.is_none_or(|t| !t.cursor);
         if want == self.holds {
             return;
         }
@@ -478,6 +495,7 @@ impl Game {
         self.keys.seen();
         self.pad.seen();
         self.scape.forget();
+        self.bench.shut();
     }
 
     /// Back to the menu; the match goes on behind it by itself.
@@ -662,15 +680,49 @@ impl Game {
             self.eye.inside()
         };
         let world = if self.stands && let Some(f) = &mut self.front { &mut f.world } else { &mut self.app.world };
-        // (A play that is on is seen through the eyes of whoever the person plays.)
-        let live = self.menu.at == Screen::Field && !self.stands && !self.replay.on();
-        crate::lens::through(world, live);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
         logbook::at(At::Wait);
         r.wait_turn();
         logbook::at(At::Window);
+    }
+
+    /// Wear and tear, over a game that stands still.
+    fn show_bench(&mut self) {
+        let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+        self.keys.seen();
+        self.pad.seen();
+        for d in self.bench.asks(hands) {
+            self.benched(d);
+        }
+        self.moved = [0.0; 2];
+        let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
+            std::thread::sleep(Duration::from_millis(30));
+            return;
+        };
+        let size = (size.width as f32, size.height as f32);
+        let mut shapes = Vec::new();
+        let hot = self.bench.under(self.ui.mouse);
+        self.bench.draw(&mut shapes, &self.app.world, &p, size, hot, self.ui.keys);
+        self.ui.insets.clear();
+        let view = self.eye.view;
+        self.draw(&view, shapes);
+    }
+
+    /// Something chosen there; whoever changes places does so by an order, which the log writes down.
+    fn benched(&mut self, d: Does) {
+        let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+        let shop = self.bench.act(d, &self.app.world, &p);
+        if let Some(shop) = shop {
+            let cmd = serde_json::json!({"cmd": "set", "entity": self.seat.to_bits(), "component": "Shop", "value": shop});
+            match self.app.apply(&cmd) {
+                Ok(_) => self.log.tell(&cmd),
+                Err(e) => eprintln!("[margins] {e}"),
+            }
+        }
+        self.click(if shop.is_some() { 0.5 } else { 0.25 });
     }
 
     fn tick(&mut self, el: &ActiveEventLoop) {
@@ -702,6 +754,9 @@ impl Game {
         }
         if self.menu.at != Screen::Field {
             return self.front(gone);
+        }
+        if self.bench.open {
+            return self.show_bench();
         }
         logbook::at(At::Replay);
         if !self.paused && self.again(dt) {
@@ -806,7 +861,7 @@ impl ApplicationHandler for Game {
             WindowEvent::CursorMoved { position, .. } => {
                 self.ui.mouse = Some([position.x as f32, position.y as f32]);
                 if let Some(w) = &self.window {
-                    let on = if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.menu.at == Screen::Field { self.ui.over() } else { self.menu.under(self.ui.mouse).is_some() };
+                    let on = if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else { self.menu.under(self.ui.mouse).is_some() };
                     w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
                 }
             }
@@ -834,6 +889,13 @@ impl ApplicationHandler for Game {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.menu.at != Screen::Field => {
                 if let Some(a) = self.menu.under(self.ui.mouse) {
                     self.does(a);
+                }
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.bench.open => {
+                // (A click on a row is both: to look at it, and to take it.)
+                if let Some(Does::Row(k)) = self.bench.under(self.ui.mouse) {
+                    self.benched(Does::Row(k));
+                    self.benched(Does::Take);
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.ui.over() => self.clicked |= AUTO,

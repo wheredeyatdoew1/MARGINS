@@ -1,6 +1,7 @@
 //! `margins`: opens the game. `margins trials`: plays it by itself without a window and says how
 //! it went.
 
+mod bench;
 mod chime;
 mod eye;
 mod film;
@@ -49,7 +50,7 @@ margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four 
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot, 50 to 52 a referee;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive)";
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused, 2: wear and tear; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive); --worn 0,0,100,0,0,0: that much gone of head, body, arms and legs once the play is on)";
 
 struct Args {
     what: String,
@@ -75,11 +76,14 @@ struct Args {
     on: Option<u32>,
     hand: bool,
     menu: bool,
+    bench: bool,
     cam: u32,
     theater: bool,
     /// For a film of one robot alone: its agility, and a run with turns (1) or jukes (2) in place of the measured one.
     agility: f32,
     moves: u32,
+    /// How worn everybody's parts are for a film (percent, in the order of `wear::NAMES`).
+    worn: Vec<u64>,
     /// Every play of a match in a line.
     tell: bool,
     /// What went into a match, from the log.
@@ -89,16 +93,17 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, cam: 0, theater: false, agility: 80.0, moves: 0, tell: false, tape: String::new(), fault: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, tape: String::new(), fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
-        if let "--at" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
+        if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
             let v = it.next().ok_or(format!("{x}: something has to follow"))?;
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
             match x.as_str() {
                 "--robots" => a.robots = numbers(',').and_then(|n| if let [r, t] = n[..] { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--clubs" => a.clubs = numbers(',').and_then(|n| if let [r, t] = n[..] && r < 8 && t < 8 && r != t { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--at" => a.at = numbers(',')?,
+                "--worn" => a.worn = numbers(',')?,
                 "--size" => a.size = numbers('x').and_then(|n| if let [w, h] = n[..] { Ok((w as u32, h as u32)) } else { Err(format!("{x}: {v}?")) })?,
                 _ => a.out = v,
             }
@@ -111,7 +116,7 @@ fn args() -> Result<Args, String> {
             "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
             "--on" => number(&mut v).map(|_| (a.on, a.beside) = (Some(v as u32), true))?,
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
-            "--menu" => number(&mut v).map(|_| a.menu = v != 0)?,
+            "--menu" => number(&mut v).map(|_| (a.menu, a.bench) = (v == 1, v == 2))?,
             "--cam" => number(&mut v).map(|_| a.cam = v as u32)?,
             "--theater" => number(&mut v).map(|_| a.theater = v != 0)?,
             "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
@@ -610,7 +615,7 @@ fn filmed(a: &Args) -> Result<(), String> {
     let (e, mut p) = game(&app);
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, cam: a.cam as usize, theater: a.theater, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, cam: a.cam as usize, theater: a.theater, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
     let lane = a.drill == play::LANE;
     if a.moves > 9 && !lane {
         let (e, p) = game(&app);
@@ -632,6 +637,16 @@ fn filmed(a: &Args) -> Result<(), String> {
         if a.moves > 9 && !lane && game(app).1.phase == play::LIVE {
             let (buttons, near) = [(margins::BOOM, 2.0), (margins::LOW, 2.0), (margins::ARM, 3.4), (margins::DIVE, 2.4)][(a.moves as usize - 10) % 4];
             lane::meets(app, buttons, near);
+        }
+        if a.bench && n == 2 && let Some(s) = app.world.query::<&mut margins::wear::Shop>().next() {
+            // (Everybody worn some way or other, to see it.)
+            let mut r = russet_core::components::Rng(a.seed);
+            s.worn.iter_mut().flatten().flatten().for_each(|w| *w = (r.f32() * 1.25 - 0.1).clamp(0.0, 1.0).powi(2));
+            s.wind.iter_mut().flatten().for_each(|w| *w = 0.3 + 0.7 * r.f32());
+        }
+        if !a.worn.is_empty() && game(app).1.phase == play::LIVE && since.is_none() {
+            since = Some(n);
+            margins::wear::make(&mut app.world, std::array::from_fn(|k| a.worn.get(k).map_or(0.0, |x| *x as f32 / 100.0)));
         }
         if lane && game(app).1.phase == play::LIVE {
             let from = *since.get_or_insert(n);

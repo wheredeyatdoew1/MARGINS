@@ -208,6 +208,8 @@ fn covers_go_where_the_ball_goes() {
                             p.clock = 90.0;
                             app.world.insert(e, p);
                         }
+                        // (Nobody gets tired or worn here: it is about what they see and do.)
+                        app.world.query::<&mut Athlete>().for_each(|a| (a.wind, a.worn) = (1.0, [0.0; 6]));
                         let (ball, b, at, v) = app.world.query_ref::<(Entity, &Ball, &Transform, &Velocity)>().next().map(|x| (x.0, *x.1, x.2.pos, x.3.lin)).unwrap();
                         let aim = glam::Vec3::from_array(b.aim);
                         let long = flat(aim - at).length();

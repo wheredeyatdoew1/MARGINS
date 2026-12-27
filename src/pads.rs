@@ -17,6 +17,8 @@ pub enum Ask {
     View,
     Theater,
     Look(i32),
+    /// Wear and tear ([`crate::bench`]).
+    Bench,
     /// The log as a file to send.
     Log,
 }
@@ -156,6 +158,7 @@ impl Keys {
             KeyCode::Backspace => Some(Ask::Quit),
             KeyCode::KeyC => Some(Ask::View),
             KeyCode::KeyV => Some(Ask::Theater),
+            KeyCode::KeyB => Some(Ask::Bench),
             KeyCode::BracketLeft => Some(Ask::Look(-1)),
             KeyCode::BracketRight => Some(Ask::Look(1)),
             _ => None,
@@ -254,6 +257,7 @@ mod real {
                             Button::Start => ask.push(Ask::Pause),
                             Button::DPadDown => ask.push(Ask::Hints),
                             Button::RightThumb => ask.push(Ask::View),
+                            Button::LeftThumb => ask.push(Ask::Bench),
                             _ => {}
                         }
                     }

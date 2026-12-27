@@ -41,13 +41,10 @@ pub fn who(part: &str) -> &str {
     part.split_once('_').map_or(part, |x| x.1)
 }
 
-/// The text of the field with these two clubs on it, eleven of each or seven; `scenes`: the folder it is in.
+/// The text of the field with these two clubs on it, eleven of each or seven, and four more on the bench; `scenes`: the folder it is in.
 pub fn field(scenes: &Path, clubs: [u32; 2], eleven: bool) -> Result<String, String> {
     let read = |p: std::path::PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
     let text = read(scenes.join("field.ron"))?;
-    if clubs == FIRST && !eleven {
-        return Ok(text);
-    }
     let mut mats = String::new();
     let mut parts = String::new();
     let mut turf = String::new();
@@ -59,8 +56,8 @@ pub fn field(scenes: &Path, clubs: [u32; 2], eleven: bool) -> Result<String, Str
         let named = |s: &str| s.replace("SIDE_", &format!("{side}_"));
         mats += &named(m);
         parts += &named(p);
-        if eleven {
-            let more = read(scenes.join("clubs").join(format!("{}_more.ron", club.id)))?;
+        for four in [eleven.then_some("more"), Some("bench")].into_iter().flatten() {
+            let more = read(scenes.join("clubs").join(format!("{}_{four}.ron", club.id)))?;
             let (m, p) = more.strip_prefix("== materials\n").and_then(|x| x.split_once("== parts\n")).ok_or("a club without its other four")?;
             mats += &named(m);
             parts += &named(p);
@@ -104,7 +101,7 @@ mod tests {
             let parts = &app.world.resource::<russet_core::grunge::Parts>().0;
             for (side, c) in clubs.into_iter().enumerate() {
                 let own: Vec<&str> = crate::play::squad(parts, side as u32).map(|i| parts[i].name.as_str()).collect();
-                assert_eq!(own.len(), if k % 2 == 1 { 11 } else { 7 });
+                assert_eq!(own.len(), if k % 2 == 1 { 15 } else { 11 });
                 assert!(own.iter().all(|n| of(n) == Some(c as usize)), "{own:?}");
             }
         }

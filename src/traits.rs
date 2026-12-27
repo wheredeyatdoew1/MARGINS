@@ -1,4 +1,4 @@
-//! A player is a range, not a number: twenty traits, each with a ceiling and a gap below it, and
+//! A player is a range, not a number: twenty-two traits, each with a ceiling and a gap below it, and
 //! what is there of it now, which wanders between the two.
 //!
 //! What it is now is what the body gets to work with (how fast it can go, how hard it can hold)
@@ -6,7 +6,9 @@
 
 use russet_core::components::Rng;
 
-pub const COUNT: usize = 20;
+pub const COUNT: usize = 22;
+/// The first so many wander; how much somebody has in them is rolled ([`crate::wear`]).
+pub const WANDERS: usize = 20;
 pub type Row = [f32; COUNT];
 
 pub const STRENGTH: usize = 0;
@@ -24,7 +26,8 @@ pub const TACKLING: usize = 11;
 pub const VISION: usize = 12;
 pub const KICK_POWER: usize = 13;
 pub const KICK_ACCURACY: usize = 14;
-pub const DURABILITY: usize = 15;
+/// How little a knock leaves on them, and how soon it is mended.
+pub const TOUGHNESS: usize = 15;
 pub const INTELLIGENCE: usize = 16;
 /// Throwing under pressure: what a hit or a run takes from a throw, and how soon it is made up for.
 pub const TUP: usize = 17;
@@ -32,9 +35,12 @@ pub const TUP: usize = 17;
 pub const SECURITY: usize = 18;
 /// Running routes: sharp, and without telling whoever covers him where to.
 pub const ROUTES: usize = 19;
+/// What they have in them to run on: rolled at the start of each play. And to throw with: once in each half.
+pub const STAMINA: usize = 20;
+pub const ARM_STAMINA: usize = 21;
 
 pub const NAMES: [&str; COUNT] = [
-    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "DURABILITY", "INTELLIGENCE", "TUP", "BALL SECURITY", "ROUTE RUNNING",
+    "STRENGTH", "SPEED", "AGILITY", "AWARENESS", "THROW POWER", "ACCURACY", "RELEASE", "HANDS", "BLOCKING", "COVERAGE", "RUSH", "TACKLING", "VISION", "KICK POWER", "KICK ACCURACY", "TOUGHNESS", "INTELLIGENCE", "TUP", "BALL SECURITY", "ROUTE RUNNING", "STAMINA", "ARM STAMINA",
 ];
 
 /// The best anyone can be, woman or man.
@@ -58,12 +64,12 @@ pub enum Job {
 impl Job {
     fn asks(self) -> &'static [usize] {
         match self {
-            Job::Runner => &[STRENGTH, SPEED, AGILITY, VISION, SECURITY],
+            Job::Runner => &[STRENGTH, SPEED, AGILITY, VISION, SECURITY, TOUGHNESS],
             Job::Tackler => &[STRENGTH, TACKLING, SPEED, AWARENESS],
-            Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION, INTELLIGENCE, TUP],
-            Job::Receiver => &[SPEED, AGILITY, HANDS, ROUTES],
-            Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS, INTELLIGENCE],
-            Job::Blocker => &[STRENGTH, BLOCKING, DURABILITY],
+            Job::Passer => &[POWER, ACCURACY, RELEASE, AWARENESS, VISION, INTELLIGENCE, TUP, ARM_STAMINA],
+            Job::Receiver => &[SPEED, AGILITY, HANDS, ROUTES, STAMINA],
+            Job::Cover => &[SPEED, AGILITY, COVERAGE, HANDS, AWARENESS, INTELLIGENCE, STAMINA],
+            Job::Blocker => &[STRENGTH, BLOCKING, TOUGHNESS],
             Job::Rusher => &[STRENGTH, RUSH, TACKLING],
             Job::Backer => &[TACKLING, AWARENESS, COVERAGE],
             Job::Deep => &[SPEED, COVERAGE, AWARENESS, TACKLING, INTELLIGENCE],
@@ -112,12 +118,12 @@ const DAMP: f32 = 0.28;
 impl Wander<'_> {
     pub fn step(&mut self, rng: &mut Rng, dt: f32) {
         // Now and then one of them gets somewhere else to go: mostly near the top, sometimes far down.
-        if rng.f32() < dt * COUNT as f32 / 0.9 {
-            let k = (rng.next_u64() % COUNT as u64) as usize;
+        if rng.f32() < dt * WANDERS as f32 / 0.9 {
+            let k = (rng.next_u64() % WANDERS as u64) as usize;
             let u = rng.f32();
             self.to[k] = u * u;
         }
-        for k in 0..COUNT {
+        for k in 0..WANDERS {
             self.goes[k] += (SWING * SWING * (self.to[k] - self.at[k]) - 2.0 * DAMP * SWING * self.goes[k]) * dt;
             self.at[k] += self.goes[k] * dt;
             if self.at[k] < 0.0 || self.at[k] > 1.15 {
@@ -168,12 +174,12 @@ mod tests {
         let (mut lo, mut hi) = ([100.0f32; COUNT], [0.0f32; COUNT]);
         for _ in 0..120 * 60 {
             Wander { at: &mut at, goes: &mut goes, to: &mut to }.step(&mut rng, 1.0 / 120.0);
-            for k in 0..COUNT {
+            for k in 0..WANDERS {
                 let x = live(&top, &gap, &at, 0.0, k);
                 (lo[k], hi[k]) = (lo[k].min(x), hi[k].max(x));
             }
         }
-        for k in 0..COUNT {
+        for k in 0..WANDERS {
             assert!(hi[k] <= top[k] && lo[k] >= top[k] - 1.16 * gap[k] && hi[k] - lo[k] > 0.6 * gap[k], "{} {} {} {}", NAMES[k], lo[k], hi[k], gap[k]);
         }
     }

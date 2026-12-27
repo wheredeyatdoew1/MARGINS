@@ -471,8 +471,8 @@ mod tests {
         for f in std::fs::read_dir(scenes.join("crew")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")) {
             let r = read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
             let name = f.file_stem().unwrap().to_string_lossy().into_owned();
-            // (Seven for every kind of match, and four who only come for eleven a side.)
-            let club: String = ["", "_more"].map(|x| std::fs::read_to_string(scenes.join("clubs").join(format!("{}{x}.ron", name.split('_').next().unwrap()))).unwrap()).concat();
+            // (Seven for every kind of match, four who only come for eleven a side, and four on the bench.)
+            let club: String = ["", "_more", "_bench"].map(|x| std::fs::read_to_string(scenes.join("clubs").join(format!("{}{x}.ron", name.split('_').next().unwrap()))).unwrap()).concat();
             assert!(club.contains(&format!("(name: \"SIDE_{name}\"")), "{name} has no robot");
             assert!(r.model.idx.iter().all(|i| (*i as usize) < r.model.points.len()));
             assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0);

@@ -6,7 +6,7 @@
 //! player's own strength could: that is `Feet`. Off their feet they get none of it.
 
 use crate::traits::{AGILITY, SPEED, STRENGTH};
-use crate::{fingers, low, moves, rise, temper};
+use crate::{fingers, low, moves, rise, temper, wear};
 use crate::{Athlete, DOWN, FALL, LEAP, RISE, UP};
 use glam::{Mat3, Quat, Vec3};
 use russet_core::components::{Transform, Velocity};
@@ -69,8 +69,8 @@ pub fn embody(w: &mut World, e: Entity, a: &Athlete, s: &DollShape, at: Vec3, ah
             Transform { pos, rot: (turn * l.turn).unit(), scale: 1.0 },
             Velocity::default(),
             l.shape(),
-            RigidBody { mass: l.mass * a.mass / whole, friction: GRIP, restitution: 0.05, lin_damping: 0.0, ang_damping: 0.4, ..Default::default() },
-            Collider { layer: own, mask: !own & if is_foot { !GROUND } else { u32::MAX }, sensor: 0 },
+            RigidBody { mass: l.mass * a.mass / whole, friction: if wear::hangs(a, i) { DRAGS } else { GRIP }, restitution: 0.05, lin_damping: 0.0, ang_damping: 0.4, ..Default::default() },
+            Collider { layer: own, mask: !own & if is_foot && !wear::hangs(a, i) { !GROUND } else { u32::MAX }, sensor: 0 },
         ));
         if let Some(on) = l.on {
             w.insert(b, Joint { parent: [made[on].index, made[on].generation], max_torque: l.rub, ..l.joint });
@@ -80,6 +80,19 @@ pub fn embody(w: &mut World, e: Entity, a: &Athlete, s: &DollShape, at: Vec3, ah
         made[i] = b;
     }
 }
+
+/// What has just come loose only trails over the ground from here on.
+pub fn lets_go(w: &mut World, a: &Athlete, b: &[Body]) {
+    for (k, x) in b.iter().enumerate().filter(|x| wear::hangs(a, x.0)) {
+        if let Some(r) = w.get_mut::<RigidBody>(x.e) {
+            r.friction = DRAGS;
+        }
+        if let Some(c) = w.get_mut::<Collider>(x.e).filter(|_| [foot(0), foot(1)].contains(&k)) {
+            c.mask = !layer(a.slot);
+        }
+    }
+}
+const DRAGS: f32 = 0.15;
 
 /// All its limbs, in order; false if one is missing.
 pub fn gather(w: &World, s: &DollShape, e: Entity, out: &mut Vec<Body>) -> bool {
@@ -186,7 +199,8 @@ pub fn heft(mass: f32, leg: f32) -> [f32; 3] {
 /// How fast it could go now (m/s), flat out.
 pub fn top_speed(a: &Athlete) -> f32 {
     // (With a ball under the arm a little less.)
-    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.965 } else { 1.0 }
+    // (On one leg not half as fast.)
+    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.965 } else { 1.0 } * if wear::hops(a).is_some() { 0.52 } else { 1.0 }
 }
 
 /// Rounds of both legs a second at `pace` (m/s), for legs of a metre: quick steps, long ones only at speed.
@@ -207,6 +221,10 @@ struct Stride {
 fn stride(a: &Athlete, n: &Intent, speed: f32, wants: f32) -> Stride {
     let pace = if n.churn && n.held > 0.0 { speed.max(0.55 * n.go.length()) } else { speed.max((0.45 * wants).min(3.2)) };
     let urge = if a.mode == UP { (wants / 4.0).min(1.0) } else { 0.0 };
+    if wear::hops(a).is_some() {
+        // One leg does it all: a push, a moment in the air, and down on it again.
+        return Stride { duty: 0.60, rate: if pace > 0.25 { 2.0 + 0.10 * pace } else { 0.0 }, going: (pace / 1.2).min(1.0), pace };
+    }
     let pace = pace * (1.0 - 0.45 * n.chops);
     let duty = (0.64 - 0.045 * pace).clamp(0.32, 0.64);
     let rate = rounds(pace).max(if pace > 0.25 { 0.9 } else { 0.0 }).max(2.5 * urge) * (1.0 + 0.7 * n.chops);
@@ -319,6 +337,9 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     let trunk = [PELVIS, CHEST, HEAD, thigh(0), thigh(1), fore(0), fore(1)].into_iter().map(|k| bottom(b, k)).fold(f32::MAX, f32::min);
     let next = match a.mode {
         // (Nothing holds up somebody whose feet have both left the ground.)
+        // (A head that has gone: it staggers about for a while, and that is it.)
+        UP | RISE | LEAP if a.fits > 0.6 * wear::FITS => FALL,
+        DOWN if a.fits >= 0.0 => DOWN,
         UP if feel < 0.05 || tilt < 0.62 - 0.45 * a.dips || spine.y < 0.40 - 0.55 * a.dips || hips.y < (0.52 - 0.12 * a.dips) * tall => FALL,
         // Down under a ball it stays as it is until it is on the ground, and lies there no longer than it takes.
         LEAP if low::slides(a) && a.clock > 0.10 && (trunk < 0.05 || hips.y < 0.30 * tall) => DOWN,
@@ -336,7 +357,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         DOWN if n.held < 0.5 && !n.waits && a.clock > rise::waits(a, n.over, n.urge) + if n.pinned { 1.5 } else { 0.0 } => RISE,
         RISE if a.rises >= 1.0 - 0.20 * n.urge && up.y > 0.93 - 0.20 * n.urge && spine.y > 0.9 - 0.25 * n.urge && hips.y > (0.88 - 0.12 * n.urge) * tall => UP,
         // (Nor against somebody who lies on it: those go first.)
-        RISE if a.clock > 5.0 || n.pinned && a.rises < 0.05 && a.clock > 0.75 && hips.y < 0.30 * tall => DOWN,
+        // (All of the way and still not upright: leaning on something. Once more, then.)
+        RISE if a.clock > if a.rises >= 1.0 { 2.6 } else { 5.0 } || n.pinned && a.rises < 0.05 && a.clock > 0.75 && hips.y < 0.30 * tall => DOWN,
         m => m,
     };
     let was = a.mode;
@@ -365,7 +387,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // Feet only meet the ground when they don't carry it.
         for k in [foot(0), foot(1)] {
             if let Some(c) = w.get_mut::<Collider>(b[k].e) {
-                c.mask = !layer(a.slot) & if matches!(next, UP | RISE) || low::slides(a) { !GROUND } else { u32::MAX };
+                c.mask = !layer(a.slot) & if !wear::hangs(a, k) && matches!(next, UP | RISE) || low::slides(a) { !GROUND } else { u32::MAX };
             }
         }
     }
@@ -427,7 +449,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         push = if n.held + (n.hangs > 60.0) as u32 as f32 > 0.0 { capped(err * 14.0, strong * own) } else { moves::steer(a, level(vel), level(vel) + err) * own * (1.0 - n.slips) } + n.kick * foothold;
         // It comes from the feet: all of it while one stands, hardly any between two steps.
         let st = stride(a, n, level(vel).length(), err.length());
-        let stands = [0.0, 0.5].iter().any(|k| (a.gait + k).fract() < st.duty);
+        let hops = wear::hops(a);
+        let stands = (0..2).any(|k| hops.is_none_or(|h| h == k) && (a.gait + 0.5 * k as f32).fract() < st.duty);
         push *= if stands { 1.0 + 0.30 * calm * st.going } else { 1.0 - 0.70 * calm * st.going };
         let ease = (12.0 * dt).min(1.0);
         a.drives = [a.drives[0] + (push.x - a.drives[0]) * ease, a.drives[1] + (push.z - a.drives[1]) * ease];
@@ -437,8 +460,12 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let sink = calm * (0.020 * (level(vel).length() / 8.0).min(1.0) + 0.0022 * drives.length().min(18.0));
         let high = tall * if a.mode == RISE { rise::high(a) } else { 0.965 - 0.30 * n.low.max(a.dips) - 0.07 * a.dips - sink };
         // Down onto each step and up again off it, no quicker than a body falls.
-        let round = core::f32::consts::TAU * 2.0 * st.rate;
-        let (bob, at) = (calm * st.going * (8.5 / (round * round).max(1.0)).min(0.035), 2.0 * (a.gait - 0.5 * (st.duty + 0.5)));
+        let round = core::f32::consts::TAU * if hops.is_some() { 1.0 } else { 2.0 } * st.rate;
+        let (bob, at) = match hops {
+            // (Once each time round, and higher.)
+            Some(h) => (st.going * (9.0 / (round * round).max(1.0)).min(0.060), a.gait + 0.5 * h as f32 - 0.5 * st.duty - 0.5),
+            None => (calm * st.going * (8.5 / (round * round).max(1.0)).min(0.035), 2.0 * (a.gait - 0.5 * (st.duty + 0.5))),
+        };
         let (cos, sin) = (wave(at + 0.25), wave(at));
         // (Down no quicker than it falls: feet don't pull.)
         let most = G * (1.15 + 1.35 * str + if a.lands > 0.0 { 3.6 } else { 0.0 }) * if a.mode == RISE { 1.0 } else { 0.35 + 0.65 * foothold };
@@ -457,6 +484,9 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             if let Some(r) = w.get_mut::<RigidBody>(x.e) {
                 r.friction = if slides { 0.30 } else { GRIP };
             }
+        }
+        if a.worn.iter().any(|x| *x >= 1.0) {
+            lets_go(w, a, b);
         }
         for k in [shin(0), shin(1)] {
             if let Some(c) = w.get_mut::<Collider>(b[k].e) {
@@ -482,7 +512,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             x.v.ang += turn * dt;
         }
         // What legs that run throw the hips about with goes through the other foot into the ground.
-        for (k, most) in [(PELVIS, 1500.0), (CHEST, 400.0)] {
+        for (k, most) in [(PELVIS, 1500.0), (CHEST, if wear::broken(a, wear::TRUNK) { 0.0 } else { 400.0 })] {
             let off = vector((to * b[k].r.inverse()).unit());
             b[k].v.ang += capped(off * 1500.0 - b[k].v.ang * 72.0, most) * calm * foothold * dt;
         }
@@ -596,6 +626,10 @@ fn ground(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, hips: Vec3, dt
     let mut on = 0.0f32;
     let mut out = [Vec3::ZERO; 2];
     for k in 0..2 {
+        if wear::hangs(a, foot(k)) {
+            out[k] = out[1 - k];
+            continue;
+        }
         let f = &b[foot(k)];
         let high = russet_core::muscle::lowest(&s.limbs[foot(k)], f);
         let leg = (hips - f.x.pos).normalize_or(Vec3::Y).y;
@@ -612,11 +646,11 @@ fn ground(s: &DollShape, a: &mut Athlete, b: &[Body], n: &Intent, hips: Vec3, dt
         return (a.plant, a.plant);
     }
     a.air += dt;
-    let far = out[0].length().min(out[1].length());
+    let (far, free) = if wear::hops(a).is_some() { (0.0, 2.0 * FREE_FLIGHT) } else { (out[0].length().min(out[1].length()), FREE_FLIGHT) };
     let same = if far > 0.15 { out[0].normalize().dot(out[1].normalize()).max(0.0) } else { 0.0 };
     let same = same * busy;
     let hit = HIT_FLIGHT + 0.06 * a.live[STRENGTH] / 99.0;
-    if a.air > (FREE_FLIGHT + (hit - FREE_FLIGHT) * busy) * (1.0 - same) {
+    if a.air > (free + (hit - free) * busy) * (1.0 - same) {
         a.plant = (a.plant - dt / (FADE * (1.0 - 0.67 * same))).max(0.0);
     }
     // Out of a stride of its own it sinks until its feet find the ground, but it doesn't topple yet.
@@ -691,10 +725,15 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
     let upright_now = matches!(a.mode, UP | RISE);
     // (Legs are quicker for a run, not for standing about among people who get up.)
     let runs = calm * (speed.max(wants) / 2.5).min(1.0);
+    let hops = wear::hops(a).is_some();
     let mut knees = [Vec3::ZERO; 2];
     for k in 0..2 {
         let g = &s.legs[if s.legs[0].hip.z > 0.0 { k } else { 1 - k }];
         let hip = b[PELVIS].x.pos + b[PELVIS].r * (g.hip - s.limbs[PELVIS].mid);
+        if wear::hangs(a, thigh(k)) {
+            (a.stands[k], knees[k]) = (0, hip + b[PELVIS].r * (g.knee - g.hip));
+            continue;
+        }
         let (mut ankle, mut toe) = (Vec3::ZERO, 0.0f32);
         if a.mode == RISE {
             let (x, y, down) = rise::ankle(a, k);
@@ -715,7 +754,7 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 (x, 4.0 * u * (1.0 - u) * (1.25 - 0.5 * u) * (0.09 + 0.060 * pace).min(0.50) * going)
             };
             let apart = 0.055 + 0.06 * (1.0 - going) + 0.05 * n.low;
-            let under = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * (g.hip.z.abs() + apart * (1.0 - 0.75 * going)) + place;
+            let under = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * (g.hip.z.abs() + apart * (1.0 - 0.75 * going)) * if hops { 0.30 } else { 1.0 } + place;
             let still = ahead * sign(k) * 0.10 * (1.0 - going);
             ankle = under + way * x + still + Vec3::Y * (lift + 0.09 * off - g.sole.y);
             toe = -0.75 * off - 1.5 * lift * (1.0 - u) + 0.15 * u * going;
@@ -856,5 +895,21 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
         want[arm(k)] = Want { to: (r.inverse() * up).unit(), tone, firm };
         want[fore(k)] = Want { to: (up.inverse() * lo).unit(), tone, firm };
         want[hand(k)] = Want { to: bent.map_or(Quat::IDENTITY, |q| wrists((lo.inverse() * q).unit(), l[2].way)), tone, firm: if bent.is_some() { 1.8 } else { 1.0 } };
+    }
+    if wear::broken(a, wear::TRUNK) {
+        // (Hardly anything holds the upper half of it up any more.)
+        (want[CHEST].tone, want[CHEST].firm) = (0.03 * want[CHEST].tone, 0.2);
+    }
+    for (k, x) in want.iter_mut().enumerate().skip(1) {
+        if a.fits >= 0.0 && a.fits <= wear::FITS {
+            // Everything at once, and none of it meant.
+            let j = wear::jerks(a, k);
+            let most = if k == HEAD { 1.5 } else { 1.25 };
+            (x.to, x.tone, x.firm) = ((x.to * turned(j.normalize_or(Vec3::X), j.length().min(1.4) * most)).unit(), 2.2, 2.4);
+        }
+        if wear::hangs(a, k) {
+            // It only hangs there.
+            (x.tone, x.firm) = (0.012, 0.10);
+        }
     }
 }
