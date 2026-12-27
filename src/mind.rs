@@ -276,6 +276,12 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         }
         if fresh & (Y | JUMP) != 0 {
             o.leap = Vec3::Y * jump(m);
+        } else if o.reach.is_some() && level(pig.t.pos - m.com).length() < 14.0 {
+            // (With their hands up they go up for a high one by themselves.)
+            let (t, up) = apex(m, pig);
+            if up > crate::fight::STANDS {
+                crate::fight::hop(&mut o, crate::fight::goes_up(m, t, up));
+            }
         }
         if level(pig.t.pos - m.com).length() < 6.0 && go.length() < 0.25 {
             o.face = level(pig.t.pos - m.com);

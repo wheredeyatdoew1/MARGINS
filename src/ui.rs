@@ -96,10 +96,9 @@ pub struct Ui {
     pub crew: Crew,
     /// The pictures in the windows, for the renderer.
     pub insets: Vec<Inset>,
-    tag: Tag,
-    /// The one of whoever is nearest.
-    other: Tag,
-    /// The person's own hangs to the left of them, the other to the right.
+    /// Whoever the person plays, whoever has the ball, and the nearest of the others to that one.
+    tags: [Tag; 3],
+    /// Of the last two the one with the ball hangs to the left of them, the other to the right.
     left: bool,
     /// How long it has been the wrong way round.
     wrong: f32,
@@ -122,7 +121,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), insets: Vec::new(), tag: Tag::default(), other: Tag { whose: NOBODY, ..Default::default() }, left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()) }
+        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()) }
     }
 
     pub fn say(&mut self, s: impl Into<String>) {
@@ -153,36 +152,8 @@ impl Ui {
         }
         if let Some(a) = &me {
             self.places(&mut out, w, p, a, eye, size, k);
-            // (A passer in a match looks downfield: nobody else's window is in the way.)
-            let looks = p.drill == MATCH && (p.phase == play::SET || a.job == Job::Passer as u32 && a.carries != 0);
-            let near = if looks { NOBODY } else { self.nearest(w, p, eye, size) };
-            // (The two of them hang on the far sides, out of each other's way.)
-            let on = |i: Id| limb(w, i, body::CHEST).and_then(|c| eye.on_screen(c.0, size)).map_or(0.0, |c| c[0]);
-            // (Side by side they stay where they are, however often one passes in front of the other.)
-            let apart = on(near) - on(p.human);
-            let to = if near == NOBODY || apart.abs() > 70.0 * k { near != NOBODY && apart > 0.0 } else { self.left };
-            self.wrong = if to == self.left { 0.0 } else { self.wrong + dt };
-            if self.wrong > 0.45 {
-                (self.left, self.wrong) = (to, 0.0);
-            }
-            let left = self.left;
-            let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
-            if self.tag.whose != p.human {
-                (self.tag.whose, self.tag.mood) = (p.human, Mood::default());
-            }
-            card(&mut self.tag, &mut out, &mut self.insets, &scene, a, left, None);
-            let o = &mut self.other;
-            if o.whose != near && o.show.max(o.open) < 0.05 {
-                *o = Tag { whose: near, ..Default::default() };
-            }
-            if let Some(b) = w.get::<Athlete>(Entity { index: o.whose[0], generation: o.whose[1] }).copied() {
-                let first = (self.tag.open > 0.02).then_some(self.tag.port);
-                let stays = o.whose == near;
-                card(o, &mut out, &mut self.insets, &scene, &b, !left, Some((first, stays)));
-            } else {
-                *o = Tag { whose: NOBODY, ..Default::default() };
-            }
         }
+        self.cards(&mut out, w, p, eye, size, k, dt);
         self.button = [0.0; 4];
         if !paused {
             self.switch(&mut out, p, size, k, dt);
@@ -276,17 +247,53 @@ impl Ui {
         out
     }
 
-    /// Whoever is nearest to the person's player and in the picture; it takes a clear lead to change.
-    fn nearest(&self, w: &World, p: &Play, eye: &Eye, size: (f32, f32)) -> Id {
-        let Some((me, _)) = limb(w, p.human, body::PELVIS) else { return NOBODY };
-        let far = |e: Entity| {
-            let i = [e.index, e.generation];
-            let at = limb(w, i, body::PELVIS)?.0;
-            let s = eye.on_screen(at, size)?;
-            let seen = (0.0..size.0).contains(&s[0]) && (0.0..size.1).contains(&s[1]);
-            (i != p.human && seen).then(|| (at.distance(me) - if i == self.other.whose { 0.6 } else { 0.0 }, i))
-        };
-        w.query_ref::<(Entity, &Athlete)>().filter_map(|(e, _)| far(e)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(NOBODY, |x| x.1)
+    /// The windows: only for whoever the person plays, whoever has the ball, and the nearest of the others to them.
+    #[allow(clippy::too_many_arguments)]
+    fn cards(&mut self, out: &mut Vec<UiShape>, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
+        let men: Vec<(Id, Athlete, Vec3)> = w.query_ref::<(Entity, &Athlete)>().filter_map(|(e, a)| { let i = [e.index, e.generation]; Some((i, *a, limb(w, i, body::PELVIS)?.0)) }).collect();
+        let mine = if p.auto == 0 { p.human } else { NOBODY };
+        let has = men.iter().find(|m| m.1.carries != 0);
+        // (Before the snap nobody is after the ball yet, and whoever looks for somebody to throw to needs the view: then
+        // only one who is really close.)
+        let waits = p.drill == MATCH && p.phase == play::SET;
+        let old = self.tags[2].whose;
+        let foe = has.filter(|_| !waits).and_then(|h| {
+            let close = if p.drill == MATCH && h.1.job == Job::Passer as u32 && p.phase == play::LIVE { 4.0 } else { 8.0 };
+            let far = |m: &(Id, Athlete, Vec3)| m.2.distance(h.2) - if m.0 == old { 0.6 } else { 0.0 };
+            men.iter().filter(|m| m.1.team != h.1.team && far(m) < close).min_by(|a, b| far(a).total_cmp(&far(b)))
+        });
+        let has = has.map_or(NOBODY, |h| h.0);
+        let foe = foe.map_or(NOBODY, |f| f.0);
+        let own = |i: Id| if i == mine { NOBODY } else { i };
+        let wants = [mine, own(has), own(foe)];
+        // (They hang on the far sides, out of each other's way; side by side they stay where they are, however often one
+        // passes in front of the other.)
+        let on = |i: Id| limb(w, i, body::CHEST).and_then(|c| eye.on_screen(c.0, size)).map_or(0.0, |c| c[0]);
+        let pair = if foe != NOBODY { Some((has, foe)) } else if has != NOBODY && mine != NOBODY && has != mine { Some((has, mine)) } else { None };
+        if let Some((a, b)) = pair {
+            let apart = on(b) - on(a);
+            let to = if apart.abs() > 70.0 * k { apart > 0.0 } else { self.left };
+            self.wrong = if to == self.left { 0.0 } else { self.wrong + dt };
+            if self.wrong > 0.45 {
+                (self.left, self.wrong) = (to, 0.0);
+            }
+        }
+        let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
+        let mut hang: Vec<([f32; 2], bool)> = Vec::with_capacity(3);
+        for (i, t) in self.tags.iter_mut().enumerate() {
+            if t.whose != wants[i] && t.show.max(t.open) < 0.05 {
+                *t = Tag { whose: wants[i], ..Default::default() };
+            }
+            let Some(a) = men.iter().find(|m| m.0 == t.whose).map(|m| m.1) else {
+                *t = Tag { whose: NOBODY, ..Default::default() };
+                continue;
+            };
+            let left = if t.whose == has { self.left } else if t.whose == foe || has == NOBODY { !self.left } else { on(t.whose) < on(has) };
+            card(t, out, &mut self.insets, &scene, &a, left, &hang, t.whose == wants[i]);
+            if t.open > 0.02 {
+                hang.push((t.port, t.left));
+            }
+        }
     }
 
     /// The switch in the corner: whether the computer plays the person's player.
@@ -617,9 +624,9 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
     }
 }
 
-/// One player's pilot and trait, hung to the left of them or to the right. `second` is for the other
-/// player's: where the first one's window is, which it keeps clear of, and whether it stays or fades out.
-fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, second: Option<(Option<[f32; 2]>, bool)>) {
+/// One player's pilot and trait, hung to the left of them or to the right. `others`: where windows hang
+/// already, which it keeps clear of; `wanted`: whether it stays or fades out.
+fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, others: &[([f32; 2], bool)], wanted: bool) {
     let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
@@ -631,13 +638,10 @@ fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene,
     let name = w.get::<Name>(Entity { index: t.whose[0], generation: t.whose[1] }).map_or(String::new(), |n| n.0.clone());
     t.mood.step(crew, &name, a, p, far, dt);
     // (To the other side of its player it doesn't fly past them: it goes, and comes back there.)
-    let stays = second.is_none_or(|x| x.1) && t.left == left;
+    let stays = wanted && (t.left == left || !t.seen);
     let asked = stays && (after || a.effort[now] > if t.show > 0.5 { 0.18 } else { 0.30 } && !matches!(p.phase, play::SET | play::OVER));
     t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked || !stays { 18.0 } else { 3.0 }).exp());
-    // Their own pilot is always there, the other's once they are close.
-    let off = limb(w, p.human, body::CHEST).map_or(99.0, |c| c.0.distance(chest));
-    let near = second.is_none() || off < if t.open > 0.5 { 8.0 } else { 6.5 };
-    let open = stays && near;
+    let open = stays;
     t.open += ((open as u32 as f32) - t.open) * (1.0 - (-dt * if open { 16.0 } else { 20.0 }).exp());
     if t.left != left && t.open < 0.05 {
         (t.left, t.seen, t.show) = (left, false, 0.0);
@@ -661,11 +665,11 @@ fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene,
     if p.drill == MATCH && p.phase != play::OVER && a.job == Job::Passer as u32 && a.carries != 0 {
         goal[1] = (top[1] + 46.0 * k).min(size.1 - wh - 90.0 * k);
     }
-    if let Some((Some(f), _)) = second {
+    for (f, side) in others {
         // (The whole of each: from the window's outer edge to the tag's.)
         let long = ww + apart + pw;
         let start = |x: f32, left: bool| if left { x - apart - pw } else { x };
-        if (start(goal[0], left) - start(f[0], !left)).abs() < long + 14.0 * k && (goal[1] - f[1]).abs() < wh + 14.0 * k {
+        if (start(goal[0], left) - start(f[0], *side)).abs() < long + 14.0 * k && (goal[1] - f[1]).abs() < wh + 14.0 * k {
             // Above it, or below where there is no room.
             goal[1] = if f[1] - wh - 16.0 * k > 90.0 * k { f[1] - wh - 16.0 * k } else { f[1] + wh + 16.0 * k };
         }

@@ -373,7 +373,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let f = face.normalize();
         let angle = vector(Quat::arc(old, f)).y;
         // (After the play nobody whips round.)
-        let most = if n.over { 3.2 } else { 6.0 + 8.5 * moves::nimble(a) } * dt;
+        // (Nor does anybody turn much with nothing under their feet.)
+        let most = if a.mode == LEAP && a.dove == 0 && a.hurdle < 0.0 { 1.6 } else if n.over { 3.2 } else { 6.0 + 8.5 * moves::nimble(a) } * dt;
         let new = turned(Vec3::Y, angle.clamp(-most, most)) * old;
         let new = level(new).normalize_or(old);
         a.ahead = [new.x, new.z];
