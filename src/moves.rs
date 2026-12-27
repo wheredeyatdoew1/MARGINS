@@ -5,7 +5,7 @@
 use crate::body::{Arm, CHEST, Intent, PELVIS, hand, shin, sign, thigh, wave};
 use crate::grip::{self, Held, ON_BALL, id};
 use crate::play::{ARMS, FOOLED, HITS, JUKES, LIVE, Man, Play, STUMBLES};
-use crate::traits::{AGILITY, AWARENESS, COVERAGE, HANDS, STRENGTH, TACKLING};
+use crate::traits::{AGILITY, AWARENESS, COVERAGE, SECURITY, STRENGTH, TACKLING};
 use crate::{Athlete, FALL, RISE, UP};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
@@ -291,9 +291,16 @@ pub fn boom(men: &mut [Man], i: usize, grips: &mut [Held], p: &mut Play, half: &
     let f = &men[k];
     if f.a.carries != 0 {
         // The ball too, more often out of one hand than out of two.
-        let good = f.a.live[HANDS] / 99.0;
+        let good = f.a.live[SECURITY] / 99.0;
         let odds = if p.eleven != 0 { 0.05 } else { 0.10 } * (much - 0.55).max(0.0) * (1.55 - good) * if low { 0.4 } else { 1.0 } * if f.o.protect { 0.30 } else if f.o.stiff != Vec3::ZERO { 1.7 } else { 1.0 };
         if rng.f32() < odds {
+            grips.iter_mut().filter(|x| x.g.by == id(f.e) && x.g.kind != grip::ON_PLAYER).for_each(|x| x.g.left = 0.0);
+        }
+    }
+    if f.a.carries == 0 && grips.iter().any(|x| x.g.by == id(f.e) && x.g.kind == grip::ON_BALL) {
+        // It is in their hands, but it isn't theirs yet: that is when it comes out.
+        let loose = (1.05 - grip::slack(&f.a, f.o.crowd.min(1.0))).max(0.0);
+        if rng.f32() < 2.4 * loose * (much - 0.25).max(0.0) * if low { 0.6 } else { 1.0 } {
             grips.iter_mut().filter(|x| x.g.by == id(f.e) && x.g.kind != grip::ON_PLAYER).for_each(|x| x.g.left = 0.0);
         }
     }

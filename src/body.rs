@@ -335,7 +335,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (Not from under somebody, unless they never move.)
         DOWN if n.held < 0.5 && !n.waits && a.clock > rise::waits(a, n.over, n.urge) + if n.pinned { 1.5 } else { 0.0 } => RISE,
         RISE if a.rises >= 1.0 - 0.20 * n.urge && up.y > 0.93 - 0.20 * n.urge && spine.y > 0.9 - 0.25 * n.urge && hips.y > (0.88 - 0.12 * n.urge) * tall => UP,
-        RISE if a.clock > 5.0 => DOWN,
+        // (Nor against somebody who lies on it: those go first.)
+        RISE if a.clock > 5.0 || n.pinned && a.rises < 0.05 && a.clock > 0.75 && hips.y < 0.30 * tall => DOWN,
         m => m,
     };
     let was = a.mode;

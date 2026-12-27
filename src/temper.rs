@@ -110,7 +110,8 @@ pub fn on_top(men: &[Man], i: usize) -> Option<usize> {
 fn yields(men: &[Man], i: usize, k: usize) -> bool {
     let (a, b) = (&men[i].a, &men[k].a);
     if b.mode == RISE {
-        return true;
+        // (Not to somebody it lies on: they can't, before it is off them.)
+        return on_top(men, k) != Some(i);
     }
     if (a.shove > 0.0) != (b.shove > 0.0) {
         return b.shove > 0.0;

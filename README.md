@@ -127,7 +127,9 @@ most; the worse they tackle, the sooner they are shaken off.
 
 A catch at the sideline counts with both feet, or any other part of the body, down inside before anything touches the line. The
 better the awareness, the more a receiver does for that: shorter steps, toes that tap or drag. The bar on the back of the hands
-lights up as soon as the ball is theirs.
+lights up as soon as the ball is theirs, and feet count from then on, not before. With the best hands that is as soon as it
+touches them, with poor ones it takes half a second, and longer with somebody on them. Until then the ball sits loosely and is
+knocked out easily, less so with good ball security, and that is an incomplete pass, not a fumble.
 
 Passes are caught in three ways, judged from how the ball flies: with both hands in front of it, against the body, or with one
 hand. Better hands judge it better.
@@ -151,7 +153,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 ## Where things are
 
-- `src/traits.rs` the eighteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
+- `src/traits.rs` the nineteen traits and how they wander; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.
