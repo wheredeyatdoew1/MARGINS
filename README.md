@@ -72,6 +72,7 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 | Jump for the ball | Y | Space |
 | Another player, on defence or while the ball is in the air | LB | Tab |
 | Time out, while the clock runs after a play | D-pad left | O |
+| Wear and tear, and who plays: choose two to change places (from the next play on) | left stick, pressed | B |
 | Practice drills and back, the other side of a drill | View, LB | P, G |
 | The AI plays your player, on or off | D-pad right | I, or the switch in the upper right corner |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
@@ -81,6 +82,12 @@ Eleven a side adds the ground game: four formations and eighteen plays, runs, pa
 the way (RPO, ZONE READ). On a run the passer hands the ball over by himself and you go with the runner; before that
 you can keep it, and on an RPO throw it. The line on the grass is the way the runner is meant to go; where the gap really
 is, is up to those who block and those who get off their blocks.
+
+Everybody gets tired. How much somebody has to run on is rolled at the start of each play, and how much an arm has for
+throwing once a half. Every hard knock wears at the part of the body it lands on, by their toughness: scratches, then
+bare metal, then burnt patches and sparks. A worn part takes from the traits that need it, mends a little between two plays or gets
+worse, and what is worn right through is broken until the match is over: an arm hangs, a leg makes them hop, and
+without a head nobody plays on. Four of each club sit on the bench. (It all starts over with the next match.)
 
 Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
 theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.
@@ -132,29 +139,11 @@ touches them, with poor ones it takes half a second, and longer with somebody on
 knocked out easily, less so with good ball security, and that is an incomplete pass, not a fumble.
 
 Passes are caught in three ways, judged from how the ball flies: with both hands in front of it, against the body, or with one
-hand. Better hands judge it better. A ball that is knocked off its way tumbles, is hard to hold for anybody, and has to be
-found again first.
+hand. Better hands judge it better. A ball that is knocked off its way tumbles and is hard to hold for anybody.
 
-## What they see
-
-Everybody has a cone in front of their eyes, as wide as their awareness is at the moment: about 48 degrees across for the
-worst, 120 for the best. They know what is in it. Whoever isn't is, for them, where they were last seen, or would be by now,
-and nobody is told that the ball was thrown or handed over: they see it, or they see somebody look up for it.
-
-- A passer looks at one receiver after the other and throws only to somebody he has just seen. TUP lets him feel who comes from behind.
-- Receivers look for the ball out of their last break. With their back to it they glance over the shoulder: briefly if they
-  are aware, longer and a little slower if they aren't.
-- Those who cover watch their man or the passer, not both. On a run they go by what the blockers in front of them do and by
-  where they last saw the ball, so a fake works on whoever saw only the fake.
-- Before a break a receiver may give away where he is going (ROUTE RUNNING); whether the one who covers him reads it, and
-  reads it right, is up to COVERAGE. The wrong way costs him steps.
-- Whoever runs with the ball finds holes by VISION, not awareness, and so does their cone. What they do about them is up to
-  their style (patient, downhill or bouncer, by what they are best at) and to INTELLIGENCE.
-
-While you play somebody you see through their eyes. Your cone lies on the grass in white, that of whoever has the ball in amber.
-Whoever is outside yours is a broken picture without a team, a label or a button to throw to, cut right at the edge, and so is
-the ball. As the passer you can throw only to somebody you see; without the mouse or right stick your head turns to whoever you
-ask for. Replays, and plays where the computer plays for you, show everybody.
+Before a break a receiver may give away where he is going (ROUTE RUNNING); whether the one who covers him reads that right is up
+to COVERAGE, and the wrong way costs him steps. Whoever runs with the ball finds holes by BALL CARRIER VISION; what they do about
+them is up to their style (patient, downhill or bouncer, by what they are best at) and to INTELLIGENCE.
 
 ## Check
 
@@ -175,7 +164,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 ## Where things are
 
-- `src/traits.rs` the twenty traits and how they wander; `src/sight.rs` what everybody sees, remembers and takes the field for, and the cones; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
+- `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.

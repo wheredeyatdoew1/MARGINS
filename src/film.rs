@@ -20,6 +20,7 @@ pub struct Film {
     pub on: Option<u32>,
     /// With the menu open.
     pub menu: bool,
+    pub bench: bool,
     /// Which camera the game and its replays are seen from; and the replay as a theater, flown by itself.
     pub cam: usize,
     pub theater: bool,
@@ -28,10 +29,9 @@ pub struct Film {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], (inside, live): (Option<margins::Id>, bool)) -> Result<String, String> {
+fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
     r.shapes = shapes;
     r.insets = insets.to_vec();
-    crate::lens::through(&mut app.world, live);
     crate::lens::headless(&mut app.world, inside, |w| r.render(w, view)).ok_or("no picture came out")?;
     let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));
     let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
@@ -80,7 +80,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
                 let shapes = t.draw(&app.world, &p, &replay, size, true);
                 replay.theater = Some(t);
                 if f.shots.contains(&n) {
-                    written.push(shot(&mut r, app, f, n, &view, shapes, &[], (replay.inside(), false))?);
+                    written.push(shot(&mut r, app, f, n, &view, shapes, &[], replay.inside())?);
                 }
                 continue;
             }
@@ -89,7 +89,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if let Some(view) = again {
             let shapes = ui.replay(&app.world, &p, &replay, size, dt);
             if f.shots.contains(&n) {
-                written.push(shot(&mut r, app, f, n, &view, shapes, &ui.insets, (replay.inside(), false))?);
+                written.push(shot(&mut r, app, f, n, &view, shapes, &ui.insets, replay.inside())?);
             }
             continue;
         }
@@ -108,7 +108,17 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if !f.shots.contains(&n) {
             continue;
         }
-        written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, (if f.beside { None } else { eye.inside() }, true))?);
+        let mut shapes = shapes;
+        if f.bench {
+            let mut b = crate::bench::Bench::default();
+            b.show();
+            b.draw(&mut shapes, &app.world, &p, size, None, true);
+            b.act(crate::bench::Does::Row(2), &app.world, &p);
+            shapes.truncate(0);
+            b.draw(&mut shapes, &app.world, &p, size, None, true);
+            ui.insets.clear();
+        }
+        written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, if f.beside { None } else { eye.inside() })?);
     }
     if check {
         eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
@@ -132,7 +142,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let (mut menu, mut eye, mut written) = (Menu::new(Screen::Hub), Eye::new(), Vec::new());
     menu.ready = true;
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, cam: 0, theater: false, crew: scenes.join("crew") };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false, crew: scenes.join("crew") };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
@@ -155,7 +165,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             menu.view()
         };
         if shots.contains(&n) {
-            written.push(shot(&mut r, app, &f, n, &view, shapes, &[], (None, false))?);
+            written.push(shot(&mut r, app, &f, n, &view, shapes, &[], None)?);
         }
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));

@@ -4,6 +4,7 @@
 use margins::play::{self, CATCHES, GRABS, MATCH, OPEN_FIELD, PASSING, Play, SWATS, THROWS};
 use margins::seven;
 use margins::traits::Job;
+use margins::{runner, traits};
 use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
@@ -534,6 +535,9 @@ fn a_match_plays_on() {
                     let mut longest = 0.0f32;
                     while seat(&app).1.count < 9 {
                         frames(&mut app, 1);
+                        // (Whatever happens to it, no arm whips about like a string.)
+                        let spin = app.world.query_ref::<(&russet_core::doll::Limb, &Velocity)>().fold(0.0f32, |m, x| m.max(x.1.ang.length()));
+                        assert!(spin < 250.0, "seed {}: a limb turns at {spin} rad/s", 70 + k);
                         let (_, p) = seat(&app);
                         if p.phase == play::LIVE {
                             longest = longest.max(p.clock);
@@ -927,13 +931,6 @@ fn hands_that_hold_weigh() {
     assert!(on_player(&good, 0) > 1.6 * on_player(&bad, 0) && wrench(&me, &bad) > 1.8 * wrench(&me, &good));
 }
 
-/// They have seen it leave: what their hands make of it is what this is about.
-fn looks_for(app: &mut App, who: margins::Id, at: glam::Vec3, v: glam::Vec3) {
-    let s = app.world.get_mut::<margins::sight::Eyes>(Entity { index: who[0], generation: who[1] }).unwrap();
-    (s.loose, s.holder, s.ball, s.bent) = (1, 0, -0.1, 0);
-    (s.flies, s.flew) = (at.to_array(), v.to_array());
-}
-
 /// Someone who stands there is thrown a ball that comes by there (up and to the right, from their chest): how they went
 /// for it at the last, and whether they have it.
 fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
@@ -972,8 +969,6 @@ fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
     app.world.get_mut::<Transform>(ball).unwrap().pos = at;
     *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: v, ang: glam::Vec3::ZERO };
     *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, clock: 1.0, after: 0.8, ..Default::default() };
-    looks_for(&mut app, me, at, v);
-    app.world.get_mut::<margins::sight::Eyes>(e).unwrap().way = [-1.0, 0.0];
     let mut how = 0;
     for _ in 0..75 {
         frames(&mut app, 1);
@@ -1086,7 +1081,6 @@ fn thrown_on_the_run(seed: u64, angle: f32, hands: f32) -> Option<(f32, u32)> {
     app.world.get_mut::<Transform>(ball).unwrap().pos = hand;
     *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: throw(hand, q, t, 1.0 / 120.0), ang: glam::Vec3::ZERO };
     *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, to: me, aim: q.to_array(), after: t, ..Default::default() };
-    looks_for(&mut app, me, hand, throw(hand, q, t, 1.0 / 120.0));
     let (mut path, mut window) = (vec![], 0);
     for _ in 0..(t * 60.0) as u32 + 80 {
         path.push(level(hips(&app, me).0));
@@ -1220,7 +1214,7 @@ fn feet_count_once_it_is_theirs() {
                 // only.)
                 let before = std::mem::replace(&mut had[a.slot as usize], a.carries != 0);
                 let now = a.carries == 0 && !before && a.tread & 7 != 0;
-                early += (now && std::mem::replace(&mut marks[a.slot as usize], now)) as u32;
+                early += (now && marks[a.slot as usize]) as u32;
                 marks[a.slot as usize] = now;
             }
             let flies = app.world.query_ref::<&margins::flight::Ball>().next().is_some_and(|b| b.state == margins::flight::THROWN && b.live == 0);
@@ -1237,4 +1231,53 @@ fn feet_count_once_it_is_theirs() {
     println!("{drops} popped out");
     assert_eq!((early, fumbles), (0, 0));
     assert!(drops > 0);
+}
+
+/// Everybody by their place in the lineup.
+fn lined_up(app: &App) -> Vec<Athlete> {
+    let mut v: Vec<Athlete> = app.world.query_ref::<&Athlete>().copied().collect();
+    v.sort_by_key(|a| a.slot);
+    v
+}
+
+/// Good route runners keep to themselves where they are about to go.
+#[test]
+fn routes_are_given_away_by_those_who_run_them_badly() {
+    let gives = |much: f32| {
+        let mut n = 0;
+        for seed in 11..=12 {
+            let mut app = field(seed, MATCH, 0, 1);
+            let mut was: Vec<bool> = Vec::new();
+            while seat(&app).1.count < 6 {
+                // (For each play they come on anew.)
+                for a in app.world.query::<&mut Athlete>() {
+                    (a.top[traits::ROUTES], a.gap[traits::ROUTES]) = (much, 0.0);
+                }
+                frames(&mut app, 1);
+                let now: Vec<bool> = lined_up(&app).iter().map(|a| a.leaks > 0.0).collect();
+                n += now.iter().zip(&was).filter(|x| *x.0 && !x.1).count();
+                was = now;
+            }
+        }
+        n
+    };
+    let (poor, good) = (gives(55.0), gives(96.0));
+    println!("poor ones {poor} times, good ones {good}");
+    assert!(poor > 15 && poor > 4 * good, "poor ones {poor} times, good ones {good}");
+}
+
+/// What somebody is best at makes the runner they are.
+#[test]
+fn runners_differ() {
+    let mut app = field(1, MATCH, 0, 1);
+    frames(&mut app, 2);
+    let mut a = lined_up(&app)[0];
+    let mut kind = |sees: f32, smart: f32, strong: f32, quick: f32| {
+        a.mass = 95.0;
+        for (k, v) in [(traits::VISION, sees), (traits::INTELLIGENCE, smart), (traits::STRENGTH, strong), (traits::SPEED, quick), (traits::AGILITY, quick)] {
+            a.top[k] = v;
+        }
+        runner::style(&a)
+    };
+    assert_eq!([kind(95.0, 92.0, 75.0, 80.0), kind(75.0, 70.0, 97.0, 80.0), kind(75.0, 70.0, 75.0, 96.0)], [runner::PATIENT, runner::DOWNHILL, runner::BOUNCER]);
 }

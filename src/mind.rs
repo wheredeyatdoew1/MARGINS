@@ -8,7 +8,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
-use crate::{cover, craft, eleven, seven, sight, temper};
+use crate::{cover, craft, eleven, seven, temper};
 use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
 use crate::{A, ARM, B, BOOM, DIVE, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
 use glam::{Quat, Vec3};
@@ -214,17 +214,16 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
                 if p.held >= 0.0 {
                     p.held += 1.0 / 120.0;
                 }
-                // (Only to somebody he sees. Where the person doesn't look around for him, his head goes round first.)
-                let to = asked(men, p);
-                let sees = to.is_some_and(|k| m.s.sees(k));
-                let turns = to.is_some() && !sees && look == Vec3::ZERO && p.held < 1.5;
-                if p.held >= 0.0 && sees && (!down || p.held > 0.42) && let Some(r) = to.map(|k| &men[k]) {
-                    // A tap is a bullet; the longer it is held, the higher it goes.
-                    let zip = 1.0 - ((p.held - 0.12) / 0.28).clamp(0.0, 1.0);
-                    o.throw = Some((id(r.e), zip, [go.x * 1.6, go.z * 1.6]));
-                    o.face = level(ahead_of(r, 0.8) - m.com);
+                if p.held >= 0.0 && (!down || p.held > 0.42) {
+                    let slot = TO.iter().find(|t| t.0 == p.button).map_or(1, |t| t.1);
+                    if let Some(r) = men.iter().find(|x| x.a.slot == slot) {
+                        // A tap is a bullet; the longer it is held, the higher it goes.
+                        let zip = 1.0 - ((p.held - 0.12) / 0.28).clamp(0.0, 1.0);
+                        o.throw = Some((id(r.e), zip, [go.x * 1.6, go.z * 1.6]));
+                        o.face = level(ahead_of(r, 0.8) - m.com);
+                    }
                 }
-                if !down && !turns {
+                if !down {
                     (p.button, p.held) = (0, 0.0);
                 } else if o.throw.is_some() {
                     p.held = -1.0;
@@ -318,34 +317,16 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     o
 }
 
-/// Whom the person has asked for a throw to.
-fn asked(men: &[Man], p: &Play) -> Option<usize> {
-    let slot = TO.iter().find(|t| t.0 == p.button)?.1;
-    men.iter().position(|x| x.a.slot == slot)
-}
-
-/// Where the person has whoever they are look: where they look themselves, or at whom they want to throw to.
-pub fn looks_to(men: &[Man], i: usize, p: &Play, pad: &Pad) -> Option<Vec3> {
-    let look = Vec3::new(pad.look[0], 0.0, pad.look[1]).normalize_or_zero();
-    let from = men[i].b[crate::body::HEAD].x.pos;
-    if look != Vec3::ZERO {
-        return (men[i].a.throws < 0.0).then_some(from + look * 12.0);
-    }
-    asked(men, p).filter(|_| p.button != 0 && men[i].a.carries != 0).map(|k| men[k].chest())
-}
-
 /// How near somebody with the ball has to be for a shoulder (m).
 const SHOULDER: f32 = 3.2;
 
 /// What they look at and hold their hands up for, all by themselves, besides what they do with their feet.
-/// `real`: where the ball is, whatever they take the field for.
-pub fn eyes(men: &mut [Man], i: usize, (pig, real): (&Pig, Vec3), p: &Play, mut o: Order, (rng, dt): (&mut Rng, f32)) -> Order {
-    if p.phase == LIVE && !matches!(men[i].a.mode, crate::UP | crate::LEAP) {
-        // (Down, they look for it already.)
-        o.look = Some(carrier(men).filter(|c| *c != i).map_or(real, |c| men[c].chest()));
-        return o;
-    }
+pub fn eyes(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
     let m = &men[i];
+    if p.phase == LIVE && matches!(m.a.mode, DOWN | crate::RISE) {
+        // (Down, they look for it already.)
+        o.look = Some(carrier(men).filter(|c| *c != i).map_or(pig.t.pos, |c| men[c].chest()));
+    }
     if p.phase != LIVE || !matches!(m.a.mode, crate::UP | crate::LEAP) {
         return o;
     }
@@ -360,17 +341,12 @@ pub fn eyes(men: &mut [Man], i: usize, (pig, real): (&Pig, Vec3), p: &Play, mut 
     if m.a.carries != 0 {
         if m.a.throws >= 0.0 {
             o.look = men.iter().find(|x| x.is(m.a.target)).map(|x| x.b[crate::body::HEAD].x.pos);
-        } else {
-            sight::gaze(men, i, (pig, real), p, &mut o, rng, dt);
         }
         return o;
     }
     if flies {
-        if m.com.distance(pig.t.pos) < 45.0 {
+        if m.com.distance(pig.t.pos) < 32.0 {
             o.look = Some(pig.t.pos);
-            if o.turns == 0.0 {
-                o.turns = sight::round(m, level(pig.t.pos - m.com));
-            }
         }
         // How near it comes, and when: up in time for it, the sooner the more they see.
         let me = m.chest() + Vec3::Y * 0.18;
@@ -382,13 +358,20 @@ pub fn eyes(men: &mut [Man], i: usize, (pig, real): (&Pig, Vec3), p: &Play, mut 
         }
         return o;
     }
-    if has.is_none() {
+    let Some(c) = has else {
         o.look = Some(pig.t.pos);
+        return o;
+    };
+    let c = &men[c];
+    if c.a.team == m.a.team {
+        // Theirs has it: whoever waits for a pass looks back at him.
+        if passes(p) && c.a.job == Job::Passer as u32 && o.face.dot(c.com - m.com) > 0.0 {
+            o.look = Some(c.b[crate::body::HEAD].x.pos);
+        }
+        return o;
     }
-    sight::gaze(men, i, (pig, real), p, &mut o, rng, dt);
-    let m = &men[i];
-    let Some(c) = has.map(|c| &men[c]).filter(|c| c.a.team != m.a.team) else { return o };
     let d = level(c.com - m.com);
+    o.look = (d.length() < 16.0).then(|| c.chest());
     // In front of somebody who throws, and too far off to get to him: hands into the way of it.
     let facing = |a: &Man, way: Vec3| Vec3::new(a.a.ahead[0], 0.0, a.a.ahead[1]).dot(way.normalize_or_zero());
     if c.a.throws > 0.10 && (1.3..4.6).contains(&d.length()) && o.wrap.is_none() && o.block.is_none() && m.a.boom < 0.0 && aware > 0.60 && facing(m, d) > 0.6 && facing(c, -d) > 0.75 {
@@ -567,8 +550,10 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
         let m = &men[i];
         let pace = top_speed(&m.a);
         let mine = pig.b.to == id(m.e);
+        // Those who cover see it a moment later, the less aware the later.
+        let seen = pig.b.clock > 0.55 - 0.45 * m.a.live[AWARENESS] / 99.0;
         let near = level(Vec3::from_array(pig.b.aim) - m.com).length() < 7.0;
-        if mine || m.a.team == 1 && near && m.a.mark == pig.b.to {
+        if mine || m.a.team == 1 && seen && near && m.a.mark == pig.b.to {
             let (mut o, there, _) = in_stride(m, pig, pace, 0.0, None);
             // Too high for those who stand: up for it.
             let (t, up) = apex(m, pig);
@@ -761,7 +746,7 @@ fn pass(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
         let at = ahead_of(r, 0.9);
         men.iter().filter(|x| x.a.team != m.a.team).map(|x| level(x.com + x.vel * 0.7 - at).length()).fold(9.0, f32::min)
     };
-    let best = men.iter().enumerate().filter(|(k, x)| x.a.job == Job::Receiver as u32 && m.s.sees(*k)).map(|(_, r)| (r, room(r))).fold(None, |b: Option<(&Man, f32)>, x| if b.is_none_or(|b| x.1 > b.1) { Some(x) } else { b });
+    let best = men.iter().filter(|x| x.a.job == Job::Receiver as u32).map(|r| (r, room(r))).fold(None, |b: Option<(&Man, f32)>, x| if b.is_none_or(|b| x.1 > b.1) { Some(x) } else { b });
     if let Some((r, room)) = best {
         // The longer he waits, the less will do.
         let sees = m.a.live[VISION] / 99.0;

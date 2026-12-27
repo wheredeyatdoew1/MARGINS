@@ -384,20 +384,12 @@ fn pocket(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
     o
 }
 
-/// Whom the passer would throw to now, and how good that looks: only somebody he sees, and has looked at for long enough
-/// to know how things stand there.
+/// Whom the passer would throw to now, and how good that looks.
 pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f32)> {
-    let long = 0.10 + 0.22 * (1.0 - men[i].a.live[VISION] / 99.0);
-    let s = &men[i].s;
-    men.iter().enumerate().filter(|(k, x)| eligible(x.a.slot) && x.a.places > 0 && x.a.mode == UP && s.sees(*k) && s.ago[*k] < -long).map(|(_, r)| (r, worth(men, i, r, p))).max_by(|a, b| a.1.total_cmp(&b.1))
-}
-
-/// What a throw to `r` is worth, as far as the passer knows: room when it comes down, a free way there, and how far it
-/// gets them.
-pub(crate) fn worth(men: &[Man], i: usize, r: &Man, p: &Play) -> f32 {
     let m = &men[i];
+    // What each of them is worth: room when it comes down, a free way there, and how far it gets them.
     let need = p.first - p.line;
-    {
+    let worth = |r: &Man| {
         let mut q = ahead_of(r, 0.8);
         let mut t = 0.8;
         for _ in 0..2 {
@@ -419,9 +411,10 @@ pub(crate) fn worth(men: &[Man], i: usize, r: &Man, p: &Play) -> f32 {
         let gain = q.x - p.line;
         // (Next to the line only for those who will have it in time.)
         let out = q.z.abs() > WIDE - 0.45 - 2.5 * crate::grip::takes(&r.a, 0.0).min(0.6) || q.x > END - 0.8 || long > 0.080 * flight::arm(&m.a).powi(2);
-        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.8) - 0.095 * (long - 14.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
+        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.8) - 0.055 * (long - 15.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
         if out { -9.0 } else { good }
-    }
+    };
+    men.iter().filter(|x| eligible(x.a.slot) && x.a.places > 0 && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// That, and whether it is time to run.
@@ -459,7 +452,7 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
         d.length() - ((m.vel - x.vel).dot(d.normalize_or(Vec3::X))).max(0.0) * (lead + 0.1)
     }).fold(9.0, f32::min);
     // (Behind a line that blocks for a run there is no time.)
-    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::PULLS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { 0.0 } + (p.clock - 1.4 - 0.4 * m.a.plan).max(0.0) * 1.0 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
+    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::PULLS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { 0.0 } + (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
     // (Never just anywhere; and with hands on him already, only those who can still do something with it.)
     let enough = (4.6 - 0.9 * m.a.plan - hurry).max(1.5 + 0.7 * sees);
     let able = m.n.held < 0.5 + flight::cool(&m.a);

@@ -7,16 +7,16 @@ use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
-use crate::sight::{self, Eyes};
 use crate::{craft, eleven, lines, low, moves, seven};
-use crate::temper;
+use crate::{temper, wear};
 use crate::traits::{self, Job, Wander};
 use crate::{A, B, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, FIFTH, RB, TIME_OUT, UP, X, Y};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Quat, Vec3};
-use russet_core::anim::Animator;
+use russet_core::anim::{Animator, Battered};
 use russet_core::components::{Name, Rng, RngStreams, Time, Transform, Velocity};
 use russet_core::doll::{Doll, DollShape, Limb};
+use russet_core::fx::Fx;
 use russet_core::grunge::{Part, Parts};
 use russet_core::hull::Hulls;
 use russet_core::muscle::{Body, Want, level, upright};
@@ -84,7 +84,9 @@ pub const SCOOPS: usize = 19;
 pub const HANDED: usize = 20;
 /// Caught with the feet just inside of a line.
 pub const TOES: usize = 21;
-pub const COUNTS: usize = 22;
+/// Parts of somebody that broke.
+pub const BREAKS: usize = 22;
+pub const COUNTS: usize = 23;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -180,6 +182,9 @@ impl Default for Play {
     }
 }
 
+/// How many rounds the solver goes for a step while most are on their feet.
+const ROUNDS: u32 = 10;
+
 /// Someone on the field in this step.
 pub struct Man {
     pub e: Entity,
@@ -198,9 +203,6 @@ pub struct Man {
     /// Its feet on the ground, and whether anything of it is out ([`lines`]).
     pub steps: [lines::Step; 2],
     pub out: bool,
-    /// What it sees, and whether it knows that there is a ball to be caught.
-    pub s: Eyes,
-    pub knows: bool,
 }
 
 impl Man {
@@ -233,7 +235,6 @@ pub struct Field {
     spare: Vec<Vec<Body>>,
     /// The shoes of every part, once they are looked up.
     soles: Vec<lines::Soles>,
-    undo: sight::Undo,
 }
 
 fn entity(i: Id) -> Entity {
@@ -259,11 +260,14 @@ pub fn step(w: &mut World, f: &mut Field) {
     }
     let flies = p.phase == OVER && w.get::<Ball>(entity(p.ball)).is_some_and(|b| b.state == THROWN && b.clock < 2.0);
     let busy = |a: &Athlete| flies || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
+    // (Nobody waits for one who won't get up again.)
+    let busy = |a: &Athlete| a.fits < 0.0 && busy(a);
     if fresh & AGAIN != 0 || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
         p.phase = FRESH;
     }
     if p.phase == FRESH {
         p.unsure = NOBODY;
+        put_away(w, &p);
         clear(w);
         line_up(w, &mut p, &parts, &mut rng);
         lines(w, &p);
@@ -275,6 +279,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     if p.drill == MATCH {
         seven::between(&mut p, fresh & TIME_OUT != 0);
         if p.phase == FRESH {
+            put_away(w, &p);
             clear(w);
             line_up(w, &mut p, &parts, &mut rng);
             lines(w, &p);
@@ -289,7 +294,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         if body::gather(w, s, e, &mut b) {
             let (com, vel) = weight(s, &b);
             let hands = [0, 1].map(|k| Hand::of(&parts[part], &s.limbs[body::hand(k)], k));
-            f.men.push(Man { e, a, part, b, com, vel, o: Order::default(), n: Intent::default(), hands, whip: None, steps: Default::default(), out: false, s: w.get::<Eyes>(e).copied().unwrap_or_default(), knows: false });
+            f.men.push(Man { e, a, part, b, com, vel, o: Order::default(), n: Intent::default(), hands, whip: None, steps: Default::default(), out: false });
         }
     }
     f.men.sort_by_key(|m| m.a.slot);
@@ -307,6 +312,12 @@ pub fn step(w: &mut World, f: &mut Field) {
             lines::tread(m, d, &f.soles[m.part], hands, p.drill);
         }
     }
+    // (In a heap everybody is held up by many: it is as quiet with fewer rounds, and after the whistle in any case.)
+    let heap = f.men.iter().filter(|m| m.a.mode != UP).count() as u32;
+    if let Some(c) = w.try_resource_mut::<russet_core::rigid::RigidConfig>() {
+        c.iterations = if p.phase == OVER { 6 } else { ROUNDS - heap.saturating_sub(3).min(4) };
+    }
+    knocks(w, game, &mut f.men, &mut p, ball);
     // What everyone wants.
     let men = &mut f.men;
     // (Whoever the person changes to begins with the next step.)
@@ -321,31 +332,20 @@ pub fn step(w: &mut World, f: &mut Field) {
             eleven::marks(men, &p);
         }
     }
-    sight::look(men, &pig, &p, &mut rng, dt);
     for i in 0..men.len() {
-        let by_hand = men[i].is(person) && p.auto == 0;
-        let given = by_hand.then(|| mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt));
-        // (From here on the field is what this one takes it for.)
-        let real = pig.t.pos;
-        let pig = sight::believe(men, i, &pig, &p, &mut f.undo);
-        let o = given.unwrap_or_else(|| mind::think(men, i, &pig, &mut p, &mut rng, dt));
-        let mut o = mind::eyes(men, i, (&pig, real), &p, o, (&mut rng, dt));
-        if by_hand && o.reach.is_none() && let Some(at) = mind::looks_to(men, i, &p, &pad) {
-            o.look = Some(at);
-        }
-        sight::plays_the_hands(men, i, &p, &mut o);
-        f.undo.undo(men);
-        men[i].knows = sight::knows(&men[i], &o, &p);
+        let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &mut p, &mut rng, dt) };
+        let mut o = mind::eyes(men, i, &pig, &p, o);
         if p.phase == LIVE {
             o.go = lines::holds_back(&men[i], o.go);
-            if men[i].knows {
-                low::down_to_it(&men[i], &pig, &mut o);
-            }
+            low::down_to_it(&men[i], &pig, &mut o);
         } else if p.phase == SET && p.eleven != 0 {
             [o.go, o.face] = eleven::sets(men, i);
         }
+        if men[i].a.fits >= 0.0 {
+            // (Nobody is there any more to want anything.)
+            o = Order { drops: true, lets_go: true, ..Default::default() };
+        }
         men[i].o = o;
-        sight::turn(&mut men[i], dt);
     }
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
     referee(men, &mut pig, &mut p, &f.grips, dt);
@@ -393,6 +393,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         }
     }
     temper::shoves(men, &parts, dt);
+    let tick = w.resource::<Time>().tick;
     for m in men.iter_mut() {
         let part = &parts[m.part];
         let Some(s) = &part.doll else { continue };
@@ -400,8 +401,19 @@ pub fn step(w: &mut World, f: &mut Field) {
         if let Some(v) = m.whip {
             whip(w, s, m, &mut pig, v, dt);
         }
+        let runs = if m.a.mode == UP { (m.vel.length() / top_speed(&m.a).max(1.0)).min(1.1) } else { 0.0 };
+        let works = (runs * runs.sqrt()).max(if m.n.held > 0.0 || m.n.hangs > 60.0 || m.o.block.is_some() && m.a.mode == UP { 0.85 } else if m.a.mode == RISE { 0.6 } else { 0.0 });
+        wear::spend(&mut m.a, works, p.phase == LIVE, dt);
         range(&mut m.a, &mut rng, dt);
         shown(w, m, s);
+        if m.a.worn.iter().any(|x| *x > wear::HIGH) && let Some(fx) = w.try_resource_mut::<Fx>() {
+            let mut own = Rng::stream(tick ^ ((m.a.slot as u64) << 48), "sparks");
+            wear::glows(&m.a, s, &m.b, fx, &mut own, dt);
+        }
+        let now = wear::battered(part, s, &m.a.worn);
+        if w.get::<Battered>(m.e) != Some(&now) {
+            w.insert(m.e, now);
+        }
     }
     curl(w, &mut f.men, &f.grips, &pig, &parts, dt);
     // The ball.
@@ -455,6 +467,60 @@ fn lines(w: &mut World, p: &Play) {
     }
 }
 
+/// What the last step's knocks did to whom ([`wear`]).
+fn knocks(w: &mut World, game: Entity, men: &mut [Man], p: &mut Play, ball: Entity) {
+    let Some(ev) = w.try_resource::<russet_core::rigid::ContactEvents>().filter(|_| p.phase == LIVE || p.phase == OVER && p.clock < 1.5) else { return };
+    let limb = |b: u64| w.get::<Limb>(Entity::from_bits(b)).map(|l| (l.of, l.limb as usize));
+    let mut on: Vec<(usize, usize, f32, f32, Vec3)> = Vec::new();
+    let find = |i: Id| men.iter().position(|m| m.is(i));
+    for e in ev.begin.iter().filter(|e| e.tick == ev.tick && !e.sensor && e.speed > 3.0 && e.a != ball.to_bits() && e.b != ball.to_bits()) {
+        let two = [limb(e.a), limb(e.b)].map(|l| l.and_then(|(of, k)| Some((find(of)?, k))));
+        for (me, other) in [(two[0], two[1]), (two[1], two[0])] {
+            let Some((i, k)) = me else { continue };
+            // (The grass gives; somebody heavy doesn't.)
+            let heavy = other.map_or(0.62, |(o, _)| (men[o].a.mass / men[i].a.mass).clamp(0.5, 1.8).sqrt());
+            on.push((i, wear::zone(k), e.speed, heavy, e.point));
+        }
+    }
+    let mut own = Rng::stream(apart(p, w), "wear");
+    for (i, z, fast, heavy, at) in on {
+        let was = men[i].a.zaps[z];
+        // (On a line somebody is hit on every play: with eleven a side each of those does less.)
+        let broke = wear::knock(&mut men[i].a, z, fast, if p.eleven != 0 { 0.80 * heavy } else { heavy }, &mut own);
+        // (The harder, and the more worn it is there, the more of it flies.)
+        let hard = men[i].a.zaps[z];
+        if hard > was && hard > 0.22 && let Some(fx) = w.try_resource_mut::<Fx>() {
+            let n = 26.0 * (hard - 0.12) * (0.5 + men[i].a.worn[z]) + if broke { 40.0 } else { 0.0 };
+            fx.spark(at, men[i].vel * 0.4 + Vec3::Y * 1.4, n as u32, wear::GOLD, 0.0);
+        }
+        if broke {
+            p.tally[BREAKS] += 1;
+            wear::seizes(&mut men[i].a);
+            body::lets_go(w, &men[i].a, &men[i].b);
+            let (club, which) = (wear::club(p, &men[i].a) as u32, men[i].a.which);
+            if let Some(s) = w.get_mut::<wear::Shop>(game) {
+                s.broke = [club + 1, which, z as u32];
+            }
+        }
+    }
+}
+
+/// For what is drawn apart from the game's own stream: other numbers in each step.
+fn apart(p: &Play, w: &World) -> u64 {
+    ((p.seed as u64) << 32) ^ ((p.count as u64) << 40) ^ w.resource::<Time>().tick
+}
+
+/// How everybody is goes back into the shop with them.
+fn put_away(w: &mut World, p: &Play) {
+    if p.drill != MATCH {
+        return;
+    }
+    let all: Vec<Athlete> = w.query_ref::<&Athlete>().copied().collect();
+    if let Some(s) = w.query::<&mut wear::Shop>().next() {
+        all.iter().for_each(|a| s.keep(a, wear::club(p, a)));
+    }
+}
+
 /// Everything of the play before leaves the field.
 fn clear(w: &mut World) {
     let mut gone: Vec<Entity> = w.query_ref::<(Entity, &grip::Grip)>().map(|x| x.0).collect();
@@ -473,6 +539,15 @@ const SIDES_OF: [&str; 2] = ["home_", "away_"];
 /// lightest.
 pub fn squad(parts: &[Part], team: u32) -> impl Iterator<Item = usize> + '_ {
     parts.iter().enumerate().filter(move |(_, p)| p.doll.is_some() && p.name.starts_with(SIDES_OF[team as usize % 2])).map(|x| x.0)
+}
+
+/// Robot number `k` of a club ([`wear::Shop`]) as a part, with `places` on the field: the seven from the heaviest to the
+/// lightest, then those who are only there with eleven, then the bench.
+pub fn robot(parts: &[Part], club: u32, k: usize, places: usize) -> Option<usize> {
+    let mut s: Vec<usize> = squad(parts, club).collect();
+    let seven = s.len().min(7);
+    s[..seven].sort_by(|a, b| weighs(&parts[*b]).total_cmp(&weighs(&parts[*a])));
+    s.get(if k >= wear::PLACES { k - wear::PLACES + places } else { k }).copied()
 }
 
 fn weighs(p: &Part) -> f32 {
@@ -500,12 +575,12 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
     let woman = rng.next_u64() >> 63 == 1;
     let (top, gap) = traits::draw(rng, woman, job);
     let part = pick(w, parts, rng, team, job, robot);
-    enter(w, parts, rng, (team, slot, job), part, (woman, top, gap), at, ahead)
+    enter(w, parts, rng, (team, slot, job), part, (woman, top, gap), None, at, ahead)
 }
 
 /// Somebody in robot `part` comes on.
 #[allow(clippy::too_many_arguments)]
-fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, u32, Job), part: usize, (woman, top, gap): (bool, traits::Row, traits::Row), at: Vec3, ahead: Vec3) -> Entity {
+fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, u32, Job), part: usize, (woman, top, gap): (bool, traits::Row, traits::Row), shop: Option<(&wear::Shop, usize, usize)>, at: Vec3, ahead: Vec3) -> Entity {
     let Some(s) = parts.get(part).and_then(|p| p.doll.as_ref()) else { return Entity { index: 0, generation: u32::MAX } };
     let mass = weighs(&parts[part]);
     let [pace, spring, drive] = body::heft(mass, body::standing(s));
@@ -513,16 +588,22 @@ fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, 
     let (mut top, gap) = (top, gap);
     top[traits::AGILITY] = (74.0 + 1.6 * (top[traits::AGILITY] - 78.0) + (100.0 - mass) * 0.22).clamp(34.0, traits::PEAK);
     let mut a = Athlete { pace, spring, drive, team, slot, job: job as u32, woman: woman as u32, mass, top, gap, form: rng.range(-0.5, 0.6), ahead: [ahead.x, ahead.z], gait: rng.f32(), bend: if rng.f32() < 0.5 { -1.0 } else { 1.0 }, plan: rng.f32(), ..Default::default() };
-    for k in 0..traits::COUNT {
+    for k in 0..traits::WANDERS {
         let u = rng.f32();
         (a.at[k], a.to[k]) = (u * u, u * u);
-        a.live[k] = traits::live(&a.top, &a.gap, &a.at, a.form, k);
     }
+    // (What they have in them is rolled for each play.)
+    let mut own = Rng::stream(rng.0, "breath");
+    (a.at[traits::STAMINA], a.at[traits::ARM_STAMINA]) = (own.f32(), own.f32());
+    if let Some((shop, club, k)) = shop {
+        shop.send(&mut a, club, k);
+    }
+    now(&mut a);
     (a.temper, a.heat) = temper::draw(rng, &parts[part].name);
     a.style = crate::runner::style(&a);
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
-    let e = w.spawn((a, Eyes { way: [ahead.x, ahead.z], half: sight::half(&a), ..Default::default() }, Fingers::default(), Transform { pos: at + Vec3::Y * s.high, rot: turn, scale: 1.0 }, Velocity::default(), Shape::part(part as u32), Doll { mix: 1.0, ..Default::default() }, Animator { clip: 1, ..Default::default() }));
+    let e = w.spawn((a, Fingers::default(), Transform { pos: at + Vec3::Y * s.high, rot: turn, scale: 1.0 }, Velocity::default(), Shape::part(part as u32), Doll { mix: 1.0, ..Default::default() }, Animator { clip: 1, ..Default::default() }));
     w.insert(e, Name(parts[part].name.clone()));
     body::embody(w, e, &a, s, at, ahead);
     e
@@ -569,20 +650,19 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         let t = join(w, parts, rng, 1, 1, Job::Tackler, Vec3::new(x, 0.0, z), Vec3::NEG_X, robots[1]);
         human = [first, t][p.side.min(1) as usize];
     } else if p.drill == MATCH {
+        let rested = p.called != 0;
         let all = seven::line_up(p, rng);
-        // Each club's seven, the heaviest first.
-        let squads = [p.club, 1 - p.club.min(1)].map(|c| {
-            let mut s: Vec<usize> = squad(parts, c).collect();
-            // (Those who are only there with eleven come after the seven, in the order they are listed.)
-            let seven = s.len().min(7);
-            s[..seven].sort_by(|a, b| weighs(&parts[*b]).total_cmp(&weighs(&parts[*a])));
-            s
-        });
+        let places = if p.eleven != 0 { 11 } else { 7 };
+        let bench = [0, 1].map(|c| squad(parts, c).count().saturating_sub(places)).into_iter().min().unwrap_or(0);
+        let (at, mut shop) = w.query_ref::<(Entity, &Play, Option<&wear::Shop>)>().next().map(|x| (x.0, x.2.copied().unwrap_or_default())).unwrap_or((Entity { index: 0, generation: u32::MAX }, wear::Shop::default()));
+        shop.between(p, places, bench, rested, &mut Rng::stream(apart(p, w), "shop"));
+        w.insert(at, shop);
         let mut who = [Entity { index: 0, generation: u32::MAX }; 22];
         for l in &all {
             let club = if l.team == 0 { p.club } else { 1 - p.club.min(1) };
-            let Some(part) = squads[l.team as usize].get(l.which).copied() else { continue };
-            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, club, l.which), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
+            let k = shop.fills[club as usize & 1][l.which % wear::PLACES] as usize;
+            let Some(part) = robot(parts, club, k, places) else { continue };
+            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, club, k), Some((&shop, club as usize & 1, k)), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
             who[l.slot as usize] = e;
             path(w, e, &l.path);
             if let (Some(k), Some(a)) = (l.marks, w.get_mut::<Athlete>(e)) {
@@ -634,15 +714,17 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
     // The ball goes under the first one's arm.
     if let (Some(a), Some(s)) = (w.get::<Athlete>(first).copied(), w.get::<Shape>(first).and_then(|s| parts[s.hull_index()].doll.as_ref())) {
         let mut b = Vec::new();
-        let h = w.get::<Shape>(first).and_then(|x| Hand::of(&parts[x.hull_index()], &s.limbs[body::hand(0)], 0));
+        // (Into the right hand, if that is any good.)
+        let side = loose(&a, 0) as usize;
+        let h = w.get::<Shape>(first).and_then(|x| Hand::of(&parts[x.hull_index()], &s.limbs[body::hand(side)], side));
         if let Some(h) = h.filter(|_| body::gather(w, s, first, &mut b)) {
-            grip::hand_over(w, (first, &a, s, &b), &h, 0, ball);
+            grip::hand_over(w, (first, &a, s, &b), &h, side, ball);
             if let Some(c) = w.get_mut::<Collider>(ball) {
                 c.mask = grip::ball_mask(Some(a.slot));
             }
         }
         if let Some(a) = w.get_mut::<Athlete>(first) {
-            (a.carries, a.side, a.secure) = (1, 0, 1.0);
+            (a.carries, a.side, a.secure) = (1, loose(a, 0) as u32, 1.0);
         }
     }
     (p.phase, p.clock, p.result, p.gain, p.held, p.button, p.stuck) = (SET, 0.0, 0, 0.0, 0.0, 0, 0.0);
@@ -842,7 +924,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 grip::draws(x, s, h, dt);
             }
             // Let go: nothing left to hold for, or its owner wants to.
-            gone |= men[by].o.lets_go || p.phase == OVER && p.clock > 0.9;
+            gone |= men[by].o.lets_go || p.phase == OVER && p.clock > 0.9 || loose(&men[by].a, x.g.side);
         } else {
             let m = &men[by];
             // (What takes the speed out of a pass and what carries it aren't as strong.)
@@ -871,7 +953,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             }
             // The second hand comes off once it is tucked away.
             gone |= m.a.carries != 0 && x.g.side != m.a.side && (!m.o.holds && m.a.swaps < 0.0 && m.a.secure > if x.h.gap > 0.045 { 0.18 } else { 0.55 } || m.a.throws >= 0.0);
-            gone |= x.g.kind == CRADLE && (m.a.throws >= 0.0 || m.o.holds) || m.o.drops;
+            gone |= x.g.kind == CRADLE && (m.a.throws >= 0.0 || m.o.holds) || m.o.drops || loose(&m.a, x.g.side);
         }
         if gone || grip::lost(x) {
             w.despawn(x.e);
@@ -981,6 +1063,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 continue;
             }
             p.tally[THROWS] += 1;
+            wear::threw(&mut men[i].a, a.zip, level(q - from).length());
             men.iter_mut().for_each(|m| m.a.reads = 0);
             // How well each who goes for it judges it.
             for m in men.iter_mut() {
@@ -1041,7 +1124,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         let mut on_it = grips.iter().any(|x| x.g.kind == ON_BALL && x.g.by == id(men[i].e));
         for side in 0..2 {
             let m = &mut men[i];
-            m.a.sore[side] = (m.a.sore[side] - dt).max(0.0);
+            m.a.sore[side] = if loose(&m.a, side as u32) || m.a.fits >= 0.0 { 1.0 } else { (m.a.sore[side] - dt).max(0.0) };
             let me = id(m.e);
             let busy = grips.iter().any(|x| x.g.by == me && x.g.side == side as u32);
             if busy || m.a.sore[side] > 0.0 || m.a.mode == DOWN && m.a.clock > 0.5 && pig.b.state != LOOSE {
@@ -1054,7 +1137,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 u > 0.18 + 1.0 * (m.a.live[traits::HANDS] / 99.0 - 0.60).max(0.0)
             };
             // (Knocked off its way it tumbles: hard to get hold of, for anybody.)
-            let slips = slips || !on_it && !m.o.swats && pig.b.state == THROWN && pig.b.touched > 0 && pig.b.dead == 0 && m.knows && (pig.v.lin - m.vel).length() > 2.5 && grip::meets_ball(shape(m), &m.b, side, &pig.t).is_some() && rng.f32() > 0.10 + 0.75 * ((m.a.live[traits::HANDS] - 50.0) / 49.0).clamp(0.0, 1.0);
+            let slips = slips || !on_it && !m.o.swats && pig.b.state == THROWN && pig.b.touched > 0 && pig.b.dead == 0 && (pig.v.lin - m.vel).length() > 2.5 && grip::meets_ball(shape(m), &m.b, side, &pig.t).is_some() && rng.f32() > 0.10 + 0.75 * ((m.a.live[traits::HANDS] - 50.0) / 49.0).clamp(0.0, 1.0);
             if (m.o.swats || slips) && pig.b.state == THROWN && pig.b.dead == 0 {
                 // A hand through it, not round it.
                 if let Some(n) = grip::meets_ball(shape(m), &m.b, side, &pig.t) {
@@ -1076,10 +1159,6 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                         w.insert(x.e, x.g);
                     }
                 }
-                continue;
-            }
-            // (Nobody catches what they don't know is there: it bounces off them.)
-            if !m.knows && pig.b.state != HELD {
                 continue;
             }
             // (Out of the hands of whoever holds it out to him.)
@@ -1471,11 +1550,8 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         n.lean = level(at - m.chest()).normalize_or(ahead) * 0.30;
     }
     // (An arm somebody else has, or one that has somebody, is no good for a catch.)
-    let free = [0, 1].map(|k| !grips.iter().any(|x| x.g.kind == ON_PLAYER && (x.g.by == me && x.g.side == k as u32 || x.g.on == me && [body::arm(k), body::fore(k), body::hand(k)].contains(&(x.g.limb as usize)))));
-    let catches = if m.a.carries == 0 && m.knows { catch::plan(m, pig, own, free, dt) } else { None };
-    if !m.knows {
-        m.a.catch = 0;
-    }
+    let free = [0, 1].map(|k| !loose(&m.a, k as u32) && !grips.iter().any(|x| x.g.kind == ON_PLAYER && (x.g.by == me && x.g.side == k as u32 || x.g.on == me && [body::arm(k), body::fore(k), body::hand(k)].contains(&(x.g.limb as usize)))));
+    let catches = if m.a.carries == 0 { catch::plan(m, pig, own, free, dt) } else { None };
     let speed = m.vel.length();
     // A ball in both hands: where it is to be, and how each hand lies on it (palms towards each other, fingers up its
     // sides and a little on, its nose the way he faces).
@@ -1752,12 +1828,23 @@ fn throwing(a: &Athlete, it: bool, from: Vec3, out: Vec3, way: Vec3, hand: Vec3,
     (Arm { at: Some(at), tone: if u > 1.0 { 1.0 } else { 1.9 }, firm: if u > 1.0 { 1.4 } else { 2.6 } }, face)
 }
 
+/// A hand whose arm only hangs there holds nothing (with the other one gone too, what is laid in it stays).
+fn loose(a: &Athlete, side: u32) -> bool {
+    let side = side.min(1) as usize;
+    wear::broken(a, wear::an_arm(side)) && !wear::broken(a, wear::an_arm(1 - side))
+}
+
+/// What there is of all of it just now, worn and tired as it is.
+fn now(a: &mut Athlete) {
+    let mut live = std::array::from_fn(|k| traits::live(&a.top, &a.gap, &a.at, a.form, k));
+    wear::left(a, &mut live);
+    a.live = live;
+}
+
 /// Its traits wander on, and the one that is asked for most is the one that shows.
 fn range(a: &mut Athlete, rng: &mut Rng, dt: f32) {
     Wander { at: &mut a.at, goes: &mut a.goes, to: &mut a.to }.step(rng, dt);
-    for k in 0..traits::COUNT {
-        a.live[k] = traits::live(&a.top, &a.gap, &a.at, a.form, k);
-    }
+    now(a);
     a.shown_for += dt;
     let best = (0..traits::COUNT).fold(0, |b, k| if a.effort[k] > a.effort[b] { k } else { b });
     let now = a.shows as usize % traits::COUNT;
@@ -1776,7 +1863,6 @@ fn shown(w: &mut World, m: &Man, s: &DollShape) {
     w.insert(m.e, Transform { pos: mid.x.pos - mid.r * s.limbs[PELVIS].mid, rot: mid.r, scale: 1.0 });
     w.insert(m.e, mid.v);
     w.insert(m.e, m.a);
-    w.insert(m.e, m.s);
 }
 
 /// Buttons a throw goes by, and whom to.

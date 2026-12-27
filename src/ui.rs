@@ -14,7 +14,7 @@ use margins::play::{self, MATCH, OPEN_FIELD, Play};
 use margins::{eleven, seven};
 use margins::stage::CLUBS;
 use margins::traits::{self, Job};
-use margins::{Athlete, Id, NOBODY, body, temper};
+use margins::{Athlete, Id, NOBODY, body, temper, wear};
 use russet_core::components::{Name, Transform};
 use russet_ecs::{Entity, World};
 use russet_render::{Inset, UiShape};
@@ -117,11 +117,31 @@ pub struct Ui {
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
     caught: (u32, Mood),
+    /// Which play it is, what broke last and who came in: as it was a frame ago.
+    known: (u32, [u32; 3], [[u32; 2]; 2]),
 }
 
 impl Ui {
     pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()) }
+        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+    }
+
+    /// Says who broke what, and who came in.
+    fn tidings(&mut self, w: &World, p: &Play) {
+        let Some(s) = w.query_ref::<&wear::Shop>().next() else { return };
+        let now = (p.count, s.broke, s.news);
+        let was = std::mem::replace(&mut self.known, now);
+        let places = if p.eleven != 0 { 11 } else { 7 };
+        let number = |club: u32, k: u32| {
+            let parts = &w.resource::<russet_core::grunge::Parts>().0;
+            play::robot(parts, club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).unwrap_or("").to_string()
+        };
+        if s.broke != was.1 && s.broke[0] != 0 {
+            let [club, k, z] = s.broke;
+            self.say(format!("{} {} LOST THE {}", club_of(p, club - 1).0, number(club - 1, k), wear::NAMES[z as usize % wear::ZONES]));
+        } else if p.count != was.0 && let Some((club, [out, come])) = [p.mine.min(1), 1 - p.mine.min(1)].map(|c| (c, s.news[c as usize])).into_iter().find(|n| n.1[0] != 0) {
+            self.say(format!("{} {} IN FOR {}", club_of(p, club).0, number(club, come - 1), number(club, out - 1)));
+        }
     }
 
     pub fn say(&mut self, s: impl Into<String>) {
@@ -160,6 +180,10 @@ impl Ui {
         }
         if p.drill == MATCH {
             self.board(&mut out, p, k);
+            if let Some(a) = me.as_ref().filter(|_| p.auto == 0) {
+                crate::bench::corner(&mut out, a, p, size, k);
+            }
+            self.tidings(w, p);
         }
         self.ending(&mut out, p, size, k);
         if self.hints && let Some(a) = &me {
@@ -265,10 +289,7 @@ impl Ui {
         let has = has.map_or(NOBODY, |h| h.0);
         let foe = foe.map_or(NOBODY, |f| f.0);
         let own = |i: Id| if i == mine { NOBODY } else { i };
-        // (Nor of anybody whoever the person plays doesn't see.)
-        let shows = |at: Vec3| margins::sight::shows(w, p, at);
-        let seen = |i: Id| if men.iter().find(|m| m.0 == i).is_some_and(|m| shows(m.2)) && [body::CHEST, body::HEAD].into_iter().all(|k| limb(w, i, k).is_none_or(|x| shows(x.0))) { i } else { NOBODY };
-        let wants = [mine, seen(own(has)), seen(own(foe))];
+        let wants = [mine, own(has), own(foe)];
         // (They hang on the far sides, out of each other's way; side by side they stay where they are, however often one
         // passes in front of the other.)
         let on = |i: Id| limb(w, i, body::CHEST).and_then(|c| eye.on_screen(c.0, size)).map_or(0.0, |c| c[0]);
@@ -284,11 +305,6 @@ impl Ui {
         let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
         let mut hang: Vec<([f32; 2], bool)> = Vec::with_capacity(3);
         for (i, t) in self.tags.iter_mut().enumerate() {
-            if t.whose != mine && seen(t.whose) == NOBODY {
-                // (Out of sight it goes sooner than otherwise.)
-                let goes = (-16.0 * dt).exp();
-                (t.show, t.open) = (t.show * goes, t.open * goes);
-            }
             if t.whose != wants[i] && t.show.max(t.open) < 0.05 {
                 *t = Tag { whose: wants[i], ..Default::default() };
             }
@@ -343,7 +359,7 @@ impl Ui {
         if a.job == Job::Passer as u32 && a.carries != 0 && play::passes(p) && p.phase != play::OVER && !eleven::only_runs(p) {
             for (i, (button, slot)) in play::TO.into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
-                let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).filter(|(h, _)| margins::sight::shows(w, p, *h)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
+                let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
                 let name = if self.keys { ["1", "2", "3", "4", "5"][i] } else { ["A", "X", "Y", "B", "RB"][i] };
                 let lit = p.button == button && p.held > 0.0;
                 let d = 34.0 * k;
@@ -355,7 +371,7 @@ impl Ui {
                 write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, see(if lit { INK } else { WHITE }, 1.0));
             }
         }
-        if let Some((b, t)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0 && margins::sight::shows(w, p, x.1.pos)) {
+        if let Some((b, t)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0) {
             // A ring on the grass that closes as the ball comes.
             let aim = Vec3::new(b.aim[0], 0.02, b.aim[2]);
             let left = (1.0 - b.clock / b.after.max(0.1)).clamp(0.0, 1.0);
@@ -587,6 +603,7 @@ impl Ui {
         let rows: &[(&str, &str, &str)] = &[
             ("MENU", "ESC", "GO ON"),
             ("RS CLICK", "C", "CAMERA"),
+            ("LS CLICK", "B", "WEAR AND TEAR, SUBSTITUTES"),
             ("VIEW", "P", "PRACTICE DRILLS"),
             ("LB", "G", "OTHER SIDE, IN A DRILL"),
             ("PAD UP", "ENTER", "PLAY AGAIN"),

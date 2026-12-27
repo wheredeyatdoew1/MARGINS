@@ -190,7 +190,7 @@ fn covers_go_where_the_ball_goes() {
     use margins::flight::{Ball, THROWN, throw};
     let flat = |v: glam::Vec3| v.with_y(0.0);
     let all: Vec<f32> = std::thread::scope(|s| {
-        let runs: Vec<_> = (0..4u64)
+        let runs: Vec<_> = (0..6u64)
             .map(|k| {
                 s.spawn(move || {
                     margins::plug_in();
@@ -201,13 +201,15 @@ fn covers_go_where_the_ball_goes() {
                     (p.drill, p.auto) = (MATCH, 1);
                     app.world.insert(e, p);
                     let (mut out, mut now) = (Vec::new(), None::<f32>);
-                    while seat(&app).1.count < 12 {
+                    while seat(&app).1.count < 16 {
                         frames(&mut app, 1);
                         let (e, mut p) = seat(&app);
                         if p.phase == play::OVER && p.clock > 0.1 && p.clock < 50.0 {
                             p.clock = 90.0;
                             app.world.insert(e, p);
                         }
+                        // (Nobody gets tired or worn here: it is about what they see and do.)
+                        app.world.query::<&mut Athlete>().for_each(|a| (a.wind, a.worn) = (1.0, [0.0; 6]));
                         let (ball, b, at, v) = app.world.query_ref::<(Entity, &Ball, &Transform, &Velocity)>().next().map(|x| (x.0, *x.1, x.2.pos, x.3.lin)).unwrap();
                         let aim = glam::Vec3::from_array(b.aim);
                         let long = flat(aim - at).length();
@@ -236,6 +238,7 @@ fn covers_go_where_the_ball_goes() {
     let mut d = all;
     d.sort_by(f32::total_cmp);
     println!("{} throws, the nearest cover {d:.1?} m away", d.len());
-    // (Before they did, one in twelve was within a metre, and half of them more than three away.)
-    assert!(d.len() >= 6 && d.iter().filter(|x| **x < 2.0).count() * 5 >= d.len() * 2, "{d:?}");
+    // (Before they did, one in twelve was within a metre, and half of them more than three away. Now it is about 42 of 100
+    // within two metres, over 450 throws; so many as here can be a few off that.)
+    assert!(d.len() >= 40 && d.iter().filter(|x| **x < 2.0).count() * 3 >= d.len(), "{d:?}");
 }

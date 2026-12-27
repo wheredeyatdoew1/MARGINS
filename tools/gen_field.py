@@ -1,7 +1,7 @@
 """Writes scenes/field.ron: the two teams, the ball and a marked field.
 Edit and re-run (needs numpy and scipy, and a built russet for the model check).
 
-The teams are the robots of tools/gen_robots.py, seven each (and four more for eleven on eleven), in club paint (scenes/tex/robots.png is
+The teams are the robots of tools/gen_robots.py, seven each (four more for eleven on eleven, and four on the bench), in club paint (scenes/tex/robots.png is
 written there). +x is ahead, +z right, sizes in metres."""
 import json
 import pathlib
@@ -67,6 +67,19 @@ MORE = {
     "lanterns": [(77, W("slab", "drum")), (63, W("slab", "swept", shoulders="stock")), (52, W("stock", "cage", core="slab", hips="slab")), (81, W("stock", "drum", shoulders="curve", arms="curve"))],
     "salamanders": [(70, W("slab", "ram")), (66, W("slab", "visor", legs="stock")), (51, W("stock", "drum", shoulders="slab", arms="slab")), (88, W("stock", "swept", core="curve"))],
     "yaks": [(73, W("slab", "block", shoulders="stock")), (61, W("slab", "cage", arms="stock")), (50, W("stock", "ram", core="slab", hips="slab")), (84, W("stock", "crest", arms="curve", legs="curve"))],
+}
+
+
+# And four who sit on the bench, for either: one for the line, one who runs, one who throws, one who catches.
+BENCH = {
+    "kites": [(71, W("slab", "swept", shoulders="stock", feet="stock")), (27, W("curve", "swept", shoulders="stock", arms="stock")), (9, W("stock", "crest", core="curve")), (84, W("curve", "cage", legs="blade", feet="blade", arms="blade"))],
+    "herons": [(64, W("slab", "drum", arms="stock")), (45, W("curve", "crest", legs="stock")), (1, W("curve", "ram", core="stock", arms="stock")), (84, W("blade", "visor", core="curve", shoulders="curve"))],
+    "moths": [(68, W("slab", "visor", shoulders="stock", feet="stock")), (35, W("curve", "swept", legs="stock")), (19, W("stock", "ram", shoulders="blade")), (81, W("curve", "block", legs="blade", feet="blade", arms="blade"))],
+    "hares": [(71, W("slab", "hare", arms="stock")), (35, W("curve", "hare", legs="stock")), (11, W("stock", "hare", shoulders="blade")), (87, W("blade", "hare", legs="curve"))],
+    "mantas": [(65, W("slab", "drum", arms="stock")), (34, W("curve", "visor", legs="stock")), (16, W("stock", "visor", shoulders="blade")), (81, W("blade", "swept", legs="curve"))],
+    "lanterns": [(67, W("stock", "block", core="slab", legs="slab", feet="slab")), (21, W("curve", "swept", shoulders="stock", arms="stock")), (11, W("curve", "drum", core="stock", arms="stock")), (83, W("blade", "cage", legs="curve"))],
+    "salamanders": [(77, W("slab", "crest", shoulders="stock", feet="stock")), (40, W("curve", "block", shoulders="stock", arms="stock")), (2, W("stock", "visor", core="curve")), (84, W("blade", "crest", legs="curve"))],
+    "yaks": [(67, W("slab", "ram", arms="stock")), (40, W("stock", "cage", legs="curve", feet="curve")), (2, W("stock", "swept", shoulders="blade")), (87, W("blade", "cage", legs="curve"))],
 }
 
 
@@ -184,3 +197,5 @@ if __name__ == "__main__":
         (folder / (club + ".ron")).write_text("\n".join(text) + "\n")
         men = team(club, "SIDE", MORE)
         (folder / (club + "_more.ron")).write_text("\n".join(["== materials", materials(men), "== parts", parts(men)]) + "\n")
+        men = team(club, "SIDE", BENCH)
+        (folder / (club + "_bench.ron")).write_text("\n".join(["== materials", materials(men), "== parts", parts(men)]) + "\n")

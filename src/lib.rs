@@ -25,10 +25,10 @@ pub mod refs;
 pub mod rise;
 pub mod runner;
 pub mod seven;
-pub mod sight;
 pub mod stage;
 pub mod temper;
 pub mod traits;
+pub mod wear;
 
 use bytemuck::{Pod, Zeroable};
 use russet_core::App;
@@ -215,17 +215,30 @@ pub struct Athlete {
     pub dips: f32,
     /// What kind of runner it is ([`runner`]).
     pub style: u32,
-    /// What a receiver gives away before he breaks: which way, for how long yet (s); and for which break that is settled,
-    /// and how far before it (m).
-    pub leak: [f32; 2],
+    /// What a receiver gives away before he breaks: for how long yet (s); for which break that is settled, and how far
+    /// before it (m).
     pub leaks: f32,
     pub told: u32,
     pub early: f32,
+    /// Which way whoever covers takes his man to break, and until when it goes by that (s of the play).
+    pub hint: [f32; 2],
+    pub hinted: f32,
+    /// How worn each part of it is (0 to 1: broken; [`wear`]), and how hard it was knocked there just now.
+    pub worn: [f32; wear::ZONES],
+    pub zaps: [f32; wear::ZONES],
+    /// What it has left to run on, and its arm to throw with (0 to 1), and how often it has thrown in this half.
+    pub wind: f32,
+    pub arm: f32,
+    pub threw: u32,
+    /// Seconds since its head broke (below 0: it hasn't).
+    pub fits: f32,
+    /// Which one of its club it is.
+    pub which: u32,
 }
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { met: 99.0, mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { met: 99.0, mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, fits: -1.0, wind: 1.0, arm: 1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 
@@ -275,12 +288,12 @@ pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();
     w.register_pod::<Pad>();
     w.register_pod::<play::Play>();
+    w.register_pod::<wear::Shop>();
     w.register_pod::<grip::Grip>();
     w.register_pod::<flight::Ball>();
     w.register_pod::<fingers::Fingers>();
     w.register_pod::<refs::Crew>();
     w.register_pod::<refs::Bit>();
-    w.register_pod::<sight::Eyes>();
 }
 
 static GAME: Added = Added {

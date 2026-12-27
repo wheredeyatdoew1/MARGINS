@@ -7,7 +7,7 @@
 use crate::body::{sign, top_speed};
 use crate::flight::{HELD, LOOSE, THROWN};
 use crate::play::{LIVE, Man, Pig, Play};
-use crate::traits::{AGILITY, AWARENESS, DURABILITY, Job};
+use crate::traits::{AGILITY, AWARENESS, TOUGHNESS, Job};
 use crate::{Athlete, temper};
 use glam::Vec3;
 use russet_core::muscle::level;
@@ -82,7 +82,7 @@ pub fn urge(men: &[Man], i: usize, pig: &Pig, p: &Play) -> f32 {
     };
     // (Some see at once that it isn't over, and some would get up if it was.)
     let sees = 0.62 + 0.38 * m.a.live[AWARENESS] / 99.0;
-    (much * sees * (0.72 + 0.28 * m.a.live[DURABILITY] / 99.0) * if m.a.temper == temper::GRITTY { 1.2 } else { 1.0 } * 1.12).clamp(0.0, 1.0)
+    (much * sees * (0.72 + 0.28 * m.a.live[TOUGHNESS] / 99.0) * if m.a.temper == temper::GRITTY { 1.2 } else { 1.0 } * 1.12).clamp(0.0, 1.0)
 }
 
 /// How long it lies there first (s): in a play it hurries; after one, two to three seconds, by how
@@ -117,7 +117,7 @@ pub fn stirs(a: &Athlete, over: bool, urge: f32) -> f32 {
 
 /// Seconds from the ground to its feet.
 pub fn takes(a: &Athlete, over: bool, urge: f32) -> f32 {
-    let fit = 0.5 * (a.live[AGILITY] + a.live[DURABILITY]) / 99.0;
+    let fit = 0.5 * (a.live[AGILITY] + a.live[TOUGHNESS]) / 99.0;
     // (Whoever hurries gathers itself, and then all of it goes at once.)
     let drives = 1.0 + a.hurries * if a.rises < 0.30 { 0.10 } else { -0.35 };
     (2.5 - 0.9 * fit) * if over { 1.0 } else { (0.55 - 0.10 * urge) * drives }

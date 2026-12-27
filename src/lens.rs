@@ -127,10 +127,3 @@ pub fn behind(pivot: Vec3, way: Vec3, back: f32, fov: f32) -> View {
     let eye = pivot - way * back;
     View { eye, target: eye + way, fov_y_deg: fov, near: 0.10, far: FAR }
 }
-
-/// Has the next picture of `w` drawn through the eyes of whoever the person plays, if a play is `live`.
-pub fn through(w: &mut World, live: bool) {
-    let p = w.query_ref::<&margins::play::Play>().next().copied().filter(|_| live);
-    let sights = p.map(|p| margins::sight::sights(w, &p)).unwrap_or_default();
-    w.insert_resource(sights);
-}
