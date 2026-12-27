@@ -72,7 +72,7 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         }));
     }
     let mine = pig.b.from == crate::grip::id(m.e) && pig.b.touched == 0;
-    if !matches!(pig.b.state, THROWN | LOOSE) || pig.b.dead != 0 || m.a.mode == DOWN || pig.b.state == THROWN && (mine || pig.b.from == NOBODY) {
+    if !matches!(pig.b.state, THROWN | LOOSE) || pig.b.dead != 0 || m.a.mode == DOWN && !(crate::low::slides(&m.a) && m.a.clock < 0.7) || pig.b.state == THROWN && (mine || pig.b.from == NOBODY) {
         m.a.catch = 0;
         return None;
     }
@@ -81,7 +81,12 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     // When it is nearest to where hands are.
     // (Each stride goes quicker and slower: hands that went by that would never be still.)
     let vel = if m.a.mode == crate::UP { Vec3::new(m.a.runs[0], 0.0, m.a.runs[1]) } else { m.vel };
-    let where_at = |t: f32| flight::at(p, v, t, dt) - vel * t;
+    // (Under a ball its chest comes down with it, and stops there; and the ground takes some of the way.)
+    let slides = crate::low::slides(&m.a);
+    let vel = if slides { level(vel) } else { vel };
+    let (down, floor) = (m.vel.y, 0.58 - m.chest().y);
+    let goes = move |t: f32| if slides { vel * t * (1.0 - 0.5 * t) + Vec3::Y * (down * t - 0.5 * crate::body::G * t * t).max(floor).min(0.0) } else { vel * t };
+    let where_at = |t: f32| flight::at(p, v, t, dt) - goes(t);
     let past = |t: f32| v - vel - Vec3::Y * crate::body::G * t;
     let hands = m.chest() + Vec3::Y * 0.18 + ahead * 0.35;
     let (t, _) = (0..=60).map(|i| i as f32 / 60.0).map(|t| (t, where_at(t).distance(hands))).fold((9.0, 99.0f32), |b, x| if x.1 < b.1 { x } else { b });
@@ -101,7 +106,8 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     let over = past(t).normalize_or(-ahead).dot(ahead) > 0.20 && free == [true; 2];
     if m.a.catch == 0 || t > sure(good) {
         let (how, side) = fits(seen, good, m.o.crowd.min(1.0), free, m.a.catch);
-        let how = if over && how == BODY { TRIANGLE } else { how };
+        // (Nor is there for one down low: the chest is over it.)
+        let how = if (over || slides || m.a.dips > 0.25) && how == BODY { TRIANGLE } else { how };
         (m.a.catch, m.a.catch_side) = (how, side as u32);
     }
     let (how, one) = (m.a.catch, m.a.catch_side.min(1) as usize);

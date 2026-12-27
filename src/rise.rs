@@ -74,13 +74,17 @@ pub fn urge(men: &[Man], i: usize, pig: &Pig, p: &Play) -> f32 {
 /// How long it lies there first (s): in a play it hurries; after one, two to three seconds, by how
 /// hard it came down.
 pub fn rest(a: &Athlete, over: bool, urge: f32) -> f32 {
+    if crate::low::slides(a) && !over {
+        // (Up again out of the slide.)
+        return 0.30 - 0.18 * urge;
+    }
     if a.slam < 0.0 {
         // (It tried already.)
         return 0.25 - 0.17 * urge;
     }
     let hard = ((a.slam - 3.0) / 6.0).clamp(0.0, 1.0);
     // (Whoever threw themselves at somebody pays for it.)
-    if over { 2.0 + hard } else { (0.45 + 0.55 * hard + 0.55 * a.dove as f32) * (1.0 - 0.80 * urge) }
+    if over { 2.0 + hard } else { (0.45 + 0.55 * hard + 0.55 * (a.dove == crate::low::DIVE) as u32 as f32) * (1.0 - 0.80 * urge) }
 }
 
 /// Seconds from the ground to its feet.
@@ -94,9 +98,12 @@ pub fn takes(a: &Athlete, over: bool, urge: f32) -> f32 {
 pub fn begin(a: &mut Athlete, spine: Vec3, front: Vec3) {
     let along = Vec3::new(spine.x, 0.0, spine.z).normalize_or(Vec3::new(a.ahead[0], 0.0, a.ahead[1]));
     // (The way that is less of a turn; from the side, either.)
-    a.route = if front.y > 0.25 || front.y > -0.25 && a.bend > 0.0 { SITS } else { KNEES };
+    a.route = if a.dove == crate::low::KNEES && front.y > -0.7 { KNEES } else if front.y > 0.25 || front.y > -0.25 && a.bend > 0.0 { SITS } else { KNEES };
     let ahead = if a.route == SITS { -along } else { along };
-    (a.ahead, a.rises) = ([ahead.x, ahead.z], 0.0);
+    // (Whoever slid is half way up already.)
+    let ahead = if crate::low::slides(a) { Vec3::new(a.ahead[0], 0.0, a.ahead[1]) } else { ahead };
+    let kneels = a.dove == crate::low::KNEES && spine.y > 0.4;
+    (a.ahead, a.rises) = ([ahead.x, ahead.z], if kneels { 0.32 } else { 0.0 });
 }
 
 /// How fast the hips are turned at most, and a joint (rad/s).

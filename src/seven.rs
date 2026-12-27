@@ -10,7 +10,7 @@ use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
 use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
 use crate::traits::{self, BLOCKING, Job, RUSH, Row, VISION};
-use crate::{Athlete, DOWN, LEAP, UP, cover, craft};
+use crate::{Athlete, DOWN, UP, cover, craft};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::level;
@@ -326,23 +326,8 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     if pig.b.state == THROWN && pig.b.dead == 0 {
         return in_the_air(men, i, pig, p, rng);
     }
-    if pig.b.state == LOOSE && pig.b.dead == 0 {
-        // The two nearest of each team go for it.
-        let far = |m: &Man| level(m.com - pig.t.pos).length();
-        let nearer = men.iter().filter(|x| x.a.team == team && x.a.mode != DOWN && far(x) < far(m)).count();
-        if nearer < 2 {
-            let mut o = mind::under_it(m, pig, top_speed(&m.a));
-            let d = level(pig.t.pos - m.com);
-            (o.face, o.low) = (d, if pig.t.pos.y < 0.8 && d.length() < 2.2 { 1.0 } else { 0.0 });
-            // On top of it, rather than chasing it with the fingers.
-            if m.feet() && m.a.footing > 0.4 && pig.t.pos.y < 0.45 && (0.5..1.5).contains(&d.length()) && m.a.plan < 0.75 {
-                (o.leap, o.dives) = (d * 1.5 + Vec3::Y * 0.9, true);
-            }
-            if m.a.mode == LEAP {
-                o.dives = true;
-            }
-            return Some(o);
-        }
+    if pig.b.state == LOOSE && pig.b.dead == 0 && men.iter().filter(|x| x.a.team == team && x.a.mode != DOWN && x.com.distance(pig.t.pos) < m.com.distance(pig.t.pos)).count() < 2 {
+        return None;
     }
     let carrier = men.iter().position(|x| x.a.carries != 0);
     if let Some(c) = carrier.filter(|c| men[*c].a.team == team && men[*c].com.x > p.line + 0.3 || team == 1 && men[*c].a.team == 1) {
@@ -533,6 +518,10 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
     let (low, slow) = if other.is_some() { (1.80, 9.0) } else { (2.05, 6.0) };
     if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && !(there && (other.is_none_or(|x| x.0 > 1.1) || level(m.vel).length() > 5.0)) && m.feet() && level(m.vel).length() < slow {
         o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.55, 1.0);
+    }
+    // Out of reach of legs: off them.
+    if !there && o.leap == Vec3::ZERO && m.a.plan < 0.90 && let Some(way) = crate::low::dives_for(m, pig) {
+        o.dive = way;
     }
     o.crowd = other.map_or(0.0, |x| 1.6 * (1.8 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 2.1 } else { 0.0 };
     o

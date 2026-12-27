@@ -7,7 +7,7 @@ use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
-use crate::{craft, moves, seven};
+use crate::{craft, low, moves, seven};
 use crate::temper;
 use crate::traits::{self, Job, Wander};
 use crate::{A, B, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, TIME_OUT, UP, X, Y};
@@ -75,7 +75,10 @@ pub const ARMS: usize = 13;
 pub const FLAGS: usize = 14;
 /// Catches with both hands out in front, against the body, and with one hand.
 pub const TRIANGLES: usize = 15;
-pub const COUNTS: usize = 18;
+/// Down under a ball ([`low`]), and loose ones picked up on the run.
+pub const SLIDES: usize = 18;
+pub const SCOOPS: usize = 19;
+pub const COUNTS: usize = 20;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -282,7 +285,11 @@ pub fn step(w: &mut World, f: &mut Field) {
     }
     for i in 0..men.len() {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &p, &mut rng, dt) };
-        men[i].o = mind::eyes(men, i, &pig, &p, o);
+        let mut o = mind::eyes(men, i, &pig, &p, o);
+        if p.phase == LIVE {
+            low::down_to_it(&men[i], &pig, &mut o);
+        }
+        men[i].o = o;
     }
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
     referee(men, &mut pig, &mut p, &f.grips, dt);
@@ -1031,6 +1038,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             (m.a.carries, m.a.side, m.a.secure) = (1, side, 0.0);
             p.stuck = 0.0;
             grip::cradle(w, (m.e, &m.a, shape(m), &m.b), side as usize, (pig.e, &pig.t));
+            p.tally[SCOOPS] += (pig.b.state == LOOSE && m.a.mode == UP) as u32;
             pig.b.state = HELD;
             pig.b.clock = 0.0;
             p.tally[CATCHES] += 1;
@@ -1220,7 +1228,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     let m = &mut men[i];
     m.a.drag = drag;
     let go = level(o.go).clamp_length_max(if drag > 0.0 { top_speed(&m.a) * (1.0 - drag) } else { 99.0 });
-    let mut n = Intent { go, face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, waits: o.waits, room: o.room, urge, ..Default::default() };
+    let mut n = Intent { go, face: o.face, churn: o.churn, held, legs_held: legs, low: o.low, over: p.phase == OVER, pinned: o.pinned, waits: o.waits || m.a.mode == DOWN && low::slides(&m.a) && pig.b.state == THROWN && pig.b.dead == 0 && m.a.clock < 0.7, room: o.room, urge, dips: o.dips, ..Default::default() };
     let r = m.b[CHEST].r;
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
@@ -1243,6 +1251,17 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     if o.dive != Vec3::ZERO && m.a.dove == 0 {
         // (Asked for between two steps it is kept until a foot can do it.)
         (m.a.dive_for, m.a.boom_way) = (0.30, [o.dive.x, o.dive.z]);
+    }
+    if o.slides != 0 && m.feet() && m.a.dove == 0 && m.a.dive_for <= 0.0 {
+        // Its legs go out from under it, and it goes on the way it went.
+        let way = level(m.vel).normalize_or(ahead);
+        let face = if o.slides == low::KNEES { level(pig.t.pos - m.com).normalize_or(way) } else { way };
+        body_leap(m, Vec3::Y * (-0.15 - m.vel.y));
+        if let Some(s) = parts[m.part].doll.as_ref() {
+            body::sprung(s, &mut m.b, m.com, m.vel, ahead);
+        }
+        (m.a.dove, m.a.boom_way, m.a.boom, m.a.juke) = (o.slides, [face.x, face.z], -1.0, -1.0);
+        p.tally[SLIDES] += 1;
     }
     m.a.dive_for = (m.a.dive_for - dt).max(0.0);
     if m.a.dive_for > 0.0 && m.feet() && m.a.footing > 0.12 {
@@ -1275,7 +1294,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         (m.a.hurdle, m.a.flight, m.a.wait, m.a.juke) = (0.0, 2.0 * up / body::G, 0.9, -1.0);
         p.tally[HURDLES] += 1;
     }
-    if m.a.mode == LEAP && (o.dives || m.a.dove != 0) {
+    if m.a.mode == LEAP && (o.dives || m.a.dove == low::DIVE) {
         n.lean = ahead;
     }
     if m.a.shook > 0.0 {
@@ -1420,7 +1439,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         } else if o.stiff != Vec3::ZERO && m.a.carries != 0 {
             (palm, n.fingers[k]) = (Some((o.stiff.normalize_or(ahead), up(o.stiff))), fingers::Shape::Flat);
             Arm { at: Some(from + (o.stiff + Vec3::Y * 0.05).normalize_or(ahead) * 0.80), tone: 1.6, firm: 2.0 }
-        } else if m.a.mode != UP && m.a.mode != DOWN && (o.dives || m.a.dove != 0) {
+        } else if m.a.mode != UP && m.a.mode != DOWN && (o.dives || m.a.dove == low::DIVE) {
             (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, ahead)), fingers::Shape::Wide);
             Arm { at: Some(from + ahead * 0.55 - Vec3::Y * 0.10), tone: 1.0, firm: 1.0 }
         } else {

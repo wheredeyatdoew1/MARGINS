@@ -38,6 +38,9 @@ pub struct Order {
     pub dives: bool,
     /// Through the air that way, now or as soon as its feet are good for it.
     pub dive: Vec3,
+    /// Back bent and hands down for a ball (0 to 1), and down under one ([`crate::low`]: which way).
+    pub dips: f32,
+    pub slides: u32,
     /// A shoulder that way (true: at the knees).
     pub boom: Option<bool>,
     pub boom_way: Vec3,
@@ -384,7 +387,7 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32) -> (Order, bo
     for k in 1..56 {
         let t = 0.045 * k as f32;
         let q = flight::at(p, v, t, 1.0 / 120.0);
-        if !(0.70..2.20).contains(&q.y) {
+        if !(0.30..2.20).contains(&q.y) {
             continue;
         }
         // (One from right behind has to come by a shoulder, not into the back: a little to the side it is on already.)
@@ -395,7 +398,7 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32) -> (Order, bo
         let d = level(q) - me - way * 0.30 - across * side * 0.20 * behind;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
-        let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
+        let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
         if cost < best.0 {
             best = (cost, u, t);
         }
@@ -482,7 +485,15 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     if has {
         return run(men, i, rng);
     }
-    if pig.b.state == THROWN || pig.b.state == LOOSE && pig.b.dead == 0 {
+    if pig.b.state == LOOSE && pig.b.dead == 0 {
+        // The two nearest of each team go for it.
+        let far = |m: &Man| level(m.com - pig.t.pos).length();
+        let nearer = men.iter().filter(|x| x.a.team == men[i].a.team && x.a.mode != DOWN && far(x) < far(&men[i])).count();
+        if nearer < 2 {
+            return crate::low::loose(men, i, pig);
+        }
+    }
+    if pig.b.state == THROWN {
         let m = &men[i];
         let pace = top_speed(&m.a);
         let mine = pig.b.to == id(m.e);

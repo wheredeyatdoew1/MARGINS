@@ -14,6 +14,7 @@ pub mod craft;
 pub mod fingers;
 pub mod flight;
 pub mod grip;
+pub mod low;
 pub mod mind;
 pub mod moves;
 pub mod play;
@@ -168,7 +169,7 @@ pub struct Athlete {
     /// Which way it goes, or the dive.
     pub boom_way: [f32; 2],
     pub boomed: u32,
-    /// Seconds a dive has been asked for and not yet begun; and 1 from a dive until it is back on its feet.
+    /// Seconds a dive has been asked for and not yet begun; and from a dive or a slide until it is back on its feet, which kind ([`low`]).
     pub dive_for: f32,
     pub dove: u32,
     /// The ball goes over into the other hand: seconds since it began (below 0: it doesn't).
@@ -198,6 +199,8 @@ pub struct Athlete {
     pub mark: Id,
     pub plan: f32,
     pub bend: f32,
+    /// How far its back is bent down to a ball (0 to 1, [`low`]).
+    pub dips: f32,
 }
 
 impl Default for Athlete {
