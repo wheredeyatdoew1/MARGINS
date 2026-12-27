@@ -387,8 +387,8 @@ pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, ..Default::default() }
 }
 
-/// How far beside them one from behind has to come by (m).
-const ASIDE: f32 = 0.20;
+/// So far from the middle of the body one from behind has to come by, or it hits a shoulder before the hands (m).
+const PAST: f32 = 0.32;
 
 /// Takes a pass as it comes, on the run if there is one: of all the places it goes through at a height hands can have it,
 /// to the one that asks for the least change of what they are doing anyway. The hips stay with the run and the head and
@@ -419,9 +419,11 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option
         // (One from right behind has to come by a shoulder, not into the back: a little to the side it is on already.)
         let (way, by) = (front(want), level(v) - want);
         let across = Vec3::new(-way.z, 0.0, way.x);
-        let behind = if runs { ((by.normalize_or_zero().dot(way) - 0.55) / 0.35).clamp(0.0, 1.0) } else { 0.0 };
         let side = if across.dot(level(p) - me) < 0.0 { -1.0 } else { 1.0 };
-        let d = level(q) - me - way * 0.30 - across * side * ASIDE * behind;
+        let comes = by.normalize_or_zero();
+        let (along, over) = (comes.dot(way), comes.dot(across).abs());
+        let aside = if runs { ((PAST - 0.30 * over) / along.max(0.3)).clamp(0.0, PAST) * ((along - 0.15) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
+        let d = level(q) - me - way * 0.30 - across * side * aside;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
         let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
