@@ -11,7 +11,7 @@ use crate::letters::{dot, scatter, width, write};
 use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, MATCH, OPEN_FIELD, Play};
-use margins::seven;
+use margins::{eleven, seven};
 use margins::stage::CLUBS;
 use margins::traits::{self, Job};
 use margins::{Athlete, Id, NOBODY, body, temper};
@@ -325,7 +325,7 @@ impl Ui {
     /// What hangs in the field itself: whom a button throws to, and where a pass comes down.
     #[allow(clippy::too_many_arguments)]
     fn places(&self, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
-        if a.job == Job::Passer as u32 && a.carries != 0 && play::passes(p) && p.phase != play::OVER {
+        if a.job == Job::Passer as u32 && a.carries != 0 && play::passes(p) && p.phase != play::OVER && !eleven::only_runs(p) {
             for (i, (button, slot)) in play::TO.into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
                 let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
@@ -368,7 +368,8 @@ impl Ui {
         if show <= 0.0 || p.side != 0 {
             return;
         }
-        for (_, slot) in play::TO {
+        // (On a run only the way the runner goes.)
+        for (_, slot) in play::TO.into_iter().filter(|x| x.1 == seven::RUNNER || !eleven::only_runs(p)) {
             let Some((e, a)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == slot && x.1.team == 0) else { continue };
             let Some((hips, _)) = limb(w, [e.index, e.generation], body::PELVIS) else { continue };
             let mut at = Vec3::new(hips.x, 0.02, hips.z);
@@ -464,8 +465,11 @@ impl Ui {
             let name = seven::name(p);
             let show = (p.clock * 5.0).min(1.0);
             let y = y + h + 10.0 * k;
-            glass(out, x, y, width(name, s) + 2.0 * wide * 0.7, h, k, show);
+            let from = if p.eleven != 0 { eleven::formation(p) } else { "" };
+            let gap = if from.is_empty() { 0.0 } else { 14.0 * k };
+            glass(out, x, y, width(name, s) + gap + width(from, s) + 2.0 * wide * 0.7, h, k, show);
             write(out, name, x + wide * 0.7, y + (h - s) * 0.5, s, see(AMBER, show));
+            write(out, from, x + wide * 0.7 + width(name, s) + gap, y + (h - s) * 0.5, s, see(WHITE, 0.70 * show));
         }
     }
 
@@ -526,6 +530,10 @@ impl Ui {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")] }
         } else if pocket && p.phase == play::SET && seven {
             &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY")]
+        } else if pocket && a.carries != 0 && eleven::meets(p) {
+            if eleven::only_runs(p) { &[("LB", "SPACE", "KEEP IT")] } else { &[("LB", "SPACE", "KEEP IT"), ("A X Y B RB", "1 2 3 4 5", "THROW IT")] }
+        } else if pocket && a.carries != 0 && p.eleven != 0 {
+            &[("A X Y B RB", "1 2 3 4 5", "TAP BULLET, HOLD LOB"), ("RT", "SHIFT", "RUN")]
         } else if pocket && a.carries != 0 && seven {
             &[("A X Y B", "1 2 3 4", "TAP BULLET, HOLD LOB"), ("RT", "SHIFT", "RUN")]
         } else if a.team == 1 && seven && a.carries == 0 {

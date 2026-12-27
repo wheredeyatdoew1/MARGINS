@@ -27,7 +27,7 @@ pub fn slides(a: &Athlete) -> bool {
 fn chance(m: &Man, pig: &Pig) -> Option<(f32, Vec3)> {
     let vel = Vec3::new(m.a.runs[0], 0.0, m.a.runs[1]);
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
-    let mut best: Option<(f32, Vec3)> = None;
+    let mut best: Option<(f32, Vec3, f32)> = None;
     for k in 0..45 {
         let t = 0.02 * k as f32;
         let q = flight::at(pig.t.pos, pig.v.lin, t, 0.0);
@@ -35,11 +35,13 @@ fn chance(m: &Man, pig: &Pig) -> Option<(f32, Vec3)> {
             break;
         }
         let near = level(q - m.com - vel * t) - ahead * 0.28;
-        if near.length() < 0.62 && best.is_none_or(|b| q.y > b.1.y) {
-            best = Some((t, q));
+        // (As high as it can be had; standing still, not at the ends of the fingers.)
+        let worth = q.y - 0.9 * (1.0 - vel.length() / 3.0).max(0.0) * near.length();
+        if near.length() < 0.62 && best.is_none_or(|b| worth > b.2) {
+            best = Some((t, q, worth));
         }
     }
-    best
+    best.map(|b| (b.0, b.1))
 }
 
 /// Whether, and how, somebody gets down to a ball that is on its way to them or lies in their way. Everybody does that by

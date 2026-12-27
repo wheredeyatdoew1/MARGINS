@@ -136,6 +136,8 @@ pub struct Play {
     pub eleven: u32,
     pub keeps: u32,
     pub given: u32,
+    /// 1 once the person asked for the ball before everybody was in place.
+    pub hike: u32,
     /// Which try it is, and where a new set begins (x); the play that is called, and which way round.
     pub down: u32,
     pub first: f32,
@@ -638,13 +640,14 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
         (p.phase, p.clock, p.result, p.gain) = (OVER, 0.0, how, at - p.start);
     };
     if p.phase == SET {
-        let snap = p.pressed & (A | X | SNAP) != 0;
+        let snap = p.pressed & (A | X | SNAP) != 0 || p.hike != 0;
         if eleven::unready(men, p) && p.clock < seven::SNAPS + 3.0 {
-            // (Somebody is still on the way to their place.)
+            // (Somebody is still on the way to their place: as soon as they are there.)
+            p.hike = (snap && passer && person) as u32;
             return;
         }
         if p.clock > 0.7 && (!person || !passer || snap || p.drill == MATCH && p.clock > seven::SNAPS) {
-            (p.phase, p.clock) = (LIVE, 0.0);
+            (p.phase, p.clock, p.hike) = (LIVE, 0.0, 0);
             // (The button that snaps it throws nothing.)
             p.button = if passer && person { p.pressed & (A | X) } else { 0 };
             p.held = -1.0;

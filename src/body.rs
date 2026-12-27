@@ -442,9 +442,9 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     }
     if slides || next != was && low::slides(a) || low::slides(a) && a.mode == DOWN {
         // (Legs fold before they meet the ground: one it still stood on would trip it.)
-        for k in 0..LIMBS {
-            // (And it goes on over the grass a while.)
-            if let Some(r) = w.get_mut::<RigidBody>(b[k].e) {
+        // (And it goes on over the grass a while.)
+        for x in b.iter() {
+            if let Some(r) = w.get_mut::<RigidBody>(x.e) {
                 r.friction = if slides { 0.30 } else { GRIP };
             }
         }
@@ -529,6 +529,16 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     // (A limb never whips round faster than this, whatever it is caught in.)
     // (But for an arm that throws.)
     let throws = if a.throws >= 0.0 { a.side.min(1) as usize } else { 9 };
+    if low::slides(a) && a.mode != UP || a.mode == RISE {
+        let least = if a.mode == RISE { 0.02 } else { 0.07 };
+        // (Legs that the ground doesn't hold up don't sink into it either.)
+        for k in [shin(0), shin(1), foot(0), foot(1)] {
+            let under = least - b[k].x.pos.y;
+            if under > 0.0 {
+                b[k].v.lin.y = b[k].v.lin.y.max((under * 30.0).min(4.0));
+            }
+        }
+    }
     for (k, x) in b.iter_mut().enumerate() {
         x.v.ang = capped(x.v.ang, if throws < 2 && [arm(throws), fore(throws), hand(throws)].contains(&k) { 110.0 } else { 45.0 });
         if let Some(v) = w.get_mut::<Velocity>(x.e) {

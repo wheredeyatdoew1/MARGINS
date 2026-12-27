@@ -101,6 +101,16 @@ pub fn called(p: &Play) -> &'static Call {
     &PLAYS[p.call as usize % PLAYS.len()]
 }
 
+/// What the formation of it is called.
+pub fn formation(p: &Play) -> &'static str {
+    FORMATIONS[called(p).from as usize]
+}
+
+/// A run and nothing else: nobody goes out for a pass.
+pub fn only_runs(p: &Play) -> bool {
+    p.eleven != 0 && matches!(called(p).kind, Kind::Run | Kind::Read) && p.keeps != PULLS
+}
+
 /// Is somebody in this slot one a pass may go to?
 pub fn eligible(slot: u32) -> bool {
     (1..=RUNNER).contains(&slot) || slot == TIGHT
@@ -191,8 +201,13 @@ pub fn line_up(p: &Play) -> Vec<Place> {
     add(WILL, 1, if blitz { Job::Rusher } else { Job::Backer }, 9, [up, -t * 2.2], (!blitz).then_some(RUNNER));
     add(STRONG, 1, Job::Deep, 10, [if near_goal { 4.0 } else { rng.range(6.0, 7.5) }, (tight[1].abs() + 0.9) * t], Some(TIGHT));
     covers(p, &mut out, s, t);
+    let (_, by) = mesh(p);
     for l in out.iter_mut().filter(|l| eligible(l.slot)) {
         l.path = path(p, l.slot, l.at);
+        if l.slot == RUNNER && c.kind != Kind::Pass && c.kind != Kind::Fake {
+            // (By the passer, through the hole and on.)
+            l.path = vec![[by.x, by.z], [p.line + 0.8, hole(p)], [p.line + 7.0, hole(p) * 1.15]];
+        }
     }
     out
 }
@@ -262,6 +277,7 @@ fn path(p: &Play, slot: u32, from: Vec3) -> Vec<[f32; 2]> {
 
 /// The next play or the one before, while they stand there: everybody goes to where they belong in it.
 pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
+    p.hike = 0;
     p.call = (p.call as i32 + by).rem_euclid(PLAYS.len() as i32) as u32;
     let all = line_up(p);
     let who: Vec<(u32, crate::Id)> = men.iter().map(|m| (m.a.slot, id(m.e))).collect();

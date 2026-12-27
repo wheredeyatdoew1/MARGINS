@@ -61,10 +61,12 @@ fn snapped(name: &str) -> App {
     }
     assert_eq!(eleven::called(&seat(&app).1).name, name);
     let mut n = 0;
+    // (Once is enough: he gets it as soon as everybody is where they belong.)
+    frames(&mut app, 30);
+    press(&mut app, SNAP, 2);
     while seat(&app).1.phase == play::SET {
-        // (Not before everybody is where they belong.)
-        press(&mut app, SNAP, 2);
-        n += 3;
+        frames(&mut app, 1);
+        n += 1;
         assert!(n < 600, "they never get there: {:?}", { let h = hips(&app); men(&app).iter().map(|(w, a)| { let q = h.iter().find(|x| x.0 == *w).unwrap().1; (a.slot, a.mode, ((q.x - a.post[0]) * 10.0) as i32, ((q.z - a.post[1]) * 10.0) as i32) }).filter(|x| x.2.abs().max(x.3.abs()) > 3).collect::<Vec<_>>() });
     }
     app

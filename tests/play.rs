@@ -506,7 +506,7 @@ fn seven_against_seven_line_up() {
 /// Each of the four can be thrown to, with a button of their own.
 #[test]
 fn a_person_throws_to_any_of_four() {
-    for (button, slot) in play::TO {
+    for (button, slot) in play::TO.into_iter().take(4) {
         let mut app = field(1, MATCH, 0, 0);
         frames(&mut app, 60);
         hold(&mut app, Pad { buttons: SNAP, ..Default::default() });
@@ -872,7 +872,7 @@ fn hands_go_up_for_the_ball_when_asked() {
 /// Somebody with the ball who falls with nobody near gets up and runs on; the play goes on all the while.
 #[test]
 fn who_falls_alone_runs_on() {
-    let mut again = 0;
+    let (mut again, mut took) = (0, Vec::new());
     for seed in 0..6u64 {
         let mut app = field(700 + seed, OPEN_FIELD, 0, 1);
         while seat(&app).1.phase != play::LIVE {
@@ -888,21 +888,28 @@ fn who_falls_alone_runs_on() {
         }
         app.world.get_mut::<Athlete>(Entity { index: me[0], generation: me[1] }).unwrap().footing = 0.0;
         let (mut lay, mut from) = (false, 0.0);
-        for _ in 0..60 * 5 {
+        let mut since = 0;
+        for f in 0..60 * 5 {
             frames(&mut app, 1);
             let a = of(&app, me);
             if a.mode == margins::DOWN && !lay {
+                since = f;
                 (lay, from) = (true, hips(&app, me).0.x);
                 assert_eq!(seat(&app).1.phase, play::LIVE, "seed {seed}: over, though nobody touched him");
             }
             if lay && a.mode == margins::UP && a.carries != 0 && hips(&app, me).0.x > from + 3.0 {
                 again += 1;
+                took.push((f - since) as f32 / 60.0);
                 break;
             }
         }
         assert!(lay, "seed {seed}: never fell");
     }
     assert!(again >= 5, "{again} of 6 ran on");
+    // (With the ball and the play on he is in a hurry: up and three metres on.)
+    took.sort_by(f32::total_cmp);
+    println!("{took:.2?} s");
+    assert!(took[took.len() / 2] < 2.6, "{took:?}");
 }
 
 /// The weight of whoever hangs on slows a runner: half of it for a hand, all of it for two, never by more than nine
@@ -968,6 +975,17 @@ fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
     }
     let b = *app.world.get::<Ball>(ball).unwrap();
     (how, b.state == HELD && of(&app, me).carries != 0)
+}
+
+/// A ball that comes in at the knees or lower is caught too: they bend for it, or go down for it, and good hands get more.
+#[test]
+fn they_go_down_for_a_low_one() {
+    for (up, least) in [(-0.60, 26), (-0.80, 26)] {
+        let all: Vec<bool> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..12).map(|n| thrown_at(4 * n + k, up, 0.0, 92.0).1).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+        let n = all.iter().filter(|x| **x).count();
+        println!("{up} m off the chest: {n} of 48 caught");
+        assert!(n >= least, "{up}: {n} of 48");
+    }
 }
 
 /// Where a ball comes by decides how it is taken: in front of the face with both hands, low against the body, wide with

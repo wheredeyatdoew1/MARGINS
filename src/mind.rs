@@ -186,6 +186,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     if m.a.carries != 0 && m.a.slot == 0 && eleven::meets(p) {
         // On a run he finds the runner by himself. Before the ball is gone the person can throw it, or keep it.
         let throws = TO.into_iter().any(|t| fresh & t.0 != 0 && t.0 != Y) || fresh & Y != 0 && fresh & JUMP == 0;
+        let throws = throws && !eleven::only_runs(p);
         if p.clock > 0.15 && (throws || fresh & (JUMP | LB) != 0) {
             p.keeps = if throws { eleven::PULLS } else { eleven::KEEPS };
         } else if let Some(o) = eleven::gives(men, i, p, true) {
