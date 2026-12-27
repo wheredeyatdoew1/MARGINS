@@ -8,7 +8,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::play::{Man, Pig};
 use crate::traits::HANDS;
 use crate::{Athlete, DOWN, NOBODY};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use russet_core::muscle::level;
 
 pub const TRIANGLE: u32 = 1;
@@ -76,7 +76,8 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         m.a.catch = 0;
         return None;
     }
-    let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    // (The chest, not the hips.)
+    let ahead = Quat::from_axis_angle(Vec3::Y, m.o.turns) * Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
     // When it is nearest to where hands are.
     // (Each stride goes quicker and slower: hands that went by that would never be still.)
@@ -85,9 +86,13 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     let slides = crate::low::slides(&m.a);
     let vel = if slides { level(vel) } else { vel };
     let (down, floor) = (m.vel.y, 0.58 - m.chest().y);
-    let goes = move |t: f32| if slides { vel * t * (1.0 - 0.5 * t) + Vec3::Y * (down * t - 0.5 * crate::body::G * t * t).max(floor).min(0.0) } else { vel * t };
+    // (Off the ground it falls as the ball does.)
+    let air = if m.a.mode == crate::LEAP { 0.5 * crate::body::G } else { 0.0 };
+    let jumps = m.o.hop;
+    let hop = move |t: f32| Vec3::Y * jumps.map_or(-air * t * t, |[wait, up]| { let t = (t - wait).max(0.0); up * t - 0.5 * crate::body::G * t * t });
+    let goes = move |t: f32| if slides { vel * t * (1.0 - 0.5 * t) + Vec3::Y * (down * t - 0.5 * crate::body::G * t * t).max(floor).min(0.0) } else { vel * t + hop(t) };
     let where_at = |t: f32| flight::at(p, v, t, dt) - goes(t);
-    let past = |t: f32| v - vel - Vec3::Y * crate::body::G * t;
+    let past = |t: f32| v - vel - Vec3::Y * (crate::body::G - 2.0 * air) * t;
     let hands = m.chest() + Vec3::Y * 0.18 + ahead * 0.35;
     let (t, _) = (0..=60).map(|i| i as f32 / 60.0).map(|t| (t, where_at(t).distance(hands))).fold((9.0, 99.0f32), |b, x| if x.1 < b.1 { x } else { b });
     // (Between two of those: it goes a hand's length in one.)
@@ -103,7 +108,7 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     let there = where_at(t) - m.chest() + astray(&m.a, t);
     let seen = Vec3::new(there.dot(ahead), there.y, there.dot(right));
     // From behind, over the shoulder: there is no chest in its way, only hands held out in front of the run.
-    let over = past(t).normalize_or(-ahead).dot(ahead) > 0.20 && free == [true; 2];
+    let over = past(t).normalize_or(-ahead).dot(ahead) > 0.35 && free == [true; 2];
     if m.a.catch == 0 || t > sure(good) {
         let (how, side) = fits(seen, good, m.o.crowd.min(1.0), free, m.a.catch);
         // (Nor is there for one down low: the chest is over it.)

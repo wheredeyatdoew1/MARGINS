@@ -1322,6 +1322,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     if m.a.spin > 0.0 {
         n.twist = 0.9 * body::wave(m.a.spin / 0.40) * m.a.bend;
     }
+    n.twist += o.turns;
     if o.leap != Vec3::ZERO && m.feet() && m.a.footing > 0.5 {
         body_leap(m, o.leap);
     }

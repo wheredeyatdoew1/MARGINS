@@ -12,6 +12,7 @@ pub mod catch;
 pub mod cover;
 pub mod craft;
 pub mod fingers;
+pub mod fight;
 pub mod flight;
 pub mod grip;
 pub mod eleven;

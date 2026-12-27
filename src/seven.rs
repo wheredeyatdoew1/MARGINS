@@ -10,7 +10,7 @@ use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
 use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
 use crate::traits::{self, BLOCKING, Job, RUSH, Row, VISION};
-use crate::{Athlete, DOWN, UP, cover, craft};
+use crate::{Athlete, DOWN, UP, cover, craft, fight};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::level;
@@ -515,7 +515,10 @@ fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng) -> 
     if m.a.team == 1 && !mine {
         return cover::in_the_air(men, i, pig, p, rng);
     }
-    if mine || pig.b.touched > 0 && level(m.com - pig.t.pos).length() < 5.0 {
+    let near = |far: f32| level(m.com - pig.t.pos).length() < far;
+    // (Off somebody's hands it is anybody's: all go who can still get there.)
+    let up_for_grabs = pig.b.touched > 0 && (near(5.0) || near(12.0) && fight::soonest(m, pig).is_some());
+    if mine || up_for_grabs || m.a.job != Job::Passer as u32 && helps(men, i, pig) {
         return Some(contest(men, i, pig, pace, None));
     }
     if m.a.team == 0 && m.a.job != Job::Passer as u32 {
@@ -525,6 +528,19 @@ fn in_the_air(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng) -> 
         return Some(if m.a.job == Job::Blocker as u32 { wall(men, i, k, aim, 0.75) } else { return None });
     }
     None
+}
+
+/// Whether a pass that is for somebody else is for `i` to go for: the others would have it before him, and `i` gets there
+/// before them or with them.
+fn helps(men: &[Man], i: usize, pig: &Pig) -> bool {
+    let m = &men[i];
+    let (down, left) = flight::down(pig.t.pos, pig.v.lin, flight::CHEST_HIGH);
+    if m.a.mode != UP || left > 1.3 || level(down - m.com).length() > 9.0 {
+        return false;
+    }
+    let Some(mine) = fight::soonest(m, pig) else { return false };
+    let his = men.iter().find(|x| x.is(pig.b.to)).and_then(|x| fight::soonest(x, pig)).unwrap_or(9.0);
+    fight::first(men, m.a.team, pig).is_some_and(|(t, _)| his > t + 0.12 && mine < t + 0.15) || his > left + 0.5
 }
 
 /// Under the ball, with whoever else wants it: up for it at its highest, hands in first, and if it can't be had, off
@@ -541,15 +557,26 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
             let need = d.length() / t.max(0.10);
             (Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, face: if to.length() < 9.0 || need < 2.0 { to } else { Vec3::ZERO }, ..Default::default() }, false)
         }
-        None => mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0))),
+        None => {
+            let first = fight::first(men, m.a.team, pig).map(|x| x.0);
+            let (mut o, there, [t, up]) = mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0)), first);
+            // The others have it before that, whatever is done: then nobody is to have it.
+            o.swats = first.is_some_and(|f| f < t - 0.22) && t < 0.6;
+            if up > fight::STANDS {
+                fight::hop(&mut o, fight::goes_up(m, t, up));
+            }
+            (o, there)
+        }
     };
     let (t, up) = mind::apex(m, pig);
-    let (low, slow) = if other.is_some() { (1.80, 9.0) } else { (2.05, 6.0) };
-    if (0.10..0.32).contains(&t) && (low..2.95).contains(&up) && !(there && (other.is_none_or(|x| x.0 > 1.1) || level(m.vel).length() > 5.0)) && m.feet() && level(m.vel).length() < slow {
-        o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.55, 1.0);
+    // With somebody at them they go up for whatever is over their heads, running or not; alone, only for what they don't
+    // get otherwise.
+    let fought = other.is_some_and(|x| x.0 < 1.6);
+    if o.hop.is_none() && up > if fought { 1.92 } else { fight::STANDS } && (fought || !there) {
+        fight::hop(&mut o, fight::goes_up(m, t, up));
     }
     // Out of reach of legs: off them.
-    if !there && o.leap == Vec3::ZERO && m.a.plan < 0.90 && let Some(way) = crate::low::dives_for(m, pig) {
+    if !there && o.hop.is_none() && m.a.plan < 0.90 && let Some(way) = crate::low::dives_for(m, pig) {
         o.dive = way;
     }
     o.crowd = other.map_or(0.0, |x| 1.6 * (1.8 - x.0).clamp(0.0, 1.0)) + if m.a.team == 1 { 2.1 } else { 0.0 };
