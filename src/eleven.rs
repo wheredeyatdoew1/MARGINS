@@ -355,7 +355,7 @@ pub fn gives(men: &[Man], i: usize, p: &mut Play, person: bool) -> Option<Order>
                 // The one nobody blocks: if he goes for the runner, round him.
                 let (_, _, d) = sides(p);
                 let end = men.iter().filter(|x| x.a.team == 1 && x.a.job == Job::Rusher as u32 && x.com.z * d < 0.0).max_by(|a, b| a.com.z.abs().total_cmp(&b.com.z.abs()));
-                if end.is_some_and(|e| e.a.mode != UP || e.com.x < p.line + 0.4 && e.com.z.abs() < 2.7) {
+                if end.is_some_and(|e| e.a.mode != UP || e.com.z.abs() < 2.9 && e.vel.z * d > 0.5) {
                     p.keeps = KEEPS;
                 }
             }
@@ -717,6 +717,12 @@ fn fights(men: &[Man], i: usize, c: usize, rng: &mut Rng, dt: f32) -> Option<Ord
     Some(o)
 }
 
+/// Whether the one at the end away from a run goes right after the runner this time, or stays where he is. (That is what
+/// a passer reads.)
+fn crashes(p: &Play) -> bool {
+    Rng::stream(((p.seed as u64) << 16) ^ p.count as u64, "crash").f32() < 0.45
+}
+
 /// On the line, against a run: into its own gap, and off whoever blocks it to the side the ball goes by.
 fn fits(men: &mut [Man], i: usize, c: usize, p: &Play, rng: &mut Rng, dt: f32) -> Order {
     let far = level(men[c].com - men[i].com).length();
@@ -730,7 +736,7 @@ fn fits(men: &mut [Man], i: usize, c: usize, p: &Play, rng: &mut Rng, dt: f32) -
     let skill = m.a.live[RUSH] / 99.0;
     // Stays home until the ball is past it, then along the line after it.
     // (The ones at the ends see to it that nobody gets round them: they go with it only once it goes the other way.)
-    let past = if ENDS.contains(&m.a.slot) { ball * z.signum() < -0.4 } else { (ball - z).abs() > 1.3 };
+    let past = if ENDS.contains(&m.a.slot) { ball * z.signum() < -0.4 || z * sides(p).2 < 0.0 && crashes(p) } else { (ball - z).abs() > 1.3 };
     let seen = p.clock > 0.45 + 0.5 * (1.0 - reader(&m.a));
     let to = if past && seen { z + (ball - z).clamp(-2.2, 2.2) * (0.5 + 0.5 * skill) } else { z };
     let deep = if m.a.slot == ENDS[1] || m.a.slot == ENDS[0] { p.line - 0.7 } else { p.line - 0.4 };
