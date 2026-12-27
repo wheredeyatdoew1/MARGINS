@@ -4,7 +4,7 @@
 
 use crate::body::{BALL, arm, fore, hand};
 use crate::fingers::{self, Hand};
-use crate::traits::{AGILITY, HANDS, STRENGTH, TACKLING};
+use crate::traits::{AGILITY, HANDS, SECURITY, STRENGTH, TACKLING};
 use crate::{Athlete, Id};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -136,9 +136,28 @@ pub fn on_player(a: &Athlete, side: usize) -> f32 {
     libm::powf(a.live[TACKLING] / 99.0, 1.7) * 1900.0 + 350.0 * a.live[STRENGTH] / 99.0)
 }
 
-/// A hand's grip on the ball (N).
+/// How long two hands need until the ball is really theirs (s; one alone takes twice as long): for the best it is as soon as
+/// it is in them. `crowd`: how much somebody is on them.
+pub fn takes(a: &Athlete, crowd: f32) -> f32 {
+    let poor = ((95.0 - a.live[HANDS]) / 45.0).clamp(0.0, 1.1);
+    0.62 * libm::powf(poor, 1.4) * (1.0 + crowd) + 0.34 * crowd * (3.0 * poor).min(1.0)
+}
+
+/// How much of that has gone by (1: it is theirs).
+pub fn had(a: &Athlete, crowd: f32) -> f32 {
+    if a.carries != 0 { 1.0 } else { (a.secure / (2.0 * takes(a, crowd)).max(1e-3)).min(1.0) }
+}
+
+/// How firmly it sits in hands that don't have it yet, against how it does later: worst right after the catch, and the less
+/// so the better somebody looks after a ball.
+pub fn slack(a: &Athlete, crowd: f32) -> f32 {
+    let keeps = ((a.live[SECURITY] - 45.0) / 50.0).clamp(0.0, 1.0);
+    1.0 - (1.0 - had(a, crowd)) * (0.62 - 0.52 * keeps)
+}
+
+/// A hand's grip on the ball (N): to get hold of it takes good hands, to keep it something else.
 pub fn on_ball(a: &Athlete, protects: bool) -> f32 {
-    (140.0 + 330.0 * a.live[HANDS] / 99.0) * if protects { 1.7 } else { 1.0 }
+    (140.0 + 330.0 * a.live[if a.carries != 0 { SECURITY } else { HANDS }] / 99.0) * if protects { 1.7 } else { 1.0 }
 }
 
 fn spawn(w: &mut World, g: Grip, a: (&Body, Vec3), b: (Entity, &Transform, Vec3), most: f32) {

@@ -371,7 +371,7 @@ fn someone_of_each_job_can_be_anyone() {
 #[test]
 fn nobody_keeps_the_ball() {
     let (mut had, mut thrown) = (0, 0);
-    for seed in 1..=26 {
+    for seed in 1..=44 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
         let (mut has, mut flew, mut before) = (false, false, None::<Athlete>);
         for _ in 0..60 * 26 {
@@ -700,7 +700,7 @@ fn meet(side: u32, buttons: u32, near: f32, mine: f32, theirs: f32) -> (u32, u32
     }
     (met, down)
     };
-    std::thread::scope(|s| [0..12, 12..24].map(|r| s.spawn(move || some(r))).map(|t| t.join().unwrap())).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    std::thread::scope(|s| [0..18, 18..36, 36..54, 54..72].map(|r| s.spawn(move || some(r))).map(|t| t.join().unwrap())).into_iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
 /// A shoulder brings down more of those it meets the stronger it is, high or low, and a runner's own goes through a weak
@@ -712,8 +712,8 @@ fn shoulders_count_for_what_is_behind_them() {
     eprintln!("hit strong {strong:?} weak {weak:?} low {low:?}");
     let (run, held) = (meet(0, BOOM, 1.7, 94.0, 55.0), meet(0, 0, 1.7, 94.0, 55.0));
     eprintln!("boom {run:?} without {held:?}");
-    assert!(strong.0 >= 8 && strong.1 > weak.1 && low.1 >= 5, "{strong:?} {weak:?} {low:?}");
-    assert!(run.0 >= 10, "{run:?} {held:?}");
+    assert!(strong.0 >= 28 && strong.1 > weak.1 && low.1 >= 17, "{strong:?} {weak:?} {low:?}");
+    assert!(run.0 >= 40, "{run:?} {held:?}");
 }
 
 /// A dive goes where it is asked to, whoever is there, every time; and it costs time on the ground.
@@ -980,12 +980,16 @@ fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
 /// A ball that comes in at the knees or lower is caught too: they bend for it, or go down for it, and good hands get more.
 #[test]
 fn they_go_down_for_a_low_one() {
-    for (up, least) in [(-0.60, 26), (-0.80, 26)] {
-        let all: Vec<bool> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..12).map(|n| thrown_at(4 * n + k, up, 0.0, 92.0).1).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+    // (Enough of them that it isn't up to the luck of a few.)
+    let mut sum = 0;
+    for up in [-0.60, -0.80] {
+        let all: Vec<bool> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..24).map(|n| thrown_at(4 * n + k, up, 0.0, 92.0).1).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
         let n = all.iter().filter(|x| **x).count();
-        println!("{up} m off the chest: {n} of 48 caught");
-        assert!(n >= least, "{up}: {n} of 48");
+        println!("{up} m off the chest: {n} of 96 caught");
+        assert!(n >= 44, "{up}: {n} of 96");
+        sum += n;
     }
+    assert!(sum >= 100, "{sum} of 192");
 }
 
 /// Where a ball comes by decides how it is taken: in front of the face with both hands, low against the body, wide with
@@ -1009,7 +1013,8 @@ fn the_way_it_flies_decides_the_catch() {
 
 /// Somebody at a full run (`angle` off straight away from the passer, in degrees) is thrown a ball a little in front of
 /// them, not quite where it should be: how fast they go when they have it (m/s), if they get it.
-fn thrown_on_the_run(seed: u64, angle: f32) -> Option<f32> {
+/// How fast they are once it is theirs, and how long that takes from the first hand on it (steps of a 60th).
+fn thrown_on_the_run(seed: u64, angle: f32, hands: f32) -> Option<(f32, u32)> {
     use margins::flight::{Ball, THROWN, throw};
     let level = |v: glam::Vec3| glam::Vec3::new(v.x, 0.0, v.z);
     let mut app = field(900 + seed, PASSING, 0, 1);
@@ -1045,7 +1050,7 @@ fn thrown_on_the_run(seed: u64, angle: f32) -> Option<f32> {
             (a.pace, a.places, a.carries, a.throws) = (0.01, 0, 0, -1.0);
         }
     }
-    set(&mut app, me, &[(margins::traits::HANDS, 85.0), (margins::traits::SPEED, 85.0)]);
+    set(&mut app, me, &[(margins::traits::HANDS, hands), (margins::traits::SPEED, 85.0)]);
     let ball = Entity { index: seat(&app).1.ball[0], generation: seat(&app).1.ball[1] };
     // The ball waits high up until they are at full speed.
     let wait = |app: &mut App| {
@@ -1072,14 +1077,15 @@ fn thrown_on_the_run(seed: u64, angle: f32) -> Option<f32> {
     app.world.get_mut::<Transform>(ball).unwrap().pos = hand;
     *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: throw(hand, q, t, 1.0 / 120.0), ang: glam::Vec3::ZERO };
     *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, to: me, aim: q.to_array(), after: t, ..Default::default() };
-    let mut path = vec![];
-    for _ in 0..(t * 60.0) as u32 + 50 {
+    let (mut path, mut window) = (vec![], 0);
+    for _ in 0..(t * 60.0) as u32 + 80 {
         path.push(level(hips(&app, me).0));
         frames(&mut app, 1);
         if of(&app, me).carries != 0 {
             let n = path.len();
-            return Some((path[n - 1] - path[n - 13]).length() / 0.2);
+            return Some(((path[n - 1] - path[n - 13]).length() / 0.2, window));
         }
+        window += (window > 0 || app.world.query_ref::<&grip::Grip>().any(|g| g.kind == grip::ON_BALL)) as u32;
     }
     None
 }
@@ -1088,7 +1094,7 @@ fn thrown_on_the_run(seed: u64, angle: f32) -> Option<f32> {
 #[test]
 fn receivers_run_through_it() {
     for (what, angle) in [("over the shoulder", 0.0), ("away and across", 40.0), ("across", 80.0)] {
-        let all: Vec<Option<f32>> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..8).map(|n| thrown_on_the_run(4 * n + k, if n % 2 == 0 { angle } else { -angle })).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+        let all: Vec<Option<f32>> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..8).map(|n| thrown_on_the_run(4 * n + k, if n % 2 == 0 { angle } else { -angle }, 85.0).map(|x| x.0)).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
         let got: Vec<f32> = all.iter().flatten().copied().collect();
         let mean = got.iter().sum::<f32>() / got.len().max(1) as f32;
         println!("{what}: {} of {} caught, at {mean:.1} m/s", got.len(), all.len());
@@ -1124,7 +1130,7 @@ fn covers_dive_and_hit() {
     assert!(hits * 3 > plays, "covers went in {hits} times in {plays} plays");
 }
 
-/// The lamps on a pair of hands are on exactly while the ball is theirs, and a catch that still needs a foot down doesn't count.
+/// The lamps on a pair of hands are on exactly while the ball is theirs.
 #[test]
 fn hands_light_up_with_the_ball() {
     let mut app = field(5, MATCH, 0, 1);
@@ -1132,12 +1138,12 @@ fn hands_light_up_with_the_ball() {
     for _ in 0..60 * 40 {
         frames(&mut app, 1);
         let p = seat(&app).1;
-        for (e, a, s) in app.world.query_ref::<(Entity, &Athlete, &russet_core::anim::Animator)>() {
+        for (a, s) in app.world.query_ref::<(&Athlete, &russet_core::anim::Animator)>() {
             // (Before anything has gone by they are as they came on.)
             if p.clock < 0.05 {
                 continue;
             }
-            let has = a.carries != 0 && [e.index, e.generation] != p.unsure;
+            let has = a.carries != 0;
             on += has as u32;
             off += !has as u32;
             assert_eq!(s.clip, 1 + has as u32, "slot {}", a.slot);
@@ -1165,4 +1171,57 @@ fn everybody_goes_up_for_the_ball() {
         }
     }
     assert!(leaps[0] >= 3 && leaps[1] >= 3, "the offence went up {} times, the defence {}", leaps[0], leaps[1]);
+}
+
+/// How soon a ball in the hands is really theirs is up to these: at once for the best, and never for all of the others.
+#[test]
+fn good_hands_have_it_at_once() {
+    let of = |hands: f32| -> (usize, f32) {
+        let mut all: Vec<u32> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..5).filter_map(|n| thrown_on_the_run(4 * n + k, [0.0, 40.0, -40.0][n as usize % 3], hands)).map(|x| x.1).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+        all.sort();
+        (all.len(), all.get(all.len() / 2).map_or(9.9, |x| *x as f32 / 60.0))
+    };
+    let [best, good, poor] = [98.0, 80.0, 58.0].map(of);
+    println!("98: {best:?}, 80: {good:?}, 58: {poor:?}");
+    assert!(best.1 < 0.06 && good.1 > best.1 + 0.05 && poor.1 > good.1 + 0.15, "98: {best:?}, 80: {good:?}, 58: {poor:?}");
+    assert!(best.0 > 17 && best.0 >= poor.0, "98: {best:?}, 80: {good:?}, 58: {poor:?}");
+}
+
+/// Feet count from when the ball is theirs: two that come down before that and go out make no catch, for hands that take
+/// their time; and whoever loses it before then has dropped a pass, not fumbled.
+#[test]
+fn feet_count_once_it_is_theirs() {
+    let one = |seed: u64| {
+        let (mut early, mut fumbles, mut drops) = (0, 0, 0);
+        let mut app = field(330 + seed, MATCH, 0, 1);
+        for a in app.world.query::<&mut Athlete>() {
+            a.gap[margins::traits::HANDS] = 0.0;
+        }
+        let mut was = (seat(&app).1, false);
+        let mut had = [false; 32];
+        while seat(&app).1.count < 9 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            let mut hands = false;
+            for (e, a) in app.world.query_ref::<(Entity, &Athlete)>() {
+                let has = app.world.query_ref::<&grip::Grip>().any(|g| g.kind == grip::ON_BALL && g.by == [e.index, e.generation]);
+                hands |= has && a.carries == 0;
+                // (Who lost it in this very step still has the marks from the start of it.)
+                let before = std::mem::replace(&mut had[a.slot as usize], a.carries != 0);
+                early += (a.carries == 0 && !before && a.tread & 7 != 0) as u32;
+            }
+            let flies = app.world.query_ref::<&margins::flight::Ball>().next().is_some_and(|b| b.state == margins::flight::THROWN && b.live == 0);
+            if was.1 && !hands && flies && p.count == was.0.count {
+                drops += 1;
+                fumbles += p.tally[play::FUMBLES] - was.0.tally[play::FUMBLES];
+            }
+            was = (p, hands && flies);
+        }
+        (early, fumbles, drops)
+    };
+    let all = std::thread::scope(|s| [0, 1, 2].map(|k| s.spawn(move || one(k))).map(|t| t.join().unwrap()));
+    let (early, fumbles, drops) = all.into_iter().fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
+    println!("{drops} popped out");
+    assert_eq!((early, fumbles), (0, 0));
+    assert!(drops > 0);
 }

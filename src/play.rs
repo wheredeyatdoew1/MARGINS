@@ -297,9 +297,9 @@ pub fn step(w: &mut World, f: &mut Field) {
         f.soles = parts.iter().map(|p| lines::soles(p, &hulls)).collect();
     }
     for m in f.men.iter_mut() {
-        let holds = m.a.carries != 0 || grip::has_ball(&f.grips, id(m.e)) > 0;
+        let hands = m.a.carries != 0 || grip::has_ball(&f.grips, id(m.e)) > 0;
         if let Some(d) = parts[m.part].doll.as_ref() {
-            lines::tread(m, d, &f.soles[m.part], holds, p.drill);
+            lines::tread(m, d, &f.soles[m.part], hands, p.drill);
         }
     }
     // What everyone wants.
@@ -343,8 +343,10 @@ pub fn step(w: &mut World, f: &mut Field) {
         moves::feet(men, i, &mut p, &mut n, &mut rng, dt);
         if p.phase == LIVE && lines::over(men[i].com, true) > -2.0 && let Some(d) = parts[men[i].part].doll.as_ref() {
             let m = &men[i];
-            let comes = (pig.b.state == THROWN && m.a.catch != 0).then(|| mind::apex(m, &pig).0).filter(|t| *t < 0.5);
-            n.edge = lines::minds(m, d, &f.soles[m.part], comes, m.a.carries != 0 || m.a.tread != 0, m.is(p.unsure) || m.a.carries == 0 && m.a.tread != 0, p.drill);
+            // (Until it is theirs: not before that a foot on the ground is worth anything.)
+            let takes = grip::takes(&m.a, m.o.crowd.min(1.0));
+            let comes = if m.a.carries == 0 && m.a.tread & lines::HAS != 0 { Some(takes * (1.0 - grip::had(&m.a, m.o.crowd.min(1.0)))) } else { (pig.b.state == THROWN && m.a.catch != 0).then(|| mind::apex(m, &pig).0).filter(|t| *t < 0.5).map(|t| t + takes) };
+            n.edge = lines::minds(m, d, &f.soles[m.part], comes, m.a.carries != 0 || m.a.tread != 0, m.is(p.unsure), p.drill);
         }
         men[i].n = n;
     }
@@ -379,7 +381,7 @@ pub fn step(w: &mut World, f: &mut Field) {
             whip(w, s, m, &mut pig, v, dt);
         }
         range(&mut m.a, &mut rng, dt);
-        shown(w, m, s, &p);
+        shown(w, m, s);
     }
     curl(w, &mut f.men, &f.grips, &pig, &parts, dt);
     // The ball.
@@ -725,6 +727,11 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
             end(p, if m.a.team == 1 { INTERCEPTED } else { AWAY_CLEAN }, m.com.x);
         }
     } else {
+        if pig.b.state == THROWN && pig.b.live == 0 && men.iter().any(|m| m.a.tread & lines::OUT != 0) {
+            // Somebody has it in their hands and is out before it is theirs.
+            pig.b.dead = 1;
+            return end(p, INCOMPLETE, p.start);
+        }
         // (Before it can come up again: where it will be at the end of this step.)
         let grounds = flight::low(&pig.t) + (pig.v.lin.y * dt).min(0.0) < 0.012;
         if grounds && pig.b.state == THROWN {
@@ -823,6 +830,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             let lone = if m.a.throws >= 0.0 { 0.55 } else if two { 1.0 } else if m.a.swaps >= 0.0 { 0.62 } else if m.o.stiff != Vec3::ZERO { 0.72 } else { 0.90 };
             // (To take a pass with one hand takes good ones.)
             let lone = lone * if m.a.carries == 0 && m.a.catch == catch::ONE_HAND { 0.15 + 0.80 * (m.a.live[traits::HANDS] / 99.0).powi(3) } else { 1.0 };
+            // (Before it is theirs it sits loosely in the hands, once these have stopped it.)
+            let lone = lone * if m.a.carries == 0 && m.a.secure > 0.0 { grip::slack(&m.a, m.o.crowd.min(1.0)) } else { 1.0 };
             x.h.most = grip::on_ball(&m.a, two) * lone * fingers::firm(&m.a, x.g.side as usize) * if x.g.kind == CRADLE { 0.6 } else { 1.0 };
             if p.eleven != 0 && m.a.carries != 0 && m.a.throws < 0.0 && !m.o.holds {
                 // (In a crowd like that it is squeezed with all there is.)
@@ -830,7 +839,11 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             }
             if m.a.carries != 0 && m.a.jolt > 1.8 && p.phase == LIVE {
                 // Knocks wear at it.
-                x.g.left -= dt * (m.a.jolt - 1.8) * 0.14 * (1.35 - m.a.live[traits::HANDS] / 99.0) * if p.eleven != 0 { 0.5 } else { 1.0 } * if m.a.throws >= 0.0 { 5.0 } else if two { 0.35 } else { 1.0 / lone };
+                x.g.left -= dt * (m.a.jolt - 1.8) * 0.14 * (1.35 - m.a.live[traits::SECURITY] / 99.0) * if p.eleven != 0 { 0.5 } else { 1.0 } * if m.a.throws >= 0.0 { 5.0 } else if two { 0.35 } else { 1.0 / lone };
+            }
+            if m.a.carries == 0 && m.a.jolt > 0.9 && p.phase == LIVE {
+                // And a knock while it isn't theirs yet gets it out of there quickly.
+                x.g.left -= dt * (m.a.jolt - 0.9) * 9.0 * (1.02 - grip::slack(&m.a, m.o.crowd.min(1.0))).max(0.0);
             }
             if let Some(h) = &m.hands[x.g.side as usize] {
                 grip::settle(x, s, h, under_arm(m, x.g.side as usize), dt);
@@ -1034,7 +1047,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                     // Whatever hands are on it already lose some of their hold, good ones less.
                     let me = id(men[i].e);
                     for x in grips.iter_mut().filter(|x| x.g.kind == ON_BALL && x.g.by != me) {
-                        let good = men.iter().find(|m| m.is(x.g.by)).map_or(0.5, |m| m.a.live[traits::HANDS] / 99.0);
+                        let good = men.iter().find(|m| m.is(x.g.by)).map_or(0.5, |m| 0.5 * (m.a.live[traits::HANDS] + m.a.live[traits::SECURITY]) / 99.0);
                         x.g.left -= (1.25 - 0.85 * good) * (0.45 + 0.75 * rng.f32()) * 1.7;
                         w.insert(x.e, x.g);
                     }
@@ -1098,7 +1111,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             continue;
         }
         // Caught: it goes with the hands, and nobody else has a say.
-        let calm = (pig.v.lin - m.vel).length() < 3.5;
+        // (How soon, their hands decide ([`grip::takes`]): the best have it as soon as it is in them.)
+        let calm = (pig.v.lin - m.vel).length() < 3.5 + 5.0 * ((m.a.live[traits::HANDS] - 85.0) / 10.0).clamp(0.0, 1.0);
         m.a.secure = if n > 0 && calm && !others { m.a.secure + dt * n as f32 } else { 0.0 };
         // (With somebody else's hands in it, it takes longer, and a knock starts it over.)
         if m.o.crowd > 0.0 && m.a.jolt > 1.2 {
@@ -1107,7 +1121,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         if wins == Some(me) && n > 0 {
             m.a.secure = 9.0;
         }
-        if m.a.secure > 0.22 + 0.5 * m.o.crowd.min(1.0) && pig.b.dead == 0 && matches!(p.phase, LIVE) {
+        if m.a.secure > 2.0 * grip::takes(&m.a, m.o.crowd.min(1.0)) && pig.b.dead == 0 && matches!(p.phase, LIVE) {
             let side = if grips.iter().any(|x| x.g.by == me && x.g.kind == ON_BALL && x.g.side == 0) { 0 } else { 1 };
             (m.a.carries, m.a.side, m.a.secure) = (1, side, 0.0);
             p.stuck = 0.0;
@@ -1137,8 +1151,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         pig.b = if p.phase == LIVE && forward {
             p.tally[THROWS] += 1;
             Ball { state: THROWN, from: had, to: NOBODY, aim: flight::at(pig.t.pos, pig.v.lin, 0.6, dt).to_array(), after: 0.6, touched: 1, tight: 0.2, ..Default::default() }
-        } else if p.phase == LIVE && pig.b.from != NOBODY && pig.b.live == 0 && (pig.b.clock < 0.45 || p.unsure == had && had != NOBODY) {
-            // Never quite had it: it is still that pass.
+        } else if p.phase == LIVE && pig.b.from != NOBODY && pig.b.live == 0 && p.unsure == had && had != NOBODY {
+            // It never was a catch: it is still that pass.
             Ball { state: THROWN, touched: pig.b.touched + 1, clock: pig.b.after, ..pig.b }
         } else {
             p.tally[FUMBLES] += (p.phase == LIVE) as u32;
@@ -1637,6 +1651,8 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             // (Whether to go for it is a question of wits.)
             e[traits::INTELLIGENCE] = if m.a.reads != 0 && near { 1.0 } else { 0.0 };
         }
+    } else if m.a.carries != 0 && m.a.jolt > 1.2 {
+        e[traits::SECURITY] = 1.15;
     } else if m.a.secure > 0.0 && m.a.secure < 0.4 && m.a.job != Job::Passer as u32 && m.a.job != Job::Runner as u32 {
         e[traits::HANDS] = 1.15;
     }
@@ -1719,11 +1735,11 @@ fn range(a: &mut Athlete, rng: &mut Rng, dt: f32) {
 }
 
 /// Where it is drawn, and whether its lamps are on.
-fn shown(w: &mut World, m: &Man, s: &DollShape, p: &Play) {
+fn shown(w: &mut World, m: &Man, s: &DollShape) {
     let mid = &m.b[PELVIS];
-    // (The lamps on its hands are on while the ball is theirs, and counts as that.)
+    // (The lamps on its hands are on from when the ball is theirs.)
     if let Some(a) = w.get_mut::<Animator>(m.e) {
-        a.clip = 1 + (m.a.carries != 0 && !m.is(p.unsure)) as u32;
+        a.clip = 1 + (m.a.carries != 0) as u32;
     }
     w.insert(m.e, Transform { pos: mid.x.pos - mid.r * s.limbs[PELVIS].mid, rot: mid.r, scale: 1.0 });
     w.insert(m.e, mid.v);

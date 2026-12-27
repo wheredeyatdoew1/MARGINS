@@ -55,7 +55,7 @@ pub fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, sho
     out.push(UiShape::line([x + round, y + 0.8 * k], [x + w - round, y + 0.8 * k], 1.4 * k, see(WHITE, 0.40 * show)));
 }
 
-/// (Not one of the eighteen.)
+/// (Not one of the nineteen.)
 const TEMPER: usize = traits::COUNT;
 
 /// A tag is this wide and high.

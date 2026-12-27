@@ -73,9 +73,12 @@ pub fn step(b: &Body, sole: &[Vec3], ends: bool) -> Step {
     s
 }
 
-/// [`Athlete::tread`]: what has touched the ground since it has had hold of the ball. The first two are its feet.
+/// [`Athlete::tread`]: what has touched the ground since the ball is theirs. The first two are its feet.
 pub const BODY_IN: u32 = 4;
+/// Something of it has been out, with the ball in its hands: from then on it is no catch, theirs or not.
 pub const OUT: u32 = 8;
+/// The ball is in its hands.
+pub const HAS: u32 = 16;
 
 /// Whether that makes it a catch.
 pub fn complete(tread: u32) -> bool {
@@ -83,13 +86,20 @@ pub fn complete(tread: u32) -> bool {
 }
 
 /// What touches the ground, and where: into [`Man::steps`], and into what it has done with the ball in its hands.
-pub fn tread(m: &mut Man, d: &DollShape, soles: &Soles, holds: bool, drill: u32) {
+/// `hands`: it has a hand on the ball. Feet count from when the ball is theirs, not before.
+pub fn tread(m: &mut Man, d: &DollShape, soles: &Soles, hands: bool, drill: u32) {
     let ends = drill == MATCH;
-    if !holds {
+    if hands {
+        m.a.tread |= HAS;
+        if m.a.carries == 0 {
+            // (Not theirs yet, or not any more.)
+            m.a.tread &= HAS | OUT;
+        }
+    } else {
         m.a.tread = 0;
     }
     m.steps = [Step::default(); 2];
-    if !holds && over(m.com, ends) < -3.0 {
+    if !hands && over(m.com, ends) < -3.0 {
         return;
     }
     for k in 0..2 {
@@ -103,10 +113,10 @@ pub fn tread(m: &mut Man, d: &DollShape, soles: &Soles, holds: bool, drill: u32)
         out |= over(m.b[k].x.pos, ends) >= 0.0;
     }
     m.out = out;
-    if holds && !complete(m.a.tread) {
+    if hands && !complete(m.a.tread) {
         if out {
             m.a.tread |= OUT;
-        } else {
+        } else if m.a.carries != 0 {
             m.a.tread |= m.steps[0].down as u32 | (m.steps[1].down as u32) << 1 | if lies { BODY_IN } else { 0 };
         }
     }
@@ -164,12 +174,14 @@ pub fn holds_back(m: &Man, go: Vec3) -> Vec3 {
     go - way * go.dot(way).max(0.0) * k
 }
 
-/// Where the body can be for a ball that comes by near a line, its feet still in: `at` as it would be without one.
-pub fn keeps_in(a: &Athlete, at: Vec3, ball: Vec3, ends: bool) -> Vec3 {
+/// Where the body can be for a ball that comes by near a line, its feet still in: `at` as it would be without one, `runs`
+/// how it runs.
+pub fn keeps_in(a: &Athlete, at: Vec3, ball: Vec3, runs: Vec3, ends: bool) -> Vec3 {
     let k = knows(a);
     let (way, line) = nearest(at, ends);
     // (Hands get to a ball so far outside.)
-    let most = line - 0.30 + 1.2 * (1.0 - k);
+    // (And it isn't a catch before the ball is theirs: until then they are still on their way out.)
+    let most = line - 0.30 + 1.2 * (1.0 - k) - k * (runs.dot(way) * crate::grip::takes(a, 0.0)).clamp(0.0, 1.6);
     let far = at.dot(way) - most;
     if far <= 0.0 || ball.dot(way) - most > 0.95 { at } else { at - way * far }
 }

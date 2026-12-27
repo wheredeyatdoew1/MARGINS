@@ -409,7 +409,8 @@ pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f
             }
         }
         let gain = q.x - p.line;
-        let out = q.z.abs() > WIDE - 0.6 || q.x > END - 0.8 || long > 0.080 * flight::arm(&m.a).powi(2);
+        // (Next to the line only for those who will have it in time.)
+        let out = q.z.abs() > WIDE - 0.45 - 2.5 * crate::grip::takes(&r.a, 0.0).min(0.6) || q.x > END - 0.8 || long > 0.080 * flight::arm(&m.a).powi(2);
         let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.8) - 0.055 * (long - 15.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
         if out { -9.0 } else { good }
     };

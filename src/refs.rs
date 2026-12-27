@@ -12,7 +12,7 @@ use russet_core::anim::Animator;
 use russet_core::components::{Name, Transform};
 use russet_core::grunge::Part;
 use russet_core::muscle::{level, upright};
-use russet_core::rigid::Shape;
+use russet_core::rigid::{Collider, Shape};
 use russet_ecs::{Entity, World};
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +42,8 @@ const LONG: [f32; 4] = [1.45, 1.45, 2.45, 3.60];
 const TOP: f32 = 7.4;
 /// How far a body may turn against its legs (rad).
 const TWIST: f32 = 1.25;
+/// On no layer and against none. (Whatever has a shape and no body is a wall to the engine, unless it says so.)
+const NOTHING: Collider = Collider { layer: 0, mask: 0, sensor: 0 };
 /// Where things are that aren't on the field.
 const AWAY: Vec3 = Vec3::new(0.0, -60.0, 0.0);
 
@@ -168,7 +170,7 @@ fn enter(w: &mut World, parts: &[Part]) -> Option<Crew> {
     let e = w.spawn((crew,));
     w.insert(e, Name("refs".into()));
     let mut thing = |of: usize, kind: u32, part: usize| {
-        w.spawn((Bit { of: of as u32, kind }, Transform { pos: AWAY, rot: Quat::IDENTITY, scale: 1.0 }, Shape::part(part as u32), Animator { clip: STAND, ..Default::default() }));
+        w.spawn((Bit { of: of as u32, kind }, Transform { pos: AWAY, rot: Quat::IDENTITY, scale: 1.0 }, Shape::part(part as u32), NOTHING, Animator { clip: STAND, ..Default::default() }));
     };
     for k in 0..REFS {
         for kind in 0..6 {
@@ -375,7 +377,6 @@ mod tests {
     use super::*;
     use russet_core::App;
     use russet_core::grunge::Parts;
-    use russet_core::rigid::RigidBody;
 
     fn game(drill: u32, seed: u64) -> App {
         crate::plug_in();
@@ -408,7 +409,39 @@ mod tests {
         }
         let bits: Vec<Entity> = app.world.query_ref::<(Entity, &Bit)>().map(|x| x.0).collect();
         assert_eq!(bits.len(), REFS * 6 + 1);
-        assert!(bits.iter().all(|e| app.world.get::<RigidBody>(*e).is_none()));
+        assert!(bits.iter().all(|e| app.world.get::<Collider>(*e).is_some_and(|c| c.layer == 0 && c.mask == 0)));
+    }
+
+    /// The ball goes straight through one of them, as if nobody were there.
+    #[test]
+    fn nothing_bumps_into_them() {
+        use russet_core::components::Velocity;
+        let mut end = Vec::new();
+        for there in [true, false] {
+            let mut app = game(crate::play::PASSING, 4);
+            app.frame(app.cfg.frame_ns);
+            let at = Vec3::new(20.0, 0.0, 18.0);
+            let ball = app.world.query_ref::<(Entity, &flight::Ball)>().next().unwrap().0;
+            let grips: Vec<Entity> = app.world.query_ref::<(Entity, &crate::grip::Grip)>().map(|x| x.0).collect();
+            grips.into_iter().for_each(|g| {
+                app.world.despawn(g);
+            });
+            app.world.get_mut::<Transform>(ball).unwrap().pos = at + Vec3::new(-1.5, 1.2, 0.0);
+            *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: Vec3::new(9.0, 1.0, 0.0), ang: Vec3::ZERO };
+            for _ in 0..18 {
+                for (t, b) in app.world.query::<(&mut Transform, &Bit)>() {
+                    if b.kind < 6 {
+                        t.pos = if there { Vec3::new(at.x, t.pos.y.max(0.9), at.z) } else { AWAY };
+                    }
+                }
+                for c in app.world.query::<&mut Crew>() {
+                    c.refs[0].at = if there { flat(at) } else { [0.0, -200.0] };
+                }
+                app.frame(app.cfg.frame_ns);
+            }
+            end.push(app.world.get::<Transform>(ball).unwrap().pos);
+        }
+        assert!(end[0].x > 20.8 && end[0].distance(end[1]) < 1e-4, "{end:?}");
     }
 
     /// They keep up with the play, on their own feet, and are broken only as long as somebody is in them.
