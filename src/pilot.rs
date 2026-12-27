@@ -478,7 +478,7 @@ mod tests {
             assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0);
             n += 1;
         }
-        assert_eq!(n, 88);
+        assert_eq!(n, 120);
     }
 
     #[test]

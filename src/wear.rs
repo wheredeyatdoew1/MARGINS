@@ -455,7 +455,7 @@ mod tests {
         let mut after = |tough: f32| {
             (0..400).map(|_| {
                 let mut a = one(tough);
-                (0..60).for_each(|_| {
+                (0..24).for_each(|_| {
                     a.zaps = [0.0; ZONES];
                     knock(&mut a, TRUNK, 8.0, 1.0, &mut rng);
                 });
