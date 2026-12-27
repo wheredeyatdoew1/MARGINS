@@ -927,6 +927,13 @@ fn hands_that_hold_weigh() {
     assert!(on_player(&good, 0) > 1.6 * on_player(&bad, 0) && wrench(&me, &bad) > 1.8 * wrench(&me, &good));
 }
 
+/// They have seen it leave: what their hands make of it is what this is about.
+fn looks_for(app: &mut App, who: margins::Id, at: glam::Vec3, v: glam::Vec3) {
+    let s = app.world.get_mut::<margins::sight::Eyes>(Entity { index: who[0], generation: who[1] }).unwrap();
+    (s.loose, s.holder, s.ball, s.bent) = (1, 0, -0.1, 0);
+    (s.flies, s.flew) = (at.to_array(), v.to_array());
+}
+
 /// Someone who stands there is thrown a ball that comes by there (up and to the right, from their chest): how they went
 /// for it at the last, and whether they have it.
 fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
@@ -965,6 +972,8 @@ fn thrown_at(seed: u64, up: f32, right: f32, good: f32) -> (u32, bool) {
     app.world.get_mut::<Transform>(ball).unwrap().pos = at;
     *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: v, ang: glam::Vec3::ZERO };
     *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, clock: 1.0, after: 0.8, ..Default::default() };
+    looks_for(&mut app, me, at, v);
+    app.world.get_mut::<margins::sight::Eyes>(e).unwrap().way = [-1.0, 0.0];
     let mut how = 0;
     for _ in 0..75 {
         frames(&mut app, 1);
@@ -1077,6 +1086,7 @@ fn thrown_on_the_run(seed: u64, angle: f32, hands: f32) -> Option<(f32, u32)> {
     app.world.get_mut::<Transform>(ball).unwrap().pos = hand;
     *app.world.get_mut::<Velocity>(ball).unwrap() = Velocity { lin: throw(hand, q, t, 1.0 / 120.0), ang: glam::Vec3::ZERO };
     *app.world.get_mut::<Ball>(ball).unwrap() = Ball { state: THROWN, from, to: me, aim: q.to_array(), after: t, ..Default::default() };
+    looks_for(&mut app, me, hand, throw(hand, q, t, 1.0 / 120.0));
     let (mut path, mut window) = (vec![], 0);
     for _ in 0..(t * 60.0) as u32 + 80 {
         path.push(level(hips(&app, me).0));
@@ -1198,7 +1208,7 @@ fn feet_count_once_it_is_theirs() {
             a.gap[margins::traits::HANDS] = 0.0;
         }
         let mut was = (seat(&app).1, false);
-        let mut had = [false; 32];
+        let (mut had, mut marks) = ([false; 32], [false; 32]);
         while seat(&app).1.count < 9 {
             frames(&mut app, 1);
             let p = seat(&app).1;
@@ -1206,9 +1216,12 @@ fn feet_count_once_it_is_theirs() {
             for (e, a) in app.world.query_ref::<(Entity, &Athlete)>() {
                 let has = app.world.query_ref::<&grip::Grip>().any(|g| g.kind == grip::ON_BALL && g.by == [e.index, e.generation]);
                 hands |= has && a.carries == 0;
-                // (Who lost it in this very step still has the marks from the start of it.)
+                // (Who lost it in this very step still has the marks from the start of it, even if he had it for that long
+                // only.)
                 let before = std::mem::replace(&mut had[a.slot as usize], a.carries != 0);
-                early += (a.carries == 0 && !before && a.tread & 7 != 0) as u32;
+                let now = a.carries == 0 && !before && a.tread & 7 != 0;
+                early += (now && std::mem::replace(&mut marks[a.slot as usize], now)) as u32;
+                marks[a.slot as usize] = now;
             }
             let flies = app.world.query_ref::<&margins::flight::Ball>().next().is_some_and(|b| b.state == margins::flight::THROWN && b.live == 0);
             if was.1 && !hands && flies && p.count == was.0.count {

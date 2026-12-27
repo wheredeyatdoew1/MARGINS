@@ -28,9 +28,10 @@ pub struct Film {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
+fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], (inside, live): (Option<margins::Id>, bool)) -> Result<String, String> {
     r.shapes = shapes;
     r.insets = insets.to_vec();
+    crate::lens::through(&mut app.world, live);
     crate::lens::headless(&mut app.world, inside, |w| r.render(w, view)).ok_or("no picture came out")?;
     let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));
     let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
@@ -79,7 +80,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
                 let shapes = t.draw(&app.world, &p, &replay, size, true);
                 replay.theater = Some(t);
                 if f.shots.contains(&n) {
-                    written.push(shot(&mut r, app, f, n, &view, shapes, &[], replay.inside())?);
+                    written.push(shot(&mut r, app, f, n, &view, shapes, &[], (replay.inside(), false))?);
                 }
                 continue;
             }
@@ -88,7 +89,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if let Some(view) = again {
             let shapes = ui.replay(&app.world, &p, &replay, size, dt);
             if f.shots.contains(&n) {
-                written.push(shot(&mut r, app, f, n, &view, shapes, &ui.insets, replay.inside())?);
+                written.push(shot(&mut r, app, f, n, &view, shapes, &ui.insets, (replay.inside(), false))?);
             }
             continue;
         }
@@ -107,7 +108,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if !f.shots.contains(&n) {
             continue;
         }
-        written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, if f.beside { None } else { eye.inside() })?);
+        written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, (if f.beside { None } else { eye.inside() }, true))?);
     }
     if check {
         eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
@@ -154,7 +155,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             menu.view()
         };
         if shots.contains(&n) {
-            written.push(shot(&mut r, app, &f, n, &view, shapes, &[], None)?);
+            written.push(shot(&mut r, app, &f, n, &view, shapes, &[], (None, false))?);
         }
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));

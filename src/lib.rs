@@ -23,7 +23,9 @@ pub mod moves;
 pub mod play;
 pub mod refs;
 pub mod rise;
+pub mod runner;
 pub mod seven;
+pub mod sight;
 pub mod stage;
 pub mod temper;
 pub mod traits;
@@ -211,6 +213,14 @@ pub struct Athlete {
     pub post: [f32; 2],
     /// How far its back is bent down to a ball (0 to 1, [`low`]).
     pub dips: f32,
+    /// What kind of runner it is ([`runner`]).
+    pub style: u32,
+    /// What a receiver gives away before he breaks: which way, for how long yet (s); and for which break that is settled,
+    /// and how far before it (m).
+    pub leak: [f32; 2],
+    pub leaks: f32,
+    pub told: u32,
+    pub early: f32,
 }
 
 impl Default for Athlete {
@@ -270,6 +280,7 @@ pub fn register(w: &mut World) {
     w.register_pod::<fingers::Fingers>();
     w.register_pod::<refs::Crew>();
     w.register_pod::<refs::Bit>();
+    w.register_pod::<sight::Eyes>();
 }
 
 static GAME: Added = Added {

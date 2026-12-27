@@ -11,7 +11,7 @@ use crate::mind::{self, Order, ahead_of};
 use crate::play::{LIVE, Man, Pig, Play, SET, WIDE};
 use crate::seven::{self, BACKER, COVERS, END, GOAL, Place, RUNNER, RUSHERS, YARD};
 use crate::traits::{TACKLING, AGILITY, AWARENESS, BLOCKING, INTELLIGENCE, Job, RUSH, VISION};
-use crate::{Athlete, DOWN, NOBODY, UP};
+use crate::{Athlete, DOWN, NOBODY, UP, runner};
 use glam::Vec3;
 use russet_core::components::Rng;
 use russet_core::muscle::level;
@@ -442,6 +442,8 @@ fn carry(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, aim: f32) -> Order 
     let near = seven::foes(men, 0, m.com).map_or(9.0, |x| x.0);
     let gate = p.line + 0.9;
     let left = (gate - m.com.x).max(0.0);
+    let likes = runner::taste(m);
+    let side = if aim.abs() > 0.3 { aim.signum() } else { m.a.bend };
     let mut best = (f32::MIN, aim, 0.0);
     for k in -14..=14 {
         let z = m.com.z + (aim - m.com.z) * 0.5 + k as f32 * 0.5;
@@ -461,7 +463,10 @@ fn carry(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, aim: f32) -> Order 
             let own = if x.a.team == 0 { 0.10 } else if taken { 0.60 } else { 0.55 + 1.6 * (0.4 + 0.6 * sees) * t.min(0.8) };
             room = room.min(off - own);
         }
-        let worth = 1.6 * room - 0.26 * (z - aim).abs() - 0.30 * (z - m.com.z).abs() / (0.6 + 0.5 * left);
+        // (By how much they are out about it: the same for as long as they look at that hole.)
+        room += likes.errs * libm::sinf(m.a.plan * 37.0 + k as f32 * 1.9 + (p.clock * 2.0) * (1.0 - sees));
+        let beyond = ((z - m.com.z).abs() - likes.looks).max(0.0);
+        let worth = 1.6 * room - likes.strays * (z - aim).abs() + likes.wide * (z * side).max(0.0) - 2.0 * beyond - likes.across * (z - m.com.z).abs() / (0.6 + 0.5 * left);
         if worth > best.0 {
             best = (worth, z, room);
         }
@@ -469,7 +474,7 @@ fn carry(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, aim: f32) -> Order 
     let (_, z, room) = best;
     let way = Vec3::new(gate + 0.8, 0.0, z) - level(m.com);
     // (Not into the backs of his own.)
-    let go = if room < 0.25 && near > 1.6 && left > 0.8 && p.clock < 3.2 { 0.55 } else { 1.0 };
+    let go = if room < likes.waits && near > if likes.waits > 0.5 { 1.15 } else { 1.6 } && left > 0.8 && p.clock < likes.until { likes.slow } else { 1.0 };
     let mut o = mind::run(men, i, rng);
     let own = o.go.normalize_or(Vec3::X);
     o.go = (way.normalize_or(Vec3::X) * if near < 1.6 { 1.4 } else { 4.0 } + own).normalize_or(Vec3::X) * pace * go;
@@ -684,34 +689,11 @@ fn reader(a: &Athlete) -> f32 {
     ((0.6 * a.live[AWARENESS] + 0.4 * a.live[INTELLIGENCE]) / 99.0 - 0.42).clamp(0.0, 0.5) * 2.0
 }
 
-/// Whether somebody who defends takes it for a run just now.
-pub fn believes(m: &Man, p: &Play) -> bool {
-    let wits = reader(&m.a);
-    let far = (m.com.x - p.line).max(0.0);
-    // (Those who cover look at their men first.)
-    let own = if matches!(m.a.slot, BACKER | WILL) { 0.0 } else { 0.35 };
-    if m.a.job == Job::Rusher as u32 {
-        // (On the line it is plain at once: who comes at him, and who drops back.)
-        return match called(p).kind {
-            Kind::Pass => false,
-            Kind::Fake => p.clock < 0.7,
-            _ => p.clock > 0.20 + 0.25 * (1.0 - wits),
-        };
-    }
-    let late = 0.50 + own + 0.55 * (1.0 - wits) + 0.02 * far;
-    match called(p).kind {
-        Kind::Pass => false,
-        // (The lie holds a while, longer with those who don't look closely; the deep ones are told to wait.)
-        Kind::Fake => p.clock > late && p.clock < 1.15 + 0.9 * (1.0 - wits) && far < 9.0,
-        _ if p.keeps == PULLS => p.clock < 1.2 + 0.6 * (1.0 - wits),
-        _ => p.clock > late,
-    }
-}
-
 /// Where the ball is about to cross the line, as somebody sees it.
 fn heads_for(men: &[Man], p: &Play) -> f32 {
-    let r = if p.keeps == KEEPS { men.iter().find(|x| x.a.carries != 0) } else { men.iter().find(|x| x.a.slot == RUNNER) };
-    let Some(r) = r else { return hole(p) };
+    // (Whoever has it as far as they know, or who comes to get it.)
+    let has = men.iter().find(|x| x.a.carries != 0 && (x.a.slot != 0 || p.clock > 1.0));
+    let Some(r) = has.or_else(|| men.iter().find(|x| x.a.slot == RUNNER)) else { return 0.0 };
     let left = (p.line + 0.5 - r.com.x).max(0.0);
     if r.vel.x > 1.2 { (r.com.z + r.vel.z / r.vel.x * left).clamp(-WIDE, WIDE).clamp(r.com.z - 6.0, r.com.z + 6.0) } else { r.com.z + r.vel.z.clamp(-3.0, 3.0) * 0.6 }
 }
@@ -841,7 +823,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     }
     // (From one pair of hands into the other: whoever it is for.)
     let c = c.unwrap_or_else(|| men.iter().position(|m| m.a.slot == RUNNER).unwrap_or(0));
-    if team == 1 && runs(p) && p.given != 0 && men[c].com.x < p.line + 6.0 && let Some(o) = fights(men, i, c, rng, dt) {
+    if team == 1 && crate::sight::believes(&men[i]) && men[c].com.x < p.line + 6.0 && let Some(o) = fights(men, i, c, rng, dt) {
         return Some(o);
     }
     if men[c].com.x > p.line + if c == i { 1.0 } else { 0.3 } {
@@ -870,7 +852,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
             _ => None,
         };
     }
-    let sees = believes(&men[i], p);
+    let sees = crate::sight::believes(&men[i]);
     if job == Job::Rusher as u32 {
         // (Those in front of him know when the ball goes, he sees it go.)
         if p.clock < 0.10 + 0.14 * (1.0 - reader(&men[i].a)) {
@@ -885,12 +867,12 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     // Whoever has a man in a play that may be thrown stays with him, if he goes somewhere.
     let m = &men[i];
     if m.a.duty == MAN && !matches!(slot, BACKER | WILL) && let Some(r) = men.iter().find(|x| x.is(m.a.mark)) {
-        let blocks = level(r.vel).length() < 2.5 || p.clock > 1.0 && p.given != 0;
+        let blocks = level(r.vel).length() < 2.5 || p.clock > 1.0 && men[c].a.slot != 0;
         if !blocks {
             return None;
         }
     }
-    if m.a.duty == DEEP && p.given == 0 && p.keeps != KEEPS {
+    if m.a.duty == DEEP && c == 0 && men[c].com.x < p.line - 1.5 {
         return None;
     }
     Some(fills(men, i, c, p, rng, dt))
