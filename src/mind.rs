@@ -387,6 +387,9 @@ pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, ..Default::default() }
 }
 
+/// How far beside them one from behind has to come by (m).
+const ASIDE: f32 = 0.20;
+
 /// Takes a pass as it comes, on the run if there is one: of all the places it goes through at a height hands can have it,
 /// to the one that asks for the least change of what they are doing anyway. The hips stay with the run and the head and
 /// chest go to the ball; over the shoulder only what comes from behind. And whether that gets them there with their feet
@@ -418,7 +421,7 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option
         let across = Vec3::new(-way.z, 0.0, way.x);
         let behind = if runs { ((by.normalize_or_zero().dot(way) - 0.55) / 0.35).clamp(0.0, 1.0) } else { 0.0 };
         let side = if across.dot(level(p) - me) < 0.0 { -1.0 } else { 1.0 };
-        let d = level(q) - me - way * 0.30 - across * side * 0.27 * behind;
+        let d = level(q) - me - way * 0.30 - across * side * ASIDE * behind;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
         let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
@@ -434,21 +437,20 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option
     // At the last moment the feet just go on: what is still off is up to the hands.
     let on = (t / 0.12).min(1.0);
     let go = (u.clamp_length_max(pace) * on + now * (1.0 - on)).clamp_length_max(pace);
-    let (mut face, mut turns) = (to_ball, 0.0);
+    let old = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    let mut face = to_ball;
     if go.length() > 3.2 {
-        // Which way it comes at them, as they run: from the side or the front the chest turns to it in time; only what
-        // comes from right behind is for the hands, over the shoulder.
+        // (The shoulders open to it once it is near: a lot for one from the side, a little for one from behind.)
         let way = go.normalize();
-        let from = -(level(v) - go).normalize_or(-to_ball);
-        let angle = libm::atan2f(way.cross(from).y, way.dot(from));
-        let much = angle.abs();
-        let behind = ((much - 2.05) / 0.50).clamp(0.0, 1.0);
-        let turn = (much - 0.25).clamp(0.0, 1.65) * (1.0 - behind) + 0.40 * behind;
-        let turn = turn.copysign(angle) * ((1.15 - t) / 0.65).clamp(0.0, 1.0);
-        face = Quat::from_axis_angle(Vec3::Y, 0.65 * turn) * way;
-        turns = 0.35 * turn;
+        let most = 0.55 + 0.65 * ((0.7 + way.dot(to_ball)) / 0.5).clamp(0.0, 1.0);
+        let turn = libm::atan2f(way.cross(to_ball).y, way.dot(to_ball)).clamp(-most, most) * (1.15 - t).clamp(0.0, 1.0);
+        let runs = Quat::from_axis_angle(Vec3::Y, turn) * way;
+        // Whoever looks at it already doesn't turn their back on it for a few steps: backwards or sideways will do.
+        if !(old.dot(to_ball) > 0.35 && old.dot(to_ball) > old.dot(runs) - 0.25 && t < 0.75 && go.length() < 6.0) {
+            face = runs;
+        }
     }
-    (Order { go, face, turns, sprint: go.length() > 0.6 * pace, ..Default::default() }, (u.length() - pace).max(0.0) * t < 0.35, [t, up])
+    (Order { go, face, sprint: go.length() > 0.6 * pace, ..Default::default() }, (u.length() - pace).max(0.0) * t < 0.35, [t, up])
 }
 
 /// Which way a shoulder goes: `way`, or at whoever is about there (`near`: how much about, as a cosine).
