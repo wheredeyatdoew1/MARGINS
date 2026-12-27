@@ -9,10 +9,13 @@
 
 pub mod body;
 pub mod catch;
+pub mod cover;
 pub mod craft;
 pub mod fingers;
 pub mod flight;
 pub mod grip;
+pub mod eleven;
+pub mod low;
 pub mod mind;
 pub mod moves;
 pub mod play;
@@ -167,7 +170,7 @@ pub struct Athlete {
     /// Which way it goes, or the dive.
     pub boom_way: [f32; 2],
     pub boomed: u32,
-    /// Seconds a dive has been asked for and not yet begun; and 1 from a dive until it is back on its feet.
+    /// Seconds a dive has been asked for and not yet begun; and from a dive or a slide until it is back on its feet, which kind ([`low`]).
     pub dive_for: f32,
     pub dove: u32,
     /// The ball goes over into the other hand: seconds since it began (below 0: it doesn't).
@@ -189,10 +192,18 @@ pub struct Athlete {
     pub path: [[f32; 2]; 4],
     pub places: u32,
     pub next: u32,
+    /// What it is there for while the others may pass ([`cover`]): a man, a zone, a deep one; and that zone: how deep
+    /// behind the line, where across the field, how far to each side (m).
+    pub duty: u32,
+    pub zone: [f32; 3],
     /// A mind's own notes: whom it covers, when it does something, which way it goes round.
     pub mark: Id,
     pub plan: f32,
     pub bend: f32,
+    /// Where it belongs before the snap (x, z; [`eleven`]).
+    pub post: [f32; 2],
+    /// How far its back is bent down to a ball (0 to 1, [`low`]).
+    pub dips: f32,
 }
 
 impl Default for Athlete {
@@ -240,6 +251,8 @@ pub const TIME_OUT: u32 = 131072;
 /// A shoulder into whoever is in front: to bring them down, or to run them over; and the same at their knees.
 pub const BOOM: u32 = 262144;
 pub const LOW: u32 = 524288;
+/// A throw to a fifth one.
+pub const FIFTH: u32 = 1048576;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

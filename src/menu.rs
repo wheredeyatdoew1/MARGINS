@@ -30,7 +30,7 @@ pub enum Act {
 }
 
 /// The rows of the menu, and whether there is anything behind them yet.
-const MODES: [(&str, bool); 2] = [("7 ON 7", true), ("11 ON 11", false)];
+const MODES: [(&str, bool); 2] = [("7 ON 7", true), ("11 ON 11", true)];
 
 /// A club that comes in while the one before it goes.
 #[derive(Clone, Copy)]
@@ -82,6 +82,11 @@ impl Menu {
 
     pub fn clubs(&self) -> [u32; 2] {
         [self.sides[0].now, self.sides[1].now]
+    }
+
+    /// Whether it is to be eleven on each side.
+    pub fn eleven(&self) -> bool {
+        self.row == 1
     }
 
     pub fn show(&mut self, at: Screen) {
@@ -410,7 +415,8 @@ mod tests {
         assert!(m.at == Screen::Versus);
         m.act(Act::Back);
         m.act(Act::Row(1));
-        assert!(!m.act(Act::Go) && m.at == Screen::Hub, "eleven a side isn't there yet");
+        assert!(!m.act(Act::Go) && m.at == Screen::Versus && m.eleven());
+        m.act(Act::Back);
         m.act(Act::Row(0));
         assert!(!m.act(Act::Go) && m.at == Screen::Versus);
         assert_eq!(m.clubs(), FIRST);

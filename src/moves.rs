@@ -292,7 +292,7 @@ pub fn boom(men: &mut [Man], i: usize, grips: &mut [Held], p: &mut Play, half: &
     if f.a.carries != 0 {
         // The ball too, more often out of one hand than out of two.
         let good = f.a.live[HANDS] / 99.0;
-        let odds = 0.10 * (much - 0.55).max(0.0) * (1.55 - good) * if low { 0.4 } else { 1.0 } * if f.o.protect { 0.30 } else if f.o.stiff != Vec3::ZERO { 1.7 } else { 1.0 };
+        let odds = if p.eleven != 0 { 0.05 } else { 0.10 } * (much - 0.55).max(0.0) * (1.55 - good) * if low { 0.4 } else { 1.0 } * if f.o.protect { 0.30 } else if f.o.stiff != Vec3::ZERO { 1.7 } else { 1.0 };
         if rng.f32() < odds {
             grips.iter_mut().filter(|x| x.g.by == id(f.e) && x.g.kind != grip::ON_PLAYER).for_each(|x| x.g.left = 0.0);
         }

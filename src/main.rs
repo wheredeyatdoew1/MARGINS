@@ -31,8 +31,8 @@ use std::process::ExitCode;
 
 const HELP: &str = "margins [--drill 4|0|1] [--side 0|1] [--seed S] [--fault 1|2|3]
                                            the game (run it beside `scenes`, or anywhere inside the checkout)
-                                           (--fault: a panic, a bad address or a freeze after ten seconds, to try the log)
-margins trials [--drill 0|1|4] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
+                                           (--drill 9: a match of eleven a side; --fault: a panic, a bad address or a freeze after ten seconds, to try the log)
+margins trials [--drill 0|1|4|9] [--plays N] [--seed S] [--threads T] [--runner STRENGTH] [--tackler TACKLING] [--robots R,T]
                                            N plays by themselves: how they end, and whether bodies stay whole
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
                                            heaviest, 2 the lightest, 0 whoever it falls to)
@@ -139,16 +139,22 @@ fn game(app: &App) -> (Entity, Play) {
     app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).unwrap_or((Entity { index: 0, generation: u32::MAX }, Play::default()))
 }
 
+/// What `--drill` says for eleven on eleven.
+const ELEVEN: u32 = 9;
+
 /// A field on which nobody but the players themselves plays.
 fn alone(seed: u64, drill: u32, robots: [u32; 2], clubs: [u32; 2]) -> Result<App, String> {
     margins::plug_in();
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    let text = if clubs == margins::stage::FIRST { include_str!("../scenes/field.ron").into() } else { margins::stage::field(&scenes, clubs)? };
+    // (A match with eleven on each side.)
+    let eleven = drill == ELEVEN;
+    let drill = if eleven { play::MATCH } else { drill };
+    let text = if clubs == margins::stage::FIRST && !eleven { include_str!("../scenes/field.ron").into() } else { margins::stage::field(&scenes, clubs, eleven)? };
     let mut s = russet_core::scene::Scene::load_text("scenes/field.ron", &text)?;
     s.seed = seed;
     let mut app = App::from_scene(s)?;
     let (e, mut p) = game(&app);
-    (p.auto, p.drill, p.robots, p.clubs) = (1, drill, robots, clubs);
+    (p.auto, p.drill, p.robots, p.clubs, p.eleven) = (1, drill, robots, clubs, eleven as u32);
     app.world.insert(e, p);
     Ok(app)
 }
@@ -228,8 +234,8 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                     long = long.max(p.gain);
                     left -= 1;
                 }
-                if a.drill == play::MATCH && a.tell && p.phase == play::OVER && last != play::OVER {
-                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1} | {}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::PLAYS[p.call as usize % 8].0, ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED"][p.result as usize], p.gain / 0.9144, ran, thrown, air, room, ["", "PI by the offence", "PI by the defence"][p.flag.min(2) as usize].to_string() + if p.flag != 0 && p.stands == 0 { ", declined" } else { "" });
+                if matches!(a.drill, play::MATCH | ELEVEN) && a.tell && p.phase == play::OVER && last != play::OVER {
+                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1} | {}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::name(&p), ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED"][p.result as usize], p.gain / 0.9144, ran, thrown, air, room, ["", "PI by the offence", "PI by the defence"][p.flag.min(2) as usize].to_string() + if p.flag != 0 && p.stands == 0 { ", declined" } else { "" });
                     (thrown, air, room) = (0.0, 0.0, 9.0);
                 }
                 if p.tally[play::THROWS] > tallied[0] {
@@ -260,7 +266,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "triangles", "bodies", "one_hand"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "triangles", "bodies", "one_hand", "slides", "scoops", "handed"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();

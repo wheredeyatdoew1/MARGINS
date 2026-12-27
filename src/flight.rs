@@ -48,6 +48,17 @@ pub fn at(p: Vec3, v: Vec3, t: f32, dt: f32) -> Vec3 {
     p + v * t - Vec3::Y * (0.5 * crate::body::G * t * (t + dt))
 }
 
+/// The height somebody would rather have it at who waits for it.
+pub const CHEST_HIGH: f32 = 1.35;
+
+/// Where it comes down through the height `high`, and in how long: from there on `p` with `v`, whoever it was meant for.
+pub fn down(p: Vec3, v: Vec3, high: f32) -> (Vec3, f32) {
+    let rise = v.y / crate::body::G;
+    let t = rise + (rise * rise + 2.0 * (p.y - high).max(0.0) / crate::body::G).max(0.0).sqrt();
+    let t = if v.y < 0.0 && p.y < high { 0.0 } else { t };
+    (at(p, v, t, 1.0 / 120.0), t)
+}
+
 /// The speed that takes it from `p` to `q` in `t` seconds.
 pub fn throw(p: Vec3, q: Vec3, t: f32, dt: f32) -> Vec3 {
     (q - p) / t + Vec3::Y * (0.5 * crate::body::G * (t + dt))

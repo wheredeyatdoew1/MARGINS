@@ -8,7 +8,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
-use crate::{craft, seven, temper};
+use crate::{cover, craft, eleven, seven, temper};
 use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
 use crate::{A, ARM, B, BOOM, DIVE, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
 use glam::{Quat, Vec3};
@@ -23,6 +23,9 @@ pub struct Order {
     pub sprint: bool,
     /// Legs that keep driving against hands that hold.
     pub churn: bool,
+    /// The ball held out to this one (by number), and arms open to get it from that one.
+    pub gives: Option<usize>,
+    pub takes: Option<usize>,
     /// A sudden twist against every hand on it.
     pub shed: bool,
     pub cut: Vec3,
@@ -38,6 +41,9 @@ pub struct Order {
     pub dives: bool,
     /// Through the air that way, now or as soon as its feet are good for it.
     pub dive: Vec3,
+    /// Back bent and hands down for a ball (0 to 1), and down under one ([`crate::low`]: which way).
+    pub dips: f32,
+    pub slides: u32,
     /// A shoulder that way (true: at the knees).
     pub boom: Option<bool>,
     pub boom_way: Vec3,
@@ -177,6 +183,17 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         o.reach = Some(pig.t.pos);
     }
     let boom = if fresh & BOOM != 0 && !up { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
+    if m.a.carries != 0 && m.a.slot == 0 && eleven::meets(p) {
+        // On a run he finds the runner by himself. Before the ball is gone the person can throw it, or keep it.
+        let throws = TO.into_iter().any(|t| fresh & t.0 != 0 && t.0 != Y) || fresh & Y != 0 && fresh & JUMP == 0;
+        let throws = throws && !eleven::only_runs(p);
+        if p.clock > 0.15 && (throws || fresh & (JUMP | LB) != 0) {
+            p.keeps = if throws { eleven::PULLS } else { eleven::KEEPS };
+        } else if let Some(o) = eleven::gives(men, i, p, true) {
+            return o;
+        }
+    }
+    let m = &men[i];
     if m.a.carries != 0 {
         o.churn = o.sprint;
         if m.a.job == Job::Passer as u32 && passes(p) && m.com.x < p.line - 0.5 {
@@ -357,12 +374,8 @@ pub(crate) fn jump(m: &Man) -> f32 {
 /// Goes to where the ball comes down.
 pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     // Where it is at the height of the chest, on its way down.
-    let (p, v) = (pig.t.pos, pig.v.lin);
-    let h = 1.35;
-    let rise = v.y / crate::body::G;
-    let t = rise + (rise * rise + 2.0 * (p.y - h).max(0.0) / crate::body::G).max(0.0).sqrt();
-    let t = if v.y < 0.0 && p.y < h { 0.0 } else { t };
-    let at = flight::at(p, v, t, 1.0 / 120.0);
+    let (at, t) = flight::down(pig.t.pos, pig.v.lin, flight::CHEST_HIGH);
+    let v = pig.v.lin;
     // (It is met a little in front.)
     let d = level(at - m.com) - level(v).normalize_or_zero() * -0.25;
     let far = d.length();
@@ -388,7 +401,7 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32) -> (Order, bo
     for k in 1..56 {
         let t = 0.045 * k as f32;
         let q = flight::at(p, v, t, 1.0 / 120.0);
-        if !(0.70..2.20).contains(&q.y) {
+        if !(0.30..2.20).contains(&q.y) {
             continue;
         }
         // (One from right behind has to come by a shoulder, not into the back: a little to the side it is on already.)
@@ -399,7 +412,7 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32) -> (Order, bo
         let d = level(q) - me - way * 0.30 - across * side * 0.20 * behind;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
-        let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
+        let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
         if cost < best.0 {
             best = (cost, u, t);
         }
@@ -460,7 +473,7 @@ fn hold_on(o: &mut Order, men: &[Man], i: usize, c: usize) {
 }
 
 /// What a player does of their own accord.
-pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: f32) -> Order {
+pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, dt: f32) -> Order {
     if p.phase == OVER {
         return temper::after(men, i, p, dt);
     }
@@ -477,6 +490,14 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     }
     let theirs = carrier(men).filter(|c| men[*c].a.team != men[i].a.team);
     let job = men[i].a.job;
+    if p.drill == MATCH && p.eleven != 0 {
+        if has && men[i].a.slot == 0 && eleven::meets(p) && let Some(o) = eleven::gives(men, i, p, false) {
+            return o;
+        }
+        if let Some(o) = eleven::think(men, i, pig, p, rng, dt) {
+            return o;
+        }
+    }
     if p.drill == MATCH && let Some(o) = seven::think(men, i, pig, p, rng, dt) {
         return o;
     }
@@ -486,7 +507,15 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     if has {
         return run(men, i, rng);
     }
-    if pig.b.state == THROWN || pig.b.state == LOOSE && pig.b.dead == 0 {
+    if pig.b.state == LOOSE && pig.b.dead == 0 {
+        // The two nearest of each team go for it.
+        let far = |m: &Man| level(m.com - pig.t.pos).length();
+        let nearer = men.iter().filter(|x| x.a.team == men[i].a.team && x.a.mode != DOWN && far(x) < far(&men[i])).count();
+        if nearer < 2 {
+            return crate::low::loose(men, i, pig);
+        }
+    }
+    if pig.b.state == THROWN {
         let m = &men[i];
         let pace = top_speed(&m.a);
         let mine = pig.b.to == id(m.e);
@@ -510,7 +539,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         return craft::route(men, i, p, rng, dt);
     }
     if job == Job::Cover as u32 || job == Job::Backer as u32 {
-        return craft::cover(men, i, p);
+        return cover::man(men, i, p);
     }
     Order::default()
 }

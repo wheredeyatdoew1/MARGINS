@@ -4,10 +4,10 @@ American football where a player is a range, not a number. Every trait has a cei
 and drives a body that is physics from head to foot. Made on the [RUSSET](https://github.com/wheredeyatdoew1/RUSSET-ENGINE)
 engine.
 
-The players are robots, seven to a side, each of parts that hit, weigh and reach as they are drawn, and in each sits a
+The players are robots, seven or eleven to a side, each of parts that hit, weigh and reach as they are drawn, and in each sits a
 pilot.
 
-What there is so far: seven against seven between any two of eight clubs, by the rules (four downs, four quarters of five
+What there is so far: seven against seven and eleven against eleven between any two of eight clubs, by the rules (four downs, four quarters of five
 minutes, two time outs each; no kicks yet), and two drills: a runner against a tackler, and a passer with two receivers
 against cover. Nothing is pulled into a hand. A hand that touches takes hold with the strength it has, and whatever pulls harder gets away.
 
@@ -42,10 +42,10 @@ Russet Hub's PROJECTS page and `updater.exe` in the game's folder fetch it from 
 
 ## Play
 
-It opens with the menu. 7 ON 7 leads to the versus screen: A and D (or the left stick) change your club, the left and right
+It opens with the menu. 7 ON 7 and 11 ON 11 lead to the versus screen: A and D (or the left stick) change your club, the left and right
 arrows (or the right stick) the other's, and so do the arrows on the screen. SPACE kicks off, ESC goes back.
 
-You are one of your seven at a time: the passer, then whoever has the ball or is meant to get it; on defence whoever you
+You are one of your own at a time: the passer, then whoever has the ball or is meant to get it; on defence whoever you
 switch to. The computer plays everybody else, and yours too if you let it (I).
 
 The mouse turns the view and your player tries to look where you look, as quickly as their feet let them; while they go for
@@ -63,7 +63,8 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 | Hit low, on defence | left trigger and right stick down | right click |
 | Snap | A | Space |
 | Another play, before the snap | LB, RB | Q, E |
-| Throw (tap: a bullet, hold: a lob) | A, X, Y, B | 1, 2, 3, 4 |
+| Throw (tap: a bullet, hold: a lob) | A, X, Y, B; RB to the fifth, eleven a side | 1, 2, 3, 4; 5 |
+| Keep the ball instead of handing it over, on a run | LB | Space |
 | Stiff arm (at the nearest tackler, with the free hand) | X | right click, R |
 | Tuck the ball with both hands; wrap up, or a hand on a pass | RB | F |
 | Dive, the way you run or look | A with the ball, X without | T |
@@ -75,6 +76,11 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 | The AI plays your player, on or off | D-pad right | I, or the switch in the upper right corner |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, back to the menu (paused) | | M, F11, Backspace |
+
+Eleven a side adds the ground game: four formations and eighteen plays, runs, passes, fakes and those where it is decided on
+the way (RPO, ZONE READ). On a run the passer hands the ball over by himself and you go with the runner; before that
+you can keep it, and on an RPO throw it. The line on the grass is the way the runner is meant to go; where the gap really
+is, is up to those who block and those who get off their blocks.
 
 Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
 theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.
@@ -125,6 +131,7 @@ hand. Better hands judge it better.
     cargo run --profile quick -- trials --plays 1000             # tackles by themselves: how they end, no broken bodies
     cargo run --profile quick -- trials --plays 200 --drill 1    # passes
     cargo run --profile quick -- trials --plays 60 --drill 4 --tell 1   # a match by itself, every play in a line
+    cargo run --profile quick -- trials --plays 20 --drill 9 --tell 1   # the same with eleven a side
     cargo run --profile quick -- pile                            # fourteen in one heap: milliseconds a frame
     cargo run --profile quick -- lane                            # one robot alone: how fast it starts, stops and cuts, what its feet do
     cargo run --profile quick -- turns                           # what agility makes of turns and jukes
