@@ -38,6 +38,10 @@ pub struct Order {
     pub lets_go: bool,
     /// Off the ground, that much faster; and whether that is a dive.
     pub leap: Vec3,
+    /// The chest further round than the hips, for a ball from there (rad).
+    pub turns: f32,
+    /// In how long it means to be off the ground for a ball, and how fast then.
+    pub hop: Option<[f32; 2]>,
     pub dives: bool,
     /// Through the air that way, now or as soon as its feet are good for it.
     pub dive: Vec3,
@@ -268,10 +272,16 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     if pig.b.state == THROWN {
         let to_me = pig.b.to == id(m.e);
         if to_me && go.length() < 0.25 {
-            return Order { reach: o.reach, ..in_stride(m, pig, flat_out, 0.0).0 };
+            return Order { reach: o.reach, ..crate::seven::contest(men, i, pig, flat_out, None) };
         }
         if fresh & (Y | JUMP) != 0 {
             o.leap = Vec3::Y * jump(m);
+        } else if o.reach.is_some() && level(pig.t.pos - m.com).length() < 14.0 {
+            // (With their hands up they go up for a high one by themselves.)
+            let (t, up) = apex(m, pig);
+            if up > crate::fight::STANDS {
+                crate::fight::hop(&mut o, crate::fight::goes_up(m, t, up));
+            }
         }
         if level(pig.t.pos - m.com).length() < 6.0 && go.length() < 0.25 {
             o.face = level(pig.t.pos - m.com);
@@ -313,6 +323,10 @@ const SHOULDER: f32 = 3.2;
 /// What they look at and hold their hands up for, all by themselves, besides what they do with their feet.
 pub fn eyes(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
     let m = &men[i];
+    if p.phase == LIVE && matches!(m.a.mode, DOWN | crate::RISE) {
+        // (Down, they look for it already.)
+        o.look = Some(carrier(men).filter(|c| *c != i).map_or(pig.t.pos, |c| men[c].chest()));
+    }
     if p.phase != LIVE || !matches!(m.a.mode, crate::UP | crate::LEAP) {
         return o;
     }
@@ -383,11 +397,16 @@ pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, ..Default::default() }
 }
 
+/// So far from the middle of the body one from behind has to come by, or it hits a shoulder before the hands (m).
+const PAST: f32 = 0.32;
+
 /// Takes a pass as it comes, on the run if there is one: of all the places it goes through at a height hands can have it,
 /// to the one that asks for the least change of what they are doing anyway. The hips stay with the run and the head and
-/// hands go to the ball, over the shoulder if that is where it comes from; only who stands about turns to it. And whether that gets them there with their feet on the
-/// ground.
-pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32) -> (Order, bool) {
+/// chest go to the ball; over the shoulder only what comes from behind. And whether that gets them there with their feet
+/// on the ground.
+/// `first`: when one of the others can have it. Whoever would have it later than that at the easiest place goes for an
+/// earlier one, up in the air if need be, and gives away some of the run for it.
+pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option<f32>) -> (Order, bool, [f32; 2]) {
     let (p, v) = (pig.t.pos, pig.v.lin);
     let me = level(m.com);
     let now = Vec3::new(m.a.runs[0], 0.0, m.a.runs[1]);
@@ -397,43 +416,55 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32) -> (Order, bo
     let to_ball = level(p - m.com).normalize_or(-level(v).normalize_or(Vec3::X));
     // Where hands meet it, from the hips: in front, whichever way that is.
     let front = |u: Vec3| if u.length() > 3.2 { u.normalize() } else { to_ball };
-    let mut best = (f32::MAX, Vec3::ZERO, 9.0f32);
+    let mut best = (f32::MAX, Vec3::ZERO, 9.0f32, 0.0f32);
+    let high = if first.is_some() { crate::fight::jumps(m) } else { 2.20 };
+    // (Those who are aware of who else is there fight harder for it.)
+    let fights = 5.0 + 5.0 * m.a.live[AWARENESS] / 99.0;
     for k in 1..56 {
         let t = 0.045 * k as f32;
         let q = flight::at(p, v, t, 1.0 / 120.0);
-        if !(0.30..2.20).contains(&q.y) {
+        if !(0.30..high).contains(&q.y) {
             continue;
         }
         // (One from right behind has to come by a shoulder, not into the back: a little to the side it is on already.)
         let (way, by) = (front(want), level(v) - want);
         let across = Vec3::new(-way.z, 0.0, way.x);
-        let behind = if runs { ((by.normalize_or_zero().dot(way) - 0.55) / 0.35).clamp(0.0, 1.0) } else { 0.0 };
         let side = if across.dot(level(p) - me) < 0.0 { -1.0 } else { 1.0 };
-        let d = level(q) - me - way * 0.30 - across * side * 0.20 * behind;
+        let comes = by.normalize_or_zero();
+        let (along, over) = (comes.dot(way), comes.dot(across).abs());
+        let aside = if runs { ((PAST - 0.30 * over) / along.max(0.3)).clamp(0.0, PAST) * ((along - 0.15) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
+        let d = level(q) - me - way * 0.30 - across * side * aside;
+        // (Next to a line the feet stay in, and the hands go out for it.)
+        let d = crate::lines::keeps_in(&m.a, me + d, level(q), true) - me;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
         let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
+        let cost = cost + first.map_or(0.0, |f| fights * (t + 0.10 - f).clamp(0.0, 0.7)) + if q.y > crate::fight::STANDS { 1.2 } else { 0.0 };
         if cost < best.0 {
-            best = (cost, u, t);
+            best = (cost, u, t, q.y);
         }
     }
     if best.0 == f32::MAX {
-        return (under_it(m, pig, pace), false);
+        return (under_it(m, pig, pace), false, [9.0, 0.0]);
     }
-    let (_, u, t) = best;
+    let (_, u, t, up) = best;
     // At the last moment the feet just go on: what is still off is up to the hands.
     let on = (t / 0.12).min(1.0);
     let go = (u.clamp_length_max(pace) * on + now * (1.0 - on)).clamp_length_max(pace);
-    let face = if go.length() > 3.2 {
+    let old = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    let mut face = to_ball;
+    if go.length() > 3.2 {
         // (The shoulders open to it once it is near: a lot for one from the side, a little for one from behind.)
         let way = go.normalize();
         let most = 0.55 + 0.65 * ((0.7 + way.dot(to_ball)) / 0.5).clamp(0.0, 1.0);
         let turn = libm::atan2f(way.cross(to_ball).y, way.dot(to_ball)).clamp(-most, most) * (1.15 - t).clamp(0.0, 1.0);
-        Quat::from_axis_angle(Vec3::Y, turn) * way
-    } else {
-        to_ball
-    };
-    (Order { go, face, sprint: go.length() > 0.6 * pace, ..Default::default() }, (u.length() - pace).max(0.0) * t < 0.35)
+        let runs = Quat::from_axis_angle(Vec3::Y, turn) * way;
+        // Whoever looks at it already doesn't turn their back on it for a few steps: backwards or sideways will do.
+        if !(old.dot(to_ball) > 0.35 && old.dot(to_ball) > old.dot(runs) - 0.25 && t < 0.75 && go.length() < 6.0) {
+            face = runs;
+        }
+    }
+    (Order { go, face, sprint: go.length() > 0.6 * pace, ..Default::default() }, (u.length() - pace).max(0.0) * t < 0.35, [t, up])
 }
 
 /// Which way a shoulder goes: `way`, or at whoever is about there (`near`: how much about, as a cosine).
@@ -523,7 +554,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
         let seen = pig.b.clock > 0.55 - 0.45 * m.a.live[AWARENESS] / 99.0;
         let near = level(Vec3::from_array(pig.b.aim) - m.com).length() < 7.0;
         if mine || m.a.team == 1 && seen && near && m.a.mark == pig.b.to {
-            let (mut o, there) = in_stride(m, pig, pace, 0.0);
+            let (mut o, there, _) = in_stride(m, pig, pace, 0.0, None);
             // Too high for those who stand: up for it.
             let (t, up) = apex(m, pig);
             if (0.12..0.30).contains(&t) && (2.05..2.75).contains(&up) && m.feet() && level(m.vel).length() < 6.0 && !there {

@@ -791,10 +791,7 @@ impl ApplicationHandler for Game {
                 self.focused = false;
                 logbook::note("behind other windows");
                 self.keys.let_go();
-                // (A theater stands still anyway when somebody wants it to.)
-                if !self.paused && self.menu.at == Screen::Field && self.load.is_none() && !self.replay.on() {
-                    self.ask(el, Ask::Pause);
-                }
+                // (The game goes on.)
             }
             WindowEvent::Resized(s) => {
                 logbook::note(format!("{} x {}", s.width, s.height));

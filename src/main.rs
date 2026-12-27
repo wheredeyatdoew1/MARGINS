@@ -48,7 +48,7 @@ margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four 
                                            clubs are changed at 6 s and 8 s, and it begins at 11 s
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
-                                           pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot;
+                                           pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot, 50 to 52 a referee;
                                            --hand 1: as if a person played, who does nothing; --menu 1: paused; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive)";
 
 struct Args {
@@ -266,7 +266,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "triangles", "bodies", "one_hand", "slides", "scoops", "handed"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "triangles", "bodies", "one_hand", "slides", "scoops", "handed", "toes"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();

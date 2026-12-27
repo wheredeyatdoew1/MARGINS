@@ -265,6 +265,8 @@ pub struct Intent {
     pub dips: f32,
     /// How much it matters to be on its feet again ([`rise::urge`]).
     pub urge: f32,
+    /// A line its feet stay inside of ([`crate::lines`]).
+    pub edge: Option<crate::lines::Edge>,
     /// Somebody else gets up first: it stays, and makes room that way.
     pub waits: bool,
     pub room: Vec3,
@@ -295,7 +297,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     }
     // What the ground (and whoever comes down on top) stops it by.
     match a.mode {
-        UP => a.slam = 0.0,
+        // (The hit that takes them off their feet counts as well.)
+        UP => a.slam = 0.9 * a.jolt,
         FALL | LEAP => a.slam += hit,
         DOWN if a.slam >= 0.0 && a.clock < 0.3 => a.slam += hit,
         _ => {}
@@ -330,7 +333,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         FALL if trunk < 0.03 => DOWN,
         FALL if a.clock > 2.5 => DOWN,
         // (Not from under somebody, unless they never move.)
-        DOWN if n.held < 0.5 && !n.waits && a.clock > rise::rest(a, n.over, n.urge) * temper::hurry(a) + if n.pinned { 1.5 } else { 0.0 } => RISE,
+        DOWN if n.held < 0.5 && !n.waits && a.clock > rise::waits(a, n.over, n.urge) + if n.pinned { 1.5 } else { 0.0 } => RISE,
         RISE if a.rises >= 1.0 - 0.20 * n.urge && up.y > 0.93 - 0.20 * n.urge && spine.y > 0.9 - 0.25 * n.urge && hips.y > (0.88 - 0.12 * n.urge) * tall => UP,
         RISE if a.clock > 5.0 => DOWN,
         m => m,
@@ -353,7 +356,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         }
         if next == RISE {
             a.footing = a.footing.max(0.7);
-            rise::begin(a, spine, b[CHEST].r * Vec3::X);
+            rise::begin(a, spine, b[CHEST].r * Vec3::X, n.urge);
             a.aim = b[PELVIS].r.to_array();
         } else if was == RISE && next == DOWN {
             (a.slam, a.rises) = (-1.0, 0.0);
@@ -373,7 +376,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let f = face.normalize();
         let angle = vector(Quat::arc(old, f)).y;
         // (After the play nobody whips round.)
-        let most = if n.over { 3.2 } else { 6.0 + 8.5 * moves::nimble(a) } * dt;
+        // (Nor does anybody turn much with nothing under their feet.)
+        let most = if a.mode == LEAP && a.dove == 0 && a.hurdle < 0.0 { 1.6 } else if n.over { 3.2 } else { 6.0 + 8.5 * moves::nimble(a) } * dt;
         let new = turned(Vec3::Y, angle.clamp(-most, most)) * old;
         let new = level(new).normalize_or(old);
         a.ahead = [new.x, new.z];
@@ -391,7 +395,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             a.ahead = [new.x, new.z];
         }
         // On to the next stage as fast as the body keeps up with it.
-        let goal = upright(Vec3::new(a.ahead[0], 0.0, a.ahead[1]), rise::up(a, n.urge));
+        let goal = upright(Vec3::new(a.ahead[0], 0.0, a.ahead[1]), rise::up(a));
         let (aim, left) = led(Quat::from_array(a.aim), goal, rise::TURNS * (1.0 + 1.1 * n.urge) * dt);
         // (It doesn't run ahead of a body that something holds back.)
         let behind = vector((aim * b[PELVIS].r.inverse()).unit()).length();
@@ -399,6 +403,11 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let slack = if a.rises < 0.30 { 1.1 } else { 0.6 };
         if behind < slack {
             a.aim = aim.to_array();
+        } else if a.rises < 0.30 && a.clock > 0.8 {
+            // (Lying on an arm, or crooked: the other way round, then.)
+            (a.clock, a.bend) = (0.1, -a.bend);
+            rise::begin(a, spine, b[CHEST].r * Vec3::X * -1.0, n.urge);
+            a.aim = b[PELVIS].r.to_array();
         }
         if hips.y > (rise::high(a) - 0.20) * tall && (left < 0.45 && behind < slack || a.clock > 3.2) {
             a.rises = (a.rises + dt / rise::takes(a, n.over, n.urge)).min(1.0);
@@ -463,7 +472,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // Keeping upright: the whole body turns about the middle of its weight.
         // (Whoever holds on to a heavy one turns it over the less.)
         let heavy = 1.0 + (1.0 - calm) * (weighs - 1.0);
-        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 } else { 1.0 + 5.0 * calm };
+        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries } else { 1.0 + 5.0 * calm };
         let off = 0.6 * vector((to * b[PELVIS].r.inverse()).unit()) + 0.4 * vector((to * b[CHEST].r.inverse()).unit());
         let spin = 0.6 * b[PELVIS].v.ang + 0.4 * b[CHEST].v.ang;
         let turn = capped(off * 130.0 - spin * 17.0, most);
@@ -657,12 +666,13 @@ const TOPPLE: f32 = 0.5;
 #[allow(clippy::too_many_arguments)]
 fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &[Body], n: &Intent, want: &mut Vec<Want>, (to, ahead, side, vel, hips, tall): (Quat, Vec3, Vec3, Vec3, Vec3, f32), (wants, calm): (f32, f32), dt: f32) {
     let slides = low::slides(a) && (a.mode == LEAP || a.mode == DOWN && a.clock < 0.8);
+    let stirs = rise::stirs(a, n.over, n.urge);
     let limp = match a.mode {
         _ if slides => if a.mode == LEAP { 1.4 } else { 0.7 },
         // (Legs that are thrown up hard.)
         LEAP if a.hurdle >= 0.0 => 1.5,
         FALL => 0.45,
-        DOWN => (0.35 - 0.25 * a.clock).max(0.10),
+        DOWN => (0.35 - 0.25 * a.clock).max(0.10 + 0.55 * stirs),
         _ => 1.0,
     };
     want.clear();
@@ -728,6 +738,18 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 // (Where the step was meant to land; the shoe gets there or lets go.)
                 (a.stands[k], a.spot[k]) = (1, [ankle.x, ankle.z]);
             }
+            if let Some(e) = n.edge {
+                let far = ankle.dot(e.way) - (e.at - e.reach[k]);
+                if far > 0.0 || e.drags {
+                    ankle -= e.way * far.max(0.0);
+                    a.stands[k] = 0;
+                }
+                if e.drags {
+                    // Toes on the grass, dragged along while the body goes over them.
+                    ankle.y = 0.02 - g.sole.y;
+                    toe = -0.75 * ((hips - ankle).dot(e.way) / 0.35).clamp(0.0, 1.0);
+                }
+            }
         } else {
             // Off its feet: knees drawn up a little, legs trailing.
             let r = b[PELVIS].r;
@@ -749,11 +771,20 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 let x = if a.dove == low::KNEES { Vec3::new(-0.26, -0.50, 0.11) } else if first { Vec3::new(0.88, -0.22, 0.05) } else { Vec3::new(0.30, -0.24, 0.02) };
                 ankle = hip + upright(ahead, Vec3::Y) * Vec3::new(x.x, x.y, x.z * sign(k)) * tall;
             } else {
-            ankle += hip + r * out.unwrap_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 }, -0.80, 0.05 * sign(k))) * tall;
+            // (And one knee comes in, for the foot that goes first.)
+            let draws = if (sign(k) * a.bend < 0.0) as usize == 0 { stirs } else { 0.0 };
+            if let Some(e) = n.edge.filter(|e| e.drags && matches!(a.mode, LEAP | FALL)) {
+                // Off its feet and on its way out: legs down and back in for the grass.
+                let at = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * 0.12;
+                ankle = at - e.way * (at.dot(e.way) - (e.at - e.reach[k])).max(0.0) + Vec3::Y * (0.02 - g.sole.y);
+            } else {
+            ankle += hip + r * out.unwrap_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 - 0.10 * draws }, -0.80 + 0.34 * draws, (0.05 + 0.12 * draws) * sign(k))) * tall;
+            }
             }
         }
         let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, if upright_now { ahead } else { b[PELVIS].r * Vec3::X });
         knees[k] = hip + th * (g.knee - g.hip);
+        let limp = if n.edge.is_some_and(|e| e.drags) { limp.max(2.0) } else { limp };
         want[thigh(k)] = Want { to: (b[PELVIS].r.inverse() * th).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };
         want[shin(k)] = Want { to: (th.inverse() * sh).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };
         let flat = if upright_now { upright(ahead, Vec3::Y) * turned(Vec3::Z, toe) } else { sh };
@@ -774,7 +805,7 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
         // (Where the chest goes, a little further up.)
         to * turned(Vec3::Z, 0.25)
     } else if upright_now { upright(ahead, Vec3::Y + 0.35 * capped(Vec3::ZERO, 1.0)) } else { b[CHEST].r * turned(Vec3::Z, if a.mode == LEAP { 0.5 } else { -0.35 }) };
-    let look = match n.look.filter(|_| (slides || matches!(a.mode, UP | LEAP)) && shake == 0.0) {
+    let look = match n.look.filter(|_| (slides || stirs > 0.3 || a.mode == RISE && a.hurries > 0.5 && a.rises > 0.30 || matches!(a.mode, UP | LEAP)) && shake == 0.0) {
         // At something, as far as a neck goes: eyes first, the chest stays where it is.
         Some(at) => {
             let d = b[CHEST].r.inverse() * (at - b[HEAD].x.pos).normalize_or(ahead);
@@ -809,6 +840,8 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 let p = Vec3::new(0.06 + 0.10 * run + 0.42 * run * u, -0.86 + 0.32 * run + 0.30 * run * u, z * (0.16 - 0.14 * run * u.max(0.0))) * long;
                 (shoulder + r * p, 0.55 + 0.75 * run * calm, 0.7 + 0.8 * run * calm)
             }
+            // About to get up: under it, to push.
+            None if stirs > 0.0 => (rise::braces(a, k, b[CHEST].x.pos, b[CHEST].r * Vec3::Y), 0.9 * stirs, 1.2),
             // Falling: out in front, to land on.
             None => (shoulder + level(r * Vec3::X).normalize_or(ahead) * 0.30 + Vec3::NEG_Y * 0.32 + r * Vec3::Z * z * 0.12, if a.mode == DOWN { 0.15 } else { 0.6 }, 1.0),
         };

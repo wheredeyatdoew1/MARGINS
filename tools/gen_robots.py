@@ -16,9 +16,9 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 CLUBS = {c["id"]: c for c in json.loads((HERE / "clubs/clubs.json").read_text())["clubs"]}
-PAINT, FRAME, METAL, GLASS, TRIM, SOLE = range(6)  # what a block is made of
+PAINT, FRAME, METAL, GLASS, TRIM, SOLE, LIGHT = range(7)  # what a block is made of
 INSIDE = 50  # kg: battery and motors, the same in everyone, in the core
-DENSITY = {PAINT: 330, FRAME: 560, METAL: 760, GLASS: 300, TRIM: 330, SOLE: 520}  # kg/m^3: shells, not solid
+DENSITY = {PAINT: 330, FRAME: 560, METAL: 760, GLASS: 300, TRIM: 330, SOLE: 520, LIGHT: 330}  # kg/m^3: shells, not solid
 
 
 # ---- Blocks -------------------------------------------------------------------------------
@@ -302,6 +302,8 @@ def hand(k, b, s, place, y, g):
     """A palm, four fingers and a thumb, each of bones of its own; `g`: its size. All rubber: it has to hold a ball."""
     k.add(b, TRIM, side([(-0.040 * g, y), (0.040 * g, y), (0.044 * g, y - 0.076 * g), (-0.044 * g, y - 0.076 * g)], 0.004 * g, 0.026 * g, 0.12), 0.004, s, place)
     k.add(b, FRAME, side([(-0.038 * g, y + 0.004), (0.038 * g, y + 0.004), (0.043 * g, y - 0.080 * g), (-0.043 * g, y - 0.080 * g)], -0.018 * g, 0.010 * g), 0.003, s, place)
+    # (On its back a bar that lights up once the ball is theirs.)
+    k.add(b, LIGHT, side([(-0.035 * g, y - 0.022 * g), (0.035 * g, y - 0.022 * g), (0.036 * g, y - 0.050 * g), (-0.036 * g, y - 0.050 * g)], 0.020 * g, 0.035 * g, 0.08), 0, s, place, free=True)
     k.digits = []
     for i, (x, long) in enumerate(FINGERS):
         digit(k, b, "f%d" % i, s, place, (x * g, y - 0.076 * g, -0.004 * g), (0, -1), [(q * long * g, a) for q, a in BONES], 0.0098 * g, 0.0092 * g, g)
@@ -624,13 +626,16 @@ def material(name, k, club, number, away=False):
     for v, when, c in marks:
         skin = "mix(%s, %s, %s.a * %s)" % (skin, c, v, when)
     # Trim plates take the second colour, or the third where the pattern has put the second.
-    pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % (s["sole"], "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), "mix(%s, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16))" % s["glass"], s["metal"], s["frame"])
+    lamp = "mix(%s, #ffffff, step(0.5, eyes))" % mixed(s["frame"], "#ffffff", 0.16)
+    pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % ("select(%s, %s, role > 5.5)" % (s["sole"], lamp), "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), "mix(%s, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16))" % s["glass"], s["metal"], s["frame"])
     vars_ += [("skin", skin), ("flat0", pick),
               # What looks up is a little lighter, what looks down darker: three tones, still flat.
               ("up", "step(0.55, m.y)"), ("dn", "step(m.y, -0.45)")]
-    lit = "mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, %s, 0.30), dn)" % "#4a3a6e"
-    shade = "mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up"
-    return '(name: "%s", image: "tex/robots.png", vars: [%s], color: "%s", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (name, ", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
+    # (A lamp that is on is as bright in the shade.)
+    vars_.append(("on", "step(5.5, role) * step(0.5, eyes)"))
+    lit = "mix(mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, %s, 0.30), dn), #ffffff, on)" % "#4a3a6e"
+    shade = "mix(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, #ffffff, on)"
+    return '(name: "%s", image: "tex/robots.png", vars: [%s], color: "%s", glow: "0.9 * on", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (name, ", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
 
 
 # ---- The sheet: digits, logos, short names -----------------------------------------------------
@@ -737,8 +742,8 @@ POSES = {
 
 
 def pose(k, name):
-    """Bone turns (degrees) and the hips' move for a pose."""
-    p, j = POSES[name], k.j
+    """Bone turns (degrees) and the hips' move for a pose (its name, or what it says; `ankles`: where those are, in metres)."""
+    p, j = POSES[name] if isinstance(name, str) else name, k.j
     at = {n: np.array(v) for n, v, _ in k.bones}
     up = {n: u for n, _, u in k.bones}
     G = {"pelvis": turned(*p["body"]), "chest": turned(*p["chest"]), "head": turned(*p["head"])}
@@ -754,6 +759,9 @@ def pose(k, name):
         start = hips + G["pelvis"] @ (at[a] - at["pelvis"])
         (fx, fy, fo), tip, toe = p["feet"][i]
         end = np.array([fx * leg, j["ankle"] + fy * leg, s * (j["hip_z"] + fo * leg * 0.6)])
+        if "ankles" in p:
+            x, y, o = p["ankles"][i]
+            end = np.array([x, y, s * (j["hip_z"] + o)])
         aim = turned(0, toe, 0)
         G[a], G["shin_" + n] = chain([at[a], at["shin_" + n], at["foot_" + n]], start, end, aim @ np.array([1.0, 0.12, 0.0]), np.array([0, 0, -1.0]))
         G["foot_" + n] = turned(0, toe, tip)
@@ -918,7 +926,8 @@ def body(k):
 
 def player(name, r):
     """A robot that plays: drawn, with a body, and one clip that does nothing (physics moves it)."""
-    still = 'clips: [(name: "still", length: 1, loop: true, tracks: [(bone: "head", turn: [(0, (0, 0, 0))])])]'
+    # (Two of them, the same but for the lamps on its hands: `eyes` in its material.)
+    still = 'clips: [%s], faces: Some((looks: [("off", 0, 0), ("on", 1, 0)]))' % ", ".join('(name: "%s", length: 1, loop: true, face: [(0, "%s")], tracks: [(bone: "head", turn: [(0, (0, 0, 0))])])' % x for x in (("still", "off"), ("holds", "on")))
     text = part(name, r["k"], [])
     assert text.count("clips: []") == 1
     return text.replace("clips: []", body(r["k"]) + " " + still)
@@ -993,7 +1002,7 @@ def page(out):
                 P, T = cut(b["pts"], b["r"])
                 # (The page has no fingers to bend: they belong to the hand there.)
                 b = dict(b, bone="hand_r") if b["bone"].startswith("hand_") else b
-                blocks.append([b["bone"].removesuffix("_r"), b["what"], int(b["free"]), round(volume(b["pts"]) * DENSITY[b["what"]], 3), [round(float(x), 4) for x in (P - at[b["bone"]]).ravel()], [int(i) for t in T for i in t]])
+                blocks.append([b["bone"].removesuffix("_r"), GLASS if b["what"] == LIGHT else b["what"], int(b["free"]), round(volume(b["pts"]) * DENSITY[b["what"]], 3), [round(float(x), 4) for x in (P - at[b["bone"]]).ravel()], [int(i) for t in T for i in t]])
             parts[slot][name] = dict(joints=entry[1:], blocks=blocks)
     glsl = lambda e: e.replace("vec2<f32>", "vec2")  # noqa: E731
     clubs = [dict(id=c, name=v["town"] + " " + v["name"], home=scheme(c), away=scheme(c, True), livery=[glsl(e) for e in LIVERIES[c]]) for c, v in CLUBS.items()]

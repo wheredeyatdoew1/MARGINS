@@ -1028,7 +1028,15 @@ fn thrown_on_the_run(seed: u64, angle: f32) -> Option<f32> {
             t.pos.x -= 25.0;
         }
     }
+    // (From far over on one side: across the whole field there is no line that they would slow down for.)
+    let z = hips(&app, me).0.z;
+    for (l, t) in app.world.query::<(&Limb, &mut Transform)>() {
+        if l.of == me {
+            t.pos.z += 19.0 * z.signum() - z;
+        }
+    }
     let at = hips(&app, me).0;
+    let angle = if at.z * angle > 0.0 { -angle } else { angle };
     let way = glam::Vec3::new(angle.to_radians().cos(), 0.0, angle.to_radians().sin());
     for a in app.world.query::<&mut Athlete>() {
         if a.slot == 1 {
@@ -1114,4 +1122,47 @@ fn covers_dive_and_hit() {
     let (hits, plays) = all.iter().fold((0, 0), |a, x| (a.0 + x.0, a.1 + x.1));
     println!("covers went in {hits} times in {plays} plays");
     assert!(hits * 3 > plays, "covers went in {hits} times in {plays} plays");
+}
+
+/// The lamps on a pair of hands are on exactly while the ball is theirs, and a catch that still needs a foot down doesn't count.
+#[test]
+fn hands_light_up_with_the_ball() {
+    let mut app = field(5, MATCH, 0, 1);
+    let (mut on, mut off) = (0, 0);
+    for _ in 0..60 * 40 {
+        frames(&mut app, 1);
+        let p = seat(&app).1;
+        for (e, a, s) in app.world.query_ref::<(Entity, &Athlete, &russet_core::anim::Animator)>() {
+            // (Before anything has gone by they are as they came on.)
+            if p.clock < 0.05 {
+                continue;
+            }
+            let has = a.carries != 0 && [e.index, e.generation] != p.unsure;
+            on += has as u32;
+            off += !has as u32;
+            assert_eq!(s.clip, 1 + has as u32, "slot {}", a.slot);
+        }
+    }
+    assert!(on > 600 && off > 6000, "{on} on, {off} off");
+}
+
+/// Both sides go up for a pass that is fought for, not only those who defend it.
+#[test]
+fn everybody_goes_up_for_the_ball() {
+    use margins::flight::{Ball, THROWN};
+    let mut leaps = [0; 2];
+    for seed in 1..=4 {
+        let mut app = field(seed, MATCH, 0, 1);
+        let mut up: Vec<margins::Id> = Vec::new();
+        while seat(&app).1.count < 9 {
+            frames(&mut app, 1);
+            let flies = app.world.query_ref::<&Ball>().next().is_some_and(|b| b.state == THROWN && b.dead == 0);
+            let now: Vec<(margins::Id, u32)> = app.world.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| a.mode == margins::LEAP && a.dove == 0).map(|(e, a)| ([e.index, e.generation], a.team)).collect();
+            for (i, team) in &now {
+                leaps[*team as usize] += (flies && !up.contains(i)) as u32;
+            }
+            up = now.into_iter().map(|x| x.0).collect();
+        }
+    }
+    assert!(leaps[0] >= 3 && leaps[1] >= 3, "the offence went up {} times, the defence {}", leaps[0], leaps[1]);
 }

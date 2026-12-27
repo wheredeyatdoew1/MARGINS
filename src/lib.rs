@@ -12,13 +12,16 @@ pub mod catch;
 pub mod cover;
 pub mod craft;
 pub mod fingers;
+pub mod fight;
 pub mod flight;
 pub mod grip;
 pub mod eleven;
+pub mod lines;
 pub mod low;
 pub mod mind;
 pub mod moves;
 pub mod play;
+pub mod refs;
 pub mod rise;
 pub mod seven;
 pub mod stage;
@@ -97,6 +100,10 @@ pub struct Athlete {
     /// Getting up: which way ([`rise`]), how far it is (0 to 1), and seconds it still shakes itself off.
     pub route: u32,
     pub rises: f32,
+    /// What of it has touched the ground since it has had hold of the ball ([`lines`]).
+    pub tread: u32,
+    /// How much of a hurry it gets up in (0 to 1).
+    pub hurries: f32,
     /// How its hips are to be turned just now, on the way there.
     pub aim: [f32; 4],
     pub shook: f32,
@@ -261,6 +268,8 @@ pub fn register(w: &mut World) {
     w.register_pod::<grip::Grip>();
     w.register_pod::<flight::Ball>();
     w.register_pod::<fingers::Fingers>();
+    w.register_pod::<refs::Crew>();
+    w.register_pod::<refs::Bit>();
 }
 
 static GAME: Added = Added {

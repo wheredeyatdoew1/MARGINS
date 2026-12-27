@@ -4,6 +4,7 @@
 //! At first everybody goes by what the throw looked like; then they see how it flies. How soon, and how well, is up to
 //! their intelligence: a ball that comes down short is a gift to the clever, and goes by the others.
 
+use crate::fight::{self, takes};
 use crate::body::top_speed;
 use crate::craft::{of, settles};
 use crate::flight::{self, CHEST_HIGH};
@@ -307,15 +308,6 @@ pub fn sees(m: &Man, pig: &Pig) -> Read {
     Read { at: real + out, left: t + (meant - t) * (1.0 - k), out }
 }
 
-/// How long `m` takes to have a hand at `at` (level).
-fn takes(m: &Man, at: Vec3) -> f32 {
-    let d = at - level(m.com);
-    let (far, v) = (d.length(), level(m.vel));
-    // (Who runs the other way has to turn first.)
-    let turn = 0.055 * (v.length() - v.dot(d.normalize_or_zero())).max(0.0);
-    (far - 0.55).max(0.0) / top_speed(&m.a) + if far > 0.8 { turn } else { 0.0 }
-}
-
 /// The first place on the ball's way where `m` can have it, as far as they see: where, how long until then, and how high
 /// it is.
 fn cuts(m: &Man, pig: &Pig, read: &Read) -> Option<(Vec3, f32, f32)> {
@@ -415,8 +407,8 @@ fn spoil(men: &[Man], i: usize, pig: &Pig, pace: f32, read: &Read) -> Order {
     if left < 0.42 || pig.b.touched > 0 || t < 0.36 {
         o.swats = true;
     }
-    if (0.08..0.30).contains(&t) && (1.75..3.0).contains(&up) && m.feet() && level(m.vel).length() < 8.5 {
-        o.leap = Vec3::Y * mind::jump(m) * ((up - 1.2) / 1.2).clamp(0.45, 1.0);
+    if up > 1.80 {
+        fight::hop(&mut o, fight::goes_up(m, t, up));
     }
     o
 }

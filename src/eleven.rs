@@ -311,7 +311,7 @@ pub fn sets(men: &[Man], i: usize) -> [Vec3; 2] {
         let mut go = way * (2.2 * d.length()).min(3.8);
         for (k, x) in men.iter().enumerate().filter(|(k, _)| *k != i) {
             let e = level(m.com + m.vel * 0.35 - x.com - x.vel * 0.35);
-            let near = 1.15 - e.length();
+            let near = 1.30 - e.length();
             // (Those who stand where they belong too: only as far as there is room for both.)
             let shares = ((d.length() - 0.5) / 1.5).clamp(0.0, 1.0);
             if near > 0.0 {
@@ -320,7 +320,7 @@ pub fn sets(men: &[Man], i: usize) -> [Vec3; 2] {
                 let across = Vec3::new(-away.z, 0.0, away.x);
                 let across = across * if across.dot(way - face * 0.35) < 0.0 { -1.0 } else { 1.0 };
                 go += (away * 0.7 + across * 0.7) * near * 5.0 * shares;
-                most = 2.4;
+                most = 1.7;
             }
         }
         [go.clamp_length_max(most), if d.length() > 3.0 { Vec3::ZERO } else { face }]

@@ -189,6 +189,12 @@ impl Eye {
             (self.view.eye, self.view.target, self.view.fov_y_deg) = (to + Vec3::new(0.7, 0.25, 3.4), to, 42.0);
             return;
         }
+        // (Or a referee: 50 and up.)
+        if let Some(r) = on.and_then(|s| s.checked_sub(50)).and_then(|k| w.query_ref::<&margins::refs::Crew>().next()?.refs.get(k as usize)) {
+            let to = Vec3::new(r.at[0], 0.95, r.at[1]);
+            (self.view.eye, self.view.target, self.view.fov_y_deg) = (to + Vec3::new(1.2, 0.35, 4.2), to, 42.0);
+            return;
+        }
         let who: Vec<Vec3> = w.query_ref::<(Entity, &Athlete)>().filter(|(_, a)| !passes(p) || a.carries != 0 || a.team == 1).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::PELVIS)).map(|x| x.0).collect();
         let Some(me) = limb(w, p.human, body::PELVIS).map(|x| x.0) else { return };
         // (Both of them while they are near each other, else the person's own.)

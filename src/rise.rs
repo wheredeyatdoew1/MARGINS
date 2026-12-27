@@ -27,6 +27,20 @@ const STEP: [[[(f32, f32); 5]; 2]; 2] = [
     [[(0.55, 0.0), (0.34, 0.0), (0.12, 0.0), (0.05, 0.0), (0.0, 0.0)], [(0.62, 0.0), (0.46, 0.0), (0.22, 0.0), (0.12, 0.0), (0.0, 0.0)]],
 ];
 
+/// The same in a hurry: a sprinter's start. Hands stay on the ground while the first foot shoots forward under the
+/// chest and the other leg drives, and it comes up out of that low, on its way already.
+const HIGH_NOW: [[f32; 5]; 2] = [[0.20, 0.46, 0.60, 0.73, 0.91], [0.15, 0.21, 0.42, 0.67, 0.91]];
+const LEAN_NOW: [[f32; 5]; 2] = [[80.0, 78.0, 66.0, 46.0, 21.0], [-70.0, 6.0, 58.0, 46.0, 21.0]];
+const STEP_NOW: [[[(f32, f32); 5]; 2]; 2] = [
+    [[(-0.84, 0.06), (-0.16, 0.05), (0.15, 0.0), (0.02, 0.0), (-0.10, 0.0)], [(-0.84, 0.06), (-0.62, 0.04), (-0.56, 0.01), (-0.42, 0.0), (-0.28, 0.0)]],
+    [[(0.55, 0.0), (0.26, 0.0), (0.02, 0.0), (-0.06, 0.0), (-0.12, 0.0)], [(0.62, 0.0), (0.42, 0.0), (0.18, 0.0), (0.05, 0.0), (0.0, 0.0)]],
+];
+
+/// Between the two, by how much of a hurry it is in.
+fn mix(a: &Athlete, calm: f32, now: f32) -> f32 {
+    calm + (now - calm) * a.hurries
+}
+
 fn on(u: f32, k: impl Fn(usize) -> f32) -> f32 {
     let i = (1..4).find(|i| u < AT[*i]).unwrap_or(4);
     let t = ((u - AT[i - 1]) / (AT[i] - AT[i - 1])).clamp(0.0, 1.0);
@@ -76,26 +90,43 @@ pub fn urge(men: &[Man], i: usize, pig: &Pig, p: &Play) -> f32 {
 pub fn rest(a: &Athlete, over: bool, urge: f32) -> f32 {
     if crate::low::slides(a) && !over {
         // (Up again out of the slide.)
-        return 0.30 - 0.18 * urge;
+        return 0.42 - 0.12 * urge;
     }
     if a.slam < 0.0 {
         // (It tried already.)
-        return 0.25 - 0.17 * urge;
+        return 0.30 - 0.12 * urge;
     }
-    let hard = ((a.slam - 3.0) / 6.0).clamp(0.0, 1.0);
-    // (Whoever threw themselves at somebody pays for it.)
-    if over { 2.0 + hard } else { (0.45 + 0.55 * hard + 0.55 * (a.dove == crate::low::DIVE) as u32 as f32) * (1.0 - 0.80 * urge) }
+    let hard = ((a.slam - 7.0) / 7.0).clamp(0.0, 1.0);
+    // The air has to come back first, however urgent it is: longer after a big hit, and for whoever threw themselves at
+    // somebody or at a ball.
+    if over { 2.0 + hard } else { (0.72 + 0.80 * hard + 0.50 * (a.dove == crate::low::DIVE) as u32 as f32) * (1.0 - 0.28 * urge) }
+}
+
+/// How long it takes in all until it begins to get up.
+pub fn waits(a: &Athlete, over: bool, urge: f32) -> f32 {
+    rest(a, over, urge) * temper::hurry(a)
+}
+
+/// Down still, but about to: hands under the chest, head up, a knee drawn in (0 to 1).
+pub fn stirs(a: &Athlete, over: bool, urge: f32) -> f32 {
+    if a.mode != crate::DOWN || over || a.slam < 0.0 {
+        return 0.0;
+    }
+    ((urge - 0.25) * 3.0).clamp(0.0, 1.0) * ((a.clock - waits(a, over, urge) + 0.38) / 0.30).clamp(0.0, 1.0)
 }
 
 /// Seconds from the ground to its feet.
 pub fn takes(a: &Athlete, over: bool, urge: f32) -> f32 {
     let fit = 0.5 * (a.live[AGILITY] + a.live[DURABILITY]) / 99.0;
-    (2.5 - 0.9 * fit) * if over { 1.0 } else { 0.55 - 0.27 * urge }
+    // (Whoever hurries gathers itself, and then all of it goes at once.)
+    let drives = 1.0 + a.hurries * if a.rises < 0.30 { 0.10 } else { -0.35 };
+    (2.5 - 0.9 * fit) * if over { 1.0 } else { (0.55 - 0.10 * urge) * drives }
 }
 
 /// How it starts: which route, and which way it will look. `spine` and `front` are the ways its back
 /// and its chest point.
-pub fn begin(a: &mut Athlete, spine: Vec3, front: Vec3) {
+pub fn begin(a: &mut Athlete, spine: Vec3, front: Vec3, urge: f32) {
+    a.hurries = ((urge - 0.20) / 0.45).clamp(0.0, 1.0);
     let along = Vec3::new(spine.x, 0.0, spine.z).normalize_or(Vec3::new(a.ahead[0], 0.0, a.ahead[1]));
     // (The way that is less of a turn; from the side, either.)
     a.route = if a.dove == crate::low::KNEES && front.y > -0.7 { KNEES } else if front.y > 0.25 || front.y > -0.25 && a.bend > 0.0 { SITS } else { KNEES };
@@ -121,24 +152,32 @@ pub fn off(a: &Athlete, urge: f32) -> f32 {
 
 /// The height of its hips now, of standing.
 pub fn high(a: &Athlete) -> f32 {
-    on(a.rises, |i| HIGH[route(a)][i])
+    on(a.rises, |i| mix(a, HIGH[route(a)][i], HIGH_NOW[route(a)][i]))
 }
 
 /// Which way its back points: low and forward to the last, if it is off again at once.
-pub fn up(a: &Athlete, urge: f32) -> Vec3 {
-    let low = 26.0 * urge * ((a.rises - 0.45) / 0.4).clamp(0.0, 1.0);
-    let (sn, cs) = libm::sincosf((on(a.rises, |i| LEAN[route(a)][i]) + low).to_radians());
+pub fn up(a: &Athlete) -> Vec3 {
+    let (sn, cs) = libm::sincosf(on(a.rises, |i| mix(a, LEAN[route(a)][i], LEAN_NOW[route(a)][i])).to_radians());
     Vec3::new(a.ahead[0] * sn, cs, a.ahead[1] * sn)
 }
 
 /// Where ankle `k` goes: ahead of the hips, above where it stands, and how far the toes point down.
 pub fn ankle(a: &Athlete, k: usize) -> (f32, f32, f32) {
     let first = (sign(k) * a.bend < 0.0) as usize;
-    let s = &STEP[route(a)][first];
-    let (x, y) = (on(a.rises, |i| s[i].0), on(a.rises, |i| s[i].1));
+    let (s, q) = (&STEP[route(a)][first], &STEP_NOW[route(a)][first]);
+    let (x, y) = (on(a.rises, |i| mix(a, s[i].0, q[i].0)), on(a.rises, |i| mix(a, s[i].1, q[i].1)));
     // (A foot that comes forward is lifted on its way.)
-    let lift = if a.route == KNEES && first == 0 { 4.0 * ((a.rises - 0.30) / 0.25).clamp(0.0, 1.0) * (1.0 - ((a.rises - 0.30) / 0.25).clamp(0.0, 1.0)) * 0.06 } else { 0.0 };
+    let lift = if a.route == KNEES && first == 0 { 4.0 * ((a.rises - 0.30) / 0.25).clamp(0.0, 1.0) * (1.0 - ((a.rises - 0.30) / 0.25).clamp(0.0, 1.0)) * mix(a, 0.06, 0.13) } else { 0.0 };
     (x, y + lift, -22.0 * y)
+}
+
+/// Where a hand of one who still lies there goes, about to get up.
+pub fn braces(a: &Athlete, k: usize, chest: Vec3, front: Vec3) -> Vec3 {
+    let ahead = Vec3::new(a.ahead[0], 0.0, a.ahead[1]);
+    let face = level(front).normalize_or(ahead);
+    let out = Vec3::new(-face.z, 0.0, face.x) * sign(k);
+    let at = chest + out * 0.30 - face * 0.06;
+    Vec3::new(at.x, 0.045, at.z)
 }
 
 /// Where hand `k` goes, seen from its shoulder; the height is the ground's own where it leans on that.
@@ -148,11 +187,29 @@ pub fn hand(a: &Athlete, k: usize, shoulder: Vec3, knee: Vec3) -> Option<Vec3> {
     let ground = |v: Vec3| Vec3::new(v.x, 0.045, v.z);
     let first = sign(k) * a.bend >= 0.0;
     match (a.route, a.rises) {
-        (KNEES, u) if u < if first { 0.48 } else { 0.62 } => Some(ground(shoulder + ahead * 0.10 + out * 0.05)),
+        (KNEES, u) if u < if first { mix(a, 0.48, 0.60) } else { mix(a, 0.62, 0.74) } => Some(ground(shoulder + ahead * mix(a, 0.10, 0.18) + out * 0.05)),
         (SITS, u) if u < 0.36 => Some(ground(shoulder - ahead * 0.16 + out * 0.14)),
         (SITS, u) if u < 0.55 => Some(shoulder + ahead * 0.45 - Vec3::Y * 0.20),
         // Off the knee.
-        (_, u) if u < 0.86 && first => Some(knee + Vec3::Y * 0.09),
+        (_, u) if u < 0.86 && first && a.hurries < 0.5 => Some(knee + Vec3::Y * 0.09),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nobody is up at once: there is always a moment in which they can't, longer after a hard hit and after a dive.
+    #[test]
+    fn a_moment_down_comes_first() {
+        let soft = Athlete { slam: 5.0, ..Default::default() };
+        let hard = Athlete { slam: 14.0, ..soft };
+        let dove = Athlete { dove: crate::low::DIVE, ..soft };
+        for urge in [0.0, 0.5, 1.0] {
+            let [a, b, c] = [soft, hard, dove].map(|a| rest(&a, false, urge));
+            assert!(a > 0.5 && b > a + 0.5 && c > a + 0.3, "at {urge}: {a:.2} s, hit hard {b:.2} s, after a dive {c:.2} s");
+        }
+        assert!(rest(&hard, false, 1.0) < rest(&hard, false, 0.0), "in a hurry it is a little shorter");
     }
 }
