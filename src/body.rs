@@ -429,7 +429,11 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         } else if a.rises < 0.30 && a.clock > 0.8 {
             // (Lying on an arm, or crooked: the other way round, then.)
             (a.clock, a.bend) = (0.1, -a.bend);
+            let was = a.route;
             rise::begin(a, spine, b[CHEST].r * Vec3::X * -1.0, n.urge);
+            if a.route == was {
+                (a.route, a.ahead) = ((was + 1) % 2, a.ahead.map(|x| -x));
+            }
             a.aim = b[PELVIS].r.to_array();
         }
         if hips.y > (rise::high(a) - 0.20) * tall && (left < 0.45 && behind < slack || a.clock > 3.2) {
@@ -503,8 +507,9 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // Keeping upright: the whole body turns about the middle of its weight.
         // (Whoever holds on to a heavy one turns it over the less.)
         let heavy = 1.0 + (1.0 - calm) * (weighs - 1.0);
-        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries } else { 1.0 + 5.0 * calm };
         let off = 0.6 * vector((to * b[PELVIS].r.inverse()).unit()) + 0.4 * vector((to * b[CHEST].r.inverse()).unit());
+        // (Getting up, somebody who is stuck strains the more.)
+        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries + 6.0 * (off.length() - 0.5).clamp(0.0, 0.5) } else { 1.0 + 5.0 * calm };
         let spin = 0.6 * b[PELVIS].v.ang + 0.4 * b[CHEST].v.ang;
         let turn = capped(off * 130.0 - spin * 17.0, most);
         for x in b.iter_mut() {

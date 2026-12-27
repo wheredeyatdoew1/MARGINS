@@ -535,6 +535,9 @@ fn a_match_plays_on() {
                     let mut longest = 0.0f32;
                     while seat(&app).1.count < 9 {
                         frames(&mut app, 1);
+                        // (Whatever happens to it, no arm whips about like a string.)
+                        let spin = app.world.query_ref::<(&russet_core::doll::Limb, &Velocity)>().fold(0.0f32, |m, x| m.max(x.1.ang.length()));
+                        assert!(spin < 250.0, "seed {}: a limb turns at {spin} rad/s", 70 + k);
                         let (_, p) = seat(&app);
                         if p.phase == play::LIVE {
                             longest = longest.max(p.clock);

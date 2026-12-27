@@ -165,6 +165,10 @@ fn plays_cost_and_breaks_give_back() {
     while seat(&app).1.count < 7 {
         frames(&mut app, 1);
         let p = seat(&app).1;
+        // (Kept sound: here the computer looks after both clubs, and would take out whoever isn't.)
+        for a in app.world.query::<&mut Athlete>().filter(|a| wear::club(&p, a) == p.mine as usize && a.which == 14) {
+            (a.wind, a.worn) = (1.0, [0.0; wear::ZONES]);
+        }
         for a in app.world.query_ref::<&Athlete>() {
             lowest = lowest.min(a.wind);
         }
