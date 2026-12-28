@@ -810,6 +810,12 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 let down = ((u - 0.58) / 0.30).clamp(0.0, 1.0);
                 let x = Vec3::new(if lead { 0.10 } else { -0.35 }, -0.80, 0.04).lerp(high, up).lerp(land, down);
                 Some(Vec3::new(x.x, x.y, x.z * sign(k)))
+            } else if a.mode == LEAP && a.dove == 0 {
+                // Straight up: one knee drives and the other leg trails, and on the way down both come under it to land on.
+                let lead = (k == 0) == (a.bend > 0.0);
+                let u = ((1.2 - vel.y) / 2.6).clamp(0.0, 1.0);
+                let x = if lead { Vec3::new(0.16, -0.60, 0.05) } else { Vec3::new(-0.34, -0.82, 0.05) }.lerp(Vec3::new(if lead { 0.12 } else { -0.06 }, -0.90, 0.08), u * u * (3.0 - 2.0 * u));
+                Some(Vec3::new(x.x, x.y, x.z * sign(k)))
             } else {
                 None
             };

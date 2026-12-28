@@ -1,6 +1,7 @@
 //! How a pass is caught. Everybody who goes for one judges from the way it flies where it will come by, and from that
 //! how to take it: both hands together out in front of it, thumbs and first fingers a triangle; against the body, hands
-//! under it; or with the one hand that gets there. How well it is judged is up to their hands: a bad guess is put right
+//! under it; or with the one hand that gets there. Above the head they go up for it with long arms, behind them they turn
+//! the shoulders back to it, off their shoes they scoop it, and flat through the air both forearms go in under it. How well it is judged is up to their hands: a bad guess is put right
 //! the nearer the ball comes, but whoever sees it too late has got ready for the wrong catch.
 
 use crate::body::{CHEST, sign};
@@ -14,6 +15,15 @@ use russet_core::muscle::level;
 pub const TRIANGLE: u32 = 1;
 pub const BODY: u32 = 2;
 pub const ONE_HAND: u32 = 3;
+/// Both hands long above the head, at the top of it.
+pub const HIGH: u32 = 4;
+/// Thrown behind them: the shoulders come round to it, both hands across.
+pub const BACK: u32 = 5;
+/// Off the shoes, palms up.
+pub const SHOE: u32 = 6;
+/// Flat through the air: both hands out and under it, so that it never gets to the ground.
+pub const LAYOUT: u32 = 7;
+pub const KINDS: usize = 7;
 
 /// Where a hand goes, where its palm faces and which way its fingers go.
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +56,16 @@ pub fn fits(there: Vec3, good: f32, crowd: f32, free: [bool; 2], now: u32) -> (u
         [false, true] => return (ONE_HAND, 1),
         [false, false] => return (BODY, side),
         _ => {}
+    }
+    // Behind the hips: round to it with both, if it isn't a whole arm away.
+    if there.x < 0.20 + 2.0 * keep(BACK) && (0.22 - keep(BACK)..0.62 + keep(BACK)).contains(&there.z.abs()) && (-0.40..0.62).contains(&there.y) {
+        return (BACK, side);
+    }
+    if (0.46 - keep(HIGH)..0.98 + keep(HIGH)).contains(&there.y) && there.z.abs() < 0.30 + keep(HIGH) && there.x < 0.62 {
+        return (HIGH, side);
+    }
+    if there.y < -0.46 + keep(SHOE) && there.z.abs() < 0.40 + keep(SHOE) {
+        return (SHOE, side);
     }
     // Further out than both hands get to, to the side or above.
     if there.z.abs() > 0.44 - keep(ONE_HAND) || there.y > 0.86 - keep(ONE_HAND) {
@@ -113,6 +133,12 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         let (how, side) = fits(seen, good, m.o.crowd.min(1.0), free, m.a.catch);
         // (Nor is there for one down low: the chest is over it.)
         let how = if (over || slides || m.a.dips > 0.25) && how == BODY { TRIANGLE } else { how };
+        let how = match how {
+            // (On its way down it can't choose any more.)
+            TRIANGLE | BODY | HIGH | SHOE | BACK if m.a.dove == crate::low::DIVE && m.a.mode != crate::UP => LAYOUT,
+            BACK if over => TRIANGLE,
+            _ => how,
+        };
         (m.a.catch, m.a.catch_side) = (how, side as u32);
     }
     let (how, one) = (m.a.catch, m.a.catch_side.min(1) as usize);
@@ -132,9 +158,12 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
             ONE_HAND if k != one => return None,
             ONE_HAND => {
                 // All of the arm, the palm behind it, fingers on along the arm.
-                let c = meets + way * 0.088 + miss;
-                let out = (c - m.chest() - right * z * 0.2).normalize_or(Vec3::Y);
-                Goes { at: c, palm: -way, along: (out + Vec3::Y * 0.4).normalize_or(Vec3::Y) }
+                let out = (meets - m.chest() - right * z * 0.2).normalize_or(Vec3::Y);
+                // (High up the fingers hook over it from behind and bring it down; low down the palm goes in under it.)
+                let (up, down) = (((meets.y - m.chest().y - 0.45) / 0.35).clamp(0.0, 1.0), ((m.chest().y - 0.25 - meets.y) / 0.35).clamp(0.0, 1.0));
+                let palm = (-way + Vec3::NEG_Y * 0.45 * up + Vec3::Y * 0.9 * down).normalize_or(-way);
+                let f = out + Vec3::Y * (0.4 - 0.7 * down) - way * 0.25 * up;
+                Goes { at: meets - palm * 0.088 + miss, palm, along: (f - palm * f.dot(palm)).normalize_or(Vec3::Y) }
             }
             BODY => {
                 // Under it, elbows in, the fingers of both towards each other; and up round it once it is there.
@@ -145,6 +174,8 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
                 let under = (Vec3::NEG_Y * (1.0 - 0.45 * round) + ahead * (0.10 + 0.75 * round) + right * z * (0.72 + 0.10 * round)).normalize() * (0.118 - 0.012 * round);
                 Goes { at: c + under, palm: (-under.normalize() * 0.8 + Vec3::Y * 0.4 * (1.0 - round)).normalize_or(Vec3::Y), along: (ahead * 0.55 * (1.0 - round) - right * z * 0.80 + Vec3::Y * (0.10 + 0.7 * round)).normalize() }
             }
+            HIGH => high(meets + miss, way, ahead, right, k),
+            SHOE | LAYOUT => scoop(meets + miss, way, if how == LAYOUT { level(m.vel).normalize_or(ahead) } else { ahead }, how == LAYOUT, k),
             _ if over => basket(meets + miss, way, ahead, right, k),
             _ => triangle(meets + miss, way, m.b[CHEST].x.pos, ahead, right, k),
         };
@@ -163,6 +194,42 @@ fn basket(c: Vec3, way: Vec3, ahead: Vec3, right: Vec3, k: usize) -> Goes {
     let palm = (-way * 0.75 + Vec3::Y * 0.45 - right * z * 0.40).normalize_or(Vec3::Y);
     let f = ahead * 0.85 + Vec3::Y * 0.45 - right * z * 0.18;
     Goes { at: c + way * 0.070 - Vec3::Y * 0.020 + right * z * 0.066, palm, along: (f - palm * f.dot(palm)).normalize_or(ahead) }
+}
+
+/// Above the head: thumbs together behind it, fingers up and a little over it, so that it comes down with them.
+fn high(c: Vec3, way: Vec3, ahead: Vec3, right: Vec3, k: usize) -> Goes {
+    let z = sign(k);
+    let palm = (-way * 0.85 - right * z * 0.50 + Vec3::NEG_Y * 0.18).normalize_or(ahead);
+    let f = Vec3::Y * 0.95 - way * 0.22 - right * z * 0.16;
+    Goes { at: c + way * 0.074 + right * z * 0.070 + Vec3::Y * 0.012, palm, along: (f - palm * f.dot(palm)).normalize_or(Vec3::Y) }
+}
+
+/// Under one that is nearly on the ground: palms up, little fingers together, fingers on along the grass; `flat`: from
+/// a dive, further under it still.
+fn scoop(c: Vec3, way: Vec3, ahead: Vec3, flat: bool, k: usize) -> Goes {
+    let across = Vec3::new(-ahead.z, 0.0, ahead.x) * sign(k);
+    let palm = (Vec3::Y * if flat { 1.1 } else { 0.8 } - level(way) * 0.5 - across * 0.38).normalize_or(Vec3::Y);
+    let f = ahead * 0.9 - across * 0.22 + Vec3::NEG_Y * if flat { 0.0 } else { 0.25 };
+    Goes { at: c - palm * 0.074 + across * 0.052, palm, along: (f - palm * f.dot(palm)).normalize_or(ahead) }
+}
+
+/// How much their shoulders go round for one behind them (rad, about up).
+pub fn turns(a: &Athlete) -> f32 {
+    if a.catch == BACK { -0.85 * sign(a.catch_side.min(1) as usize) } else { 0.0 }
+}
+
+/// Whether a ball that was only just caught is looked after before anything else: off the ground, on the way down, or
+/// with one of the others `near` (m).
+pub fn fresh(a: &Athlete, near: f32) -> bool {
+    let long = 1.0 + 0.5 * a.live[crate::traits::SECURITY] / 99.0;
+    covers(a, near) && a.secure < long
+}
+
+/// Whether both arms go round it: then, and by whoever looks after a ball in every fall.
+pub fn covers(a: &Athlete, near: f32) -> bool {
+    let long = 1.0 + 0.5 * a.live[crate::traits::SECURITY] / 99.0;
+    let falls = matches!(a.mode, crate::LEAP | crate::FALL | DOWN);
+    a.carries != 0 && a.throws < 0.0 && a.hurdle < 0.0 && (falls && (a.secure < long || a.live[crate::traits::SECURITY] > 62.0) || near < 1.9 && a.secure < 0.9)
 }
 
 /// Behind a ball that comes by `c` going `way`, both hands together: thumbs and first fingers make a triangle, its tip up
@@ -200,11 +267,22 @@ mod tests {
         assert_eq!(fits(Vec3::new(0.3, -0.25, 0.05), 0.8, 0.0, both, 0).0, BODY);
         assert_eq!(fits(Vec3::new(0.3, 0.1, 0.8), 0.8, 0.0, both, 0), (ONE_HAND, 0));
         assert_eq!(fits(Vec3::new(0.3, 0.1, -0.8), 0.8, 0.0, both, 0), (ONE_HAND, 1));
+        assert_eq!(fits(Vec3::new(0.3, 0.7, 0.1), 0.8, 0.0, both, 0).0, HIGH);
+        assert_eq!(fits(Vec3::new(-0.1, 0.1, 0.4), 0.8, 0.0, both, 0), (BACK, 0));
+        assert_eq!(fits(Vec3::new(0.4, -0.6, 0.0), 0.8, 0.0, both, 0).0, SHOE);
         // With an arm held, the other one has to do.
         assert_eq!(fits(Vec3::new(0.4, 0.45, 0.1), 0.8, 0.0, [false, true], 0), (ONE_HAND, 1));
         // Those with good hands trust them; the others would rather have it against them.
         let ribs = Vec3::new(0.3, 0.08, 0.0);
         assert_eq!((fits(ribs, 0.95, 0.0, both, 0).0, fits(ribs, 0.5, 0.0, both, 0).0), (TRIANGLE, BODY));
+    }
+
+    #[test]
+    fn a_ball_is_kept_from_the_ground() {
+        let one = |mode, secure, keeps: f32| Athlete { mode, secure, carries: 1, throws: -1.0, hurdle: -1.0, live: [keeps; crate::traits::COUNT], ..Default::default() };
+        assert!(fresh(&one(crate::LEAP, 0.2, 50.0), 9.0) && fresh(&one(crate::UP, 0.2, 50.0), 1.0));
+        assert!(!covers(&one(crate::UP, 0.2, 90.0), 9.0) && !covers(&one(crate::FALL, 4.0, 50.0), 1.0));
+        assert!(covers(&one(crate::FALL, 4.0, 90.0), 1.0) && !fresh(&one(crate::FALL, 4.0, 90.0), 1.0));
     }
 
     #[test]

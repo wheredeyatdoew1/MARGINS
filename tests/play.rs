@@ -784,11 +784,14 @@ fn the_ground_kills_a_pass() {
     let mut seen = 0;
     for seed in 0..3u64 {
         let mut app = field(500 + seed, MATCH, 0, 1);
+        let mut lay = 0;
         for _ in 0..60 * 100 {
             frames(&mut app, 1);
             let p = seat(&app).1;
             let (b, t) = app.world.query_ref::<(&Ball, &Transform)>().next().map(|(b, t)| (*b, *t)).unwrap();
-            if b.state == THROWN && b.live == 0 && margins::flight::low(&t) < 0.01 && p.clock > 0.0 {
+            // (Pressed down by hands it can get there at the very end of a frame: then the next one ends it.)
+            lay = if b.state == THROWN && b.live == 0 && margins::flight::low(&t) < 0.01 && p.clock > 0.0 { lay + 1 } else { 0 };
+            if lay > 1 || lay == 1 && p.phase == play::OVER {
                 assert!(p.phase == play::OVER && b.dead == 1, "seed {seed}: {} {:?}", p.phase, b);
                 seen += 1;
             }

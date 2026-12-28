@@ -86,7 +86,9 @@ pub const HANDED: usize = 20;
 pub const TOES: usize = 21;
 /// Parts of somebody that broke.
 pub const BREAKS: usize = 22;
-pub const COUNTS: usize = 23;
+/// Catches by how they were made, all of [`catch::KINDS`].
+pub const MANNERS: usize = 23;
+pub const COUNTS: usize = MANNERS + catch::KINDS;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -338,6 +340,9 @@ pub fn step(w: &mut World, f: &mut Field) {
         if p.phase == LIVE {
             o.go = lines::holds_back(&men[i], o.go);
             low::down_to_it(&men[i], &pig, &mut o);
+            if men[i].a.carries != 0 && catch::fresh(&men[i].a, nearest(men, i).map_or(99.0, Vec3::length)) {
+                o.protect = true;
+            }
         } else if p.phase == SET && p.eleven != 0 {
             [o.go, o.face] = eleven::sets(men, i);
         }
@@ -1253,6 +1258,9 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             pig.b.state = HELD;
             pig.b.clock = 0.0;
             p.tally[CATCHES] += !handed as u32;
+            if m.a.catch != 0 {
+                p.tally[MANNERS + m.a.catch as usize - 1] += 1;
+            }
             if (1..=3).contains(&m.a.catch) {
                 p.tally[TRIANGLES + m.a.catch as usize - 1] += 1;
             }
@@ -1475,6 +1483,11 @@ fn stood(m: &Man, to: Vec3, held: f32, cool: f32) -> f32 {
     all + (1.0 - all) * 0.70 * cool
 }
 
+/// From the nearest of the others on their feet to this one, level (m).
+fn nearest(men: &[Man], i: usize) -> Option<Vec3> {
+    men.iter().filter(|x| x.a.team != men[i].a.team && x.a.mode != DOWN).map(|x| level(men[i].com - x.com)).min_by(|a, b| a.length().total_cmp(&b.length()))
+}
+
 /// What the order means for the body: feet, lean, and where the hands go.
 fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, parts: &[Part], dt: f32) {
     let me = id(men[i].e);
@@ -1484,6 +1497,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     let foe = men[i].o.wrap.map(|k| (men[k].b[PELVIS].x.pos, men[k].b[CHEST].x.pos, men[k].vel, half(men[k].part, PELVIS).y, half(men[k].part, CHEST).y));
     let shoved = men[i].o.shove.map(|k| men[k].chest());
     let o = men[i].o;
+    // The nearest of the others, and which way is away from them.
+    let away = nearest(men, i);
+    let (near_foe, from_foe) = (away.map_or(99.0, Vec3::length), away.map(|d| d.normalize_or_zero()));
     let blocks = o.block.map(|k| (men[k].chest(), men[k].vel, half(men[k].part, CHEST).x));
     // (The hand that pushed: the one on his side.)
     let pushed = (men[i].a.parts > craft::PUSHES).then(|| {
@@ -1603,6 +1619,22 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     // (An arm somebody else has, or one that has somebody, is no good for a catch.)
     let free = [0, 1].map(|k| !loose(&m.a, k as u32) && !grips.iter().any(|x| x.g.kind == ON_PLAYER && (x.g.by == me && x.g.side == k as u32 || x.g.on == me && [body::arm(k), body::fore(k), body::hand(k)].contains(&(x.g.limb as usize)))));
     let catches = if m.a.carries == 0 { catch::plan(m, pig, own, free, dt) } else { None };
+    if catches.is_some() {
+        n.twist += catch::turns(&m.a);
+    }
+    // One hand has it, or half of it: the other one comes to help.
+    let mine_on = [0, 1].map(|k| grips.iter().any(|x| x.g.by == me && x.g.kind == ON_BALL && x.g.side == k as u32));
+    let covers = p.phase == LIVE && catch::covers(&m.a, near_foe);
+    // (On its way down through the air the ball comes in high, away from the ground; else it goes to the far side of
+    // whoever is near, and the shoulders after it.)
+    let falls = matches!(m.a.mode, LEAP | FALL | DOWN) && m.a.hurdle < 0.0;
+    if covers && !falls && let Some(d) = from_foe {
+        n.twist -= (0.65 * d.dot(right).clamp(-1.0, 1.0)) * (1.0 - m.a.secure / 0.9).clamp(0.0, 1.0);
+        n.low = n.low.max(0.22);
+    }
+    if covers && falls {
+        n.twist += 0.45 * sign(m.a.side.min(1) as usize);
+    }
     let speed = m.vel.length();
     // A ball in both hands: where it is to be, and how each hand lies on it (palms towards each other, fingers up its
     // sides and a little on, its nose the way he faces).
@@ -1650,14 +1682,17 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             Arm { at: Some(at - seat), tone: 1.5, firm: 2.4 }
         } else if carrying {
             // Under the arm, against the ribs: hand in front, elbow bent behind.
-            let p = Vec3::new(0.25, if o.protect { -0.13 } else { -0.20 }, z * if o.protect { -0.12 } else { -0.03 });
+            let p = if covers && falls { Vec3::new(0.21, 0.02, z * -0.15) } else if p.phase == OVER && matches!(m.a.mode, DOWN | RISE) {
+                // (Out from under it, to the side: nobody gets up over a ball.)
+                Vec3::new(0.12, -0.26, z * 0.10)
+            } else { Vec3::new(0.25, if o.protect { -0.13 } else { -0.20 }, z * if o.protect { -0.12 } else { -0.03 }) };
             // (Just caught: from in front of the chest, no quicker than it can be brought along.)
             let u = (m.a.secure / 0.50).clamp(0.0, 1.0);
             let first = m.chest() + r * Vec3::new(own + 0.16, -0.02, 0.07 * z);
             // (The palm turns to lie over its nose.)
             palm = parts[m.part].doll.as_ref().filter(|_| u > 0.3).map(|s| (m.b[body::fore(k)].r * Vec3::X, m.b[body::fore(k)].r * s.limbs[body::fore(k)].way));
             Arm { at: Some(first.lerp(from + r * p, u * u * (3.0 - 2.0 * u))), tone: 0.9, firm: 1.6 }
-        } else if m.a.carries != 0 && (o.protect || m.a.secure < 0.5) {
+        } else if m.a.carries != 0 && (o.protect || covers || m.a.secure < 0.5) {
             palm = Some((ball, up(ahead)));
             Arm { at: Some(pig.t.pos + r * Vec3::new(0.10, 0.02, 0.05 * z)), tone: 0.8, firm: 1.0 }
         } else if let Some(x) = on_man {
@@ -1668,7 +1703,12 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         } else if mine.is_some() {
             // Has the ball, or part of it: draws it in.
             palm = Some((ball, up(ahead)));
-            Arm { at: Some(m.chest() + r * Vec3::new(own + 0.14, 0.02, 0.07 * z)), tone: 0.9, firm: 1.0 }
+            Arm { at: Some(m.chest() + r * if falls { Vec3::new(own + 0.11, 0.09, 0.06 * z) } else { Vec3::new(own + 0.14, 0.02, 0.07 * z) }), tone: if falls { 1.2 } else { 0.9 }, firm: if falls { 1.5 } else { 1.0 } }
+        } else if mine_on[1 - k] && free[k] && m.a.carries == 0 {
+            // (Over the top of it from the other side.)
+            let at = pig.t.pos + pig.v.lin * 0.03 + r * Vec3::new(0.02, 0.03, 0.075 * z);
+            (palm, n.fingers[k]) = (Some(((pig.t.pos - at).normalize_or(ahead), up(ahead))), fingers::Shape::Wide);
+            Arm { at: Some(at), tone: 1.3, firm: 1.8 }
         } else if let Some(h) = takes.map(|t| t[k]) {
             (palm, n.fingers[k]) = (Some((h.palm, h.along)), fingers::Shape::Wide);
             Arm { at: Some(h.at), tone: 1.2, firm: 1.8 }
