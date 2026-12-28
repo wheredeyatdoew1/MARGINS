@@ -328,6 +328,16 @@ impl Office {
             self.show(HOME);
             return true;
         }
+        if self.at == HOME && self.l.is_some() {
+            // Out of this league, to all of them.
+            self.runs = false;
+            self.save();
+            self.done();
+            self.l = None;
+            self.opens();
+            self.show(Page::Start);
+            return true;
+        }
         false
     }
 
@@ -805,20 +815,29 @@ impl Office {
             }
             Do::All => {
                 self.watching = false;
-                if self.at == Page::Night {
-                    self.show(CLASS);
-                }
                 while l.draft_goes_on() {
                     l.draft_pick(None);
+                }
+                if l.week != DRAFT {
+                    // (That was a league's first one: it begins.)
+                    self.before.clear();
+                    self.show(HOME);
+                    self.say("EVERY SQUAD IS FULL");
+                } else if self.at == Page::Night {
+                    self.show(CLASS);
                 }
                 self.save_of(l);
                 return Event::Loud;
             }
             Do::Choose(u) => {
                 if l.on_the_clock().is_some_and(|p| Some(p.owner) == you) {
+                    // (Whoever still presses their way through what they watched hasn't chosen anybody.)
+                    if self.since < 0.8 {
+                        return Event::Tick;
+                    }
                     let n = l.draft.taken.len() as u32 + 1;
-                    if let Some((pick, u)) = l.draft_pick(Some(u)) && self.watching {
-                        // (And that is seen like any other.)
+                    if let Some((pick, u)) = l.draft_pick(Some(u)) && (self.watching || l.week == DRAFT) {
+                        // (And that is seen, also by somebody who doesn't watch the others.)
                         self.night.shows(Who::of(l, speech::night(l, u, pick, n)), true);
                         self.show(Page::Night);
                     }
@@ -901,6 +920,10 @@ impl Office {
 
     /// The next pick of the draft, for whoever watches it: straight on the stage, or on the clock if it is their own.
     fn on_with(&mut self, l: &mut League) {
+        if !self.watching && l.draft_goes_on() {
+            self.show(CLASS);
+            return;
+        }
         if !l.draft_goes_on() {
             self.watching = false;
             self.night.forgets();
@@ -1007,7 +1030,8 @@ impl Office {
             Do::Begin => Some(if self.plan.build { "SETUP" } else { "SEASON 1" }),
             Do::Open(Page::Hirings) => Some("THE HIRINGS"),
             Do::See => Some("THE DRAFT"),
-            Do::Back if self.at == Page::Start || self.at == HOME && self.before.is_empty() => Some("MARGINS"),
+            Do::Back if self.at == Page::Start => Some("MARGINS"),
+            Do::Back if self.at == HOME && self.before.is_empty() => Some("FRANCHISE"),
             Do::Open(CLASS) => Some("THE DRAFT"),
             _ => None,
         }
@@ -1186,7 +1210,19 @@ mod tests {
         margins::plug_in();
         std::thread::scope(|s| {
             for seed in 0..4u64 {
-                s.spawn(move || presses(seed));
+                s.spawn(move || presses(seed, false));
+            }
+        });
+    }
+
+    /// The same from the page where a league is thought up: any rules there can be, everybody in one room, the jobs, and
+    /// a first draft of every squad.
+    #[test]
+    fn whatever_is_set_a_league_comes_of_it() {
+        margins::plug_in();
+        std::thread::scope(|s| {
+            for seed in 4..8u64 {
+                s.spawn(move || presses(seed, true));
             }
         });
     }
@@ -1237,27 +1273,46 @@ mod tests {
         }
     }
 
-    fn presses(seed: u64) {
+    fn inside(o: &Office, size: (f32, f32)) {
+        for (r, d) in &o.places {
+            assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
+        }
+    }
+
+    fn presses(seed: u64, build: bool) {
         let mut rng = Rng::stream(seed, "presses");
         let mut o = Office::new();
         // (Nothing of it is kept.)
         o.slot = usize::MAX;
-        o.l = Some(League::found(seed + 40));
-        o.show(HOME);
         let size = [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][seed as usize % 4];
+        o.l = Some(League::found(seed + 40));
+        if build {
+            o.l = None;
+            o.show(Page::Found);
+            for _ in 0..240 {
+                o.step(0.05);
+                o.draw(size, true);
+                inside(&o, size);
+                let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| matches!(d, Do::Dial(..) | Do::Shaped(_) | Do::Build(_))).collect();
+                let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
+            }
+            o.l = Some(League::with(seed + 40, o.plan.rules.clone(), true));
+        }
+        o.show(HOME);
         let mut seen = std::collections::HashSet::new();
         for i in 0..1600u32 {
             o.step(0.05);
             let out = o.draw(size, i % 2 == 0);
             assert!(!out.is_empty());
             seen.insert(std::mem::discriminant(&o.at));
-            for (r, d) in &o.places {
-                assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
-            }
-            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_))).collect();
+            inside(&o, size);
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_) | Do::Named(_))).collect();
             // (Time goes by often enough to get through a year.)
             let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, CLASS | Page::Person(_));
-            let d = if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 || list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            // (Nor does anybody leave it.)
+            let stays = o.at == HOME && o.before.is_empty();
+            let list: Vec<Do> = list.into_iter().filter(|d| !stays || *d != Do::Back).collect();
+            let d = if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if (i % 13 == 0 || list.is_empty()) && !stays { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
             let _ = o.leads(d);
             match o.act(d) {
                 Event::Match { game, plays } => {
@@ -1267,7 +1322,7 @@ mod tests {
                     if rng.f32() < 0.5 {
                         l.simulate(game, None);
                     }
-                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(&mut rng)));
+                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(f.long as f32, &mut rng)));
                 }
                 Event::Quit => o.show(HOME),
                 _ => {}
@@ -1275,12 +1330,12 @@ mod tests {
             if i % 50 == 0 {
                 let l = o.l.as_ref().unwrap();
                 // (Between two seasons they may be short of some.)
-                for c in l.clubs.iter().filter(|_| l.week <= FINAL) {
+                for c in l.clubs.iter().filter(|_| l.week <= FINAL && l.founding.is_none()) {
                     assert!(c.fifteen.len() == margins::league::DRESSED && c.fifteen.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.fifteen);
                 }
             }
         }
         let l = o.l.as_ref().unwrap();
-        assert!(l.year > 6 && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
+        assert!(l.year > if build { 2 } else { 6 } && l.founding.is_none() && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
     }
 }

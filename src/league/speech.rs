@@ -2,7 +2,6 @@
 //! what everybody says. Made out of who they are and nothing else, so the same pick always goes the same way.
 
 use super::founding::Step;
-use super::names;
 use super::people::{Person, Uid, Voice};
 use super::{League, Pick};
 use crate::crew::{Look, SKIN, Suit};
@@ -62,46 +61,46 @@ type Each = [&'static [&'static str]; 5];
 
 // (By voice: hedging, blunt, brash, steady, hot.)
 const WITH: Each = [
-    &["I want to thank {who}. I would have stayed in bed today, honestly.", "Thank you to {who}. They said this would happen. I said please don't say that out loud.", "I'm holding {whose} hand and I don't think I can let go yet. Thank you."],
-    &["{Who} drove me to every practice there was. That's it. That's the thank you.", "Thank {who}. Not me.", "{Who} knows. I don't have to say it."],
-    &["First of all, {who}: I told you. I TOLD you.", "Shout out to {who}, the only one who believed it as loud as I did.", "{Who} is getting a house. I'm saying it on camera so I can't take it back."],
-    &["None of this starts without {who}. Everything I do out there has their name on it too.", "I had good people around me. {Who} most of all. Thank you.", "{Who} worked two jobs so I could work on one thing. I won't forget what that cost."],
-    &["{Who}! {Who}! WE DID IT! I can't even talk right now!", "I promised {who} I wouldn't cry. Look at me. LOOK at me!", "Everything, everything, everything is because of {who}. I love you so much!"],
+    &["I want to thank {who}. I would have stayed in bed today, honestly.", "Thank you to {who}. They said this would happen. I said please don't say that out loud.", "I'm holding {whose} hand and I don't think I can let go yet. Thank you.", "{Who} is asleep, I think. {Who} said wake me if it happens. It happened.", "I owe {who} an apology. I bet against this."],
+    &["{Who} drove me to every practice there was. That's it. That's the thank you.", "Thank {who}. Not me.", "{Who} knows. I don't have to say it.", "{Who} sat through every bad game. That counts.", "Ask {who}. I was always going to be here."],
+    &["First of all, {who}: I told you. I TOLD you.", "Shout out to {who}, the only one who believed it as loud as I did.", "{Who} is getting a house. I'm saying it on camera so I can't take it back.", "{Who} has been telling the whole street since I was six. Turns out that wasn't lying, that was early.", "Put the camera on {who}. That's where I get it from."],
+    &["None of this starts without {who}. Everything I do out there has their name on it too.", "I had good people around me. {Who} most of all. Thank you.", "{Who} worked two jobs so I could work on one thing. I won't forget what that cost.", "{Who} never missed a game. Not one. So this one is ours.", "There were winters when {who} kept me going and never said a word about it. I noticed."],
+    &["{Who}! {Who}! WE DID IT! I can't even talk right now!", "I promised {who} I wouldn't cry. Look at me. LOOK at me!", "Everything, everything, everything is because of {who}. I love you so much!", "{Who} is CRYING! I'm crying! The camera person is crying!", "Do you know how many times {who} told me to calm down? NOT TODAY!"],
 ];
 const ALONE: Each = [
-    &["It's just me here. I didn't tell anybody, in case it didn't happen.", "I practiced this in the mirror and now I can't remember any of it. Thank you, I think?", "Sorry. Nobody else is here, so you're the first to see me like this."],
-    &["Nobody here. I like it quiet.", "Did it alone. Doing the next part with a team.", "No speech. Thank you."],
-    &["I sent everybody home. A moment like this, you want the whole couch.", "You're looking at the party. I'm the party.", "I don't need a crowd. They come later."],
-    &["The people who got me here know who they are. I'll call every one of them tonight.", "It's quiet in here, and that's fine. I wanted to hear it properly.", "I'd like to thank the ones who couldn't be here. They'd have liked this."],
-    &["I'm all by myself and I'm screaming and the neighbors are going to call somebody!", "There's nobody to hug! Can I hug the camera? I'm hugging the camera!", "I ran around the block already. Twice. Nobody's here, I had to tell a dog!"],
+    &["It's just me here. I didn't tell anybody, in case it didn't happen.", "I practiced this in the mirror and now I can't remember any of it. Thank you, I think?", "Sorry. Nobody else is here, so you're the first to see me like this.", "I set out two chairs, so it wouldn't look like this. It looks like this."],
+    &["Nobody here. I like it quiet.", "Did it alone. Doing the next part with a team.", "No speech. Thank you.", "Just me and the noise next door."],
+    &["I sent everybody home. A moment like this, you want the whole couch.", "You're looking at the party. I'm the party.", "I don't need a crowd. They come later.", "I told everybody to watch it at home. That's called ratings."],
+    &["The people who got me here know who they are. I'll call every one of them tonight.", "It's quiet in here, and that's fine. I wanted to hear it properly.", "I'd like to thank the ones who couldn't be here. They'd have liked this.", "There's an empty seat here for somebody. They know."],
+    &["I'm all by myself and I'm screaming and the neighbors are going to call somebody!", "There's nobody to hug! Can I hug the camera? I'm hugging the camera!", "I ran around the block already. Twice. Nobody's here, I had to tell a dog!", "Is this LIVE? Hi! I'm alone! I'm fine! I'm so FINE!"],
 ];
 const TOWN: Each = [
-    &["Nobody from {town} ever gets this far. I keep waiting for somebody to say there's been a mistake.", "They took a chance on me at {school}. I hope I was worth it. I think I was."],
-    &["{town}. Look it up.", "{school} taught me one thing. Show up."],
-    &["{town} is going to need a sign. A big one. With my face.", "{school} is retiring my locker. They don't know it yet."],
-    &["There are kids in {town} up past their bedtime for this. Go to sleep. Then get to work.", "Four in the morning at {school}, every day, in the cold. This is what that was for."],
-    &["{town}! Everybody in {town}! TURN YOUR LIGHTS ON!", "I got cut in my first year at {school}! CUT! And look at where I'm standing!"],
+    &["Nobody from {town} ever gets this far. I keep waiting for somebody to say there's been a mistake.", "They took a chance on me at {school}. I hope I was worth it. I think I was.", "I left {town} with one bag and a spare arm. I still have the bag.", "At {school} they asked me what my plan was. I didn't have one. This is better."],
+    &["{town}. Look it up.", "{school} taught me one thing. Show up.", "Cold in {town}. Loud in here. I'll manage.", "{school}. Best four years. Moving on."],
+    &["{town} is going to need a sign. A big one. With my face.", "{school} is retiring my locker. They don't know it yet.", "They named a sandwich after me in {town}. Now they'll have to charge more for it.", "{school} had a good team before me. I'm told. I never asked."],
+    &["There are kids in {town} up past their bedtime for this. Go to sleep. Then get to work.", "Four in the morning at {school}, every day, in the cold. This is what that was for.", "Everybody at {school} knows what the first bus sounds like. I took it for four years.", "In {town} you fix what you have. I'd like to bring some of that with me."],
+    &["{town}! Everybody in {town}! TURN YOUR LIGHTS ON!", "I got cut in my first year at {school}! CUT! And look at where I'm standing!", "{school}! We lost by forty in my first game! FORTY! AND I'M HERE!", "Somebody in {town} owes me a LOT of money right now! You know who you are!"],
 ];
 const HEAD: Each = [
-    &["It's heavier than I thought. And it's really mine? I can keep it?", "Look at the paint. I'm afraid to touch it."],
-    &["Good paint. Won't stay that way.", "We're not done, me and this one."],
-    &["Look at us. No, really. Take a second and look at us.", "It was always going to look good. In these colors it's almost unfair."],
-    &["I built the first arm of this unit with my own hands. Seeing it in these colors means more than I can say.", "This is the last time it will be this clean. I plan to earn every scratch."],
-    &["LOOK AT IT! Look at the PAINT! Hey! Hey, buddy! We made it!", "I've been staring at bare metal for four years! FOUR YEARS! And now it's THIS!"],
+    &["It's heavier than I thought. And it's really mine? I can keep it?", "Look at the paint. I'm afraid to touch it.", "Can it hear me? Hi. It's me. Sorry about the last four years.", "I'm going to scratch it. I know I'm going to scratch it.", "I had a whole thing prepared about this and it's just gone. It's so shiny."],
+    &["Good paint. Won't stay that way.", "We're not done, me and this one.", "Looks mean. Good.", "It had dents. I'll put them back.", "That's my number on there. Works for me."],
+    &["Look at us. No, really. Take a second and look at us.", "It was always going to look good. In these colors it's almost unfair.", "Somebody is going to hang a picture of this on a wall. Several somebodies.", "You painted it in your colors, I know. From today they're ours.", "Careful with that. It's worth more than it was a minute ago."],
+    &["I built the first arm of this unit with my own hands. Seeing it in these colors means more than I can say.", "This is the last time it will be this clean. I plan to earn every scratch.", "Somebody painted this by hand. I'd like to meet them and say thank you.", "We learned to walk together, this unit and me. Now look at the two of us.", "It's lighter than I remember, or I'm standing straighter."],
+    &["LOOK AT IT! Look at the PAINT! Hey! Hey, buddy! We made it!", "I've been staring at bare metal for four years! FOUR YEARS! And now it's THIS!", "It SMELLS like paint! That's the best smell in the WORLD!", "Nobody touch it! Okay, you can touch it! EVERYBODY touch it!", "I'm never putting this down! I'm going to SLEEP with it on!"],
 ];
 const BARE: Each = [
-    &["We've been sitting here all day, the two of us. It hasn't said much either.", "It's never had any paint on it. I didn't want to get its hopes up."],
-    &["It gets its color tomorrow. I get to work tomorrow.", "Bare metal still hits."],
-    &["Say goodbye to the grey. Next time you see this one, you'll need sunglasses.", "Every scrap on this unit came out of that yard. Best looking thing on this street, after me."],
-    &["I put this unit together on this floor, piece by piece. It has waited as long as I have.", "It's been grey its whole life. Tomorrow it wears something that means something."],
-    &["You hear that? You're getting PAINT! They're going to PAINT you!", "I slept next to this thing so nobody would take it! And now we both have a home!"],
+    &["We've been sitting here all day, the two of us. It hasn't said much either.", "It's never had any paint on it. I didn't want to get its hopes up.", "I told it first. I know that's strange. It felt right.", "I keep apologizing to it for the leg. Now somebody can fix the leg.", "It's missing a panel. I put tape there. I hope that's not a problem."],
+    &["It gets its color tomorrow. I get to work tomorrow.", "Bare metal still hits.", "Found it in a ditch. Look at it now.", "It's ugly. It works. Same as me.", "No paint, no problem. Paint's fine too."],
+    &["Say goodbye to the grey. Next time you see this one, you'll need sunglasses.", "Every scrap on this unit came out of that yard. Best looking thing on this street, after me.", "You see grey. I see a legend with its coat off.", "I turned down a silver one for this. I have an eye.", "It's going to need a bigger garage. We both are."],
+    &["I put this unit together on this floor, piece by piece. It has waited as long as I have.", "It's been grey its whole life. Tomorrow it wears something that means something.", "Every part in it was somebody else's once. It runs like it was always one thing.", "We fixed the knee last night, just in case. I'm glad we did.", "I used to do my homework leaning on its leg."],
+    &["You hear that? You're getting PAINT! They're going to PAINT you!", "I slept next to this thing so nobody would take it! And now we both have a home!", "It moved! Did you see that? It KNOWS! It knows we got picked!", "I built this out of a WASHING MACHINE! And it's going to the league!", "No more tape! NO MORE TAPE! We're getting real parts!"],
 ];
 const LATE: Each = [
-    &["I'd stopped counting the names. I thought the call was somebody selling something.", "I made peace with it an hour ago. Now I have to undo all that."],
-    &["{n} names before mine. I wrote them down.", "Late. Fine. I'm still here."],
-    &["{n} mistakes tonight. I'll be meeting every one of them.", "They saved the best for when everybody had gone to bed."],
-    &["It doesn't matter when your name is called. It matters what they say about it in five years.", "I'm not upset about the wait. The wait is why I'm any good."],
-    &["{n} picks! I sat through {n} PICKS! I'm not even mad! I'm so mad!", "Every single one that passed on me, I hope you've got a good memory, because I DO!"],
+    &["I'd stopped counting the names. I thought the call was somebody selling something.", "I made peace with it an hour ago. Now I have to undo all that.", "I was about to turn the light off. I'm really glad I'm bad at going to bed.", "Is there a prize for waiting? No? This is fine. This is great."],
+    &["{n} names before mine. I wrote them down.", "Late. Fine. I'm still here.", "Waited longer for a bus.", "{n} chances to be smart. One club was."],
+    &["{n} mistakes tonight. I'll be meeting every one of them.", "They saved the best for when everybody had gone to bed.", "Good things come to those who wait. I'm the good thing. They waited.", "{n} picks. Somebody's going to lose their job over that."],
+    &["It doesn't matter when your name is called. It matters what they say about it in five years.", "I'm not upset about the wait. The wait is why I'm any good.", "Down here nobody hands you anything. I've trained for that my whole life.", "The list ends, and then the work starts. For all of us at the same time."],
+    &["{n} picks! I sat through {n} PICKS! I'm not even mad! I'm so mad!", "Every single one that passed on me, I hope you've got a good memory, because I DO!", "I ate TWO dinners waiting for this! I was going to start on a THIRD!", "They said late rounds! I said ANY round! I'd have come for FREE! Don't tell them that!"],
 ];
 const OLD: Each = [
     &["Everybody starts at nothing, they said. I already know how to do that part.", "At {age} you don't expect a phone call. Not a good one."],
@@ -111,11 +110,11 @@ const OLD: Each = [
     &["A whole new league! And I'm IN it! Day one! DAY ONE!", "{age} and I feel like I'm twelve! Don't write that down! Write that down!"],
 ];
 const LAST: Each = [
-    &["So, {city}, I'll try not to make you regret it.", "I'll see you soon, {city}. I hope that's all right."],
-    &["{city}. When do we start?", "See you Monday."],
-    &["{city}, clear your Sundays. The {nick} have arrived, and I brought them.", "To everybody who has to play the {nick} now: sorry. Not really."],
-    &["To {city}: I'll be the first one in, and I'll leave the place better than I found it.", "The {nick} got somebody who works. That's a promise I know how to keep."],
-    &["{city}, I'm going to run through a WALL for you! Show me the wall!", "LET'S GO {NICK}! Let's go, let's go, let's GO!"],
+    &["So, {city}, I'll try not to make you regret it.", "I'll see you soon, {city}. I hope that's all right.", "I've never been to {city}. I hear it's nice. I'd have said yes anyway.", "Thank you, {nick}. I'll bring snacks. I don't know why I said that.", "Tell {city} I'm a slow starter. And then I'm not."],
+    &["{city}. When do we start?", "See you Monday.", "Send me the playbook.", "{nick}. Good. Let's work.", "That's all. Turn the camera off."],
+    &["{city}, clear your Sundays. The {nick} have arrived, and I brought them.", "To everybody who has to play the {nick} now: sorry. Not really.", "Print the shirts, {city}. Print more than you think.", "The {nick} just got a lot harder to look away from.", "I hope {city} likes noise."],
+    &["To {city}: I'll be the first one in, and I'll leave the place better than I found it.", "The {nick} got somebody who works. That's a promise I know how to keep.", "{city}, you'll know me by the second week. Judge me then.", "I don't have big words for {city}. I'll have good Sundays.", "To the {nick}: thank you for the trust. I'll carry it carefully."],
+    &["{city}, I'm going to run through a WALL for you! Show me the wall!", "LET'S GO {NICK}! Let's go, let's go, let's GO!", "{NICK}! {NICK}! {NICK}! Say it with me!", "When's the first game? Is it tomorrow? CAN it be tomorrow?", "{city}! I don't know where that IS but I'm on my WAY!"],
 ];
 
 const FAMILY: [(&str, &str, u8); 9] = [("my mom", "my mom's", 1), ("my dad", "my dad's", 0), ("my sister", "my sister's", 1), ("my brother", "my brother's", 0), ("my grandma", "my grandma's", 1), ("my best friend", "my best friend's", 2), ("my old coach", "my old coach's", 2), ("my cousin", "my cousin's", 2), ("my uncle", "my uncle's", 0)];
@@ -182,7 +181,10 @@ pub fn night(l: &League, uid: Uid, pick: Pick, n: u32) -> Night {
     // What they say to it.
     let v = p.voice();
     let k = [Voice::Hedging, Voice::Blunt, Voice::Brash, Voice::Steady, Voice::Hot].iter().position(|x| *x == v).unwrap_or(3);
-    let mut pick_ = |e: &Each| names::one(&mut rng, e[k]).to_string();
+    // (One line after the other for all who talk like this, so that a night doesn't repeat itself before it has to.)
+    let before = l.draft.taken.iter().take(n.saturating_sub(1) as usize).filter(|t| l.p(**t).voice() == v).count();
+    let round = Rng::stream(l.seed ^ (l.year as u64) << 9, "lines").next_u64() as usize;
+    let pick_ = |e: &Each| e[k][(round / (e[k].len() + k) + before) % e[k].len()].to_string();
     let thanks = pick_(if friends.is_empty() { &ALONE } else { &WITH });
     let middle = if first && p.age > 24 { pick_(&OLD) } else if n > 14 && !first { pick_(&LATE) } else { pick_(&TOWN) };
     let unit = pick_(if home { &BARE } else { &HEAD });

@@ -1456,7 +1456,7 @@ impl Office {
                 p.t(Face::Mono, 12.0, &format!("ROUND {}, PICK {}", k.round, r.taken.len() + 1), x + 22.0, TOP + 28.0, ink);
                 p.logo(c, x + 78.0, TOP + 100.0, 100.0);
                 p.fit(Face::Big, 38.0, name(c), x + 142.0, TOP + 90.0, left - 160.0, ink);
-                p.t(Face::Bold, 13.0, if l.you == Some(c) { "YOUR PICK: CHOOSE SOMEBODY" } else { "ON THE CLOCK" }, x + 142.0, TOP + 128.0, ink);
+                p.fit(Face::Bold, 13.0, if l.you == Some(c) { "YOUR PICK: CHOOSE SOMEBODY" } else { "ON THE CLOCK" }, x + 142.0, TOP + 128.0, left - 160.0, ink);
                 if k.from != c {
                     p.t(Face::Mono, 11.0, &format!("CAME FROM THE {}", name(k.from)), x + 22.0, TOP + 184.0, ink);
                 }
@@ -1470,7 +1470,7 @@ impl Office {
         if now.is_some() {
             let mut list = vec![(Do::See, "WATCH IT"), (Do::One, "ONE PICK")];
             if l.you.is_some() {
-                list.push((Do::Mine, "TO MY PICK"));
+                list.push((Do::Mine, "MY PICK"));
             }
             list.push((Do::All, "SIM ALL"));
             let one = (left - 8.0 * (list.len() - 1) as f32) / list.len() as f32;

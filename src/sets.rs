@@ -244,9 +244,12 @@ pub fn screen(shows: Shows, colors: [Rgb; 3], text: &str, small: &str) -> Model 
             px[at..at + 3].copy_from_slice(&q);
         }
     }
+    // (The same once more under it, dark: what stands behind somebody who speaks.)
+    let night: Vec<u8> = px.par_iter().enumerate().map(|(i, p)| if i % 4 == 3 { *p } else { (*p as f32 * [0.20, 0.19, 0.25][i % 4]) as u8 + [7, 7, 12][i % 4] }).collect();
+    px.extend(night);
     let mut r = Clay::default();
-    r.sign_(SCREEN, SCREEN_HALF, [0.0, 0.0, 1.0, 1.0], 0.0, GLOW);
-    r.model(Some((n as u32, m as u32, px)))
+    r.sign_(SCREEN, SCREEN_HALF, [0.0, 0.5 / m as f32, 1.0, 0.5 - 0.5 / m as f32], 0.0, GLOW);
+    r.model(Some((n as u32, 2 * m as u32, px)))
 }
 
 // ---- Where they wait ----

@@ -3,7 +3,7 @@
 //! have to say, in large letters beside their head. Whoever comes next is made while this one is still talking.
 
 use crate::acting::{self, Beat, CALM, FIRM, GRIN, SMIRK, UP, plays};
-use crate::kit::{self, BONE, DIM, Face, INK, LIME, Out, rect, see};
+use crate::kit::{self, BONE, Face, INK, LIME, Out, rect, see};
 use crate::stand::{self, Bot, Man, Slot, key};
 use glam::{Quat, Vec3};
 use margins::actor::{Act, Actor, Posed};
@@ -341,14 +341,15 @@ impl Draft {
         let stand_ = |act: Act, at: Vec3, yaw: f32, face: usize| Beat { t, act: acting::alive(&act, clock), at, yaw, face };
         // The middle of a unit's head, held somewhere.
         let mut head: Option<(Vec3, Quat)> = None;
-        // (While somebody speaks, the screen behind them is dimmed.)
-        let dim = if matches!(shot, Call(_) | Says(_)) { [0.42, 0.42, 0.47] } else { [1.0; 3] };
+        // (While somebody speaks, the screen behind them goes dark.)
+        let first = self.at == 0 || !matches!(self.shots[self.at - 1].0, Call(_) | Says(_));
+        let quiet = match shot { Call(_) | Says(_) if first => (t / 0.7).clamp(0.0, 1.0), Call(_) | Says(_) => 1.0, _ => 0.0 };
         let hall = |s: &mut Stage, k: usize| {
             if let Some((m, h)) = self.hall.get() {
                 s.pieces.extend(h.pieces(m, color));
             }
             if let Some((m, _)) = cast.screens[k].get() {
-                s.pieces.push(Piece { model: m, part: [0, 6], tint: dim, ..Default::default() });
+                s.pieces.push(Piece { model: m, part: [0, 6], cells: [[0.0; 2], [0.0, 0.5]], mix: quiet, ..Default::default() });
             }
         };
         // (Speakers stand on something: a desk is made for somebody taller.)
@@ -381,7 +382,8 @@ impl Draft {
                 for (k, f) in cast.friends.iter().take(n.friends.len()).enumerate() {
                     // (Two beside them, one behind the sofa.)
                     let b = acting::cheers(k, if k < 2 { &acting::SIT } else { &acting::STAND }, t, clock);
-                    let z = [0.70f32, -0.70, 0.32][k];
+                    let far = if n.feel == Feel::Cool { 1.24 } else { 1.0 };
+                    let z = [0.70f32 * far, -0.70 * far, 0.32][k];
                     let x = if k < 2 { SOFA } else { -0.86 };
                     let toward = [0.55f32, -0.55, -0.15][k] * ((t - 1.6) / 0.6).clamp(0.0, 1.0);
                     s.put(f, Beat { act: acting::alive(&b.act, clock + k as f32), at: b.at + v(x, 0.0, z), yaw: toward, ..b });
@@ -417,7 +419,7 @@ impl Draft {
                 let place = v(-0.02, 0.0, 0.52);
                 s.put(&cast.speaker, stand_(acting::holding(&acting::STAND, mid, 0.165), place, -QUARTER, GRIN));
                 head = Some((place + turned(-QUARTER) * mid, turned(0.0)));
-                (v(3.9, 1.12, 2.1 + 0.55 * (z - 1.32)), v(0.0, 0.92, 0.55 + 0.70 * (z - 1.32)), 36.0)
+                (v(3.7, 1.12, 0.15 + 0.10 * (z - 1.32)), v(0.0, 0.92, 0.95 + 0.80 * (z - 1.32)), 36.0)
             }
             Head => {
                 hall(&mut s, 1);
@@ -571,7 +573,7 @@ impl Draft {
         if let Some((m, b)) = cast.bare.get() {
             let bent: Bent = acting::slumped(floor, clock);
             let hips = b.unit.at[0].y;
-            let (at, yaw) = if floor { (v(0.50, 0.145 - hips, 0.86), 0.10) } else { (v(-0.02, 0.545 - hips, 0.63), 0.0) };
+            let (at, yaw) = if floor { (v(0.50, 0.145 - hips, 0.86), 0.10) } else { (v(-0.02, 0.545 - hips, 0.70), 0.0) };
             let places = b.unit.places(&bent, at, turned(yaw));
             s.pieces.extend(b.unit.pieces(m, &places));
         }
@@ -702,12 +704,12 @@ fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
     let wide = room.min(940.0 * k).max(420.0 * k);
     let gap = 26.0 * k;
     let x = if right { (hx + r + gap).min(w - edge - wide) } else { (hx - r - gap - wide).max(edge) };
-    let words = Face::Bold.at(35.0 * k);
+    let words = Face::Bold.at(39.0 * k);
     let inner = wide - 26.0 * k;
     let lines = kit::wrap(words, &s.text, inner);
-    let step = 52.0 * k;
-    let high = 112.0 * k + lines.len() as f32 * step;
-    let y = (hy - 120.0 * k).clamp(110.0 * k, h - 120.0 * k - high);
+    let step = 56.0 * k;
+    let high = 122.0 * k + lines.len() as f32 * step;
+    let y = (hy - (120.0 + 22.0 * (lines.len() as f32 - 2.0).max(0.0)) * k).clamp(110.0 * k, h - 120.0 * k - high);
     let come = (s.since / 0.22).clamp(0.0, 1.0);
     let come = 1.0 - (1.0 - come).powi(3);
     // (Dark behind them, soft, so that they can be read before anything.)
@@ -717,13 +719,13 @@ fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
     let tx = x + 26.0 * k;
     let name = kit::fit(Face::Big.at(62.0 * k), &s.name, inner);
     kit::mid(out, name, &kit::decode(&s.name, s.since - 0.05), tx, y + 32.0 * k, see(LIME, come));
-    kit::mid(out, kit::fit(Face::Mono.at(17.0 * k), &s.what, inner), &s.what, tx, y + 82.0 * k, see(DIM, come));
+    kit::mid(out, kit::fit(Face::Mono.at(21.0 * k), &s.what, inner), &s.what, tx, y + 83.0 * k, see(BONE, 0.78 * come));
     // Word after word, as fast as somebody speaks.
     let mut left = ((s.since - 0.15).max(0.0) * 34.0) as usize;
     for (i, l) in lines.iter().enumerate() {
         let n = left.min(l.chars().count());
         let t: String = l.chars().take(n).collect();
-        kit::mid(out, words, &t, tx, y + 130.0 * k + i as f32 * step, see(BONE, 1.0));
+        kit::mid(out, words, &t, tx, y + 140.0 * k + i as f32 * step, see(BONE, 1.0));
         left -= n;
         if left == 0 {
             break;

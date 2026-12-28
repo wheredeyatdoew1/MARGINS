@@ -175,7 +175,7 @@ impl Office {
             let step = s.step.map(|s| ["BEING SET UP", "THE HIRINGS", "THE FIRST DRAFT"][s as usize].to_string());
             let at = step.unwrap_or_else(|| format!("SEASON {}, {}", s.year, week_name(s.week)));
             p.t(Face::Bold, 14.0, &at, cx + 28.0, y + 144.0, LIME);
-            p.t(Face::Mono, 12.0, &format!("{} GAMES PLAYED / {}", s.games, s.you.map_or("WATCHING".into(), |c| format!("YOU RUN THE {}", name(c)))), cx + 28.0, y + 172.0, DIM);
+            p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.you.map_or("WATCHING".into(), |c| format!("YOU RUN THE {}", name(c)))), cx + 28.0, y + 172.0, DIM);
             p.para(Face::Mono, 12.0, &s.says, cx + 28.0, y + 206.0, cw - 56.0, 3, DIM);
             for (j, t) in s.past.iter().enumerate() {
                 p.t(Face::Mono, 12.0, t, cx + 28.0, y + 286.0 + 24.0 * j as f32, BONE);
@@ -223,7 +223,7 @@ impl Office {
         y += 22.0;
         p.head("HOW THE SQUADS ARE FILLED", EDGE, y, left);
         y += 22.0;
-        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Every player and every coach goes into one room. Change whom you like, then hand out the jobs and draft every squad.")] {
+        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Everybody goes into one room. Change whom you like, hand out the jobs, draft every squad.")] {
             self.choice(p, Do::Build(b), plan.build == b, word, about, EDGE, y, left, 104.0);
             y += 114.0;
         }
@@ -463,6 +463,7 @@ impl Office {
             x -= 6.0;
         }
         let y = p.h - 44.0;
+        p.rect(0.0, y - 26.0, 470.0, 52.0, INK, 0.72);
         let list = if keys { [("SPACE", "NEXT SHOT"), ("ESC", "THE DRAFT ROOM")] } else { [("A", "NEXT SHOT"), ("B", "THE DRAFT ROOM")] };
         let mut x = EDGE;
         for (key, does) in list {

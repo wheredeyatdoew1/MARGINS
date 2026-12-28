@@ -78,7 +78,7 @@ pub const STAND: Act = Act { feet: [(v(0.03, 0.085, 0.105), 18.0, 0.0), (v(-0.03
 /// Both arms up.
 pub const HIGH: Act = Act { chest: v(0.0, 0.0, 8.0), head: v(0.0, 0.0, 12.0), hands: two([v(0.06, 1.375, 0.300), v(-0.2, -0.4, 1.0), v(0.0, 1.0, 0.18), v(-1.0, 0.1, 0.2)]), grip: [SHUT; 2], ..STAND };
 /// Arms wide: here one is.
-pub const WIDE: Act = Act { chest: v(0.0, 0.0, 7.0), head: v(0.0, 0.0, 7.0), hands: two([v(0.090, 1.060, 0.475), v(-0.4, -0.8, 0.1), v(0.25, 0.20, 1.0), v(-0.1, -1.0, 0.2)]), grip: [OPEN; 2], ..STAND };
+pub const WIDE: Act = Act { chest: v(0.0, 0.0, 7.0), head: v(0.0, 0.0, 7.0), hands: two([v(0.170, 0.985, 0.445), v(-0.4, -0.8, 0.1), v(0.25, 0.20, 1.0), v(-0.1, -1.0, 0.2)]), grip: [OPEN; 2], ..STAND };
 /// A fist before the chest.
 pub const FIST: Act = Act { chest: v(0.0, 10.0, -5.0), head: v(0.0, -4.0, -6.0), hands: [[v(0.235, 1.015, 0.105), v(0.0, -1.0, 0.5), v(0.12, 1.0, -0.18), v(0.35, 0.0, 1.0)], STAND.hands[1]], grip: [SHUT, SHUT], ..STAND };
 /// Hands on the head.
