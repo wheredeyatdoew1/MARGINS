@@ -193,7 +193,7 @@ impl Office {
 
     /// Keeps the league, beside everything else.
     pub fn save(&mut self) {
-        let Some(l) = self.l.clone() else { return };
+        let Some(l) = self.l.clone().filter(|_| self.slot < SLOTS) else { return };
         let slot = self.slot;
         let before = self.saving.take();
         self.saving = Some(std::thread::spawn(move || {
@@ -351,7 +351,11 @@ impl Office {
         }
         let _ = (X, Y);
         if fresh & (SNAP | A | AGAIN) != 0 {
-            out.extend(self.on.or_else(|| self.first()));
+            // (Nothing is done that nobody has seen chosen.)
+            match self.on {
+                Some(d) => out.push(d),
+                None => (self.on, self.mouse) = (self.first(), None),
+            }
         }
         if fresh & B != 0 {
             out.push(Do::Back);
@@ -359,9 +363,11 @@ impl Office {
         out
     }
 
-    /// Where one begins on a page: below its tabs.
+    /// Where one begins on a page: with a game if there is one to see, else below its tabs; never with what can't be
+    /// taken back.
     fn first(&self) -> Option<Do> {
-        self.places.iter().find(|p| !matches!(p.1, Do::Open(Page::Tab(_)) | Do::Sub(_) | Do::Side(_) | Do::Back)).or(self.places.first()).map(|p| p.1)
+        let find = |f: &dyn Fn(&Do) -> bool| self.places.iter().map(|p| p.1).find(|d| f(d));
+        find(&|d| matches!(d, Do::Play(_))).or_else(|| find(&|d| matches!(d, Do::Watch(_)))).or_else(|| find(&|d| !matches!(d, Do::Open(Page::Tab(_) | Page::Game(_)) | Do::Sub(_) | Do::Side(_) | Do::Back | Do::Take(_) | Do::Leave | Do::Release(_) | Do::Erase(_)))).or(self.places.first().map(|p| p.1))
     }
 
     /// The next tab: of the page if it is one with tabs of its own, else along the top.
@@ -533,7 +539,9 @@ impl Office {
                 self.say(if b { "ON THE TRADE BLOCK" } else { "OFF THE TRADE BLOCK" });
             }
             Do::Release(u) => {
-                if self.asked(d) {
+                if l.week <= FINAL && l.p(u).club.is_some_and(|c| l.club(c).men.len() <= margins::league::DRESSED) {
+                    self.say("FIFTEEN HAVE TO BE LEFT: SIGN SOMEBODY FIRST");
+                } else if self.asked(d) {
                     l.release(u, "NOT IN THE PLANS ANY LONGER.");
                     self.say("RELEASED");
                 }
@@ -758,7 +766,8 @@ impl Office {
     // ---- The picture ----
     pub fn draw(&mut self, size: (f32, f32), keys: bool) -> Out {
         let mut out = Vec::new();
-        let k = crate::ui::scale(size);
+        // (All of a page always fits, however narrow the window is.)
+        let k = (size.1 / 1080.0).min(size.0 / 1740.0).max(0.1);
         if let Some(d) = self.under(self.mouse) {
             self.on = Some(d);
         }
@@ -789,6 +798,13 @@ impl Office {
             kit::comes(&mut out, from, [x, y, w, h], self.said.0, stays, k, LIME);
         }
         out
+    }
+
+    /// The mouse holds whoever stands in the garage.
+    pub fn drags(&mut self, m: Option<[f32; 2]>) {
+        if let (Some(m), true) = (m, self.in_bay()) {
+            self.bay.dragged(m[0]);
+        }
     }
 
     /// The living portraits of the page that was drawn just now, for the renderer; those that aren't there yet are left out.
@@ -856,4 +872,69 @@ fn shops(l: &League, u: Uid) -> Vec<Swap> {
     }
     out.sort_by(|a, b| b.0.total_cmp(&a.0));
     out.into_iter().map(|x| x.1).take(6).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use russet_core::components::Rng;
+
+    /// Somebody who presses whatever there is, on every page, for a few seasons: nothing breaks, nobody is lost, and
+    /// everything on a page is on the screen.
+    #[test]
+    fn whatever_is_pressed_the_league_goes_on() {
+        margins::plug_in();
+        std::thread::scope(|s| {
+            for seed in 0..4u64 {
+                s.spawn(move || presses(seed));
+            }
+        });
+    }
+
+    fn presses(seed: u64) {
+        let mut rng = Rng::stream(seed, "presses");
+        let mut o = Office::new();
+        // (Nothing of it is kept.)
+        o.slot = usize::MAX;
+        o.l = Some(League::found(seed + 40));
+        o.show(Page::Tab(0));
+        let size = [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][seed as usize % 4];
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..1600u32 {
+            o.step(0.05);
+            let out = o.draw(size, i % 2 == 0);
+            assert!(!out.is_empty());
+            seen.insert(std::mem::discriminant(&o.at));
+            for (r, d) in &o.places {
+                assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
+            }
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_))).collect();
+            // (Time goes by often enough to get through a year.)
+            let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, Page::Draft | Page::Person(_));
+            let d = if drafts && rng.f32() < 0.6 { Do::Open(Page::Draft) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 { Do::Back } else if list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            let _ = o.leads(d);
+            match o.act(d) {
+                Event::Match { game, plays } => {
+                    let l = o.l.as_mut().unwrap();
+                    assert!(plays.is_none_or(|k| l.game(game).unwrap().clubs()[k as usize] == l.you.unwrap()));
+                    let f = Fixture::new(l, game).expect("both clubs have enough players");
+                    if rng.f32() < 0.5 {
+                        l.simulate(game, None);
+                    }
+                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(&mut rng)));
+                }
+                Event::Quit => o.show(Page::Tab(0)),
+                _ => {}
+            }
+            if i % 50 == 0 {
+                let l = o.l.as_ref().unwrap();
+                // (Between two seasons they may be short of some.)
+                for c in l.clubs.iter().filter(|_| l.week <= FINAL) {
+                    assert!(c.fifteen.len() == margins::league::DRESSED && c.fifteen.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.fifteen);
+                }
+            }
+        }
+        let l = o.l.as_ref().unwrap();
+        assert!(l.year > 6 && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
+    }
 }

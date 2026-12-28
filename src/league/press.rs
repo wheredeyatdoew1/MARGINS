@@ -446,7 +446,7 @@ fn turnover2(c: &Ctx, _: &mut Rng) -> Out {
     if a == b {
         return None;
     }
-    Some((format!("{} TURNOVERS, {} OF THEM {}", a + b, a.max(b), nick(if a > b { d.winner } else { d.loser })), if a < b { format!("The {} had the ball {} more time{} than they were owed. They won by {}. You can do that sum yourself.", nick(d.winner), b - a, s((b - a) as i32), d.by) } else { format!("The {} gave it away {} times and won anyway. Do not teach this to children.", nick(d.winner), a) }))
+    Some((if a + b == 1 { format!("THE ONLY TURNOVER WAS THE {}'", nick(if a > b { d.winner } else { d.loser })) } else { format!("{} TURNOVERS, {} OF THEM {}", a + b, a.max(b), nick(if a > b { d.winner } else { d.loser })) }, if a < b { format!("The {} had the ball {} more time{} than they were owed. They won by {}. You can do that sum yourself.", nick(d.winner), b - a, s((b - a) as i32), d.by) } else { format!("The {} gave it away {} times and won anyway. Do not teach this to children.", nick(d.winner), a) }))
 }
 fn beat2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;

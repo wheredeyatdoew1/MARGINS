@@ -14,6 +14,8 @@ use russet_render::{UiShape, View};
 pub enum Screen {
     Hub,
     Versus,
+    /// Franchise mode ([`crate::office`]).
+    Office,
     /// The game itself.
     Field,
 }
@@ -21,16 +23,54 @@ pub enum Screen {
 /// What somebody asks for in a menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
-    /// This row, and what is chosen.
+    /// This row, and what is chosen; one of the tiles beside it.
     Row(usize),
+    Tile(usize),
     Go,
     Back,
     /// Another club on this side: the next one, or the one before.
     Club(usize, i32),
 }
 
-/// The rows of the menu, what they are, and whether there is anything behind them yet.
-const MODES: [(&str, &str, bool); 2] = [("7 ON 7", "OPEN FIELD, PASSES, SEVEN A SIDE", true), ("11 ON 11", "FULL TEAMS, RUNS AND PASSES", true)];
+/// What a tile does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Franchise,
+    Match { eleven: bool },
+    /// Something the window sees to: sound, full screen, the mouse.
+    Set(Set),
+    /// Nothing yet.
+    Soon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Set {
+    Sound,
+    Full,
+    Mouse,
+}
+
+/// A row of the menu: what it is called, whether it is one of the large ones, and the tiles beside it (a name, what it
+/// is, where it leads).
+struct Mode {
+    name: &'static str,
+    large: bool,
+    tiles: &'static [(&'static str, &'static str, Way)],
+}
+
+const MODES: [Mode; 11] = [
+    Mode { name: "FRANCHISE", large: true, tiles: &[("YOUR LEAGUES", "Eight clubs that run themselves: trades, contracts, sackings, the draft, the papers. Watch any game, let seasons go by, or take a club over.", Way::Franchise)] },
+    Mode { name: "QUICK PLAY", large: true, tiles: &[("11 ON 11", "Full teams, runs and passes.", Way::Match { eleven: true }), ("7 ON 7", "Open field, passes, seven a side.", Way::Match { eleven: false })] },
+    Mode { name: "SUPERSTAR", large: true, tiles: &[("ONE CAREER", "One pilot, one agon unit, from the draft to the last season.", Way::Soon)] },
+    Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PEOPLE", "One club each, on one screen or two.", Way::Soon)] },
+    Mode { name: "DREAM TEAM", large: true, tiles: &[("ANYBODY, TOGETHER", "The best of every league you have run, in one line-up.", Way::Soon)] },
+    Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Every move by itself, as often as you like. For now they are in a match: pause it and press P.", Way::Soon)] },
+    Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot and unit in a franchise can be made over.", Way::Soon)] },
+    Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
+    Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
+    Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse))] },
+    Mode { name: "ACCESSIBILITY", large: false, tiles: &[("EASIER TO SEE AND HOLD", "Colors, sizes, fewer keys.", Way::Soon)] },
+];
 
 /// A club that comes in while the one before it goes.
 #[derive(Clone, Copy)]
@@ -44,6 +84,14 @@ struct Side {
 pub struct Menu {
     pub at: Screen,
     row: usize,
+    /// Which of its tiles is chosen, and whether the hands are on the tiles.
+    tile: usize,
+    beside: bool,
+    /// What the settings are at just now: sound, full screen, the mouse.
+    pub sets: [String; 3],
+    /// Where somebody's portrait goes on the first screen (pixels), and who they are.
+    pub star: Option<[f32; 4]>,
+    pub who: (String, String),
     sides: [Side; 2],
     clock: f32,
     /// Since this screen came up.
@@ -78,7 +126,7 @@ fn ease(u: f32) -> f32 {
 impl Menu {
     pub fn new(at: Screen) -> Menu {
         let side = |now| Side { now, before: now, since: 9.0 };
-        Menu { at, row: 0, sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, watch: Watch::default(), feed: String::new(), was: Hands::default() }
+        Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), star: None, who: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, watch: Watch::default(), feed: String::new(), was: Hands::default() }
     }
 
     pub fn clubs(&self) -> [u32; 2] {
@@ -87,7 +135,12 @@ impl Menu {
 
     /// Whether it is to be eleven on each side.
     pub fn eleven(&self) -> bool {
-        self.row == 1
+        matches!(self.way(), Way::Match { eleven: true })
+    }
+
+    fn way(&self) -> Way {
+        let t = MODES[self.row].tiles;
+        t[self.tile.min(t.len() - 1)].2
     }
 
     pub fn show(&mut self, at: Screen) {
@@ -112,7 +165,15 @@ impl Menu {
         match self.at {
             Screen::Hub => {
                 let by = step(h.left[1], was.left[1]) + step(h.right[1], was.right[1]);
-                if by != 0 {
+                let aside = step(h.left[0], was.left[0]) + step(h.right[0], was.right[0]);
+                let n = MODES[self.row].tiles.len() as i32;
+                if aside > 0 && !self.beside {
+                    out.push(Act::Tile(self.tile));
+                } else if aside < 0 && self.beside {
+                    out.push(Act::Row(self.row));
+                } else if by != 0 && self.beside {
+                    out.push(Act::Tile((self.tile as i32 - by).rem_euclid(n) as usize));
+                } else if by != 0 {
                     out.push(Act::Row((self.row as i32 - by).rem_euclid(MODES.len() as i32) as usize));
                 }
             }
@@ -124,7 +185,7 @@ impl Menu {
                     }
                 }
             }
-            Screen::Field => {}
+            Screen::Office | Screen::Field => {}
         }
         if fresh & (SNAP | A | AGAIN) != 0 {
             out.push(Act::Go);
@@ -139,15 +200,22 @@ impl Menu {
     pub fn act(&mut self, a: Act) -> bool {
         match (self.at, a) {
             (Screen::Hub, Act::Row(k)) if k < MODES.len() => {
-                self.row = k;
+                if k != self.row {
+                    self.tile = 0;
+                }
+                (self.row, self.beside) = (k, false);
             }
-            (Screen::Hub, Act::Go) => {
-                if MODES[self.row].2 {
+            (Screen::Hub, Act::Tile(k)) => (self.tile, self.beside) = (k.min(MODES[self.row].tiles.len() - 1), true),
+            (Screen::Hub, Act::Back) => self.beside = false,
+            (Screen::Hub, Act::Go) => match self.way() {
+                Way::Match { .. } => {
                     // (`step` goes there once it is all there.)
                     self.waits = true;
                     self.step(0.0);
                 }
-            }
+                Way::Franchise => self.show(Screen::Office),
+                _ => {}
+            },
             (Screen::Versus, Act::Back) => self.show(Screen::Hub),
             (Screen::Versus, Act::Club(k, by)) if k < 2 => {
                 let n = CLUBS.len() as i32;
@@ -231,9 +299,21 @@ impl Menu {
     /// Where this takes one, if that is another screen: its name, for the way there.
     pub fn leads(&self, a: Act) -> Option<&'static str> {
         match (self.at, a) {
-            (Screen::Hub, Act::Go) if MODES[self.row].2 => Some(MODES[self.row].0),
+            (Screen::Hub, Act::Go) => match self.way() {
+                Way::Franchise => Some("FRANCHISE"),
+                Way::Match { eleven } => Some(if eleven { "11 ON 11" } else { "7 ON 7" }),
+                _ => None,
+            },
             (Screen::Versus, Act::Back) => Some("MARGINS"),
             (Screen::Versus, Act::Go) if self.since > 0.3 => Some("KICK OFF"),
+            _ => None,
+        }
+    }
+
+    /// What the window has to see to itself, if this is one of the settings.
+    pub fn sets(&self, a: Act) -> Option<Set> {
+        match self.way() {
+            Way::Set(s) if self.at == Screen::Hub && a == Act::Go => Some(s),
             _ => None,
         }
     }
@@ -241,68 +321,125 @@ impl Menu {
     pub fn draw(&mut self, size: (f32, f32), hot: Option<Act>, keys: bool) -> Out {
         let mut out = Vec::new();
         self.places.clear();
-        let k = crate::ui::scale(size);
+        let k = if self.at == Screen::Hub { (size.1 / 1080.0).min(size.0 / 1740.0).max(0.1) } else { crate::ui::scale(size) };
         match self.at {
             Screen::Hub => self.hub(&mut out, size, k, hot, keys),
             Screen::Versus => self.versus(&mut out, size, k, hot, keys),
-            Screen::Field => {}
+            Screen::Office | Screen::Field => {}
         }
         out
     }
 
     fn hub(&mut self, out: &mut Out, size: (f32, f32), k: f32, hot: Option<Act>, keys: bool) {
         let since = self.since;
-        // The left half is the menu's, the right one shows what goes on behind it.
-        let band = 216.0 * k;
-        let wall = (size.0 * 0.50).round();
+        // The left is the menu's, the right one shows what goes on behind it.
+        let band = 172.0 * k;
+        let wall = (size.0 * 0.62).min(size.0 - 420.0 * k).max(band + 900.0 * k).min(size.0).round();
         rect(out, 0.0, 0.0, wall, size.1, see(INK, 1.0));
         rect(out, wall, 0.0, size.0 - wall, size.1, see(INK, 0.16));
         rect(out, wall, 0.0, kit::fine(k), size.1, see(LINE, 1.0));
         banner(out, band, "MARGINS", "ENGINE / RUSSET", size, k, since);
-        let (x, w) = (band + 64.0 * k, wall - band - 128.0 * k);
         for (px, py) in [(band + 26.0 * k, 26.0 * k), (wall - 26.0 * k, 26.0 * k), (band + 26.0 * k, size.1 - 90.0 * k), (wall - 26.0 * k, size.1 - 90.0 * k)] {
             plus(out, px, py, 9.0 * k, kit::fine(k), see(LINE, 1.0));
         }
-        let (high, gap) = (124.0 * k, 10.0 * k);
-        let y = size.1 * 0.5 - (high + gap) * MODES.len() as f32 * 0.5;
-        heading(out, "MATCH", MODES.len(), x, y - 48.0 * k, w, k);
+        // The list: the large ones, then the small ones.
+        let (x, w) = (band + 56.0 * k, 440.0 * k);
+        let (high, low, gap) = (88.0 * k, 44.0 * k, 6.0 * k);
+        let large = MODES.iter().filter(|m| m.large).count();
+        let all = large as f32 * (high + gap) + (MODES.len() - large) as f32 * (low + gap) + 34.0 * k;
+        let mut y = ((size.1 - 56.0 * k - all) * 0.5 + 16.0 * k).max(60.0 * k).round();
+        let top = y;
+        heading(out, "PLAY", large, x, y - 34.0 * k, w, k);
         let chose = self.watch.since("row", self.row as u64);
-        for (i, (name, what, there)) in MODES.iter().enumerate() {
+        for (i, m) in MODES.iter().enumerate() {
+            if i == large {
+                y += 34.0 * k;
+            }
+            let h = if m.large { high } else { low };
             let own = i == self.row;
+            let there = m.tiles.iter().any(|t| t.2 != Way::Soon);
             let act = Act::Row(i);
-            let y = y + i as f32 * (high + gap);
             let from = out.len();
-            let lit = own && *there;
-            rect(out, x, y, w, high, see(if lit { LIME } else if hot == Some(act) { ROW } else { PANEL }, 1.0));
-            let (ink, dim) = if lit { (INK, INK) } else if *there { (BONE, DIM) } else { (DIM, LINE) };
-            mid(out, Face::Mono.at(12.0 * k), &format!("{:02}", i + 1), x + 24.0 * k, y + 32.0 * k, see(dim, 1.0));
-            write(out, Face::Big.at(56.0 * k), name, x + 78.0 * k, y + 24.0 * k, see(ink, 1.0));
-            mid(out, Face::Mono.at(11.0 * k), what, x + 78.0 * k, y + high - 22.0 * k, see(dim, 1.0));
-            if own {
-                let key = if keys { "SPACE" } else { "A" };
-                let r = x + w - 24.0 * k;
-                let kw = wide(Face::Bold.at(34.0 * k * 0.42), key) + 34.0 * k * 0.62;
-                kit::key(out, key, r - kw.max(34.0 * k), y + 38.0 * k, 34.0 * k, see(ink, 1.0));
-                if self.waits {
-                    for j in 0..3 {
-                        let d = 9.0 * k;
-                        rect(out, r - d - j as f32 * 16.0 * k, y + high - 27.0 * k, d, d, see(ink, if (self.clock * 5.0) as i32 % 3 == 2 - j { 1.0 } else { 0.25 }));
-                    }
-                } else {
-                    barcode(out, r - 96.0 * k, y + high - 34.0 * k, 96.0 * k, 16.0 * k, i as u32 + 5, see(ink, 1.0));
-                }
+            let lit = own && !self.beside;
+            rect(out, x, y, w, h, see(if lit { LIME } else if own { BONE } else if hot == Some(act) { ROW } else { PANEL }, 1.0));
+            let ink = if own { INK } else if there { BONE } else { DIM };
+            if m.large {
+                write(out, fit(Face::Big.at(52.0 * k), m.name, w - 110.0 * k), m.name, x + 24.0 * k, y + 20.0 * k, see(ink, 1.0));
+            } else {
+                mid(out, Face::Bold.at(15.0 * k), m.name, x + 24.0 * k, y + h * 0.5, see(ink, 1.0));
             }
             if !there {
-                right(out, Face::Bold.at(12.0 * k), "SOON", x + w - 24.0 * k, y + 32.0 * k, see(DIM, 1.0));
+                right(out, Face::Mono.at(11.0 * k), "SOON", x + w - 18.0 * k, y + h * 0.5, see(if own { INK } else { DIM }, 1.0));
+            } else if own {
+                chevron(out, x + w - 26.0 * k, y + h * 0.5, 22.0 * k, 1.0, see(ink, 1.0));
             }
-            let b = [x, y, w, high];
-            let came = since - 0.10 - 0.06 * i as f32;
+            let b = [x, y, w, h];
+            let came = since - 0.06 - 0.03 * i as f32;
             comes(out, from, b, if lit { came.min(chose) } else { came }, 9.0, k, if lit && came > chose { BONE } else { LIME });
-            // (A press on the row that is chosen goes there.)
-            self.places.push((b, if own { Act::Go } else { act }));
+            self.places.push((b, act));
+            y += h + gap;
+        }
+        // Beside it, what is behind the chosen one: a tile each.
+        let mode = &MODES[self.row];
+        let (tx, tw) = (x + w + 28.0 * k, wall - (x + w + 28.0 * k) - 48.0 * k);
+        let n = mode.tiles.len() as f32;
+        let whole = all - 6.0 * k;
+        let th = if n > 1.0 { (whole - (n - 1.0) * 12.0 * k) / n } else { whole };
+        for (i, (name, what, way)) in mode.tiles.iter().enumerate() {
+            let ty = top + i as f32 * (th + 12.0 * k);
+            let own = i == self.tile;
+            let from = out.len();
+            let there = *way != Way::Soon;
+            let lit = own && self.beside && there;
+            rect(out, tx, ty, tw, th, see(if lit { LIME } else if hot == Some(Act::Tile(i)) && there { ROW } else { PANEL }, 1.0));
+            if own && !lit {
+                frame(out, tx, ty, tw, th, 2.0 * k, see(if there { BONE } else { LINE }, 1.0));
+            }
+            let (ink, dim) = if lit { (INK, INK) } else if there { (BONE, DIM) } else { (DIM, DIM) };
+            let p = 30.0 * k;
+            mid(out, Face::Mono.at(11.0 * k), &format!("{:02} / {:02}", i + 1, mode.tiles.len()), tx + p, ty + 30.0 * k, see(dim, 1.0));
+            let word = match way {
+                Way::Set(s) => format!("{name}: {}", self.sets[*s as usize]),
+                _ => name.to_string(),
+            };
+            let t = fit(Face::Big.at((74.0 * k).min(th * 0.34)), &word, tw - 2.0 * p);
+            write(out, t, &word, tx + p, ty + 52.0 * k, see(ink, 1.0));
+            let s = Face::Mono.at(14.0 * k);
+            for (j, l) in kit::wrap(s, what, tw - 2.0 * p).iter().enumerate() {
+                mid(out, s, l, tx + p, ty + 52.0 * k + t.high + (30.0 + 25.0 * j as f32) * k, see(dim, 1.0));
+            }
+            let foot = ty + th - 34.0 * k;
+            if *way == Way::Franchise {
+                // (Everybody who is in it.)
+                let one = (tw - 2.0 * p) / 4.0;
+                for c in 0..CLUBS.len().min(8) {
+                    kit::logo(out, c as u8, tx + p + (c % 4) as f32 * one + one * 0.5, foot - 60.0 * k - one * (1.5 - (c / 4) as f32), one * 0.80, 1.0);
+                }
+            }
+            if there {
+                let key = if keys { "SPACE" } else { "A" };
+                if own {
+                    let l = kit::key(out, key, tx + p, foot, 34.0 * k, see(ink, 1.0));
+                    mid(out, Face::Bold.at(13.0 * k), if matches!(way, Way::Set(_)) { "CHANGE" } else { "GO" }, tx + p + l + 12.0 * k, foot, see(ink, 1.0));
+                }
+                if self.waits && own {
+                    for j in 0..3 {
+                        let d = 9.0 * k;
+                        rect(out, tx + tw - p - d - j as f32 * 16.0 * k, foot - d * 0.5, d, d, see(ink, if (self.clock * 5.0) as i32 % 3 == 2 - j { 1.0 } else { 0.25 }));
+                    }
+                } else {
+                    barcode(out, tx + tw - p - 96.0 * k, foot - 10.0 * k, 96.0 * k, 20.0 * k, (self.row * 3 + i) as u32 + 5, see(ink, 1.0));
+                }
+            } else {
+                right(out, Face::Bold.at(13.0 * k), "SOON", tx + tw - p, foot, see(DIM, 1.0));
+            }
+            let b = [tx, ty, tw, th];
+            comes(out, from, b, (since - 0.18 - 0.05 * i as f32).min(chose - 0.03 * i as f32), 9.0, k, LIME);
+            // (A press on the tile that is chosen goes there.)
+            self.places.push((b, if own && self.beside { Act::Go } else { Act::Tile(i) }));
         }
         // What is seen on the right.
-        let m = 34.0 * k;
+        let m = 30.0 * k;
         corners(out, wall + m, m, size.0 - wall - 2.0 * m, size.1 - 2.0 * m - 56.0 * k, 26.0 * k, 3.0 * k, see(BONE, 1.0));
         if !self.feed.is_empty() {
             let t = Face::Bold.at(12.0 * k);
@@ -313,6 +450,23 @@ impl Menu {
                 rect(out, fx + 16.0 * k, fy + fh * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIME, 1.0));
             }
             mid(out, t, &self.feed, fx + 40.0 * k, fy + fh * 0.5, see(BONE, 1.0));
+        }
+        // Somebody large, from the clubs that play there.
+        let side = (size.0 - wall - 2.0 * m - 36.0 * k).min(520.0 * k).min(size.1 * 0.5);
+        if side > 160.0 * k && !self.who.0.is_empty() {
+            let (sx, sy) = ((size.0 - m - 18.0 * k - side).round(), (size.1 - m - 74.0 * k - side - 44.0 * k).round());
+            let from = out.len();
+            rect(out, sx, sy, side, side + 44.0 * k, see(INK, 1.0));
+            let b = 5.0 * k;
+            let r = [(sx + b).round(), (sy + b).round(), (side - 2.0 * b).round(), (side - 2.0 * b).round()];
+            out.push(UiShape { picture: 1, ..UiShape::panel(r[0], r[1], r[2], r[3], 0.0, see(BONE, 1.0)) });
+            self.star = Some(r);
+            rect(out, sx, sy + side, side, 44.0 * k, see(BONE, 1.0));
+            mid(out, Face::Wide.at(17.0 * k), &self.who.0, sx + 18.0 * k, sy + side + 22.0 * k, see(INK, 1.0));
+            right(out, Face::Big.at(26.0 * k), &self.who.1, sx + side - 16.0 * k, sy + side + 22.0 * k, see(INK, 1.0));
+            comes(out, from, [sx, sy, side, side + 44.0 * k], since.min(self.watch.since("star", self.who.0.bytes().chain(self.who.1.bytes()).fold(7, |h, b| h * 31 % 1_000_003 + b as u64))), 9.0, k, LIME);
+        } else {
+            self.star = None;
         }
         if let Some((what, does)) = self.news {
             let t = Face::Bold.at(13.0 * k);
@@ -331,11 +485,10 @@ impl Menu {
         rect(out, band, size.1 - bar, size.0 - band, bar, see(PANEL, 1.0));
         rect(out, band, size.1 - bar, size.0 - band, kit::fine(k), see(LINE, 1.0));
         let mut at = x;
-        for (key, does) in if keys { &[("W", ""), ("S", "CHOOSE"), ("SPACE", "GO"), ("BACKSPACE", "QUIT")][..] } else { &[("LS", "CHOOSE"), ("A", "GO")][..] } {
+        for (key, does) in if keys { &[("WASD", "CHOOSE"), ("SPACE", "GO"), ("BACKSPACE", "QUIT")][..] } else { &[("LS", "CHOOSE"), ("A", "GO")][..] } {
             at += kit::does(out, key, does, at, size.1 - bar * 0.5, 30.0 * k, 1.0) + if does.is_empty() { -4.0 * k } else { 30.0 * k };
         }
         right(out, Face::Mono.at(12.0 * k), if self.waits { "LOADING" } else { "READY" }, size.0 - 34.0 * k, size.1 - bar * 0.5, see(DIM, 1.0));
-        rect(out, 0.0, size.1 - bar, 0.0, 0.0, see(INK, 0.0));
     }
 
     fn versus(&mut self, out: &mut Out, size: (f32, f32), k: f32, hot: Option<Act>, keys: bool) {
@@ -446,16 +599,25 @@ mod tests {
     #[test]
     fn from_the_menu_to_a_match() {
         let mut m = Menu::new(Screen::Hub);
+        m.act(Act::Row(1));
         assert!(!m.act(Act::Go) && m.at == Screen::Hub, "it isn't loaded yet");
         m.ready = true;
         m.step(0.0);
         assert!(m.at == Screen::Versus);
         m.act(Act::Back);
-        m.act(Act::Row(1));
         assert!(!m.act(Act::Go) && m.at == Screen::Versus && m.eleven());
         m.act(Act::Back);
+        m.act(Act::Tile(1));
+        assert!(!m.act(Act::Go) && m.at == Screen::Versus && !m.eleven());
+        // What isn't there yet leads nowhere; a franchise does.
+        m.act(Act::Back);
+        m.act(Act::Row(2));
+        assert!(m.leads(Act::Go).is_none() && !m.act(Act::Go) && m.at == Screen::Hub);
         m.act(Act::Row(0));
-        assert!(!m.act(Act::Go) && m.at == Screen::Versus);
+        assert!(m.leads(Act::Go).is_some() && !m.act(Act::Go) && m.at == Screen::Office);
+        m.show(Screen::Hub);
+        m.act(Act::Row(1));
+        m.act(Act::Go);
         assert_eq!(m.clubs(), FIRST);
         // All the way round, never against itself.
         for by in [1, -1] {

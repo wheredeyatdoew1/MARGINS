@@ -419,7 +419,7 @@ impl Office {
             at += one;
         }
         if list.is_empty() {
-            p.t(Face::Mono, 12.0, "NOBODY HAS WRITTEN ANYTHING YET.", x, y + 20.0, DIM);
+            p.para(Face::Mono, 12.0, "NO GAMES, NO PAPERS. WHAT THE CLUBS ARE UP TO IS UNDER TRANSACTIONS.", x, y + 20.0, w, 3, DIM);
         }
         self.more_(p, list.len(), first, shown, x + w, y, h);
         *(if loud { &mut self.known.loud } else { &mut self.known.news }) = list;
@@ -474,7 +474,7 @@ impl Office {
     /// Those two of the last week, with their pilots.
     fn best(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
         let Some((_, week, who)) = l.weekly.last().filter(|x| x.0 == l.year).copied() else {
-            p.t(Face::Mono, 12.0, "NOBODY YET: THE FIRST WEEK ISN'T OVER.", x, y + 20.0, DIM);
+            p.para(Face::Mono, 12.0, "NOBODY YET: THE FIRST WEEK ISN'T OVER.", x, y + 20.0, w, 3, DIM);
             return;
         };
         let one = (h - 12.0) * 0.5;
@@ -1467,9 +1467,11 @@ impl Office {
                 yy += 40.0;
                 let Some(r) = &g.played else { return };
                 let n = r.snaps.len();
-                'all: for (k, s) in r.snaps.iter().enumerate().rev().filter(|x| x.1.weight() > 1 || x.0 + 1 == n) {
-                    let next = Some(r.snaps.get(k + 1));
-                    for (i, post) in margins::league::crowd::heard(l, g.id, g.clubs(), k, s, next).iter().take(3).enumerate() {
+                'all: for (k, s) in r.snaps.iter().enumerate().rev().filter(|x| x.1.weight() > 1 || x.0 + 1 == n || x.1.quarter < 3 && r.snaps[x.0 + 1].quarter >= 3) {
+                    let ends = if k + 1 == n { Some(true) } else { (s.quarter < 3 && r.snaps[k + 1].quarter >= 3).then_some(false) };
+                    let rests = ends.map_or(Vec::new(), |over| margins::league::crowd::rests(g.id, g.clubs(), s.score, over));
+                    let about = margins::league::crowd::heard(l, g.id, g.clubs(), k, s);
+                    for (i, post) in rests.iter().take(3).chain(about.iter().take(3)).enumerate() {
                         if yy + 60.0 > y + h {
                             break 'all;
                         }
@@ -1541,7 +1543,7 @@ impl Office {
         let bx = x + left + 28.0;
         let bw = w * 0.44;
         let eyes = l.you.or(now.map(|k| k.owner));
-        p.head("THE BOARD", bx, TOP + 10.0, bw);
+        p.head("THE BOARD: WHAT THEY COULD BECOME", bx, TOP + 10.0, bw);
         let board = l.board(eyes);
         let one = 44.0;
         let y0 = TOP + 32.0;

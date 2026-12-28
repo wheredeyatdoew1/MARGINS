@@ -95,6 +95,8 @@ struct Tag {
 
 pub struct Ui {
     pub crew: Crew,
+    /// Nobody plays: it is a game somebody only watches.
+    pub watches: bool,
     /// The pictures in the windows, for the renderer.
     pub insets: Vec<Inset>,
     /// Whoever the person plays, whoever has the ball, and the nearest of the others to that one.
@@ -120,7 +122,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+        Ui { crew: Crew::new(crew), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -131,7 +133,7 @@ impl Ui {
         let places = if p.eleven != 0 { 11 } else { 7 };
         let number = |club: u32, k: u32| {
             let parts = &w.resource::<russet_core::grunge::Parts>().0;
-            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).unwrap_or("").to_string()
+            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).map_or(String::new(), |n| last(&self.crew.names, &format!("{}_{n}", margins::stage::CLUBS[p.clubs[club as usize & 1] as usize].id)).unwrap_or(n).to_string())
         };
         if s.broke != was.1 && s.broke[0] != 0 {
             let [club, k, z] = s.broke;
@@ -180,7 +182,7 @@ impl Ui {
             self.cards(&mut out, w, p, eye, size, k, dt);
         }
         self.button = [0.0; 4];
-        if !paused {
+        if !paused && !self.watches {
             self.switch(&mut out, p, size, k);
         }
         if p.drill == MATCH && !paused {
@@ -200,7 +202,9 @@ impl Ui {
         if paused {
             self.pause(&mut out, size, k, since);
             // (The mouse is free while it stands still.)
-            self.switch(&mut out, p, size, k);
+            if !self.watches {
+                self.switch(&mut out, p, size, k);
+            }
         }
         self.saying(&mut out, size, k, dt.max(1.0 / 240.0));
         out
@@ -271,7 +275,7 @@ impl Ui {
         let y = size.1 - bar - 14.0 * k - h;
         let since = r.clock - 0.35;
         let from = out.len();
-        let who = format!("{} {}", club.0, number);
+        let who = self.crew.names.get(margins::stage::who(&name)).cloned().unwrap_or_else(|| format!("{} {}", club.0, number));
         let (t, s, n) = (Face::Wide.at(16.0 * k), Face::Mono.at(12.0 * k), Face::Big.at(30.0 * k));
         let one = wide(t, &who) + 44.0 * k;
         let two = wide(s, word) + wide(n, &worth) + 52.0 * k;
@@ -712,7 +716,7 @@ impl Ui {
             ("", "[ ]", "MOUSE SLOWER OR FASTER"),
             ("", "M", "SOUND ON OR OFF"),
             ("", "F8", "A REPORT OF WHAT WENT WRONG"),
-            ("", "BACKSPACE", "QUIT TO THE MENU"),
+            ("", "BACKSPACE", if self.crew.names.is_empty() { "QUIT TO THE MENU" } else { "LEAVE: THE REST IS WORKED OUT" }),
         ];
         let rows: Vec<_> = rows.iter().filter(|r| self.keys || !r.0.is_empty()).collect();
         let band = 172.0 * k;
@@ -866,6 +870,11 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     comes(out, first, [x, y, pw, ph], t.came, if asked && t.open > 0.9 { 9.0 } else { ((t.show - 0.30) * 0.8).min(if t.open > 0.9 { 9.0 } else { t.open * crate::kit::GOES }) }, k, LIME);
 }
 
+/// The last name of whoever sits in that robot.
+fn last<'a>(names: &'a std::collections::HashMap<String, String>, robot: &str) -> Option<&'a str> {
+    names.get(robot).map(|n| n.split_once(". ").map_or(n.as_str(), |x| x.1))
+}
+
 /// The pilot's window, and the line from their robot to it (to the tag, if there is one: `tall`, how much that adds).
 #[allow(clippy::too_many_arguments)]
 fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), from: Option<[f32; 2]>, tall: f32, k: f32) {
@@ -903,7 +912,8 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     rect(out, x, y + wh - strip, ww, strip, see(team.1, 1.0));
     let ink = on(team.1);
     let ty = y + wh - strip * 0.5;
-    mid(out, Face::Bold.at(12.0 * k), team.0, x + 10.0 * k, ty, see(ink, 1.0));
+    let own = last(&crew.names, margins::stage::who(name)).unwrap_or(team.0);
+    mid(out, fit(Face::Bold.at(12.0 * k), own, ww - 48.0 * k), own, x + 10.0 * k, ty, see(ink, 1.0));
     right(out, Face::Big.at(18.0 * k), name.rsplit('_').next().unwrap_or(""), x + ww - 10.0 * k, ty, see(ink, 1.0));
     frame(out, x, y, ww, wh, fine(k), see(LINE, 1.0));
     corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(BONE, 1.0));

@@ -101,7 +101,16 @@ impl Office {
             p.rect(left + x, 0.0, 34.0, p.h, INK, 0.92 - 0.066 * i as f32);
         }
         p.rect(0.0, 0.0, left, p.h, INK, 0.92);
-        if !self.bay.there() {
+        // (Until all of it is there nobody sees it: bars that open one after the other.)
+        if self.bay.veil > 0.0 || self.bay.app.is_none() {
+            let (v, n) = (if self.bay.app.is_none() { 1.0 } else { self.bay.veil }, 24);
+            for i in 0..n {
+                let h = p.h / n as f32;
+                let u = ((v * 1.6 - 0.6 * ((i * 7) % n) as f32 / n as f32) * 1.2).clamp(0.0, 1.0);
+                p.rect(p.w - (p.w - left) * u, i as f32 * h, (p.w - left) * u, h + 1.0, INK, 1.0);
+            }
+        }
+        if !self.bay.there() || self.bay.veil > 0.5 {
             // (On its way.)
             let t = ["BUILDING", "BUILDING.", "BUILDING..", "BUILDING..."][(self.clock * 4.0) as usize % 4];
             p.t(Face::Bold, 13.0, t, p.w - 200.0, 40.0, LIME);

@@ -124,22 +124,20 @@ pub fn about(s: &Snap, c: &Cast, rng: &mut Rng) -> Vec<Post> {
     draw(rng, lists, n, c, s, "")
 }
 
-/// What everybody writes about play `k` of a game, the same whenever it is asked for; `name`: somebody's last name.
-/// With what comes after it, if it was the last one of the half (`next`: the play after it) or of the game.
-pub fn heard(l: &League, game: u32, clubs: [u8; 2], k: usize, s: &Snap, next: Option<Option<&Snap>>) -> Vec<Post> {
+/// What everybody writes about play `k` of a game, the same whenever it is asked for.
+pub fn heard(l: &League, game: u32, clubs: [u8; 2], k: usize, s: &Snap) -> Vec<Post> {
     let mut rng = Rng::stream(((game as u64) << 12) | k as u64, "crowd");
     let name = |u: Uid| if u == NONE || u as usize >= l.people.len() { "" } else { l.p(u).last.as_str() };
     let own = s.side as usize & 1;
     let [us, them] = [clubs[own], clubs[1 - own]].map(|c| title(&CLUBS[c as usize].name));
-    let c = Cast { ball: name(s.ball), passer: name(s.passer), other: name(if s.other != NONE { s.other } else { s.stop }), us: &us, them: &them };
-    let mut out = about(s, &c, &mut rng);
-    let score = format!("{} {} {} {}", title(&CLUBS[clubs[0] as usize].name), s.score[0], title(&CLUBS[clubs[1] as usize].name), s.score[1]);
-    match next {
-        Some(None) => out.extend(pause(&score, true, &c, &mut rng)),
-        Some(Some(n)) if s.quarter < 3 && n.quarter >= 3 => out.extend(pause(&score, false, &c, &mut rng)),
-        _ => {}
-    }
-    out
+    about(s, &Cast { ball: name(s.ball), passer: name(s.passer), other: name(if s.other != NONE { s.other } else { s.stop }), us: &us, them: &them }, &mut rng)
+}
+
+/// The same for the half, and for when it is over.
+pub fn rests(game: u32, clubs: [u8; 2], score: [u32; 2], over: bool) -> Vec<Post> {
+    let mut rng = Rng::stream(((game as u64) << 12) | over as u64, "rests");
+    let [us, them] = clubs.map(|c| title(&CLUBS[c as usize].name));
+    pause(&format!("{us} {} {them} {}", score[0], score[1]), over, &Cast { ball: "", passer: "", other: "", us: &us, them: &them }, &mut rng)
 }
 
 fn title(s: &str) -> String {

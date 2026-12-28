@@ -19,6 +19,11 @@ pub struct Bay {
     coming: Option<(u64, Receiver<Result<App, String>>)>,
     asked: u64,
     waits: f32,
+    /// The one before: what the graphics card was given stays until the next one's is there.
+    old: Option<App>,
+    /// How many pictures in a row everything of it has been there, and how much of a veil hangs before it until then.
+    steady: u32,
+    pub veil: f32,
     /// Since the last one came.
     pub since: f32,
     /// Somebody is made to look otherwise: the panels are those for that.
@@ -74,7 +79,8 @@ impl Bay {
             match r.try_recv() {
                 Ok(Ok(app)) => {
                     // (Something newer may have been asked for by now; it is still nearer to that than what is there.)
-                    (self.app, self.has, self.since) = (Some(app), *k, 0.0);
+                    self.old = self.app.replace(app);
+                    (self.has, self.since, self.steady, self.veil) = (*k, 0.0, 0, 1.0);
                     self.coming = None;
                 }
                 Ok(Err(e)) => {
@@ -100,7 +106,18 @@ impl Bay {
         self.app.is_some() && self.has == self.asked
     }
 
+    /// Whether all of it is on the graphics card (once a picture).
+    pub fn settles(&mut self, all: bool) {
+        self.steady = if all { self.steady + 1 } else { 0 };
+    }
+    pub fn settled(&self) -> bool {
+        self.steady > 1
+    }
+
     pub fn step(&mut self, dt: f32) {
+        if self.settled() {
+            self.veil = (self.veil - dt / 0.22).max(0.0);
+        }
         self.clock += dt;
         self.since += dt;
         self.waits += dt;
@@ -113,6 +130,13 @@ impl Bay {
     /// Whoever is in the middle turns by so much (radians).
     pub fn turns(&mut self, by: f32) {
         self.goal[self.unit as usize] += by;
+    }
+    /// The mouse goes on to `x`, and holds them.
+    pub fn dragged(&mut self, x: f32) {
+        if let Some(was) = self.drags {
+            self.turns((x - was) * 0.008);
+            self.drags = Some(x);
+        }
     }
     pub fn faces_front(&mut self) {
         self.goal = self.goal.map(|g| (g / std::f32::consts::TAU).round() * std::f32::consts::TAU);

@@ -90,8 +90,9 @@ pub struct Crew {
     /// Whose have been asked for.
     asked: Vec<u32>,
     drawn: HashSet<String>,
-    /// In a match of a league: who sits in which robot.
+    /// In a match of a league: who sits in which robot (`kites_72`), and what they are called ("B. MARLOWE").
     seats: HashMap<String, String>,
+    pub names: HashMap<String, String>,
     /// Those drawn here have a place each, which goes to somebody else once nobody has looked at them for longest: their
     /// numbers for the renderer, who has them, and when they were last seen.
     places: Vec<(u32, String, u64)>,
@@ -104,12 +105,13 @@ const KEPT: usize = 110;
 impl Crew {
     /// Nobody yet; they lie in `dir` (scenes/crew).
     pub fn new(dir: PathBuf) -> Crew {
-        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new(), drawn: HashSet::new(), seats: HashMap::new(), places: Vec::new(), now: 0 }
+        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new(), drawn: HashSet::new(), seats: HashMap::new(), names: HashMap::new(), places: Vec::new(), now: 0 }
     }
 
     /// Begins to read the pilots of these clubs.
     pub fn bring(&mut self, clubs: [u32; 2]) {
         self.seats.clear();
+        self.names.clear();
         let new: Vec<u32> = clubs.into_iter().filter(|c| !self.asked.contains(c)).collect();
         if new.is_empty() {
             return;
@@ -182,6 +184,13 @@ impl Crew {
             }
         });
         self.coming = Some(coming);
+    }
+
+    /// Somebody who is there already, of one of these clubs: the `k`th of them, all round.
+    pub fn someone(&self, clubs: [u32; 2], k: usize) -> Option<String> {
+        let mut all: Vec<&String> = clubs.iter().filter_map(|c| CLUBS.get(*c as usize)).flat_map(|c| self.ready.keys().filter(move |n| n.strip_prefix(c.id.as_str()).is_some_and(|n| n.starts_with('_')))).collect();
+        all.sort();
+        (!all.is_empty()).then(|| all[k * 7 % all.len()].clone())
     }
 
     fn of(&self, robot: &str) -> Option<&Pilot> {

@@ -156,6 +156,8 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
             240 | 600 => wipe = Wipe::over(menu.leads(Act::Go).unwrap_or("")),
+            120 => drop(menu.act(Act::Row(1))),
+            150 => drop(menu.act(Act::Tile(0))),
             360 => drop(menu.act(Act::Club(0, 1))),
             480 => drop(menu.act(Act::Club(1, 1))),
             _ => {}
@@ -253,6 +255,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             o.step(1.0 / 60.0);
             if o.in_bay() && let Some((d, club)) = o.who() {
                 o.bay.shows(&d, club, &scenes);
+                o.bay.settles(true);
                 if !o.bay.there() {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                     continue;
@@ -277,6 +280,51 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
             eye.about(&field.world, &p, 1.0 / 60.0);
             written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None)?);
+        }
+    }
+    Ok(written)
+}
+
+/// Pictures of a game of a league as the window shows it, what people write meanwhile included.
+pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Vec<String>, String> {
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut l = margins::league::League::found(seed);
+    (0..4).for_each(|_| drop(l.advance_week()));
+    let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
+    l.lines_up(id);
+    let f = margins::league::fixture::Fixture::new(&l, id).ok_or("no such game")?;
+    let mut scene = russet_core::scene::Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &f.text(&scenes)?)?;
+    scene.seed = seed;
+    let mut app = App::from_scene(scene)?;
+    let (e, p) = app.world.query_ref::<(russet_ecs::Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("no Play")?;
+    app.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, clubs: f.clubs, eleven: 1, ..p });
+    app.world.insert(e, f.cast);
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let (mut eye, mut ui) = (Eye::new(), Ui::new(scenes.join("crew")));
+    let mut n = crate::night::Night::new(f.clone(), None);
+    ui.crew.seat(f.who.iter().flatten().map(crate::pilot::Sitter::of).collect());
+    ui.crew.names = n.names();
+    ui.crew.take(&mut r, true);
+    ui.watches = true;
+    let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false, crew: scenes.join("crew") };
+    let dt = app.cfg.frame_ns as f32 * 1e-9;
+    let px = (size.0 as f32, size.1 as f32);
+    let mut written = Vec::new();
+    let last = shots.iter().copied().max().unwrap_or(1);
+    for i in 1..=last {
+        app.frame(app.cfg.frame_ns);
+        let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
+        n.look(&app.world, &p, Some(&l));
+        eye.follow(&app.world, &p, dt);
+        let mut shapes = ui.draw(&app.world, &p, &eye, px, dt, false);
+        n.phones.step(dt);
+        n.phones.draw(&mut shapes, px.1 * 0.80, crate::ui::scale(px));
+        if shots.contains(&i) {
+            written.push(shot(&mut r, &mut app, &film, i, &eye.view, shapes, &ui.insets, None)?);
         }
     }
     Ok(written)

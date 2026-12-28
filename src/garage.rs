@@ -4,7 +4,7 @@
 use crate::faces::{self, Face, LIBRARY};
 use crate::forge::{self, Paint, SHOWN, Spec};
 use crate::league::fixture::Dressed;
-use crate::mannequin::{self, Look, Print, Suit, Way};
+use crate::mannequin::{self, Look, Print, Way};
 use crate::stage::CLUBS;
 use std::fmt::Write;
 
@@ -329,6 +329,5 @@ mod tests {
             let mut app = russet_core::App::from_scene(s).unwrap();
             (0..30).for_each(|_| app.frame(1_000_000_000 / 60));
         }
-        let _ = Suit([[0; 3]; 3]);
     }
 }

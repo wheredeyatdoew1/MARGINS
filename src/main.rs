@@ -13,6 +13,7 @@ mod load;
 mod logbook;
 mod menu;
 mod monkey;
+mod night;
 mod office;
 mod pads;
 mod pen;
@@ -787,6 +788,7 @@ fn main() -> ExitCode {
             "trace" => trace(&a),
             "film" => filmed(&a),
             "pages" => film::pages(a.plays as u32, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),
