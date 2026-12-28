@@ -69,6 +69,7 @@ impl Office {
             Page::Person(u) => return self.person(p, l, u, keys),
             Page::Kit(c) => return self.uniform(p, l, c, keys),
             Page::Hirings => return self.hirings(p, l, keys),
+            Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
             HOME => self.home(p, l),
             _ => self.beside(p, |o, p| {

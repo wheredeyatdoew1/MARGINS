@@ -354,3 +354,52 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     }
     Ok(written)
 }
+
+/// Pictures of the night of a draft: of those picks (counted from 0) every shot, at three moments each. `first`: the draft
+/// a league is built with.
+pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64]) -> Result<Vec<String>, String> {
+    use margins::league::speech;
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    margins::unit::reads(&scenes);
+    let mut l = margins::league::League::with(seed, margins::league::shape::shaped(0), first);
+    if first { (0..2).for_each(|_| l.founds()) } else { while l.week < margins::league::DRAFT { l.advance(); } }
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let (mut d, mut eye, mut written) = (crate::draft::Draft::default(), Eye::new(), Vec::new());
+    let px = (size.0 as f32, size.1 as f32);
+    let k = crate::ui::scale(px);
+    let mut n = 0u64;
+    while let Some((pick, u)) = l.draft_pick(None) {
+        if picks.contains(&n) {
+            let night = speech::night(&l, u, pick, n as u32 + 1);
+            eprintln!("[margins] pick {n}: {:?}, home {}, {} with them, {}", night.feel, night.home, night.friends.len(), l.p(u).name());
+            d.shows(crate::draft::Who::of(&l, night), true);
+            for at in 0..d.many() {
+                for (j, u) in [0.12f32, 0.45, 0.85].into_iter().enumerate() {
+                    d.jump(at, u);
+                    let t = std::time::Instant::now();
+                    d.take(&mut r, true, px.0 / px.1);
+                    if at < 2 && j < 2 {
+                        eprintln!("[margins] taken in {:?}", t.elapsed());
+                    }
+                    let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+                    d.over_it(px, k, &mut shapes);
+                    if let Some(i) = d.picture(px) {
+                        crate::stand::behind(&mut shapes, &mut insets, i);
+                    }
+                    let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
+                    eye.about(&field.world, &p, 1.0 / 60.0);
+                    written.push(shot(&mut r, &mut field, &f, n * 1000 + at as u64 * 10 + j as u64, &eye.view, shapes, &insets, None)?);
+                }
+            }
+        }
+        n += 1;
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}

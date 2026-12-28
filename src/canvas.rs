@@ -177,6 +177,35 @@ impl Canvas {
     }
 }
 
+/// A word in large letters, `high` dots from the line to the top of a capital: how wide and high its picture is, and how
+/// much of each dot is covered (0 to 255).
+pub fn lettering(text: &str, high: f32) -> (usize, usize, Vec<u8>) {
+    use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+    let font = FontRef::try_from_slice(include_bytes!("../fonts/Anton-Regular.ttf")).expect("a typeface of its own");
+    let cap = font.outline_glyph(font.glyph_id('H').with_scale(PxScale::from(1000.0))).map_or(0.7, |g| g.px_bounds().height() / 1000.0);
+    let scale = PxScale::from(high / cap);
+    let (f, h) = (font.as_scaled(scale), (high * 1.3) as usize);
+    let step = |c: char| f.h_advance(f.glyph_id(c)) + high * 0.03;
+    let w = text.chars().map(step).sum::<f32>().ceil().max(1.0) as usize;
+    let mut dots = vec![0u8; w * h];
+    let mut x = 0.0;
+    for c in text.chars() {
+        let g = f.glyph_id(c).with_scale_and_position(scale, ab_glyph::point(x, high * 1.12));
+        if let Some(g) = font.outline_glyph(g) {
+            let b = g.px_bounds();
+            g.draw(|gx, gy, a| {
+                let (px, py) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
+                if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
+                    let d = &mut dots[py as usize * w + px as usize];
+                    *d = (*d).max((a.clamp(0.0, 1.0) * 255.0) as u8);
+                }
+            });
+        }
+        x += step(c);
+    }
+    (w, h, dots)
+}
+
 pub fn color(c: [u8; 3]) -> [f32; 3] {
     c.map(|x| x as f32 / 255.0)
 }

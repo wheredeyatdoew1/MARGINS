@@ -433,6 +433,42 @@ impl Office {
         }
         self.foot(p, keys, &[]);
     }
+
+    /// The night of the draft: what lies over the picture, and how to get on.
+    pub(super) fn night_page(&mut self, p: &mut P, l: &League, keys: bool) {
+        let k = p.k;
+        // (Anywhere: on to the next shot.)
+        p.place(Do::Cut, 0.0, 0.0, p.w, p.h);
+        self.night.over_it((p.w * k, p.h * k), k, p.out);
+        if let Some(w) = self.night.who() {
+            // Whose pick it is, in a corner.
+            let c = w.night.club;
+            let t = format!("ROUND {} / PICK {} OF {}", w.night.pick.round, w.night.n, l.draft.order.len().max(w.night.n as usize));
+            let long = p.wide(Face::Mono, 12.0, &t).max(p.wide(Face::Wide, 17.0, name(c))) + 104.0;
+            p.rect(EDGE, 26.0, long, 66.0, INK, 0.86);
+            p.rect(EDGE, 26.0, 7.0, 66.0, color(c), 1.0);
+            p.logo(c, EDGE + 44.0, 59.0, 50.0);
+            p.t(Face::Wide, 17.0, name(c), EDGE + 82.0, 47.0, BONE);
+            p.t(Face::Mono, 12.0, &t, EDGE + 82.0, 73.0, DIM);
+        }
+        let mut x = p.w - EDGE;
+        for (d, word, w) in [(Do::All, "SIM THE REST", 190.0), (Do::After, "NEXT PICK", 160.0)] {
+            x -= w;
+            p.button(d, word, x, 26.0, w, 46.0, false);
+            x -= 8.0;
+        }
+        for i in (0..SPEEDS.len()).rev() {
+            x -= 56.0;
+            p.button(Do::Speed(i as u8), &format!("{}X", SPEEDS[i]), x, 26.0, 56.0, 46.0, self.hire.speed as usize == i);
+            x -= 6.0;
+        }
+        let y = p.h - 44.0;
+        let list = if keys { [("SPACE", "NEXT SHOT"), ("ESC", "THE DRAFT ROOM")] } else { [("A", "NEXT SHOT"), ("B", "THE DRAFT ROOM")] };
+        let mut x = EDGE;
+        for (key, does) in list {
+            x += crate::kit::does(p.out, key, does, x * k, y * k, 28.0 * k, 1.0) / k + 26.0;
+        }
+    }
 }
 
 /// Whether something can be changed just now.

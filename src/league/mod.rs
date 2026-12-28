@@ -16,6 +16,7 @@ pub mod people;
 pub mod press;
 pub mod record;
 pub mod shape;
+pub mod speech;
 pub mod sim;
 pub mod staff;
 pub mod talk;

@@ -9,6 +9,7 @@
 
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 
+pub mod actor;
 pub mod body;
 pub mod cast;
 pub mod canvas;
@@ -40,6 +41,7 @@ pub mod refs;
 pub mod rise;
 pub mod runner;
 pub mod seven;
+pub mod sets;
 pub mod stage;
 pub mod temper;
 pub mod traits;

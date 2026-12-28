@@ -3,9 +3,11 @@
 
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 
+mod acting;
 mod aura;
 mod bench;
 mod chime;
+mod draft;
 mod duel;
 mod eye;
 mod figure;
@@ -797,6 +799,7 @@ fn main() -> ExitCode {
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),
