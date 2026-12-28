@@ -92,6 +92,8 @@ pub struct Figure {
     pub skull: [u32; 2],
     pub face: [u32; 2],
     pub swings: Vec<([u32; 2], Vec3)>,
+    /// The locks of the hair, one by one.
+    pub locks: Vec<[u32; 2]>,
     /// Where the head turns, and how it is held.
     pub neck: Vec3,
     pub held: Vec3,
@@ -153,6 +155,27 @@ impl Head {
         let snout = self.row(&SNOUT, q) * (1.0 - (side / 0.92).powi(2)).max(0.0).powi(2) * if c > 0.0 { 1.0 } else { 0.0 };
         Vec3::new((f + b) * 0.5 + (f - b) * 0.5 * pw(c, e) + snout, y, w * pw(s, if c > 0.0 { 0.80 } else { 0.92 }))
     }
+    /// Its skin all round at a height, seen from above.
+    fn ring(self, y: f32) -> Vec<Vec2> {
+        (0..48).map(|i| { let p = self.at(y, i as f32 * 7.5); Vec2::new(p.x, p.z) }).collect()
+    }
+    /// How far outside the skin a place is, measured level (below 0: inside), and which way out is.
+    fn off(self, p: Vec3) -> (f32, Vec2) {
+        let (ring, q) = (self.ring(p.y.clamp(LOW * self.tall(), TOP)), Vec2::new(p.x, p.z));
+        let mut best = (f32::MAX, Vec2::X);
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let e = b - a;
+            let near = a + e * ((q - a).dot(e) / e.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            let d = q.distance(near);
+            if d < best.0 {
+                // (The ring goes round from the front to its right.)
+                best = (d, Vec2::new(e.y, -e.x).normalize_or(Vec2::X));
+            }
+        }
+        let inside = (0..ring.len()).filter(|i| { let (a, b) = (ring[*i], ring[(*i + 1) % ring.len()]); (a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) }).count() % 2 == 1;
+        (if inside { -best.0 } else { best.0 }, best.1)
+    }
     /// So many degrees round and up, `out` times as far from its middle as the skin.
     fn on(self, az: f32, el: f32, out: f32) -> Vec3 {
         let s = el.to_radians().sin();
@@ -178,7 +201,18 @@ struct Hair<'a> {
     ends: bool,
     streak: bool,
     how: How,
+    /// They have something before their eyes.
+    glasses: bool,
+    /// Which triangles are its locks.
+    locks: Vec<[u32; 2]>,
 }
+
+/// How far ahead glasses are, so far from the middle: hair hangs before them.
+fn pane(z: f32) -> f32 {
+    0.186 - 0.9 * z * z
+}
+/// Where glasses are at all: so far out, and between these heights.
+const PANE: (f32, f32, f32) = (0.182, -0.098, 0.066);
 
 struct Lock {
     way: Vec<Vec3>,
@@ -240,16 +274,69 @@ impl Hair<'_> {
     fn put(&mut self, l: &Lock) {
         let mid = Vec3::new(-0.02, -0.02, 0.0);
         let way = Way(l.way.iter().map(|p| v(p.x, if p.y > 0.0 { p.y * 1.11 } else { p.y }, p.z)).collect());
-        let up = |t: f32| l.up.unwrap_or_else(|| (way.at(t) - mid).normalize());
         let wide = |t: f32| soft(&l.wide, t).max(0.0004);
         let thick = |t: f32| l.thick * (0.55 + 0.45 * (t * TAU * 0.5).sin().max(0.0)) * (1.0 - 0.9 * t.powi(4));
-        let b = Blade { way: way.clone(), up: &up, wide: &wide, thick: &thick, ridge: l.ridge, rows: 17 };
+        // Before the face it lies on the skin, or before the glasses, and never goes through either.
+        let first = way.clone();
+        let up = |t: f32| l.up.unwrap_or_else(|| (first.at(t) - mid).normalize());
+        let clears = |t: f32, p: Vec3| -> Vec3 {
+            let v = { let w = first.goes(t); let u = up(t); w.cross((u - w * u.dot(w)).normalize_or(Vec3::Y)) } * wide(t);
+            let hang = 0.55 * thick(t) + 0.005;
+            let mut by = Vec3::ZERO;
+            for k in [-1.0f32, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0] {
+                let q = p + v * k;
+                if q.x < 0.0 || q.y > 0.105 || q.y < LOW * self.head.tall() {
+                    continue;
+                }
+                let (d, out) = self.head.off(q);
+                let on = ((0.105 - q.y) / 0.03).min(1.0) * (q.x / 0.04).min(1.0);
+                let need = (hang - d).max(0.0) * on;
+                if need > by.length() {
+                    by = Vec3::new(out.x, 0.0, out.y) * need;
+                }
+                if self.glasses {
+                    // (Less and less beyond their edge.)
+                    let far = (q.z.abs() - PANE.0 - 0.024).max(q.y - PANE.2 - 0.008).max(PANE.1 - 0.008 - q.y).max(0.0);
+                    let need = pane(q.z.abs().min(PANE.0)) + hang + 0.006 - q.x - far * 1.6;
+                    if need > by.length() {
+                        by = Vec3::X * need;
+                    }
+                }
+            }
+            p + by
+        };
+        let way = if l.up.is_none() {
+            const N: usize = 14;
+            let mut p: [Vec3; N + 1] = std::array::from_fn(|i| first.at(i as f32 / N as f32));
+            for _ in 0..3 {
+                let mut by: [Vec3; N + 1] = std::array::from_fn(|i| if i < 2 { Vec3::ZERO } else { clears(i as f32 / N as f32, p[i]) - p[i] });
+                // (What is beside a place that gives way goes along with it: no kinks.)
+                for _ in 0..4 {
+                    let was = by;
+                    for i in 1..=N {
+                        for j in [i - 1, (i + 1).min(N)] {
+                            let q = was[j] * 0.72;
+                            if q.length() > by[i].length() {
+                                by[i] = q;
+                            }
+                        }
+                    }
+                }
+                p.iter_mut().zip(by).for_each(|(p, b)| *p += b);
+            }
+            Way(p.to_vec())
+        } else {
+            way
+        };
+        let from = self.to.len();
+        let b = Blade { way, up: &up, wide: &wide, thick: &thick, ridge: l.ridge, rows: 17 };
         let (c, dip, ends) = (if l.dyed { self.dip } else { self.c }, self.dip, self.ends);
         let c = if l.dim { mix(c, h(0x5a2f6a), 0.15) } else { c };
         let deep = mix(c, h(0x2b1d4a), 0.28);
         let paint = move |t: f32, _x: f32| if ends { mix(c, dip, ((t - 0.42) / 0.45).clamp(0.0, 1.0)) } else { c };
         let how = How { ink: ink_of(c), ..self.how };
         self.to.add(&b.raw(&paint, Some(if ends { mix(deep, dip, 0.3) } else { deep })), how);
+        self.locks.push([from, self.to.len() - from]);
         if let Some([a, e, x, slant]) = l.light {
             // Light lies on it as a cut diamond.
             let w = 0.34;
@@ -1066,9 +1153,11 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
             _ => {}
         }
     }
+    let out_locks;
     let dips = look.dip % 4;
-    let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN };
+    let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN, glasses: look.wear % 5 != 0, locks: Vec::new() };
     let swings = hair(&mut hr, look.hair);
+    out_locks = std::mem::take(&mut hr.locks);
     // What they wear on it.
     let puff = [0.12f32, 0.05, 0.18, 0.16, 0.06, 0.56, 0.13, 0.12, 0.15, 0.03, 0.15, 0.16, 0.13, 0.03][look.hair as usize % HAIR.len()];
     // How far it stands off beside the ears.
@@ -1081,7 +1170,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
                     let e = if k == 1 { 1.0 } else { 0.45 };
                     let p = |x: f32| x.signum() * x.abs().powf(e);
                     let (y, z) = (-0.016 + if k == 1 { 0.074 } else { 0.060 } * p(sn), s * (0.099 + 0.078 * p(q)));
-                    v(0.186 - 0.9 * z * z, y, z)
+                    v(pane(z), y, z)
                 }).collect();
                 to.add(&hoop(&rim, 0.0042, INK), How { ink: INK, wide: 0.4, ..PLAIN });
                 let e = v(0.186 - 0.9 * 0.177 * 0.177, -0.008, s * 0.177);
@@ -1092,7 +1181,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         3 => {
             // Shades with corners.
             for s in [1.0f32, -1.0] {
-                let q = |z: f32, y: f32, d: f32| v(0.186 - 0.9 * z * z + d, y, s * z);
+                let q = |z: f32, y: f32, d: f32| v(pane(z) + d, y, s * z);
                 let o = [(0.016, 0.034), (0.172, 0.054), (0.170, -0.020), (0.136, -0.066), (0.050, -0.058)];
                 let ring = |d: f32| o.iter().map(|(z, y)| q(*z, *y - 0.008, d)).collect::<Vec<_>>();
                 to.add(&prism(&ring(-0.010), &ring(0.004), h(0x241c36)), PLAIN);
@@ -1182,6 +1271,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let end = swings.get(i + 1).map_or_else(|| *s, |n| n.0);
         list.push((*s, end, *at * SIZE + base));
     }
+    out.locks = out_locks;
     out.skull = [first, skull_end - first];
     out.swings = Vec::new();
     let _ = list;
@@ -1258,4 +1348,61 @@ pub fn picture(look: &Look, faces: &[(crate::faces::Face, bool)], club: usize, n
     crate::mien::sheet(&mut c, look, &faces[..faces.len().min(16)], n);
     crate::logos::draw(&mut c, club, Vec2::new(0.03, 4.03) * n as f32, n as f32 * 0.94);
     ((4 * n) as u32, (5 * n) as u32, c.rgba())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How much of a lock goes through the skin before the face, or through the glasses there: the worst crossing (m)
+    /// and where that is.
+    fn pierced(f: &Figure, look: &Look) -> Option<(f32, Vec3)> {
+        let head = Head(look.face % 4, look.woman);
+        let base = f.neck - v(0.0, 0.030, 0.0) + v(0.036, UP * SIZE, 0.0);
+        let own = |i: u32| (Vec3::from(f.clay.points[f.clay.idx[i as usize] as usize].pos) - base) / SIZE;
+        let mut worst: Option<(f32, Vec3)> = None;
+        for [first, n] in &f.locks {
+            for t in (*first..first + n).step_by(3) {
+                let p = [own(t), own(t + 1), own(t + 2)];
+                for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+                    let m = (a + b) * 0.5;
+                    // (What is below the hairline, before the cheeks.)
+                    // (Every edge that has one end in and one out, but for a hair's breadth.)
+                    let mut found = 0.0f32;
+                    if m.x > 0.045 && m.y < 0.070 && m.y > LOW * head.tall() + 0.004 {
+                        let (da, db) = (head.off(a).0, head.off(b).0);
+                        found = (-da).min(db).max((-db).min(da));
+                    }
+                    if look.wear % 5 != 0 && m.z.abs() < PANE.0 && m.y > PANE.1 && m.y < PANE.2 && m.x > 0.1 {
+                        // (Neither through them nor squeezed in behind them.)
+                        found = found.max(pane(m.z) - m.x);
+                    }
+                    if found > worst.map_or(0.0002, |w| w.0) {
+                        worst = Some((found, m));
+                    }
+                }
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn no_hair_goes_through_a_face_or_its_glasses() {
+        let bad: Vec<String> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..HAIR.len() as u8).map(|hair| s.spawn(move || {
+                let mut bad = Vec::new();
+                for k in 0..64u8 {
+                    let (face, woman, wear, dip) = (k % 4, k / 4 % 2 == 1, [0, 1, 3, 4][k as usize / 8 % 4], k / 32 * 2);
+                    let look = Look { made: 1, hair, face, woman, wear, dip, gear: 3, ..Default::default() };
+                    let f = build(&look, &Suit([[200; 3]; 3]), Stance::Sits);
+                    if let Some((d, at)) = pierced(&f, &look) {
+                        bad.push(format!("{} {} woman {woman} {} dip {dip}: {:.1} mm at {at}", HAIR[hair as usize], FACES[face as usize], WEAR[wear as usize], d * 1000.0));
+                    }
+                }
+                bad
+            })).collect();
+            all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        });
+        assert!(bad.is_empty(), "{} looks clip:\n{}", bad.len(), bad.join("\n"));
+    }
 }
