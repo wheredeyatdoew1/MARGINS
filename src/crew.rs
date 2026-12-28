@@ -165,6 +165,8 @@ pub struct Figure {
     pub swings: Vec<([u32; 2], Vec3)>,
     /// The locks of the hair, one by one.
     pub locks: Vec<[u32; 2]>,
+    /// What is before their eyes, if anything.
+    pub specs: [u32; 2],
     /// Where the head turns, and how it is held.
     pub neck: Vec3,
     pub held: Vec3,
@@ -278,9 +280,9 @@ struct Hair<'a> {
     locks: Vec<[u32; 2]>,
 }
 
-/// How far ahead glasses are, so far from the middle: hair hangs before them.
+/// How far ahead glasses are, so far from the middle: clear of the muzzle of every head, and hair hangs before them.
 fn pane(z: f32) -> f32 {
-    0.186 - 0.9 * z * z
+    0.204 - 1.15 * z * z
 }
 /// Where glasses are at all: so far out, and between these heights.
 const PANE: (f32, f32, f32) = (0.182, -0.098, 0.066);
@@ -1089,6 +1091,8 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
                 leg(to, i, 0.33, 1.0, &|t| calf(t) + 0.004, [End::Flat; 2], &|t, _| if stripes(t - 0.33, 6.2) { dark } else { c }, 54);
                 leg(to, i, 0.315, 0.345, &|t| calf(t) + 0.009, [End::Flat; 2], &|_, _| WHITE, 2);
             }
+            // (The dress ends below the shoulders: what is over it is skin, right up to the neck.)
+            to.add(&trunk.wrap(&rows(0.0, 0.965, 0.0015, 14), 0.0, false, &|_, _| skin_c), PLAIN);
             to.add(&trunk.wrap(&rows(0.0, 0.40, 0.004, 8), 0.0, false, &|_, _| dark), PLAIN);
             to.add(&trunk.wrap(&rows(0.36, 0.87, 0.006, 12), 0.0, true, &|t, az| if t > 0.83 { b } else if (az - 180.0).abs() > 150.0 { WHITE } else { a }), PLAIN);
             for i in 0..2 {
@@ -1232,6 +1236,9 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     let puff = [0.12f32, 0.05, 0.18, 0.16, 0.06, 0.56, 0.13, 0.12, 0.15, 0.03, 0.15, 0.16, 0.13, 0.03][look.hair as usize % HAIR.len()];
     // How far it stands off beside the ears.
     let off = [0.0f32, 0.0, 0.062, 0.034, 0.0, 0.0, 0.036, 0.0, 0.0, 0.0, 0.030, 0.052, 0.0, 0.0][look.hair as usize % HAIR.len()];
+    let specs = to.len();
+    // (Their arms lie beside the cheeks.)
+    let beside = head.at(0.0, 90.0).z.max(head.at(-0.03, 90.0).z) + 0.007;
     match look.wear % 5 {
         k @ (1 | 2) => {
             for s in [1.0f32, -1.0] {
@@ -1243,10 +1250,10 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
                     v(pane(z), y, z)
                 }).collect();
                 to.add(&hoop(&rim, 0.0042, INK), How { ink: INK, wide: 0.4, ..PLAIN });
-                let e = v(0.186 - 0.9 * 0.177 * 0.177, -0.008, s * 0.177);
-                to.add(&stick(&[e, v(0.09, -0.004, s * 0.196), v(-0.005, 0.0, s * 0.196)], 0.004, INK), How { wide: 0.4, ..PLAIN });
+                let e = v(pane(0.177), -0.008, s * 0.177);
+                to.add(&stick(&[e, v(0.09, -0.004, s * beside), v(-0.005, 0.0, s * beside)], 0.004, INK), How { wide: 0.4, ..PLAIN });
             }
-            to.add(&stick(&[v(0.186, -0.010, -0.021), v(0.189, -0.004, 0.0), v(0.186, -0.010, 0.021)], 0.004, INK), How { wide: 0.4, ..PLAIN });
+            to.add(&stick(&[v(pane(0.021), -0.010, -0.021), v(pane(0.0) + 0.003, -0.004, 0.0), v(pane(0.021), -0.010, 0.021)], 0.004, INK), How { wide: 0.4, ..PLAIN });
         }
         3 => {
             // Shades with corners.
@@ -1254,19 +1261,19 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
                 let q = |z: f32, y: f32, d: f32| v(pane(z) + d, y, s * z);
                 let o = [(0.016, 0.034), (0.172, 0.054), (0.170, -0.020), (0.136, -0.066), (0.050, -0.058)];
                 let ring = |d: f32| o.iter().map(|(z, y)| q(*z, *y - 0.008, d)).collect::<Vec<_>>();
-                to.add(&prism(&ring(-0.010), &ring(0.004), h(0x241c36)), PLAIN);
+                to.add(&prism(&ring(-0.005), &ring(0.004), h(0x241c36)), PLAIN);
                 let g = [(0.054, 0.028), (0.088, 0.034), (0.070, -0.044), (0.052, -0.034)];
                 let mut r = skin(&[vec![q(g[0].0, g[0].1, 0.006), q(g[1].0, g[1].1, 0.006)], vec![q(g[3].0, g[3].1, 0.006), q(g[2].0, g[2].1, 0.006)]], false, [End::Open; 2], false, &|_, _| h(0x8f86c8));
                 turn_to(&mut r, Vec3::X);
                 to.add(&r, FLAT);
-                to.add(&stick(&[q(0.148, 0.018, -0.004), v(0.08, 0.004, s * 0.198), v(-0.005, 0.0, s * 0.196)], 0.005, h(0x241c36)), How { wide: 0.6, ..PLAIN });
+                to.add(&stick(&[q(0.148, 0.018, -0.004), v(0.08, 0.004, s * beside), v(-0.005, 0.0, s * beside)], 0.005, h(0x241c36)), How { wide: 0.6, ..PLAIN });
             }
-            to.add(&stick(&[v(0.184, 0.004, -0.02), v(0.184, 0.004, 0.02)], 0.005, h(0x241c36)), PLAIN);
+            to.add(&stick(&[v(pane(0.02), 0.004, -0.02), v(pane(0.02), 0.004, 0.02)], 0.005, h(0x241c36)), PLAIN);
         }
         4 => {
             // One pane across both eyes, in the club's colour.
             let n = 16;
-            let at = |j: usize, y: f32, d: f32| { let az = -74.0 + 148.0 * j as f32 / n as f32; let p = head.at(-0.005, az); let o = v(p.x, 0.0, p.z).normalize(); v(p.x, y + 0.012 * (az / 74.0).abs(), p.z) + o * (0.020 + d) };
+            let at = |j: usize, y: f32, d: f32| { let az = -74.0 + 148.0 * j as f32 / n as f32; let p = head.at(-0.005, az); let o = v(p.x, 0.0, p.z).normalize(); v(p.x, y + 0.012 * (az / 74.0).abs(), p.z) + o * (0.022 + d) };
             let rows: Vec<Vec<Vec3>> = [(0.050, -0.008), (0.056, 0.0), (0.030, 0.004), (-0.036, 0.002), (-0.050, -0.002), (-0.046, -0.010)].iter().map(|(y, d)| (0..=n).map(|j| at(j, *y, *d)).collect()).collect();
             let mut r = skin(&rows, false, [End::Open; 2], true, &|t, q| if t < 0.28 { DARK } else if (0.16..0.24).contains(&(q + 0.10 * t)) || (0.27..0.30).contains(&(q + 0.10 * t)) { mix(c, [255; 3], 0.7) } else { mix(c, [255; 3], 0.12) });
             turn_to(&mut r, Vec3::X);
@@ -1274,6 +1281,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         }
         _ => {}
     }
+    let specs = [specs, to.len() - specs];
     let band = |to: &mut Clay, c: Rgb, r: f32| {
         // Over the crown from ear to ear.
         let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(TOP * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, TOP * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.004 + off * s.abs())); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
@@ -1341,7 +1349,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let end = swings.get(i + 1).map_or_else(|| *s, |n| n.0);
         list.push((*s, end, *at * SIZE + base));
     }
-    out.locks = out_locks;
+    (out.locks, out.specs) = (out_locks, specs);
     out.skull = [first, skull_end - first];
     out.swings = Vec::new();
     let _ = list;
@@ -1454,6 +1462,60 @@ mod tests {
             }
         }
         worst
+    }
+
+    /// Nothing before their eyes goes through their skin, on any head: rims and panes stand clear of the face, and the
+    /// arms of it lie beside the cheeks.
+    #[test]
+    fn glasses_stand_clear_of_every_face() {
+        let mut bad = Vec::new();
+        for k in 0..32u8 {
+            let (face, woman, wear) = (k % 4, k / 4 % 2 == 1, k / 8 % 4 + 1);
+            let look = Look { made: 1, hair: 13, face, woman, wear, gear: 3, ..Default::default() };
+            let f = build(&look, &Suit([[200; 3]; 3]), Stance::Sits);
+            let head = Head(face, woman);
+            let base = f.neck - v(0.0, 0.030, 0.0) + v(0.036, UP * SIZE, 0.0);
+            assert!(f.specs[1] > 0);
+            let worst = (f.specs[0]..f.specs[0] + f.specs[1]).map(|i| (Vec3::from(f.clay.points[f.clay.idx[i as usize] as usize].pos) - base) / SIZE).map(|p| (head.off(p).0, p)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            if worst.0 < 0.0015 {
+                bad.push(format!("{} on {} woman {woman}: {:.1} mm at {}", WEAR[wear as usize], FACES[face as usize], worst.0 * 1000.0, worst.1));
+            }
+        }
+        assert!(bad.is_empty(), "{} clip:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// Whatever they wear, there is no gap between the clothes and the neck: at every height over the chest there is
+    /// something all the way round, wider than the neck.
+    #[test]
+    fn every_outfit_joins_the_neck() {
+        let mut bad = Vec::new();
+        for k in 0..(CUTS.len() * 6) as u8 {
+            let look = Look { made: 1, cut: k / 6, build: k % 3, woman: k % 6 > 2, hair: 13, gear: 3, ..Default::default() };
+            let f = build(&look, &Suit([[200; 3]; 3]), Stance::Stands(0));
+            let at = |i: u32| Vec3::from(f.clay.points[f.clay.idx[i as usize] as usize].pos);
+            let base = f.neck.y - 0.030;
+            for step in 0..10 {
+                let y = base - 0.022 - 0.0045 * step as f32;
+                let mut round = [false; 12];
+                for t in (f.body[0]..f.body[0] + f.body[1]).step_by(3) {
+                    let p = [at(t), at(t + 1), at(t + 2)];
+                    let cut: Vec<Vec3> = [(0, 1), (1, 2), (2, 0)].iter().filter(|(a, b)| (p[*a].y > y) != (p[*b].y > y)).map(|(a, b)| p[*a].lerp(p[*b], (y - p[*a].y) / (p[*b].y - p[*a].y))).collect();
+                    if let [a, b] = cut[..] {
+                        for i in 0..=4 {
+                            let q = a.lerp(b, i as f32 / 4.0) - f.neck;
+                            // (Not the neck itself, nor an arm.)
+                            if (0.036..0.150).contains(&q.x.hypot(q.z)) {
+                                round[((q.z.atan2(q.x) / TAU + 0.5) * 12.0) as usize % 12] = true;
+                            }
+                        }
+                    }
+                }
+                if round.contains(&false) {
+                    bad.push(format!("{} build {} woman {}: open {:.0} mm below the neck", CUTS[look.cut as usize], look.build, look.woman, (base - y) * 1000.0));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} gaps:\n{}", bad.len(), bad.join("\n"));
     }
 
     #[test]

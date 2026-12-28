@@ -82,10 +82,10 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
         let set: Vec<_> = LIBRARY.iter().map(|f| (*f, false)).collect();
         let image = crew::picture(&c.look, &set, c.club, 384);
         let n = f.clay.idx.len() / 3;
-        let Figure { clay, body, skull, face, swings, neck, held, locks } = f;
+        let Figure { clay, body, skull, face, swings, neck, held, locks, specs } = f;
         let m = clay.model(Some(image));
         let k = r.add_model(&m).ok_or("no room")?;
-        made.push((Figure { clay: Default::default(), body, skull, face, swings, neck, held, locks }, k, n));
+        made.push((Figure { clay: Default::default(), body, skull, face, swings, neck, held, locks, specs }, k, n));
     }
     eprintln!("[margins] {} pilots in {:?}, about {} triangles each", all.len(), t.elapsed(), made.iter().map(|m| m.2).sum::<usize>() / made.len());
     let mut written = Vec::new();
@@ -150,6 +150,37 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
             }
             shoot(&mut r, format!("crew{page}.png"), shapes, insets)?;
         }
+    }
+    // What is worn before the eyes, from ahead and from the side; then an outfit from near by; then every hair with glasses.
+    for page in [8u64, 9, 10] {
+        if !picked(page) {
+            continue;
+        }
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        for i in 0..12u8 {
+            let look = if page == 8 {
+                Look { made: 1, woman: i % 2 == 0, face: i / 4 % 3 + i % 2, hair: [13, 2, 7, 1][i as usize % 4], tint: 4 + i, gear: 3, skin: i % 8, wear: [1, 2, 1, 2, 1, 2, 3, 4, 1, 2, 3, 4][i as usize], cut: i % 6, ..Look::default() }
+            } else if page == 10 {
+                Look { made: 1, woman: i % 2 == 0, face: i % 4, hair: i + 1, tint: 4 + i, dip: 2, second: 5, gear: 3, skin: i % 8, wear: 1 + i % 2, ..Look::default() }
+            } else {
+                Look { made: 1, woman: i % 2 == 0, build: i / 2 % 3, face: i % 4, hair: [13, 8, 4, 0][i as usize % 4], tint: 5 + i, gear: 3, skin: [0, 3, 5, 7][i as usize % 4], cut: 3, bare: i % 3 == 0, ..Look::default() }
+            };
+            let club = i as usize % 8;
+            let p = Paint::club(club, false);
+            let mut f = crew::build(&look, &Suit([p.base, p.second, p.third]), Stance::Stands(i as usize % 4));
+            let k = r.add_model(&std::mem::take(&mut f.clay).model(Some(crew::picture(&look, &[(LIBRARY[0], false)], club, 384)))).ok_or("no room")?;
+            let (cw, ch) = (w / 6.0, h / 2.0);
+            let (x, y) = ((i % 6) as f32 * cw, (i / 6) as f32 * ch);
+            shapes.push(panel(if (i % 6 + i / 6) % 2 == 0 { [0xb8, 0xb4, 0xc6] } else { [0xcb, 0xc8, 0xd6] }, x, y, cw, ch));
+            shapes.push(UiShape { picture: i as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
+            let mid = f.neck + if page != 9 { Vec3::new(if page == 8 { 0.05 } else { 0.0 }, 0.16, 0.0) } else { Vec3::new(0.0, -0.02, 0.0) };
+            let q = Quat::from_rotation_y([20.0f32, -35.0, 62.0, -90.0, 90.0, -62.0][i as usize % 6].to_radians() * [1.0, 0.7, 0.3][page as usize - 8]);
+            let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, if page == 9 { 0.7 } else { 0.0 }, 0.0), target: mid, fov_y_deg: [9.0, 7.6, 10.5][page as usize - 8], near: 0.5, far: 20.0 });
+            v.ink_wide = 0.0085;
+            v.pieces = pieces(&f, k, Vec3::ZERO, 0.0, 0).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
+            insets.push(v);
+        }
+        shoot(&mut r, format!("crew{page}.png"), shapes, insets)?;
     }
     // The heads by themselves: four shapes from three sides, and with their hair.
     if picked(6) {
