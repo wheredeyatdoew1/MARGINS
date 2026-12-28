@@ -348,7 +348,8 @@ pub fn step(w: &mut World, f: &mut Field) {
         men[i].o = o;
     }
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
-    referee(men, &mut pig, &mut p, &f.grips, dt);
+    let met = pops(w, men, &mut f.grips, &mut pig, &p, &mut rng, dt);
+    referee(men, &mut pig, &mut p, &f.grips, met, dt);
     if p.phase == OVER && p.clock == 0.0 {
         temper::decide(men, &p, &mut rng);
         if p.drill == MATCH {
@@ -427,6 +428,14 @@ pub fn step(w: &mut World, f: &mut Field) {
                 let k = if under { body::fore(side) } else { body::hand(side) };
                 let (goes, x) = (m.b[k].v, m.b[k].x.pos);
                 let along = grip::lies(s, &m.b, side, under);
+                // (As long as it isn't quite theirs it doesn't sit still in the hands, the less so the less of it they have.)
+                let along = if m.a.carries == 0 && p.phase == LIVE {
+                    let much = 0.24 * (1.0 - grip::had(&m.a, m.o.crowd.min(1.0)));
+                    let (x, y) = along.any_orthonormal_pair();
+                    (along + (x * body::wave(pig.b.clock * 4.3) + y * body::wave(pig.b.clock * 3.1 + 0.2)) * much).normalize()
+                } else {
+                    along
+                };
                 let nose = pig.t.rot * Vec3::X;
                 // (Either end of it is as good as the other.)
                 let off = <Quat as russet_core::turn::Turn>::arc(nose, along * nose.dot(along).signum());
@@ -766,7 +775,7 @@ pub fn is_down(m: &Man) -> bool {
 }
 
 /// When it begins, and when it is over.
-fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32) {
+fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bool, dt: f32) {
     let person = p.auto == 0;
     let passer = passes(p) && p.side == 0;
     let end = |p: &mut Play, how: u32, at: f32| {
@@ -836,7 +845,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], dt: f32
             return end(p, INCOMPLETE, p.start);
         }
         // (Before it can come up again: where it will be at the end of this step.)
-        let grounds = flight::low(&pig.t) + (pig.v.lin.y * dt).min(0.0) < 0.012;
+        let grounds = met || flight::low(&pig.t) + (pig.v.lin.y * dt).min(0.0) < 0.012;
         if grounds && pig.b.state == THROWN {
             if pig.b.live == 0 {
                 // A pass is over the moment it touches the ground, whoever has a hand on it.
@@ -1221,7 +1230,9 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         // Caught: it goes with the hands, and nobody else has a say.
         // (How soon, their hands decide ([`grip::takes`]): the best have it as soon as it is in them.)
         let calm = (pig.v.lin - m.vel).length() < 3.5 + 5.0 * ((m.a.live[traits::HANDS] - 85.0) / 10.0).clamp(0.0, 1.0);
-        m.a.secure = if n > 0 && calm && !others { m.a.secure + dt * n as f32 } else { 0.0 };
+        // (Put right into the arms it is theirs much sooner than out of the air.)
+        let put = if p.given != 0 && p.lost == 0 && m.a.slot == seven::RUNNER { 3.0 } else { 1.0 };
+        m.a.secure = if n > 0 && calm && !others { m.a.secure + dt * n as f32 * put } else { 0.0 };
         // (With somebody else's hands in it, it takes longer, and a knock starts it over.)
         if m.o.crowd > 0.0 && m.a.jolt > 1.2 {
             m.a.secure = 0.0;
@@ -1315,6 +1326,46 @@ fn passes_on(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pi
     (men[q].a.carries, men[q].a.secure, men[q].a.sore) = (0, 0.0, [0.9; 2]);
     p.given = 1;
     pig.b = Ball { state: LOOSE, live: 1, from, to, ..Default::default() };
+    // (The person goes on as him from that moment, not only when he has it for good.)
+    if p.human == from {
+        p.human = to;
+    }
+}
+
+/// A ball that isn't quite theirs yet jumps out of the hands if it meets the ground. Whether it did.
+fn pops(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p: &Play, rng: &mut Rng, dt: f32) -> bool {
+    let on = |m: &Man, g: &grip::Grip| g.kind != ON_PLAYER && m.is(g.by);
+    let Some(i) = men.iter().position(|m| m.a.carries == 0 && grips.iter().any(|x| on(m, &x.g))) else { return false };
+    if men.iter().any(|m| m.a.carries != 0) || p.phase != LIVE {
+        return false;
+    }
+    let m = &men[i];
+    // (One that was picked up off the ground is on it for a moment.)
+    let since = grips.iter().filter(|x| on(m, &x.g)).fold(0.0f32, |t, x| t.max(x.g.since));
+    let low = flight::low(&pig.t) + (pig.v.lin.y * dt).min(0.0) < 0.012;
+    let hard = pig.v.lin.y < -0.7 || level(pig.v.lin).length() > 2.2;
+    if !low || pig.b.state == LOOSE && (since < 0.15 || !hard) {
+        return false;
+    }
+    let who = id(men[i].e);
+    grips.retain(|x| {
+        let ball = x.g.kind != ON_PLAYER;
+        if ball {
+            w.despawn(x.e);
+        }
+        !ball
+    });
+    let mut one = || rng.f32() - 0.5;
+    let v = level(pig.v.lin) * 0.65 + Vec3::new(one() * 2.4, 1.7 + 1.6 * (one() + 0.5), one() * 2.4);
+    pig.v = Velocity { lin: v, ang: Vec3::new(one(), one(), one()) * 22.0 };
+    w.insert(pig.e, pig.v);
+    for m in men.iter_mut().filter(|m| m.is(who) || m.a.secure > 0.0) {
+        (m.a.secure, m.a.sore) = (0.0, [0.45; 2]);
+    }
+    if let Some(c) = w.get_mut::<Collider>(pig.e) {
+        c.mask = u32::MAX;
+    }
+    true
 }
 
 /// Seconds from the call for a throw to the ball leaving the hand.

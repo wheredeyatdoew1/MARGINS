@@ -4,10 +4,11 @@
 mod bench;
 mod chime;
 mod eye;
+mod figure;
 mod film;
 mod lane;
 mod lens;
-mod letters;
+mod kit;
 mod load;
 mod logbook;
 mod menu;

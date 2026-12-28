@@ -1,15 +1,13 @@
 //! What is on the screen while something is loaded: it goes once the scene, its meshes, its pictures, its shaders and the
 //! pilots are all there, and not before.
 
-use crate::letters::{scatter, width, write};
-use crate::ui::{AMBER, INK, WHITE, see};
+use crate::kit::{BONE, Face, INK, LIME, LINE, Out, PANEL, bands, barcode, center, chance, clip, comes, dashes, decode, fine, mid, plus, rect, right, ruler, see, slips, wide, write};
 use margins::stage::CLUBS;
-use russet_render::UiShape;
 
 /// So many pictures in a row have to come out with nothing left to wait for.
 const CALM: u32 = 5;
 /// How long it takes to go (s).
-const GOES: f32 = 0.35;
+const GOES: f32 = 0.62;
 
 const TIPS: [&str; 9] = [
     "TAP FOR A BULLET, HOLD FOR A LOB",
@@ -75,48 +73,96 @@ impl Load {
         self.calm > 0
     }
 
+    /// Only from one screen to the next, not to a match.
+    pub fn brief(&self) -> bool {
+        self.clubs.is_none()
+    }
+
+    /// How much of it is there, as it is shown (0 to 1).
+    pub fn full(&self) -> f32 {
+        self.shown.min(1.0)
+    }
+
     pub fn over(&self) -> bool {
         self.gone.is_some()
     }
 
-    pub fn draw(&self, out: &mut Vec<UiShape>, size: (f32, f32)) {
-        let k = (size.1 / 1080.0).max(0.45);
-        let show = 1.0 - (self.gone.unwrap_or(0.0) / GOES).clamp(0.0, 1.0);
-        let c = |c, a: f32| see(c, a * show);
-        out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, c(INK, 1.0)));
-        // The name comes together as things arrive.
-        let big = 96.0 * k;
-        let long = width("MARGINS", big);
-        let y = size.1 * 0.5 - 120.0 * k;
-        let loose = (1.0 - self.shown).powf(1.4) * 90.0 * k + 1.2 * k + (1.0 - show) * 120.0 * k;
-        scatter(out, "MARGINS", (size.0 - long) * 0.5, y, big, c(WHITE, 1.0), loose, self.since * 0.8);
+    pub fn draw(&self, out: &mut Out, size: (f32, f32)) {
+        let k = crate::ui::scale(size);
+        let gone = self.gone.map_or(-1.0, |g| g / GOES);
+        let from = out.len();
+        // Full, it turns over once: black on the colour.
+        let flash = self.gone.is_some();
+        let (back, ink) = if flash { (LIME, INK) } else { (INK, LIME) };
+        rect(out, 0.0, 0.0, size.0, size.1, see(back, 1.0));
+        if !flash {
+            // Fine lines from top to bottom that move apart as things arrive.
+            let n = 28;
+            for i in 0..n {
+                let u = (i as f32 + 0.5) / n as f32;
+                let x = size.0 * (0.5 + (u - 0.5) * (0.35 + 0.65 * self.shown));
+                rect(out, x, 0.0, fine(k), size.1, see(LINE, if i % 4 == 0 { 0.55 } else { 0.28 }));
+            }
+        }
+        // The name as an outline that fills from the left.
+        let t = Face::Big.at(236.0 * k);
+        let long = wide(t, "MARGINS");
+        let (x, y) = (((size.0 - long) * 0.5).round(), (size.1 * 0.5 - 150.0 * k).round());
+        if !flash {
+            rect(out, x - 26.0 * k, y - 26.0 * k, long + 52.0 * k, t.high + 52.0 * k, see(INK, 1.0));
+            write(out, Face::Hollow.at(236.0 * k), "MARGINS", x, y, see(LIME, 0.8));
+        }
+        let n = out.len();
+        write(out, t, "MARGINS", x, y, see(ink, 1.0));
+        if !flash {
+            // (In steps, as if something let go each time.)
+            let full = (self.shown * 24.0).floor() / 24.0;
+            clip(out, n, [x - 40.0 * k, 0.0, x + long * full, size.1]);
+        }
+        slips(out, n, [x, y, long, t.high], if self.since < 0.25 || (self.since * 0.7).fract() < 0.06 { 24.0 * k } else { 0.0 }, (self.since * 24.0) as u32);
+        // Who plays, above it.
         if let Some(clubs) = self.clubs {
-            let s = 26.0 * k;
+            let t = Face::Wide.at(24.0 * k);
             for (i, club) in clubs.into_iter().enumerate() {
                 let Some(club) = CLUBS.get(club as usize) else { continue };
-                let w = width(&club.name, s);
-                let x = if i == 0 { size.0 * 0.5 - 60.0 * k - w } else { size.0 * 0.5 + 60.0 * k };
-                write(out, &club.name, x, y - 96.0 * k, s, c(WHITE, 1.0));
-                out.push(UiShape::line([x, y - 54.0 * k], [x + w, y - 54.0 * k], 5.0 * k, c(club.color, 1.0)));
+                let w = wide(t, &club.name) + 56.0 * k;
+                let bx = if i == 0 { size.0 * 0.5 - 50.0 * k - w } else { size.0 * 0.5 + 50.0 * k };
+                let by = y - 122.0 * k;
+                let from = out.len();
+                rect(out, bx, by, w, 58.0 * k, see(if flash { INK } else { PANEL }, 1.0));
+                rect(out, if i == 0 { bx } else { bx + w - 12.0 * k }, by, 12.0 * k, 58.0 * k, see(club.color, 1.0));
+                mid(out, t, &club.name, bx + if i == 0 { 32.0 } else { 24.0 } * k, by + 29.0 * k, see(BONE, 1.0));
+                comes(out, from, [bx, by, w, 58.0 * k], self.since - 0.10 - 0.1 * i as f32, 9.0, k, club.color);
             }
-            write(out, "VS", (size.0 - width("VS", s)) * 0.5, y - 96.0 * k, s, c(AMBER, 1.0));
+            center(out, Face::Big.at(34.0 * k), "VS", size.0 * 0.5, y - 93.0 * k, see(ink, 1.0));
         }
-        // A field from goal line to goal line, and how far it has come.
-        let (a, z) = (size.0 * 0.5 - 330.0 * k, size.0 * 0.5 + 330.0 * k);
-        let y = size.1 * 0.5 + 60.0 * k;
-        out.push(UiShape::line([a, y], [z, y], 4.0 * k, c(WHITE, 0.22)));
-        for i in 0..=20 {
-            let x = a + (z - a) * i as f32 / 20.0;
-            let h = if i % 10 == 0 { 15.0 } else if i % 2 == 0 { 9.0 } else { 5.0 } * k;
-            let there = i as f32 / 20.0 <= self.shown + 0.004;
-            out.push(UiShape::line([x, y - h], [x, y + h], 3.0 * k, c(if there { AMBER } else { WHITE }, if there { 1.0 } else { 0.30 })));
-        }
-        let at = a + (z - a) * self.shown.min(1.0);
-        out.push(UiShape::line([a, y], [at, y], 4.0 * k, c(AMBER, 1.0)));
-        out.push(UiShape::line([at - 7.0 * k, y], [at + 7.0 * k, y], 17.0 * k, c(WHITE, 1.0)));
-        let s = 15.0 * k;
+        // From goal line to goal line, and how far it has come.
+        let y = y + t.high + 64.0 * k;
+        let u = self.shown.min(1.0);
+        ruler(out, x, y, long, 22.0 * k, 50, fine(k), see(if flash { INK } else { BONE }, 0.45));
+        rect(out, x, y + 26.0 * k, long * u, 8.0 * k, see(ink, 1.0));
+        let small = Face::Bold.at(13.0 * k);
+        mid(out, small, if self.shown < 0.995 { "LOADING" } else { "READY" }, x, y + 62.0 * k, see(ink, 1.0));
+        right(out, small, &format!("{:03}%", (u * 100.0).round()), x + long, y + 62.0 * k, see(ink, 1.0));
         let tip = TIPS[self.tip];
-        write(out, tip, (size.0 - width(tip, s)) * 0.5, y + 62.0 * k, s, c(WHITE, 0.75));
+        center(out, Face::Mono.at(14.0 * k), &decode(tip, self.since - 0.25), size.0 * 0.5, y + 118.0 * k, see(if flash { INK } else { BONE }, 1.0));
+        barcode(out, 44.0 * k, size.1 - 74.0 * k, 190.0 * k, 30.0 * k, self.tip as u32 + 11, see(ink, 1.0));
+        right(out, small, "MARGINS / RUSSET", size.0 - 44.0 * k, size.1 - 59.0 * k, see(ink, 1.0));
+        for (x, y) in [(44.0, 44.0), (size.0 / k - 44.0, 44.0)] {
+            plus(out, x * k, y * k, 12.0 * k, 2.0 * k, see(ink, 1.0));
+        }
+        // It goes in bands, and what is left of them in dashes.
+        if gone > 0.36 {
+            let u = (gone - 0.36) / 0.64;
+            let n = 9;
+            let band = size.1 / n as f32;
+            if u < 0.35 {
+                bands(out, from, (0..n).filter(|i| chance(*i, 77) > u * 1.7).map(|i| (i as f32 * band, (i + 1) as f32 * band, if chance(i, 78) > 0.7 { 0.05 * size.0 } else { 0.0 })));
+            } else {
+                out.truncate(from);
+                dashes(out, from, [0.0, 0.0, size.0, size.1], 0.25 + 0.80 * (u - 0.35) / 0.65, 13.0 * k, LIME);
+            }
+        }
     }
 }
 

@@ -115,8 +115,8 @@ has it. There is one penalty, pass interference: a defender who hits the receive
 the spot and a first down; a receiver who pushes off for it costs ten yards. How often it happens is up to intelligence.
 
 Beside your player floats a window with their pilot, live: what they feel shows, each in their own way. The tag next to it
-shows the one trait that is asked for most. Its number is made of dots: the further the trait is from its ceiling and the
-wider its gap, the worse they hold their places. After a play it shows the pilot's temper instead.
+shows the one trait that is asked for most. Its number slips to pieces: the further the trait is from its ceiling and the
+wider its gap, the more. After a play it shows the pilot's temper instead.
 So has whoever has the ball, and whichever opponent is nearest to them, once they are close. Nobody else.
 
 Three referees follow the play: one behind it, one along the sideline, one deep. They signal how it ended and throw the
@@ -166,10 +166,11 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
-- `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `letters.rs`, `chime.rs`, `steps.rs` what a person sees, hears and holds.
+- `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who
   plays is `SQUAD` in `tools/gen_field.py`. It writes `scenes/robots.ron` and `robots/parts.json`; `robots/index.html` is the garage where parts are swapped (needs a web server).
 - Pilots: who sits in which robot is in `robots/crew.json` (by club: looks, temper, faces of their own, and who stands on the versus screen); `node tools/gen_crew.js` writes
   `scenes/crew/`, which `src/pilot.rs` shows in the windows. Bodies in `robots/pilot.js`, the 16 drawn faces in `robots/face.js`, expression slots and each
   personality's set in `robots/minds.json`. `node tools/gen_pilots.js` writes `scenes/pilots.ron` and the face sheets for RUSSET.
+- `fonts/` the typefaces, Anton, Krona One and IBM Plex Mono, each with its licence (SIL Open Font License).

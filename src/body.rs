@@ -69,7 +69,7 @@ pub fn embody(w: &mut World, e: Entity, a: &Athlete, s: &DollShape, at: Vec3, ah
             Transform { pos, rot: (turn * l.turn).unit(), scale: 1.0 },
             Velocity::default(),
             l.shape(),
-            RigidBody { mass: l.mass * a.mass / whole, friction: if wear::hangs(a, i) { DRAGS } else { GRIP }, restitution: 0.05, lin_damping: 0.0, ang_damping: 0.4, ..Default::default() },
+            RigidBody { mass: l.mass * a.mass / whole, friction: if wear::hangs(a, i) { DRAGS } else { GRIP }, restitution: 0.05, lin_damping: 0.0, ang_damping: if wear::hangs(a, i) { TIRES } else { 0.4 }, ..Default::default() },
             Collider { layer: own, mask: !own & if is_foot && !wear::hangs(a, i) { !GROUND } else { u32::MAX }, sensor: 0 },
         ));
         if let Some(on) = l.on {
@@ -85,7 +85,7 @@ pub fn embody(w: &mut World, e: Entity, a: &Athlete, s: &DollShape, at: Vec3, ah
 pub fn lets_go(w: &mut World, a: &Athlete, b: &[Body]) {
     for (k, x) in b.iter().enumerate().filter(|x| wear::hangs(a, x.0)) {
         if let Some(r) = w.get_mut::<RigidBody>(x.e) {
-            r.friction = DRAGS;
+            (r.friction, r.ang_damping) = (DRAGS, TIRES);
         }
         if let Some(c) = w.get_mut::<Collider>(x.e).filter(|_| [foot(0), foot(1)].contains(&k)) {
             c.mask = !layer(a.slot);
@@ -93,6 +93,8 @@ pub fn lets_go(w: &mut World, a: &Athlete, b: &[Body]) {
     }
 }
 const DRAGS: f32 = 0.15;
+/// And how soon what swings there comes to rest.
+const TIRES: f32 = 2.0;
 
 /// All its limbs, in order; false if one is missing.
 pub fn gather(w: &World, s: &DollShape, e: Entity, out: &mut Vec<Body>) -> bool {
@@ -512,7 +514,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries + 6.0 * (off.length() - 0.5).clamp(0.0, 0.5) } else { 1.0 + 5.0 * calm };
         let spin = 0.6 * b[PELVIS].v.ang + 0.4 * b[CHEST].v.ang;
         let turn = capped(off * 130.0 - spin * 17.0, most);
-        for x in b.iter_mut() {
+        // (What only hangs there is pulled along by its joint, and by nothing else: this would spin it.)
+        for (_, x) in b.iter_mut().enumerate().filter(|x| !wear::hangs(a, x.0)) {
             x.v.lin += (push + turn.cross(x.x.pos - com)) * dt;
             x.v.ang += turn * dt;
         }
@@ -585,7 +588,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         }
     }
     for (k, x) in b.iter_mut().enumerate() {
-        x.v.ang = capped(x.v.ang, if throws < 2 && [arm(throws), fore(throws), hand(throws)].contains(&k) { 110.0 } else { 45.0 });
+        x.v.ang = capped(x.v.ang, if wear::hangs(a, k) { 20.0 } else if throws < 2 && [arm(throws), fore(throws), hand(throws)].contains(&k) { 110.0 } else { 45.0 });
         if let Some(v) = w.get_mut::<Velocity>(x.e) {
             *v = x.v;
         }
@@ -595,7 +598,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     if calm > 0.0 {
         // Legs that run turn faster than the engine leads a joint by itself: without that they trail.
         for k in 3..LIMBS {
-            let Some((on, was)) = s.limbs[k].on.zip(was[k]) else { continue };
+            let Some((on, was)) = s.limbs[k].on.zip(was[k]).filter(|_| !wear::hangs(a, k)) else { continue };
             let to = ((s.limbs[on].turn.inverse() * want[k].to) * s.limbs[k].turn).unit();
             let lead = vector((to * was.inverse()).unit()) / dt;
             if let Some(d) = w.get_mut::<Drive>(b[k].e).filter(|_| lead.length() < 45.0) {
@@ -912,9 +915,9 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
             let most = if k == HEAD { 1.5 } else { 1.25 };
             (x.to, x.tone, x.firm) = ((x.to * turned(j.normalize_or(Vec3::X), j.length().min(1.4) * most)).unit(), 2.2, 2.4);
         }
-        if wear::hangs(a, k) {
-            // It only hangs there.
-            (x.tone, x.firm) = (0.012, 0.10);
+        if let Some(on) = s.limbs[k].on.filter(|_| wear::hangs(a, k)) {
+            // It only hangs there, and wants to be nowhere else.
+            (x.to, x.tone, x.firm) = ((b[on].r.inverse() * b[k].r).unit(), 0.06, 2.0);
         }
     }
 }

@@ -194,3 +194,39 @@ fn plays_cost_and_breaks_give_back() {
     assert!(s.roll != first.roll && s.arm.iter().flatten().all(|a| *a == 1.0) && s.throws.iter().flatten().all(|t| *t == 0));
     assert!(s.wind.iter().flatten().all(|w| *w == 1.0));
 }
+
+/// An arm that only hangs is pulled along by its shoulder, and nothing else turns it.
+#[test]
+fn what_is_broken_hangs_and_does_not_spin() {
+    use margins::body;
+    use russet_core::components::Velocity;
+    use russet_core::doll::Limb;
+    let one = |z: usize| {
+        let mut app = field(50, MATCH, false);
+        let (mut n, mut fast, mut sum) = (0u32, 0u32, 0.0f32);
+        let mut done = 99;
+        while seat(&app).1.count < 3 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            if p.phase == play::SET && done != p.count {
+                let mut worn = [0.0; ZONES];
+                worn[z] = 1.0;
+                wear::make(&mut app.world, worn);
+                done = p.count;
+            }
+            if p.phase != play::LIVE {
+                continue;
+            }
+            let up: Vec<Entity> = app.world.query_ref::<(Entity, &Athlete)>().filter(|x| x.1.mode == UP).map(|x| x.0).collect();
+            for e in up {
+                let turns = |k: usize| app.world.query_ref::<(&Limb, &Velocity)>().find(|x| x.0.of == [e.index, e.generation] && x.0.limb as usize == k).unwrap().1.ang;
+                let v = (turns(body::arm(z - 2)) - turns(body::CHEST)).length();
+                (n, fast, sum) = (n + 1, fast + (v > 20.0) as u32, sum + v);
+            }
+        }
+        (sum / n as f32, 100.0 * fast as f32 / n as f32)
+    };
+    let all = std::thread::scope(|s| [2, 3].map(|z| s.spawn(move || one(z))).map(|t| t.join().unwrap()));
+    println!("{all:?}");
+    assert!(all.iter().all(|(mean, fast)| *mean < 8.0 && *fast < 4.0), "{all:?}");
+}

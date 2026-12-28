@@ -533,7 +533,7 @@ fn a_match_plays_on() {
                 s.spawn(move || {
                     let mut app = field(70 + k, MATCH, 0, 1);
                     let mut longest = 0.0f32;
-                    while seat(&app).1.count < 9 {
+                    while seat(&app).1.count < 16 {
                         frames(&mut app, 1);
                         // (Whatever happens to it, no arm whips about like a string.)
                         let spin = app.world.query_ref::<(&russet_core::doll::Limb, &Velocity)>().fold(0.0f32, |m, x| m.max(x.1.ang.length()));
@@ -1189,6 +1189,29 @@ fn good_hands_have_it_at_once() {
     println!("98: {best:?}, 80: {good:?}, 58: {poor:?}");
     assert!(best.1 < 0.06 && good.1 > best.1 + 0.05 && poor.1 > good.1 + 0.15, "98: {best:?}, 80: {good:?}, 58: {poor:?}");
     assert!(best.0 > 17 && best.0 >= poor.0, "98: {best:?}, 80: {good:?}, 58: {poor:?}");
+}
+
+/// A ball that is in somebody's hands but not quite theirs doesn't stay there once it meets the ground.
+#[test]
+fn the_ground_takes_what_is_not_theirs_yet() {
+    let one = |seed: u64| {
+        let mut app = field(610 + seed, MATCH, 0, 1);
+        let (mut lay, mut most, mut all) = (0, 0, 0);
+        while seat(&app).1.count < 9 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            let hands = app.world.query_ref::<&grip::Grip>().filter(|g| g.kind == grip::ON_BALL).count();
+            let has = app.world.query_ref::<&Athlete>().any(|a| a.carries != 0);
+            let down = app.world.query_ref::<(&margins::flight::Ball, &Transform)>().next().is_some_and(|(b, t)| b.state != margins::flight::LOOSE && margins::flight::low(t) < 0.004);
+            lay = if p.phase == play::LIVE && hands > 0 && !has && down { lay + 1 } else { 0 };
+            all += (lay == 1) as u32;
+            most = most.max(lay);
+        }
+        (most, all)
+    };
+    let all = std::thread::scope(|s| [0, 1, 2].map(|k| s.spawn(move || one(k))).map(|t| t.join().unwrap()));
+    println!("{all:?}");
+    assert!(all.iter().all(|x| x.0 <= 2), "{all:?}");
 }
 
 /// Feet count from when the ball is theirs: two that come down before that and go out make no catch, for hands that take

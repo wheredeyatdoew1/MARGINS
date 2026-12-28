@@ -1,94 +1,25 @@
 //! Wear and tear: how everybody of the person's club is, part by part, what that takes from them, and who comes in for
-//! whom on the next play. B opens it, and the game waits meanwhile. The same figure hangs small in the corner during a
-//! play, for whoever the person is.
+//! whom on the next play. B opens it, and the game waits meanwhile.
 
-use crate::letters::{width, write};
-use crate::ui::{AMBER, WHITE, glass, see};
+use crate::figure::{self, color, word};
+use crate::kit::{BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, RED, ROW, Watch, cells, center, comes, corners, decode, fine, frame, mid, plus, rect, right, see, write};
+use crate::ui::{banner, heading};
 use margins::play::{self, Play};
 use margins::traits::{self, STAMINA, TOUGHNESS};
-use margins::wear::{self, HIGH, SEVERE, SLIGHT, Shop, ZONES};
+use margins::wear::{self, Shop, ZONES};
 use margins::{Athlete, seven};
 use russet_core::grunge::Parts;
+use russet_core::hull::Hulls;
 use russet_ecs::World;
-use russet_render::UiShape;
-
-/// Sound, slight, high, severe.
-const COLORS: [[f32; 3]; 4] = [[150.0, 245.0, 205.0], [255.0, 236.0, 150.0], [255.0, 170.0, 84.0], [255.0, 92.0, 84.0]];
-
-/// The color of a part worn so far.
-fn color(w: f32) -> [u8; 3] {
-    let at = [0.0, 0.30, HIGH + 0.10, SEVERE + 0.08];
-    let k = at.iter().rposition(|x| w >= *x).unwrap_or(0).min(3);
-    let u = if k < 3 { ((w - at[k]) / (at[k + 1] - at[k])).clamp(0.0, 1.0) } else { 0.0 };
-    let (a, b) = (COLORS[k], COLORS[(k + 1).min(3)]);
-    [0, 1, 2].map(|i| (a[i] + (b[i] - a[i]) * u) as u8)
-}
-
-fn word(w: f32) -> &'static str {
-    match w {
-        w if w >= 1.0 => "BROKEN",
-        w if w >= SEVERE => "SEVERE",
-        w if w >= HIGH => "HIGH",
-        w if w >= SLIGHT => "SLIGHT",
-        _ => "FINE",
-    }
-}
 
 /// Short names of the traits, for what a part costs.
 const SHORT: [&str; traits::COUNT] = ["STR", "SPD", "AGI", "AWR", "PWR", "ACC", "REL", "HND", "BLK", "COV", "RSH", "TKL", "VIS", "KPW", "KAC", "TGH", "INT", "TUP", "SEC", "RTE", "STA", "ARM"];
 
-/// A figure from behind, `h` high with the top of its head at (`x`, `y`): each part in the color of how worn it is; a
-/// broken one is only an outline. `zaps`: parts that have just been hit are white for a moment.
-pub fn figure(out: &mut Vec<UiShape>, x: f32, y: f32, h: f32, worn: &[f32; ZONES], zaps: &[f32; ZONES], show: f32) {
-    let c = |z: usize| {
-        let (c, u) = (color(worn[z]), (zaps[z] * 1.5).min(1.0));
-        see(c.map(|x| (x as f32 + (255.0 - x as f32) * u) as u8), show * if worn[z] >= 1.0 { 0.55 } else { 0.95 })
-    };
-    let rim = |z: usize| if worn[z] >= 1.0 { 0.011 * h } else { 0.0 };
-    let panel = |out: &mut Vec<UiShape>, z: usize, r: [f32; 4], round: f32| out.push(UiShape { rim: rim(z), ..UiShape::panel(x + r[0] * h, y + r[1] * h, r[2] * h, r[3] * h, round * h, c(z)) });
-    panel(out, wear::SKULL, [-0.065, 0.0, 0.13, 0.13], 0.035);
-    panel(out, wear::TRUNK, [-0.115, 0.155, 0.23, 0.25], 0.04);
-    panel(out, wear::TRUNK, [-0.085, 0.42, 0.17, 0.075], 0.025);
-    for side in 0..2 {
-        // (Its right is on the right, as it is seen from behind.)
-        let s = if side == 0 { 1.0 } else { -1.0 };
-        let mut limb = |z: usize, a: [f32; 2], b: [f32; 2], thick: f32| {
-            // (What only hangs there hangs a little apart.)
-            let off = if worn[z] >= 1.0 { 0.018 } else { 0.0 };
-            out.push(UiShape { rim: rim(z), ..UiShape::line([x + s * (a[0] + off) * h, y + (a[1] + off) * h], [x + s * (b[0] + off) * h, y + (b[1] + off) * h], thick * h, c(z)) });
-        };
-        limb(wear::an_arm(side), [0.165, 0.185], [0.195, 0.32], 0.075);
-        limb(wear::an_arm(side), [0.205, 0.39], [0.215, 0.50], 0.065);
-        limb(wear::a_leg(side), [0.058, 0.555], [0.068, 0.70], 0.088);
-        limb(wear::a_leg(side), [0.072, 0.785], [0.078, 0.945], 0.072);
-    }
-}
-
-/// A bar that is so full.
-fn bar(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, thick: f32, full: f32, show: f32) {
-    out.push(UiShape::line([x, y], [x + w, y], thick, see(WHITE, 0.16 * show)));
-    if full > 0.01 {
-        out.push(UiShape::line([x, y], [x + w * full.min(1.0), y], thick, see(color((1.0 - full) * 0.85), 0.95 * show)));
-    }
-}
-
-/// In the corner during a play: the figure and what there is to run on.
-pub fn corner(out: &mut Vec<UiShape>, a: &Athlete, p: &Play, size: (f32, f32), k: f32) {
-    let throws = p.club == p.mine && a.job == traits::Job::Passer as u32;
-    let (w, h) = (112.0 * k, if throws { 216.0 } else { 194.0 } * k);
-    let (x, y) = (28.0 * k, size.1 - h - 28.0 * k);
-    glass(out, x, y, w, h, k, 1.0);
-    figure(out, x + w * 0.5, y + 16.0 * k, 138.0 * k, &a.worn, &a.zaps, 1.0);
-    bar(out, x + 20.0 * k, y + 174.0 * k, w - 40.0 * k, 7.0 * k, a.wind, 1.0);
-    if throws {
-        write(out, "ARM", x + 18.0 * k, y + 190.0 * k, 10.0 * k, see(WHITE, 0.7));
-        bar(out, x + 50.0 * k, y + 195.0 * k, w - 70.0 * k, 7.0 * k, a.arm, 1.0);
-    }
-}
-
 /// Somebody of the club, as they are now.
 struct One {
     k: usize,
+    /// Which part of the scene it is.
+    part: usize,
     number: String,
     job: &'static str,
     /// Which place it fills, if any.
@@ -119,6 +50,9 @@ pub struct Bench {
     places: Vec<([f32; 4], Does)>,
     was: crate::pads::Hands,
     said: &'static str,
+    /// Since it opened, and since what changed.
+    since: f32,
+    watch: Watch,
 }
 
 const PLACE: [&str; 11] = ["LINE", "LINE", "BACK", "QB", "WR", "WR", "WR", "LINE", "LINE", "LINE", "END"];
@@ -143,6 +77,7 @@ fn all(w: &World, p: &Play) -> Vec<One> {
         (s.worn[club][k], s.wind[club][k]) = (now.worn, now.wind);
         Some(One {
             k,
+            part,
             number: parts[part].name.rsplit('_').next().unwrap_or("").into(),
             job: if k < 11 { PLACE[k] } else { SITS[(k - 11) % 4] },
             place: shop.fills[club][..places].iter().position(|f| *f as usize == k),
@@ -155,7 +90,7 @@ fn all(w: &World, p: &Play) -> Vec<One> {
             fit: s.fit(club, k),
         })
     }).collect();
-    out.sort_by_key(|o| o.place.map_or(100 + o.k, |p| p));
+    out.sort_by_key(|o| o.place.unwrap_or(100 + o.k));
     out
 }
 
@@ -229,93 +164,158 @@ impl Bench {
         None
     }
 
-    pub fn draw(&mut self, out: &mut Vec<UiShape>, w: &World, p: &Play, size: (f32, f32), hot: Option<Does>, keys: bool) {
-        let k = (size.1 / 1080.0).max(0.45);
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, out: &mut Out, w: &World, p: &Play, size: (f32, f32), hot: Option<Does>, keys: bool, dt: f32) {
+        let k = crate::ui::scale(size);
+        self.since += dt;
+        self.watch.step(dt);
+        let since = self.since;
         let men = all(w, p);
         self.rows = men.len();
         self.row = self.row.min(men.len().saturating_sub(1));
         self.places.clear();
-        out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, see([0, 0, 0], 0.50)));
-        let high = 42.0 * k;
-        let on = men.iter().filter(|m| m.place.is_some()).count();
-        let (wide, tall) = (1240.0 * k, (170.0 * k + high * men.len() as f32 + 60.0 * k).max(760.0 * k));
-        let (x, y) = ((size.0 - wide) * 0.5, (size.1 - tall) * 0.5);
-        glass(out, x, y, wide, tall, k * 1.4, 1.0);
-        write(out, "WEAR AND TEAR", x + 40.0 * k, y + 36.0 * k, 28.0 * k, see(WHITE, 1.0));
+        rect(out, 0.0, 0.0, size.0, size.1, see(INK, 1.0));
+        let band = 172.0 * k;
+        banner(out, band, "WEAR AND TEAR", crate::ui::club_of(p, p.mine).0, size, k, since);
         // Everybody, in a row each.
-        let s = 15.0 * k;
-        let (rx, rw) = (x + 28.0 * k, 560.0 * k);
-        for (z, name) in ["H", "B", "RA", "LA", "RL", "LL"].into_iter().enumerate() {
-            write(out, name, rx + (176.0 + 30.0 * z as f32) * k - width(name, 11.0 * k) * 0.5, y + 84.0 * k, 11.0 * k, see(WHITE, 0.55));
+        let on = men.iter().filter(|m| m.place.is_some()).count();
+        let (x, wide_) = (band + 56.0 * k, 860.0 * k);
+        let head = 96.0 * k;
+        let foot = 84.0 * k;
+        // (Fifteen have to fit as well as eleven.)
+        let high = ((size.1 - head - foot - 64.0 * k) / men.len().max(1) as f32).min(58.0 * k).floor();
+        heading(out, "ON THE FIELD", on, x, head - 40.0 * k, wide_, k);
+        let (small, bold) = (Face::Mono.at(11.0 * k), Face::Bold.at(14.0 * k));
+        let dots = x + 236.0 * k;
+        let (wind, fit_) = (x + 540.0 * k, x + wide_ - 24.0 * k);
+        for (z, name) in ["HD", "BD", "RA", "LA", "RL", "LL"].into_iter().enumerate() {
+            center(out, small, name, dots + (15.0 + 42.0 * z as f32) * k, head - 6.0 * k, see(DIM, 1.0));
         }
-        write(out, "STAMINA", rx + 376.0 * k, y + 84.0 * k, 11.0 * k, see(WHITE, 0.55));
-        write(out, "FIT", rx + 492.0 * k, y + 84.0 * k, 11.0 * k, see(WHITE, 0.55));
+        mid(out, small, "STAMINA", wind, head - 6.0 * k, see(DIM, 1.0));
+        right(out, small, "FIT", fit_, head - 6.0 * k, see(DIM, 1.0));
+        let chose = self.watch.since("row", self.row as u64);
         for (i, m) in men.iter().enumerate() {
-            let gap = if i >= on { 50.0 * k } else { 0.0 };
-            let ry = y + 98.0 * k + gap + high * i as f32;
+            let y = head + 10.0 * k + high * i as f32 + if i >= on { 44.0 * k } else { 0.0 };
             if i == on {
-                write(out, "BENCH", rx + 14.0 * k, ry - 26.0 * k, 12.0 * k, see(WHITE, 0.55));
+                heading(out, "BENCH", men.len() - on, x, y - 30.0 * k, wide_, k);
             }
-            let ty = ry + (high - s) * 0.5;
             let (own, taken) = (i == self.row, self.taken == Some(m.k));
-            if own || hot == Some(Does::Row(i)) {
-                out.push(UiShape::panel(rx, ry + 2.0 * k, rw, high - 4.0 * k, 10.0 * k, see(WHITE, if own { 0.15 } else { 0.07 })));
-            }
-            if taken {
-                out.push(UiShape { rim: 2.0 * k, ..UiShape::panel(rx, ry + 2.0 * k, rw, high - 4.0 * k, 10.0 * k, see(AMBER, 1.0)) });
-            }
             let out_of_it = wear::done_for(&m.worn);
-            let c = see(WHITE, if out_of_it { 0.35 } else { 1.0 });
-            write(out, &m.number, rx + 14.0 * k, ty, s, c);
-            write(out, m.place.map_or(m.job, |p| PLACE[p]), rx + 62.0 * k, ty, s, see(WHITE, if out_of_it { 0.30 } else { 0.60 }));
+            let from = out.len();
+            let h = high - 4.0 * k;
+            let cy = y + h * 0.5;
+            rect(out, x, y, wide_, h, see(if own { LIME } else if taken { BONE } else if hot == Some(Does::Row(i)) || i % 2 == 1 { ROW } else { PANEL }, 1.0));
+            let (ink, dim) = if own || taken { (INK, INK) } else if out_of_it { (LINE, LINE) } else { (BONE, DIM) };
+            mid(out, small, &format!("{:02}", i + 1), x + 18.0 * k, cy, see(dim, 1.0));
+            mid(out, Face::Big.at(24.0 * k), &m.number, x + 62.0 * k, cy, see(ink, 1.0));
+            mid(out, bold, m.place.map_or(m.job, |p| PLACE[p]), x + 124.0 * k, cy, see(dim, 1.0));
             for (z, wz) in m.worn.iter().enumerate() {
-                let at = [rx + (176.0 + 30.0 * z as f32) * k, ry + high * 0.5];
-                let spot = UiShape::line(at, at, 15.0 * k, see(color(*wz), if *wz >= 1.0 { 0.8 } else { 0.95 }));
-                out.push(if *wz >= 1.0 { UiShape { rim: 2.4 * k, ..spot } } else { spot });
+                let (bx, bw, bh) = (dots + 42.0 * k * z as f32, 30.0 * k, h - 18.0 * k);
+                let by = cy - bh * 0.5;
+                if own || taken {
+                    rect(out, bx - 2.0 * k, by - 2.0 * k, bw + 4.0 * k, bh + 4.0 * k, see(INK, 1.0));
+                }
+                if *wz >= 1.0 {
+                    frame(out, bx, by, bw, bh, 2.0 * k, see(RED, 1.0));
+                    center(out, bold, "X", bx + bw * 0.5, cy, see(RED, 1.0));
+                } else {
+                    // (What is left of it, from below.)
+                    let left = (1.0 - *wz).clamp(0.08, 1.0);
+                    rect(out, bx, by, bw, bh, see(LINE, 0.55));
+                    rect(out, bx, by + bh * (1.0 - left), bw, bh * left, see(color(*wz), 1.0));
+                }
             }
             if out_of_it {
-                write(out, "OUT", rx + 372.0 * k, ty, s, see(color(1.0), 0.9));
+                mid(out, bold, "OUT", wind, cy, see(if own { INK } else { RED }, 1.0));
             } else {
-                bar(out, rx + 376.0 * k, ry + high * 0.5, 90.0 * k, 8.0 * k, m.wind, 1.0);
-                write(out, &format!("{:.0}%", m.fit * 100.0), rx + 492.0 * k, ty, s, c);
+                if own || taken {
+                    rect(out, wind - 4.0 * k, cy - 9.0 * k, 188.0 * k, 18.0 * k, see(INK, 1.0));
+                }
+                cells(out, wind, cy - 5.0 * k, 180.0 * k, 10.0 * k, 16, m.wind, if m.wind < 0.25 { RED } else { BONE }, 1.0);
+                right(out, Face::Big.at(20.0 * k), &format!("{:.0}%", m.fit * 100.0), fit_, cy, see(ink, 1.0));
             }
-            self.places.push(([rx, ry, rw, high], Does::Row(i)));
+            let came = since - 0.08 - 0.018 * i as f32;
+            comes(out, from, [x, y, wide_, h], if own { came.min(chose) } else { came }, 9.0, k, if own && came > chose { BONE } else { LIME });
+            self.places.push(([x, y, wide_, high], Does::Row(i)));
         }
         // The one that is looked at.
-        let Some(m) = men.get(self.row) else { return };
-        let fx = x + 28.0 * k + rw + 40.0 * k;
-        let (mid, top, h) = (fx + 285.0 * k, y + 104.0 * k, 440.0 * k);
-        figure(out, mid, top, h, &m.worn, &[0.0; ZONES], 1.0);
-        // What each part takes, beside it.
-        let at: [(f32, f32); ZONES] = [(0.40, 0.02), (-0.62, 0.02), (0.40, 0.27), (-0.62, 0.27), (0.40, 0.66), (-0.62, 0.66)];
+        if let Some(m) = men.get(self.row) {
+            self.close(out, w, m, x + wide_ + 56.0 * k, size, k, since.min(chose));
+        }
+        // What to press.
+        let bar = 56.0 * k;
+        let y = size.1 - bar;
+        rect(out, band, y, size.0 - band, bar, see(PANEL, 1.0));
+        rect(out, band, y, size.0 - band, fine(k), see(LINE, 1.0));
+        let said = if !self.said.is_empty() { self.said } else if self.taken.is_some() { "NOW WHOM IT CHANGES PLACES WITH" } else { "CHOOSE TWO TO CHANGE PLACES" };
+        let spoke = self.watch.since("said", said.len() as u64);
+        rect(out, x, y + bar * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIME, 1.0));
+        mid(out, bold, &decode(said, spoke), x + 26.0 * k, y + bar * 0.5, see(LIME, 1.0));
+        let mut at = size.0 - 34.0 * k;
+        for (key, does) in [("B", "BACK"), (if keys { "SPACE" } else { "A" }, "CHOOSE")] {
+            at -= crate::kit::does_wide(key, does, 30.0 * k);
+            crate::kit::does(out, key, does, at, y + bar * 0.5, 30.0 * k, 1.0);
+            at -= 28.0 * k;
+        }
+    }
+
+    /// Whoever is chosen, large, with what each part of them takes away beside it.
+    #[allow(clippy::too_many_arguments)]
+    fn close(&self, out: &mut Out, w: &World, m: &One, x: f32, size: (f32, f32), k: f32, since: f32) {
+        let (Some(parts), Some(hulls)) = (w.try_resource::<Parts>(), w.try_resource::<Hulls>()) else { return };
+        let wide_ = size.0 - x - 40.0 * k;
+        let (y, h) = (56.0 * k, size.1 - 56.0 * k - 84.0 * k);
+        let from = out.len();
+        corners(out, x, y, wide_, h, 22.0 * k, 3.0 * k, see(BONE, 1.0));
+        let one = (5.4 * k).round().max(1.0);
+        let tall = (h * 0.66 / one).floor();
+        let f = figure::of(&parts.0[m.part], &hulls.0, tall as usize);
+        let (mid_, top) = (x + wide_ * 0.5, y + 96.0 * k);
+        // (A grid of fine crosses behind it.)
+        for i in 0..5 {
+            for j in 0..6 {
+                plus(out, x + wide_ * (i as f32 + 0.5) / 5.0, y + h * 0.82 * (j as f32 + 0.5) / 6.0, 5.0 * k, 1.0, see(LINE, 0.8));
+            }
+        }
+        f.draw(out, mid_, top, one, &m.worn, &[0.0; ZONES], self.since, 1.0);
+        write(out, Face::Big.at(44.0 * k), &m.number, x + 22.0 * k, y + 22.0 * k, see(LIME, 1.0));
+        right(out, Face::Wide.at(16.0 * k), m.job, x + wide_ - 22.0 * k, y + 34.0 * k, see(BONE, 1.0));
+        // What each part takes, beside it, with a line to it.
+        let small = Face::Mono.at(11.0 * k);
+        let bold = Face::Bold.at(14.0 * k);
         for z in 0..ZONES {
-            let (lx, ly) = (mid + at[z].0 * h, top + at[z].1 * h);
+            // (Its right is on the right, as it is seen from behind; head and body have a side each.)
+            let to_right = matches!(z, wear::SKULL) || z >= 2 && z % 2 == 0;
+            let ty = top + [0.04, 0.04, 0.38, 0.38, 0.74, 0.74][z] * tall * one;
             let c = see(color(m.worn[z]), 1.0);
-            write(out, wear::NAMES[z], lx, ly, 13.0 * k, see(WHITE, 0.75));
-            write(out, word(m.worn[z]), lx, ly + 19.0 * k, 13.0 * k, c);
+            let edge = if to_right { x + wide_ - 22.0 * k } else { x + 22.0 * k };
+            let long = 118.0 * k;
+            let mut line = |t, text: &str, y: f32, c| { if to_right { right(out, t, text, edge, y, c) } else { mid(out, t, text, edge, y, c) }; };
+            line(small, wear::NAMES[z], ty - 14.0 * k, see(DIM, 1.0));
+            line(bold, word(m.worn[z]), ty + 14.0 * k, c);
             let mut costs: Vec<(usize, f32)> = wear::costs(&m.worn, z).filter(|c| c.1 >= 0.5).collect();
             costs.sort_by(|a, b| b.1.total_cmp(&a.1));
             for (i, (t, x)) in costs.iter().take(3).enumerate() {
-                write(out, &format!("-{:.0} {}", x, SHORT[*t]), lx, ly + (40.0 + 18.0 * i as f32) * k, 13.0 * k, see(WHITE, 0.9));
+                line(small, &format!("-{:.0} {}", x, SHORT[*t]), ty + (36.0 + 20.0 * i as f32) * k, see(BONE, 1.0));
             }
+            // The line: along under the name, then to the middle of the part.
+            let [mx, my] = f.mids[z];
+            let (px, py) = (mid_ + (mx - f.wide as f32 * 0.5) * one, top + my * one);
+            let inner = if to_right { edge - long } else { edge + long };
+            rect(out, edge.min(inner), ty, long, fine(k), see(LINE, 1.0));
+            rect(out, inner, ty.min(py), fine(k), (ty - py).abs(), see(LINE, 1.0));
+            rect(out, inner.min(px), py, (inner - px).abs(), fine(k), see(LINE, 1.0));
+            rect(out, px - 5.0 * k, py - 5.0 * k, 10.0 * k, 10.0 * k, see(INK, 1.0));
+            frame(out, px - 5.0 * k, py - 5.0 * k, 10.0 * k, 10.0 * k, 2.0 * k, see(BONE, 1.0));
         }
-        let by = top + h + 34.0 * k;
+        let by = y + h - 104.0 * k;
+        rect(out, x + 22.0 * k, by - 24.0 * k, wide_ - 44.0 * k, fine(k), see(LINE, 1.0));
         for (i, (name, text, full)) in [("STAMINA", format!("OF {:.0}", m.has), m.wind), ("ARM", if m.throws == 1 { "1 THROW".into() } else { format!("{} THROWS", m.throws) }, m.arm), ("TOUGHNESS", format!("{:.0}", m.tough), m.tough / 99.0)].into_iter().enumerate() {
-            let y = by + 34.0 * i as f32 * k;
-            write(out, name, fx + 40.0 * k, y, 13.0 * k, see(WHITE, 0.75));
-            bar(out, fx + 180.0 * k, y + 6.5 * k, 200.0 * k, 8.0 * k, full, 1.0);
-            write(out, &text, fx + 405.0 * k, y, 13.0 * k, see(WHITE, 0.9));
+            let y = by + 32.0 * i as f32 * k;
+            mid(out, small, name, x + 22.0 * k, y, see(DIM, 1.0));
+            cells(out, x + 130.0 * k, y - 6.0 * k, wide_ - 270.0 * k, 12.0 * k, 20, full, if i == 2 { BONE } else if full < 0.25 { RED } else { LIME }, 1.0);
+            right(out, bold, &text, x + wide_ - 22.0 * k, y, see(BONE, 1.0));
         }
-        // What to press.
-        let line = y + tall - 40.0 * k;
-        let said = if !self.said.is_empty() { self.said } else if self.taken.is_some() { "NOW WHOM IT CHANGES PLACES WITH" } else { "CHOOSE TWO TO CHANGE PLACES" };
-        write(out, said, x + 40.0 * k, line, 14.0 * k, see(AMBER, 1.0));
-        let (key, back) = if keys { ("SPACE", "B") } else { ("A", "B") };
-        let mut at = x + wide - 40.0 * k;
-        for (text, c) in [("BACK", WHITE), (back, AMBER), ("CHOOSE", WHITE), (key, AMBER)] {
-            at -= width(text, 14.0 * k);
-            write(out, text, at, line, 14.0 * k, see(c, 1.0));
-            at -= if c == AMBER { 26.0 * k } else { 10.0 * k };
-        }
+        comes(out, from, [x, y, wide_, h], since - 0.05, 9.0, k, LIME);
     }
 }

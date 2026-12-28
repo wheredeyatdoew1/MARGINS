@@ -832,6 +832,7 @@ dependencies = [
 name = "margins"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "bytemuck",
  "crc32fast",
  "gilrs",

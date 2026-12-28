@@ -1,0 +1,717 @@
+//! The language of the interface, after the RUSSET hub's: near-black plates, bone text, one acid colour and one red;
+//! a tall face for what counts, a wide one for names, a typewriter for the rest. Everything on it is a box with straight
+//! edges on whole pixels, so everything can be cut: things slam in as blocks, their content comes out of rows of
+//! dashes, and they go the same way.
+
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+use russet_render::{Renderer, UiShape};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+pub type C = [u8; 3];
+pub const LIME: C = [200, 242, 54];
+pub const INK: C = [10, 12, 11];
+pub const PANEL: C = [17, 20, 19];
+pub const ROW: C = [32, 38, 35];
+pub const LINE: C = [62, 71, 65];
+pub const DIM: C = [142, 152, 143];
+pub const BONE: C = [226, 231, 220];
+pub const RED: C = [255, 76, 60];
+/// How much of a plate covers what is behind it.
+pub const PLATE: f32 = 0.985;
+
+pub type Out = Vec<UiShape>;
+
+pub fn see(c: C, a: f32) -> [u8; 4] {
+    [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
+}
+
+pub fn mix(a: C, b: C, u: f32) -> C {
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * u.clamp(0.0, 1.0)) as u8)
+}
+
+/// Black or bone, whichever is read on this colour.
+pub fn on(c: C) -> C {
+    if c[0] as f32 * 0.30 + c[1] as f32 * 0.59 + c[2] as f32 * 0.11 > 118.0 { INK } else { BONE }
+}
+
+/// A number between 0 and 1 that belongs to these two.
+pub fn chance(a: u32, b: u32) -> f32 {
+    let mut x = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ 0x5bd1_e995;
+    x = (x ^ x >> 15).wrapping_mul(0x2C1B_3C6D);
+    x = (x ^ x >> 12).wrapping_mul(0x297A_2D39);
+    (x ^ x >> 15) as f32 / u32::MAX as f32
+}
+
+// ---- letters ------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Face {
+    /// Tall and narrow: titles, numbers that count.
+    Big,
+    /// The same, only its outline.
+    Hollow,
+    /// Wide: names, headings.
+    Wide,
+    Mono,
+    Bold,
+}
+
+/// A face, how high its capitals are and how far apart its letters (pixels).
+#[derive(Clone, Copy, Debug)]
+pub struct Type {
+    pub face: Face,
+    pub high: f32,
+    pub track: f32,
+}
+
+impl Face {
+    pub fn at(self, high: f32) -> Type {
+        let high = high.round().max(8.0);
+        let track = match self {
+            Face::Big | Face::Hollow => 0.03,
+            Face::Wide => 0.10,
+            Face::Mono | Face::Bold => 0.07,
+        };
+        Type { face: self, high, track: high * track }
+    }
+}
+
+/// A letter in the sheet: its cut, and where that goes from the pen on the line.
+#[derive(Clone, Copy)]
+struct Letter {
+    cut: [u16; 4],
+    off: [f32; 2],
+    step: f32,
+}
+
+/// So wide is the sheet, and so high it may get.
+const WIDE: usize = 2048;
+const HIGH: usize = 4096;
+
+struct Sheet {
+    fonts: [(FontRef<'static>, f32); 4],
+    dots: Vec<u8>,
+    /// Where the next letter goes, and how high this row is.
+    at: [usize; 2],
+    row: usize,
+    letters: HashMap<(Face, char, u32), Letter>,
+    /// The renderer hasn't seen it as it is now.
+    fresh: bool,
+}
+
+thread_local!(static SHEET: RefCell<Sheet> = RefCell::new(Sheet::new()));
+
+impl Sheet {
+    fn new() -> Sheet {
+        let font = |b: &'static [u8]| {
+            let f = FontRef::try_from_slice(b).expect("a typeface of its own");
+            // (How high a capital is, for each pixel of the size it is asked for in.)
+            let cap = f.outline_glyph(f.glyph_id('H').with_scale(PxScale::from(1000.0))).map_or(0.7, |g| g.px_bounds().height() / 1000.0);
+            (f, cap)
+        };
+        let fonts = [font(include_bytes!("../fonts/Anton-Regular.ttf")), font(include_bytes!("../fonts/KronaOne-Regular.ttf")), font(include_bytes!("../fonts/IBMPlexMono-Medium.ttf")), font(include_bytes!("../fonts/IBMPlexMono-Bold.ttf"))];
+        Sheet { fonts, dots: vec![0; WIDE * 256], at: [0, 0], row: 0, letters: HashMap::new(), fresh: true }
+    }
+
+    fn get(&mut self, face: Face, c: char, high: f32) -> Letter {
+        let key = (face, c, high as u32);
+        if let Some(l) = self.letters.get(&key) {
+            return *l;
+        }
+        let (font, cap) = &self.fonts[match face { Face::Big | Face::Hollow => 0, Face::Wide => 1, Face::Mono => 2, Face::Bold => 3 }];
+        let scale = PxScale::from(high / cap);
+        let id = font.glyph_id(c);
+        let mut l = Letter { cut: [0; 4], off: [0.0; 2], step: font.as_scaled(scale).h_advance(id) };
+        if let Some(g) = font.outline_glyph(id.with_scale(scale)) {
+            let b = g.px_bounds();
+            let (w, h) = (b.width() as usize, b.height() as usize);
+            let mut dots = vec![0u8; w * h];
+            g.draw(|x, y, v| {
+                if let Some(d) = dots.get_mut(y as usize * w + x as usize) {
+                    // (Inside it is never quite whole.)
+                    *d = if v > 0.97 { 255 } else { (v.max(0.0) * 255.0) as u8 };
+                }
+            });
+            if face == Face::Hollow {
+                dots = rim(&dots, w, h, (high / 60.0).round().max(1.0) as i32);
+            }
+            if self.at[0] + w > WIDE {
+                self.at = [0, self.at[1] + self.row];
+                self.row = 0;
+            }
+            if self.at[1] + h > HIGH {
+                // (Full, of sizes nobody asks for any longer: from the start.)
+                self.letters.clear();
+                (self.at, self.row) = ([0, 0], 0);
+            }
+            if w <= WIDE && h <= HIGH {
+                let need = WIDE * (self.at[1] + h);
+                if need > self.dots.len() {
+                    self.dots.resize(need.next_multiple_of(WIDE * 256), 0);
+                }
+                for (y, r) in dots.chunks(w).enumerate() {
+                    let i = (self.at[1] + y) * WIDE + self.at[0];
+                    self.dots[i..i + w].copy_from_slice(r);
+                }
+                l.cut = [self.at[0], self.at[1], w, h].map(|x| x as u16);
+                l.off = [b.min.x, b.min.y];
+                self.at[0] += w;
+                self.row = self.row.max(h);
+                self.fresh = true;
+            }
+        }
+        self.letters.insert(key, l);
+        l
+    }
+}
+
+/// What is left of a letter without its inside.
+fn rim(dots: &[u8], w: usize, h: usize, t: i32) -> Vec<u8> {
+    let at = |x: i32, y: i32| if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 { 0 } else { dots[y as usize * w + x as usize] };
+    let across: Vec<u8> = (0..w * h).map(|i| { let (x, y) = ((i % w) as i32, (i / w) as i32); (-t..=t).map(|d| at(x + d, y)).min().unwrap_or(0) }).collect();
+    let deep = |x: i32, y: i32| if y < 0 || y >= h as i32 { 0 } else { across[y as usize * w + x as usize] };
+    (0..w * h).map(|i| { let (x, y) = ((i % w) as i32, (i / w) as i32); dots[i] - (-t..=t).map(|d| deep(x, y + d)).min().unwrap_or(0).min(dots[i]) }).collect()
+}
+
+/// Hands the renderer the letters, if there are any it hasn't got. `new`: it is another renderer.
+pub fn hand_over(r: &mut Renderer, new: bool) {
+    SHEET.with_borrow_mut(|s| {
+        if std::mem::take(&mut s.fresh) || new {
+            r.set_sheet(WIDE as u32, &s.dots);
+        }
+    });
+}
+
+pub fn wide(t: Type, text: &str) -> f32 {
+    SHEET.with_borrow_mut(|s| text.chars().map(|c| s.get(t.face, c, t.high).step + t.track).sum::<f32>() - if text.is_empty() { 0.0 } else { t.track })
+}
+
+/// Writes `text` with the top of its capitals at `y`; how wide it is.
+pub fn write(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) -> f32 {
+    SHEET.with_borrow_mut(|s| {
+        let (mut at, line) = (x, y.round() + t.high);
+        for c in text.chars() {
+            let l = s.get(t.face, c, t.high);
+            if l.cut[2] > 0 {
+                let (w, h) = (l.cut[2] as f32, l.cut[3] as f32);
+                out.push(UiShape { letter: l.cut, ..UiShape::panel(at.round() + l.off[0], line + l.off[1], w, h, 0.0, rgba) });
+            }
+            at += l.step + t.track;
+        }
+        (at - x - t.track).max(0.0)
+    })
+}
+
+/// The same with the middle of its capitals at `y`.
+pub fn mid(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) -> f32 {
+    write(out, t, text, x, y - t.high * 0.5, rgba)
+}
+
+/// The same with its own middle at `x`, or its end there.
+pub fn center(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) {
+    mid(out, t, text, x - wide(t, text) * 0.5, y, rgba);
+}
+
+pub fn right(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) -> f32 {
+    let w = wide(t, text);
+    mid(out, t, text, x - w, y, rgba);
+    w
+}
+
+/// The face made smaller until `text` fits into `room`.
+pub fn fit(t: Type, text: &str, room: f32) -> Type {
+    let w = wide(t, text);
+    if w <= room { t } else { t.face.at((t.high * room / w).floor()) }
+}
+
+/// `text` as it comes in: from the left letters fall into place, the next few are still something else.
+pub fn decode(text: &str, since: f32) -> String {
+    let there = (since * 90.0) as usize;
+    let n = text.chars().count();
+    if there >= n + 6 {
+        return text.into();
+    }
+    let tick = (since * 30.0) as u32;
+    const ANY: &[u8] = b"/#-+=01X[]<>_:%";
+    text.chars().enumerate().map(|(i, c)| if i + 6 < there || c == ' ' { c } else if i < there { ANY[(chance(i as u32, tick) * 14.9) as usize] as char } else { ' ' }).collect()
+}
+
+// ---- shapes -------------------------------------------------------------------------------------------------------
+
+/// A box on whole pixels.
+pub fn rect(out: &mut Out, x: f32, y: f32, w: f32, h: f32, rgba: [u8; 4]) {
+    let (x0, y0) = (x.round(), y.round());
+    let (x1, y1) = ((x + w).round().max(x0 + 1.0), (y + h).round().max(y0 + 1.0));
+    if w > 0.0 && h > 0.0 && rgba[3] > 0 {
+        out.push(UiShape::panel(x0, y0, x1 - x0, y1 - y0, 0.0, rgba));
+    }
+}
+
+/// How thick a fine line is.
+pub fn fine(k: f32) -> f32 {
+    (1.4 * k).round().max(1.0)
+}
+
+pub fn frame(out: &mut Out, x: f32, y: f32, w: f32, h: f32, t: f32, rgba: [u8; 4]) {
+    let (x0, y0, t) = (x.round(), y.round(), t.round().max(1.0));
+    let (w, h) = ((x + w).round() - x0, (y + h).round() - y0);
+    rect(out, x0, y0, w, t, rgba);
+    rect(out, x0, y0 + h - t, w, t, rgba);
+    rect(out, x0, y0 + t, t, h - 2.0 * t, rgba);
+    rect(out, x0 + w - t, y0 + t, t, h - 2.0 * t, rgba);
+}
+
+/// A dark plate with a fine line round it.
+pub fn plate(out: &mut Out, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
+    rect(out, x, y, w, h, see(PANEL, PLATE * show));
+    frame(out, x, y, w, h, fine(k), see(LINE, 0.75 * show));
+}
+
+/// A cross to line things up by, its arms `r` long.
+pub fn plus(out: &mut Out, x: f32, y: f32, r: f32, t: f32, rgba: [u8; 4]) {
+    let (x, y, r, t) = (x.round(), y.round(), r.round(), t.round().max(1.0));
+    let h = (t * 0.5).floor();
+    rect(out, x - r, y - h, 2.0 * r + t, t, rgba);
+    rect(out, x - h + r - r.floor(), y - r, t, r - h, rgba);
+    rect(out, x - h + r - r.floor(), y - h + t, t, r, rgba);
+}
+
+/// Angles at the corners of a box, `l` long.
+#[allow(clippy::too_many_arguments)]
+pub fn corners(out: &mut Out, x: f32, y: f32, w: f32, h: f32, l: f32, t: f32, rgba: [u8; 4]) {
+    let (x, y, w, h, l, t) = (x.round(), y.round(), w.round(), h.round(), l.round(), t.round().max(1.0));
+    for (r, b) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (cx, cy) = (if r { x + w - l } else { x }, if b { y + h - t } else { y });
+        rect(out, cx, cy, l, t, rgba);
+        rect(out, if r { x + w - t } else { x }, if b { y + h - l } else { y + t }, t, l - t, rgba);
+    }
+}
+
+/// An arrow head in steps, pointing right (1) or left (-1), its middle at (x, y), `s` high.
+pub fn chevron(out: &mut Out, x: f32, y: f32, s: f32, way: f32, rgba: [u8; 4]) {
+    let n = 4i32;
+    let step = (s / (2 * n + 1) as f32).round().max(1.0);
+    for i in -n..=n {
+        let d = way * (n as f32 * 0.5 - i.abs() as f32) * step;
+        rect(out, x + d - step, y + (i as f32 - 0.5) * step, 2.0 * step, step, rgba);
+    }
+}
+
+/// `n` ticks across `w`, every fifth one full.
+#[allow(clippy::too_many_arguments)]
+pub fn ruler(out: &mut Out, x: f32, y: f32, w: f32, h: f32, n: usize, t: f32, rgba: [u8; 4]) {
+    for i in 0..=n {
+        let tall = if i % 5 == 0 { h } else { h * 0.45 };
+        rect(out, x + (w - t) * i as f32 / n as f32, y + h - tall, t, tall, rgba);
+    }
+}
+
+/// Bars and gaps that belong to `seed`.
+pub fn barcode(out: &mut Out, x: f32, y: f32, w: f32, h: f32, seed: u32, rgba: [u8; 4]) {
+    let unit = (w / 46.0).round().max(1.0);
+    let (mut at, mut i) = (0.0, 0);
+    while at < w {
+        let bar = unit * (1.0 + (chance(seed, i) * 3.0).floor());
+        rect(out, x + at, y, bar.min(w - at), h, rgba);
+        at += bar + unit * (1.0 + (chance(seed, i + 1) * 2.0).floor());
+        i += 2;
+    }
+}
+
+/// A bar of `n` cells, so full.
+#[allow(clippy::too_many_arguments)]
+pub fn cells(out: &mut Out, x: f32, y: f32, w: f32, h: f32, n: usize, full: f32, c: C, show: f32) {
+    let gap = (w / n as f32 * 0.24).round().max(1.0);
+    let one = (w + gap) / n as f32;
+    let lit = if full <= 0.0 { 0 } else { ((full * n as f32).ceil() as usize).clamp(1, n) };
+    for i in 0..n {
+        rect(out, x + i as f32 * one, y, one - gap, h, if i < lit { see(c, show) } else { see(BONE, 0.16 * show) });
+    }
+}
+
+/// A key: a small frame with its name in it; how wide it is.
+pub fn key(out: &mut Out, name: &str, x: f32, y: f32, high: f32, rgba: [u8; 4]) -> f32 {
+    let t = Face::Bold.at(high * 0.42);
+    let w = (wide(t, name) + high * 0.62).max(high).round();
+    frame(out, x, y - high * 0.5, w, high, (high / 20.0).max(1.0), [rgba[0], rgba[1], rgba[2], (rgba[3] as f32 * 0.55) as u8]);
+    center(out, t, name, x + w * 0.5, y, rgba);
+    w
+}
+
+/// A key and what it does; how wide both are.
+pub fn does(out: &mut Out, name: &str, what: &str, x: f32, y: f32, high: f32, show: f32) -> f32 {
+    let t = Face::Mono.at(high * 0.40);
+    let w = key(out, name, x, y, high, see(BONE, show));
+    w + high * 0.36 + mid(out, t, what, x + w + high * 0.36, y, see(DIM, show))
+}
+
+pub fn does_wide(name: &str, what: &str, high: f32) -> f32 {
+    (wide(Face::Bold.at(high * 0.42), name) + high * 0.62).max(high).round() + high * 0.36 + wide(Face::Mono.at(high * 0.40), what)
+}
+
+/// A strip of keys, its middle at `x`; how wide it is.
+pub fn keys(out: &mut Out, list: &[(&str, &str)], x: f32, y: f32, high: f32, k: f32, show: f32) -> Vec<[f32; 4]> {
+    let gap = high * 0.9;
+    let total = list.iter().map(|l| does_wide(l.0, l.1, high) + gap).sum::<f32>() - gap;
+    let (px, ph) = (x - total * 0.5 - high * 0.6, high * 1.7);
+    plate(out, px, y - ph * 0.5, total + high * 1.2, ph, k, show);
+    let mut at = x - total * 0.5;
+    list.iter().map(|l| { let from = at; at += does(out, l.0, l.1, at, y, high, show) + gap; [from - gap * 0.4, y - ph * 0.5, at - from - gap * 0.2, ph] }).collect()
+}
+
+// ---- cutting ------------------------------------------------------------------------------------------------------
+
+/// Turns what was drawn from `from` on so that it reads upwards: what was at (0, 0) lies at (x, y).
+pub fn up(out: &mut Out, from: usize, x: f32, y: f32) {
+    for s in &mut out[from..] {
+        s.at = [x.round() + s.at[1], y.round() - s.at[0]];
+        s.turn = [-s.turn[1], s.turn[0]];
+    }
+}
+
+/// Its box on the screen, if it lies along it.
+fn lies(s: &UiShape) -> Option<([f32; 4], bool)> {
+    let on_side = s.turn[1].abs() < 0.01;
+    let [w, h] = if on_side { [s.half[1], s.half[0]] } else { s.half };
+    (on_side || s.turn[0].abs() < 0.01).then_some(([s.at[0] - w, s.at[1] - h, s.at[0] + w, s.at[1] + h], on_side))
+}
+
+/// Leaves of what was drawn from `from` on only what is in the box (from x, y to x, y).
+pub fn clip(out: &mut Out, from: usize, b: [f32; 4]) {
+    let b = b.map(f32::round);
+    let mut to = from;
+    for i in from..out.len() {
+        let mut s = out[i];
+        let Some((a, on_side)) = lies(&s) else {
+            if (b[0]..b[2]).contains(&s.at[0]) && (b[1]..b[3]).contains(&s.at[1]) {
+                out[to] = s;
+                to += 1;
+            }
+            continue;
+        };
+        let c = [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
+        if c[0] >= c[2] || c[1] >= c[3] {
+            continue;
+        }
+        if c != a {
+            if s.letter[2] > 0 {
+                let [x, y, w, h] = s.letter.map(f32::from);
+                let across = |v: f32| (v - a[0]) / (a[2] - a[0]);
+                let down = |v: f32| (v - a[1]) / (a[3] - a[1]);
+                // (On its side its left end is at the bottom.)
+                let (u, v) = if on_side { ([1.0 - down(c[3]), 1.0 - down(c[1])], [across(c[0]), across(c[2])]) } else { ([across(c[0]), across(c[2])], [down(c[1]), down(c[3])]) };
+                s.letter = [x + (u[0] * w).round(), y + (v[0] * h).round(), ((u[1] - u[0]) * w).round().max(1.0), ((v[1] - v[0]) * h).round().max(1.0)].map(|q| q as u16);
+            }
+            s.at = [(c[0] + c[2]) * 0.5, (c[1] + c[3]) * 0.5];
+            let half = [(c[2] - c[0]) * 0.5, (c[3] - c[1]) * 0.5];
+            s.half = if on_side { [half[1], half[0]] } else { half };
+        }
+        out[to] = s;
+        to += 1;
+    }
+    out.truncate(to);
+}
+
+/// Cuts what was drawn from `from` on into bands (from y, to y, how far to the side); what is in none is gone.
+pub fn bands(out: &mut Out, from: usize, list: impl Iterator<Item = (f32, f32, f32)>) {
+    let all = out.split_off(from);
+    for (a, b, off) in list {
+        let n = out.len();
+        out.extend(all.iter().filter(|s| { let r = s.half[0].max(s.half[1]); s.at[1] + r > a && s.at[1] - r < b }));
+        clip(out, n, [f32::MIN, a, f32::MAX, b]);
+        out[n..].iter_mut().for_each(|s| s.at[0] += off.round());
+    }
+}
+
+/// Some bands of it slip to the side, up to `much` pixels, others with every `tick`.
+pub fn slips(out: &mut Out, from: usize, b: [f32; 4], much: f32, tick: u32) {
+    if much < 0.7 {
+        return;
+    }
+    let n = 7;
+    let h = b[3] / n as f32;
+    bands(out, from, (0..n).map(|i| {
+        let c = chance(tick, i);
+        // (Most of them stay.)
+        let off = if c > 0.62 { (chance(i + 40, tick) - 0.5) * 2.0 * much } else { 0.0 };
+        (if i == 0 { f32::MIN } else { b[1] + i as f32 * h }, if i + 1 == n { f32::MAX } else { b[1] + (i + 1) as f32 * h }, off)
+    }));
+}
+
+/// What was drawn from `from` on, in the box (x, y, wide, high), comes out of rows of dashes: `u` from 0 to 1.
+pub fn dashes(out: &mut Out, from: usize, b: [f32; 4], u: f32, high: f32, c: C) {
+    if u >= 1.0 {
+        return;
+    }
+    let u = u.max(0.0);
+    let high = high.round().max(2.0);
+    let n = (b[3] / high).ceil() as u32;
+    let y = |i: u32| b[1] + i as f32 * high;
+    bands(out, from, (0..n).filter(|i| chance(*i, 3) < u * 1.15 - 0.05).map(|i| (if i == 0 { f32::MIN } else { y(i) }, if i + 1 == n { f32::MAX } else { y(i + 1) }, (chance(i, 5) - 0.5) * 6.0 * high * (1.0 - u))));
+    // (They get fewer, and thinner.)
+    for i in 0..n {
+        let mut x = 0.0;
+        let mut j = 0;
+        while x < b[2] {
+            let long = high * (2.0 + 9.0 * chance(i, j + 11));
+            let h = chance(i * 57 + j, 29);
+            if h > u * 1.1 + 0.22 {
+                let thin = if chance(j, i + 5) > 0.35 + u { high } else { (high * 0.34).max(1.0) };
+                rect(out, b[0] + x, y(i), long.min(b[2] - x), thin.min(b[1] + b[3] - y(i)), see(c, 1.0));
+            }
+            x += long;
+            j += 1;
+        }
+    }
+}
+
+/// How long something takes to come, and to go (s).
+pub const COMES: f32 = 0.30;
+pub const GOES: f32 = 0.16;
+
+/// What was drawn from `from` on, in the box (x, y, wide, high), slams in as a block of colour and turns into what it
+/// is: `since` it was to come (below 0: not yet), and how long it still stays.
+#[allow(clippy::too_many_arguments)]
+pub fn comes(out: &mut Out, from: usize, b: [f32; 4], since: f32, stays: f32, k: f32, c: C) {
+    let block = |out: &mut Out, a: f32, z: f32| {
+        out.truncate(from);
+        rect(out, b[0] + a * b[2], b[1], (z - a) * b[2], b[3], see(c, 1.0));
+    };
+    let high = (b[3] / 14.0).clamp(4.0 * k, 11.0 * k);
+    if since < 0.0 || stays <= 0.0 {
+        out.truncate(from);
+    } else if stays < 0.05 {
+        block(out, 0.62, 1.0);
+    } else if stays < GOES {
+        dashes(out, from, b, (stays - 0.05) / (GOES - 0.05), high, c);
+    } else if since < 0.10 {
+        block(out, 0.0, [0.16, 0.62, 1.0][(since / 0.0334) as usize % 3]);
+    } else if since < COMES {
+        dashes(out, from, b, (since - 0.10) / (COMES - 0.10), high, c);
+    }
+}
+
+/// How long it is since things changed.
+#[derive(Default)]
+pub struct Watch(Vec<(&'static str, u64, f32)>);
+
+impl Watch {
+    pub fn step(&mut self, dt: f32) {
+        self.0.iter_mut().for_each(|w| w.2 += dt);
+    }
+
+    /// Seconds since `what` became `now` (99 if it was so from the first).
+    pub fn since(&mut self, what: &'static str, now: u64) -> f32 {
+        match self.0.iter_mut().find(|w| w.0 == what) {
+            Some(w) => {
+                if w.1 != now {
+                    (w.1, w.2) = (now, 0.0);
+                }
+                w.2
+            }
+            None => {
+                self.0.push((what, now, 99.0));
+                99.0
+            }
+        }
+    }
+}
+
+// ---- from one screen to the next ------------------------------------------------------------------------------------
+
+/// The way from one screen to the next: blocks slam over the old one until nothing of it is left, a word stands there
+/// for a moment, and the new one comes out of it.
+#[derive(Clone, Debug, Default)]
+pub struct Wipe {
+    word: String,
+    /// Seconds since it began; 0 to `SHUT` it closes, from `OPEN` on it opens.
+    at: f32,
+    on: bool,
+    /// Dark, for what comes often.
+    dark: bool,
+    /// It stays shut as long as something is on its way: so much of that is there.
+    pub full: Option<f32>,
+}
+
+const SHUT: f32 = 0.20;
+const OPEN: f32 = 0.34;
+const PAST: f32 = 0.66;
+
+impl Wipe {
+    /// Over whatever is there.
+    pub fn over(word: &str) -> Wipe {
+        Wipe { word: word.into(), at: 0.0, on: true, dark: false, full: None }
+    }
+
+    /// At once: shut from the first picture on.
+    pub fn cut(word: &str) -> Wipe {
+        Wipe { word: word.into(), at: SHUT, on: true, dark: true, full: None }
+    }
+
+    /// Only its end, from a screen that covered everything.
+    pub fn opens() -> Wipe {
+        Wipe { word: String::new(), at: OPEN + 0.34 * (PAST - OPEN), on: true, dark: true, full: None }
+    }
+
+    pub fn on(&self) -> bool {
+        self.on
+    }
+
+    /// `dt` on. True: from this moment on nothing of the old screen is left.
+    pub fn step(&mut self, dt: f32) -> bool {
+        if !self.on {
+            return false;
+        }
+        let was = self.at;
+        // (A long step was something being loaded; nobody watched.)
+        self.at += dt.min(0.034);
+        if self.full.is_some() {
+            self.at = self.at.min(OPEN);
+        }
+        self.on = self.at < PAST;
+        was < SHUT && self.at >= SHUT
+    }
+
+    pub fn draw(&self, out: &mut Out, size: (f32, f32), k: f32) {
+        if !self.on {
+            return;
+        }
+        let (w, h) = size;
+        let (c, ink) = if self.dark { (INK, LIME) } else { (LIME, INK) };
+        if self.at < SHUT {
+            // Blocks from the sides, in their order; between them black ones.
+            let n = (self.at / SHUT * 6.0) as usize + 1;
+            for (x, wide, tone) in [(0.62, 0.20, true), (0.0, 0.16, true), (0.42, 0.20, false), (0.16, 0.26, true), (0.82, 0.18, true), (0.42, 0.20, true)].into_iter().take(n) {
+                rect(out, x * w, 0.0, wide * w + 1.0, h, see(if tone { c } else { INK }, 1.0));
+            }
+            if n > 1 {
+                let from = out.len();
+                write(out, Face::Big.at(0.10 * w), &self.word, 0.0, 0.0, see(ink, 1.0));
+                up(out, from, 0.03 * w, 0.96 * h);
+                clip(out, from, [0.0, 0.0, 0.16 * w, h]);
+            }
+            return;
+        }
+        let from = out.len();
+        rect(out, 0.0, 0.0, w, h, see(c, 1.0));
+        self.sign(out, size, k, ink);
+        let u = (self.at - OPEN) / (PAST - OPEN);
+        if u > 0.0 {
+            // First whole bands of it are gone, then what is left goes to pieces.
+            let n = 9;
+            let band = h / n as f32;
+            if u < 0.30 {
+                let order = |i: u32| chance(i, 71 + self.word.len() as u32);
+                bands(out, from, (0..n).filter(|i| order(*i) > u * 1.9).map(|i| (i as f32 * band, (i + 1) as f32 * band, if order(i) > 0.7 { 0.06 * w } else { 0.0 })));
+            } else {
+                out.truncate(from);
+                dashes(out, from, [0.0, 0.0, w, h], 0.25 + 0.80 * (u - 0.30) / 0.70, 13.0 * k, c);
+            }
+        }
+    }
+
+    /// The word, and what stands round it.
+    fn sign(&self, out: &mut Out, size: (f32, f32), k: f32, ink: C) {
+        let (w, h) = size;
+        let t = fit(Face::Big.at(0.30 * h), &self.word, 0.72 * w);
+        center(out, t, &self.word, w * 0.5, h * 0.5, see(ink, 1.0));
+        let long = wide(t, &self.word);
+        barcode(out, (w - long) * 0.5, h * 0.5 + t.high * 0.5 + 30.0 * k, 190.0 * k, 26.0 * k, self.word.len() as u32 * 7 + 1, see(ink, 1.0));
+        right(out, Face::Bold.at(13.0 * k), "MARGINS / RUSSET", (w + long) * 0.5, h * 0.5 + t.high * 0.5 + 43.0 * k, see(ink, 1.0));
+        if let Some(full) = self.full {
+            cells(out, (w - long) * 0.5, h * 0.5 - t.high * 0.5 - 40.0 * k, long, 12.0 * k, 40, full.max(0.01), ink, 1.0);
+        }
+        for (x, y) in [(0.06, 0.10), (0.94, 0.10), (0.06, 0.90), (0.94, 0.90)] {
+            plus(out, x * w, y * h, 12.0 * k, 2.0 * k, see(ink, 1.0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn covers(out: &Out) -> [f32; 4] {
+        out.iter().filter_map(lies).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, (b, _)| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+    }
+
+    #[test]
+    fn letters_stand_on_whole_pixels_and_fit() {
+        for face in [Face::Big, Face::Hollow, Face::Wide, Face::Mono, Face::Bold] {
+            for high in [9.0, 15.0, 64.0] {
+                let mut out = Vec::new();
+                let t = face.at(high);
+                let w = write(&mut out, t, "MARGINS 0123456789", 10.0, 20.0, see(BONE, 1.0));
+                assert!((w - wide(t, "MARGINS 0123456789")).abs() < 0.01 && out.len() == 17);
+                let b = covers(&out);
+                assert!(b.iter().all(|x| x.fract() == 0.0), "{b:?}");
+                assert!(b[0] >= 9.0 && b[2] <= 12.0 + w && (b[1] - 20.0).abs() <= 2.0 && (b[3] - 20.0 - high).abs() <= 2.0, "{face:?} {high}: {b:?}");
+                assert!(out.iter().all(|s| s.half[0] * 2.0 == s.letter[2] as f32));
+            }
+        }
+        let t = Face::Wide.at(60.0);
+        assert!(wide(fit(t, "A LONG NAME OF A CLUB", 200.0), "A LONG NAME OF A CLUB") <= 200.0);
+    }
+
+    #[test]
+    fn a_cut_letter_keeps_its_dots_in_place() {
+        for turned in [false, true] {
+            let mut whole = Vec::new();
+            write(&mut whole, Face::Big.at(40.0), "R", 0.0, 0.0, see(BONE, 1.0));
+            if turned {
+                up(&mut whole, 0, 100.0, 100.0);
+            }
+            let b = covers(&whole);
+            let mut out = whole.clone();
+            let m = ((b[1] + b[3]) * 0.5).floor();
+            bands(&mut out, 0, [(b[1], m, 0.0), (m, b[3], 5.0)].into_iter());
+            assert_eq!(out.len(), 2);
+            let (a, z) = (out[0].letter, out[1].letter);
+            if turned {
+                // (Upwards: what is on top is its right half.)
+                assert_eq!((a[0], a[2] + z[2], a[1], a[3]), (z[0] + z[2], whole[0].letter[2], z[1], whole[0].letter[3]));
+            } else {
+                assert_eq!((z[1], a[3] + z[3], a[0], a[2]), (a[1] + a[3], whole[0].letter[3], z[0], whole[0].letter[2]));
+            }
+            assert_eq!(covers(&out)[2], b[2] + 5.0);
+        }
+    }
+
+    #[test]
+    fn what_comes_ends_up_as_it_is() {
+        let draw = |since: f32, stays: f32| {
+            let mut out = Vec::new();
+            plate(&mut out, 10.0, 10.0, 300.0, 60.0, 1.0, 1.0);
+            write(&mut out, Face::Wide.at(20.0), "TOUCHDOWN", 20.0, 20.0, see(BONE, 1.0));
+            let n = out.len();
+            comes(&mut out, 0, [10.0, 10.0, 300.0, 60.0], since, stays, 1.0, LIME);
+            (n, out)
+        };
+        assert!(draw(-0.1, 9.0).1.is_empty() && draw(9.0, 0.0).1.is_empty());
+        assert_eq!(draw(0.07, 9.0).1.len(), 1, "a block");
+        let (n, out) = draw(COMES, 9.0);
+        assert_eq!(out.len(), n);
+        for i in 0..60 {
+            let b = covers(&draw(i as f32 * 0.01, 9.0).1);
+            assert!(b[1] >= 10.0 && b[3] <= 70.0, "{b:?}");
+        }
+        assert_eq!(decode("KICK OFF", 9.0), "KICK OFF");
+        assert_eq!(decode("KICK OFF", 0.05).chars().count(), 8);
+    }
+
+    #[test]
+    fn a_wipe_shuts_once_and_goes() {
+        let mut w = Wipe::over("VERSUS");
+        let (mut shut, mut n, mut whole) = (0, 0, 0);
+        while w.on() {
+            shut += w.step(1.0 / 60.0) as u32;
+            n += 1;
+            let mut out = Vec::new();
+            w.draw(&mut out, (1280.0, 720.0), 0.67);
+            whole += (SHUT..OPEN).contains(&w.at) as u32;
+            assert!(out.len() < 4000, "{}", out.len());
+        }
+        assert!(shut == 1 && (30..60).contains(&n) && whole > 5);
+    }
+}
