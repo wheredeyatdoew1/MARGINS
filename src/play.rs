@@ -2,6 +2,7 @@
 //! their mind, move hands and bodies, say when a play is over.
 
 use crate::body::{self, Arm, CHEST, HEAD, Intent, PELVIS, sign, top_speed, weight};
+use crate::cast::{self, One};
 use crate::catch;
 use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
@@ -556,11 +557,13 @@ pub fn squad(parts: &[Part], team: u32) -> impl Iterator<Item = usize> + '_ {
 }
 
 /// Robot number `k` of a club ([`wear::Shop`]) as a part, with `places` on the field: the seven from the heaviest to the
-/// lightest, then those who are only there with eleven, then the bench.
-pub fn robot(parts: &[Part], club: u32, k: usize, places: usize) -> Option<usize> {
+/// lightest, then those who are only there with eleven, then the bench. `cast`: they stand in the order of their places.
+pub fn robot(parts: &[Part], cast: bool, club: u32, k: usize, places: usize) -> Option<usize> {
     let mut s: Vec<usize> = squad(parts, club).collect();
     let seven = s.len().min(7);
-    s[..seven].sort_by(|a, b| weighs(&parts[*b]).total_cmp(&weighs(&parts[*a])));
+    if !cast {
+        s[..seven].sort_by(|a, b| weighs(&parts[*b]).total_cmp(&weighs(&parts[*a])));
+    }
     s.get(if k >= wear::PLACES { k - wear::PLACES + places } else { k }).copied()
 }
 
@@ -589,12 +592,12 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
     let woman = rng.next_u64() >> 63 == 1;
     let (top, gap) = traits::draw(rng, woman, job);
     let part = pick(w, parts, rng, team, job, robot);
-    enter(w, parts, rng, (team, slot, job), part, (woman, top, gap), None, at, ahead)
+    enter(w, parts, rng, (team, slot, job), part, (woman, top, gap), None, None, at, ahead)
 }
 
 /// Somebody in robot `part` comes on.
 #[allow(clippy::too_many_arguments)]
-fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, u32, Job), part: usize, (woman, top, gap): (bool, traits::Row, traits::Row), shop: Option<(&wear::Shop, usize, usize)>, at: Vec3, ahead: Vec3) -> Entity {
+fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, u32, Job), part: usize, (woman, top, gap): (bool, traits::Row, traits::Row), shop: Option<(&wear::Shop, usize, usize)>, is: Option<&One>, at: Vec3, ahead: Vec3) -> Entity {
     let Some(s) = parts.get(part).and_then(|p| p.doll.as_ref()) else { return Entity { index: 0, generation: u32::MAX } };
     let mass = weighs(&parts[part]);
     let [pace, spring, drive] = body::heft(mass, body::standing(s));
@@ -612,8 +615,11 @@ fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, 
     if let Some((shop, club, k)) = shop {
         shop.send(&mut a, club, k);
     }
+    if let Some(o) = is {
+        a.form = (0.6 * a.form + 0.5 * o.form).clamp(-1.0, 1.0);
+    }
     now(&mut a);
-    (a.temper, a.heat) = temper::draw(rng, &parts[part].name);
+    (a.temper, a.heat) = temper::draw(rng, &parts[part].name, is.map(|o| o.temper));
     a.style = crate::runner::style(&a);
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
@@ -669,14 +675,15 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         let places = if p.eleven != 0 { 11 } else { 7 };
         let bench = [0, 1].map(|c| squad(parts, c).count().saturating_sub(places)).into_iter().min().unwrap_or(0);
         let (at, mut shop) = w.query_ref::<(Entity, &Play, Option<&wear::Shop>)>().next().map(|x| (x.0, x.2.copied().unwrap_or_default())).unwrap_or((Entity { index: 0, generation: u32::MAX }, wear::Shop::default()));
-        shop.between(p, places, bench, rested, &mut Rng::stream(apart(p, w), "shop"));
+        let cast = cast::of(w);
+        shop.between(p, cast.as_ref(), places, bench, rested, &mut Rng::stream(apart(p, w), "shop"));
         w.insert(at, shop);
         let mut who = [Entity { index: 0, generation: u32::MAX }; 22];
         for l in &all {
             let club = if l.team == 0 { p.club } else { 1 - p.club.min(1) };
             let k = shop.fills[club as usize & 1][l.which % wear::PLACES] as usize;
-            let Some(part) = robot(parts, club, k, places) else { continue };
-            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, club, k), Some((&shop, club as usize & 1, k)), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
+            let Some(part) = robot(parts, cast.is_some(), club, k, places) else { continue };
+            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club, k), Some((&shop, club as usize & 1, k)), cast.as_ref().map(|c| c.one(club as usize, k)), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
             who[l.slot as usize] = e;
             path(w, e, &l.path);
             if let (Some(k), Some(a)) = (l.marks, w.get_mut::<Athlete>(e)) {

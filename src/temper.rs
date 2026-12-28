@@ -75,7 +75,7 @@ static CREW: LazyLock<HashMap<String, u32>> = LazyLock::new(|| {
 });
 
 /// What a player in the robot called `name` is like, and how worked up they come.
-pub fn draw(rng: &mut Rng, name: &str) -> (u32, f32) {
+pub fn draw(rng: &mut Rng, name: &str, own: Option<u32>) -> (u32, f32) {
     // (Drawn either way: what comes after stays the same.)
     let any = match rng.f32() {
         u if u < 0.30 => COOL,
@@ -83,7 +83,7 @@ pub fn draw(rng: &mut Rng, name: &str) -> (u32, f32) {
         u if u < 0.72 => SHOWY,
         _ => HOT,
     };
-    let t = CREW.get(crate::stage::who(name)).copied().unwrap_or(any);
+    let t = own.map(|t| t % 4).or_else(|| CREW.get(crate::stage::who(name)).copied()).unwrap_or(any);
     (t, [0.05, 0.25, 0.30, 0.62][t as usize] + 0.20 * rng.f32())
 }
 

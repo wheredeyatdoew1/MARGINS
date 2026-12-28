@@ -5,6 +5,7 @@
 //! when the ball changes hands the field turns round, and everything else stays as it is.
 
 use crate::body::top_speed;
+use crate::cast::Cast;
 use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
@@ -203,8 +204,12 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
     }
 }
 
-/// What a player of a club is like: the same all through a match, whatever they play.
-pub fn drawn(p: &Play, club: u32, which: usize) -> (bool, Row, Row) {
+/// What a player of a club is like: the same all through a match, whatever they play. In a league they are who they are.
+pub fn drawn(p: &Play, cast: Option<&Cast>, club: u32, which: usize) -> (bool, Row, Row) {
+    if let Some(c) = cast {
+        let o = c.one(club as usize, which);
+        return (o.woman != 0, o.top, o.gap);
+    }
     let mut rng = Rng::stream(((p.seed as u64) << 8) | (club as u64) << 4 | which as u64, "roster");
     let woman = rng.next_u64() >> 63 == 1;
     let (attack, defend) = [(Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Runner, Job::Backer), (Job::Passer, Job::Deep), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Blocker, Job::Backer), (Job::Receiver, Job::Deep)][which % 11];

@@ -7,6 +7,7 @@
 
 pub mod book;
 pub mod crowd;
+pub mod fixture;
 pub mod market;
 pub mod names;
 pub mod notebook;

@@ -131,7 +131,7 @@ impl Ui {
         let places = if p.eleven != 0 { 11 } else { 7 };
         let number = |club: u32, k: u32| {
             let parts = &w.resource::<russet_core::grunge::Parts>().0;
-            play::robot(parts, club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).unwrap_or("").to_string()
+            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).unwrap_or("").to_string()
         };
         if s.broke != was.1 && s.broke[0] != 0 {
             let [club, k, z] = s.broke;

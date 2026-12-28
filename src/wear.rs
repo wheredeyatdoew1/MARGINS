@@ -7,6 +7,7 @@
 //! How things stand between two plays is in the [`Shop`]; on the field it is on the [`Athlete`].
 
 use crate::body::{self, CHEST, HEAD, PELVIS};
+use crate::cast::Cast;
 use crate::play::Play;
 use crate::traits::*;
 use crate::{Athlete, NOBODY};
@@ -299,9 +300,9 @@ impl Shop {
     /// Before a play of a match: a new match begins, the half is over, or they catch their breath. `places` are played, and
     /// `bench` more sit there; `rested`: somebody took a time out. Where a person looks after a club only what has to be
     /// changed is.
-    pub fn between(&mut self, p: &Play, places: usize, bench: usize, rested: bool, rng: &mut Rng) {
+    pub fn between(&mut self, p: &Play, cast: Option<&Cast>, places: usize, bench: usize, rested: bool, rng: &mut Rng) {
         let tough = |club: usize, k: usize, t: usize| {
-            let (_, top, gap) = crate::seven::drawn(p, club as u32, k);
+            let (_, top, gap) = crate::seven::drawn(p, cast, club as u32, k);
             (top[t], gap[t])
         };
         let half = (p.quarter > 2) as u32;
@@ -309,6 +310,10 @@ impl Shop {
         let turns = new || half != self.half;
         if new {
             *self = Shop { of: p.matches, ..Default::default() };
+            // (In a league they come as the week has left them.)
+            for (club, all) in cast.iter().flat_map(|c| c.club.iter().enumerate()) {
+                self.worn[club] = all.map(|o| o.worn);
+            }
         }
         for club in 0..2 {
             for k in there(places, bench) {

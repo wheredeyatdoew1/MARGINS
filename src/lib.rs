@@ -8,6 +8,7 @@
 //! same inputs give the same game, bit for bit.
 
 pub mod body;
+pub mod cast;
 pub mod canvas;
 pub mod catch;
 pub mod cover;
@@ -295,6 +296,7 @@ pub fn register(w: &mut World) {
     w.register_pod::<Pad>();
     w.register_pod::<play::Play>();
     w.register_pod::<wear::Shop>();
+    w.register_pod::<cast::Cast>();
     w.register_pod::<grip::Grip>();
     w.register_pod::<flight::Ball>();
     w.register_pod::<fingers::Fingers>();
