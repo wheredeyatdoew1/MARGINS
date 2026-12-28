@@ -1,0 +1,127 @@
+//! The versus screen's picture: two clubs against each other, each with its wall, a unit and its pilot. All eight are made
+//! one after the other while the menu shows, so that the next club is there at once.
+
+use crate::menu::Menu;
+use crate::stand::{self, Bot, Man, Slot};
+use glam::{Quat, Vec3};
+use margins::crew::{Look, Suit};
+use margins::decor;
+use margins::forge::{HIP, PROUD, Paint, Pose, SQUADS, STAND};
+use margins::unit::Bent;
+use russet_render::Renderer;
+use russet_render::inset::{Inset, Model, Piece};
+
+#[derive(Default)]
+struct Side {
+    wall: Slot<()>,
+    bot: Slot<Bot>,
+    man: Slot<(Man, Pose)>,
+}
+
+#[derive(Default)]
+pub struct Duel {
+    ground: Slot<()>,
+    shade: Slot<()>,
+    sides: [Side; 8],
+}
+
+/// What stands where: which club's, and what of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum What {
+    Wall,
+    Bot,
+    Pilot,
+}
+
+fn whole(m: Model) -> (Model, ()) {
+    (m, ())
+}
+
+impl Duel {
+    /// Has those made that aren't there yet: these two first, the rest once they are.
+    pub fn ask(&mut self, clubs: [u32; 2]) {
+        self.ground.ask(1, || whole(decor::ground()));
+        self.shade.ask(1, || whole(decor::shade([0x0d, 0x0b, 0x14])));
+        for c in clubs {
+            self.sides[c as usize % 8].ask(c as usize % 8);
+        }
+        if self.there(clubs) {
+            // (One club at a time.)
+            if let Some(c) = (0..8).find(|c| !self.sides[*c].there()) {
+                self.sides[c].ask(c);
+            }
+        }
+    }
+
+    pub fn take(&mut self, r: &mut Renderer, all: bool) {
+        self.ground.take(r, all);
+        self.shade.take(r, all);
+        for s in &mut self.sides {
+            s.wall.take(r, all);
+            s.bot.take(r, all);
+            s.man.take(r, all);
+        }
+    }
+
+    pub fn there(&self, clubs: [u32; 2]) -> bool {
+        self.ground.there() && self.shade.there() && clubs.iter().all(|c| self.sides[*c as usize % 8].there())
+    }
+
+    pub fn picture(&self, menu: &Menu, size: (f32, f32), clock: f32) -> Option<Inset> {
+        let (g, _) = self.ground.get()?;
+        let mut pieces = vec![Piece { model: g, part: [0, u32::MAX], ..Default::default() }];
+        for (what, club, x, z, yaw) in menu.stands() {
+            let s = &self.sides[club as usize % 8];
+            let at = Vec3::new(x, 0.0, z);
+            // (They don't breathe in step.)
+            let t = clock + club as f32 * 1.7;
+            match what {
+                What::Wall => pieces.extend(s.wall.get().map(|(model, _)| Piece { model, part: [0, u32::MAX], at, ..Default::default() })),
+                What::Bot => {
+                    if let (Some((m, b)), Some((_, (_, pose)))) = (s.bot.get(), s.man.get()) {
+                        let places = b.unit.places(&Bent::posed(&b.kit, pose, t), at, Quat::from_rotation_y(yaw));
+                        pieces.extend(b.unit.pieces(m, &places));
+                        pieces.extend(self.shade(at, 1.0));
+                    }
+                }
+                What::Pilot => {
+                    if let Some((m, (p, _))) = s.man.get() {
+                        pieces.extend(p.pieces(m, at, yaw, 0, t));
+                        pieces.extend(self.shade(at, 0.62));
+                    }
+                }
+            }
+        }
+        let mut i = stand::lit([size.0, size.1], menu.view(), [12, 11, 20], pieces);
+        i.key = Vec3::new(0.80, 0.52, 0.30);
+        i.ink_wide = 0.0030;
+        Some(i)
+    }
+
+    fn shade(&self, at: Vec3, scale: f32) -> Option<Piece> {
+        self.shade.get().map(|(model, _)| Piece { model, part: [0, u32::MAX], at: at + Vec3::Y * 0.004, scale, ..Default::default() })
+    }
+}
+
+impl Side {
+    fn there(&self) -> bool {
+        self.wall.there() && self.bot.there() && self.man.there()
+    }
+
+    fn ask(&mut self, c: usize) {
+        self.wall.ask(1, move || whole(decor::wall(c)));
+        let number = Look::star(c);
+        self.bot.ask(1, move || {
+            let spec = SQUADS[c].iter().find(|s| s.0 == number).unwrap_or(&SQUADS[c][0]).1;
+            stand::bot(spec, &Paint::club(c, false), number, 0.0036)
+        });
+        self.man.ask(1, move || {
+            let (look, temper) = Look::regular(c, number);
+            let temper = temper.unwrap_or(0);
+            let p = Paint::club(c, false);
+            let (m, man) = stand::man(&look, &Suit([p.base, p.second, p.third]), temper, c, &[0]);
+            // (As they are, their unit stands.)
+            (m, (man, [HIP, STAND, PROUD, PROUD][temper as usize % 4]))
+        });
+    }
+}

@@ -4,11 +4,11 @@
 use super::pages::{P, color, name, short, tint, worth};
 use super::{Do, Event, Office, Page};
 use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW};
-use margins::forge::{FIGURES, PATTERNS, SLOTS, Spec};
+use margins::crew::{BROWS, BUILDS, CUTS, DIPS, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
+use margins::forge::{SLOTS, Spec};
 use margins::league::notebook;
 use margins::league::people::{GROWTH, Line, MOODS, Person, TIERS, WIRED, rating, sure, tier};
 use margins::league::{FREE, League, STEP};
-use margins::mannequin::{BLUSH, BUILDS, EYE, FACES, FRECKLES, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
 use margins::traits::{self, *};
 use margins::wear;
 
@@ -21,7 +21,7 @@ const SUBS: [&str; 7] = ["OVERVIEW", "RATINGS", "HEALTH", "PROGRESSION", "MOTIVA
 const BODY: [usize; 11] = [STRENGTH, SPEED, AGILITY, POWER, BLOCKING, RUSH, TACKLING, STAMINA, ARM_STAMINA, TOUGHNESS, KICK_POWER];
 
 /// The colours there are to choose from.
-pub const INKS: [C; 48] = {
+pub(super) const INKS: [C; 48] = {
     const fn h(x: u32) -> C {
         [(x >> 16) as u8, (x >> 8) as u8, x as u8]
     }
@@ -35,12 +35,9 @@ pub const INKS: [C; 48] = {
     ]
 };
 
-/// The tabs for a robot's looks, and for a pilot's.
-const UNIT: [&str; 8] = ["STYLING", "HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET"];
-const PILOT: [&str; 6] = ["SUIT", "BODY", "FACE", "HAIR", "EYES", "MAKEUP"];
-/// The colours of a robot, and of a suit.
-const SLOT: [&str; 6] = ["BASE", "SECOND", "THIRD", "NUMBER", "ITS EDGE", "DARK PARTS"];
-const SUIT: [&str; 3] = ["BASE", "SECOND", "THIRD"];
+/// The tabs for a robot's parts, and for a pilot's looks. What colours they wear is their club's (`wardrobe`).
+const UNIT: [&str; 7] = ["HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET"];
+const PILOT: [&str; 6] = ["BODY", "FACE", "HAIR", "EYES", "MAKEUP", "OUTFIT"];
 
 /// A choice about a pilot: what it is called, its names (or colours), and where it is kept.
 struct Choice {
@@ -50,25 +47,31 @@ struct Choice {
     get: fn(&Look) -> u8,
     set: fn(&mut Look, u8),
 }
-const CHOICES: [Choice; 15] = [
+const CHOICES: [Choice; 21] = [
     Choice { what: "BODY", names: &["man", "woman"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
     Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
     Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
-    Choice { what: "GLOVES", names: &["on", "off"], inks: &[], get: |l| l.bare as u8, set: |l, v| l.bare = v == 1 },
     Choice { what: "SHAPE", names: &FACES, inks: &[], get: |l| l.face, set: |l, v| l.face = v },
+    Choice { what: "BROWS", names: &BROWS, inks: &[], get: |l| l.brow, set: |l, v| l.brow = v },
     Choice { what: "FRECKLES", names: &FRECKLES, inks: &[], get: |l| l.freckles, set: |l, v| l.freckles = v },
     Choice { what: "MARK", names: &MARKS, inks: &[], get: |l| l.mark, set: |l, v| l.mark = v },
-    Choice { what: "GLASSES", names: &WEAR, inks: &[], get: |l| l.wear, set: |l, v| l.wear = v },
     Choice { what: "CUT", names: &HAIR, inks: &[], get: |l| l.hair, set: |l, v| l.hair = v },
     Choice { what: "COLOR", names: &[], inks: &TINT, get: |l| l.tint, set: |l, v| l.tint = v },
-    Choice { what: "EYES", names: &[], inks: &EYE, get: |l| l.eye, set: |l, v| l.eye = v },
+    Choice { what: "DYED", names: &DIPS, inks: &[], get: |l| l.dip, set: |l, v| l.dip = v },
+    Choice { what: "SECOND COLOR", names: &[], inks: &TINT, get: |l| l.second, set: |l, v| l.second = v },
+    Choice { what: "SHAPE", names: &EYES, inks: &[], get: |l| l.eyes, set: |l, v| l.eyes = v },
+    Choice { what: "COLOR", names: &[], inks: &EYE, get: |l| l.eye, set: |l, v| l.eye = v },
     Choice { what: "LASHES", names: &LASHES, inks: &[], get: |l| l.lash, set: |l, v| l.lash = v },
     Choice { what: "SHADOW", names: &SHADOW, inks: &[], get: |l| l.shadow, set: |l, v| l.shadow = v },
-    Choice { what: "BLUSH", names: &BLUSH, inks: &[], get: |l| l.blush, set: |l, v| l.blush = v },
     Choice { what: "LIPS", names: &LIPS, inks: &[], get: |l| l.lips, set: |l, v| l.lips = v },
+    Choice { what: "CUT", names: &CUTS, inks: &[], get: |l| l.cut, set: |l, v| l.cut = v },
+    Choice { what: "ON THE HEAD", names: &GEAR, inks: &[], get: |l| l.gear, set: |l, v| l.gear = v },
+    Choice { what: "GLASSES", names: &WEAR, inks: &[], get: |l| l.wear, set: |l, v| l.wear = v },
+    Choice { what: "IN THE EARS", names: &EARS, inks: &[], get: |l| l.ears, set: |l, v| l.ears = v },
+    Choice { what: "GLOVES", names: &["on", "off"], inks: &[], get: |l| l.bare as u8, set: |l, v| l.bare = v == 1 },
 ];
 /// Which of them each of the pilot's tabs has.
-const ON: [&[usize]; 6] = [&[], &[0, 1, 2, 3], &[4, 5, 6, 7], &[8, 9], &[10, 11], &[12, 13, 14]];
+const ON: [&[usize]; 6] = [&[0, 1, 2], &[3, 4, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 20]];
 
 fn height(inches: u32) -> String {
     format!("{}'{}\"", inches / 12, inches % 12)
@@ -101,20 +104,6 @@ impl Office {
             p.rect(left + x, 0.0, 34.0, p.h, INK, 0.92 - 0.066 * i as f32);
         }
         p.rect(0.0, 0.0, left, p.h, INK, 0.92);
-        // (Until all of it is there nobody sees it: bars that open one after the other.)
-        if self.bay.veil > 0.0 || self.bay.app.is_none() {
-            let (v, n) = (if self.bay.app.is_none() { 1.0 } else { self.bay.veil }, 24);
-            for i in 0..n {
-                let h = p.h / n as f32;
-                let u = ((v * 1.6 - 0.6 * ((i * 7) % n) as f32 / n as f32) * 1.2).clamp(0.0, 1.0);
-                p.rect(p.w - (p.w - left) * u, i as f32 * h, (p.w - left) * u, h + 1.0, INK, 1.0);
-            }
-        }
-        if !self.bay.there() || self.bay.veil > 0.5 {
-            // (On its way.)
-            let t = ["BUILDING", "BUILDING.", "BUILDING..", "BUILDING..."][(self.clock * 4.0) as usize % 4];
-            p.t(Face::Bold, 13.0, t, p.w - 200.0, 40.0, LIME);
-        }
         // Who it is.
         p.rect(0.0, 0.0, 10.0, 92.0, c, 1.0);
         if let Some(k) = club {
@@ -156,6 +145,10 @@ impl Office {
             }
         }
         self.foot(p, keys, if self.bay.shapes { &[("MOUSE", "TURN THEM")] } else { &[] });
+        if let Some(t) = self.bay.loads {
+            let what = format!("{} #{} / {}", q.pos.name(), q.number, club.map_or("WITHOUT A CLUB", name));
+            self.card(p, club.unwrap_or(0), &q.name(), &what, &["GARAGE", "AGON UNIT", "PILOT"], self.bay.done, t);
+        }
     }
 
     /// What can be done with somebody.
@@ -569,7 +562,9 @@ impl Office {
             p.rect(bx, 104.0, one, 48.0, if own { LIME } else if lit { BONE } else { ROW }, 1.0);
             p.center(Face::Wide, 16.0, word, bx + one * 0.5, 128.0, if own || lit { INK } else { BONE });
         }
-        p.button(Do::Reset, "AS THE CLUB HAS IT", EDGE + 2.0 * (one + 8.0) + 12.0, 104.0, 200.0, 48.0, false);
+        if let Some(c) = q.club {
+            p.button(Do::Open(Page::Kit(c)), "TEAM UNIFORM", EDGE + 2.0 * (one + 8.0) + 12.0, 104.0, 200.0, 48.0, false);
+        }
         let tabs: &[&str] = if unit { &UNIT } else { &PILOT };
         let sub = (self.sub() as usize).min(tabs.len() - 1);
         let list: Vec<(&str, Do)> = tabs.iter().enumerate().map(|(i, s)| (*s, Do::Sub(i as u8))).collect();
@@ -577,49 +572,8 @@ impl Office {
         p.rule(EDGE, 206.0, left - EDGE);
         let (x, w) = (EDGE, left - EDGE - 40.0);
         let mut y = 232.0;
-        if sub == 0 {
-            let paint = q.paint(q.club);
-            let suit = q.suit(q.club);
-            let slots: Vec<(&str, C)> = if unit { SLOT.iter().copied().zip([paint.base, paint.second, paint.third, paint.number, paint.edge, paint.dark]).collect() } else { SUIT.iter().copied().zip(suit.0).collect() };
-            let own = (self.bay.slot as usize).min(slots.len() - 1);
-            p.head(if unit { "TEAM COLORS" } else { "THE SUIT" }, x, y, w);
-            y += 22.0;
-            let cw = (w + 10.0) / slots.len() as f32 - 10.0;
-            for (i, (word, c)) in slots.iter().enumerate() {
-                let cx = x + i as f32 * (cw + 10.0);
-                let lit = p.place(Do::Slot(i as u8), cx, y, cw, 88.0);
-                p.rect(cx, y, cw, 88.0, if lit || i == own { BONE } else { PANEL }, 1.0);
-                p.rect(cx + 6.0, y + 6.0, cw - 12.0, 50.0, *c, 1.0);
-                p.fit(Face::Bold, 11.0, word, cx + 8.0, y + 72.0, cw - 16.0, if lit || i == own { INK } else { DIM });
-                if i == own {
-                    p.frame(cx - 3.0, y - 3.0, cw + 6.0, 94.0, 3.0, LIME);
-                }
-            }
-            y += 118.0;
-            p.head(slots[own].0, x, y, w);
-            y += 22.0;
-            // Eight in a row, light to dark.
-            let cell = ((w + 6.0) / 12.0 - 6.0).min(62.0);
-            for (i, c) in INKS.iter().enumerate() {
-                let (cx, cy) = (x + (i % 12) as f32 * (cell + 6.0), y + (i / 12) as f32 * (cell * 0.8 + 6.0));
-                let lit = p.place(Do::Tint(i as u8), cx, cy, cell, cell * 0.8);
-                p.rect(cx, cy, cell, cell * 0.8, *c, 1.0);
-                if slots[own].1 == *c {
-                    p.rect(cx + cell * 0.5 - 6.0, cy + cell * 0.4 - 6.0, 12.0, 12.0, crate::kit::on(*c), 1.0);
-                }
-                if lit {
-                    p.frame(cx - 3.0, cy - 3.0, cell + 6.0, cell * 0.8 + 6.0, 3.0, LIME);
-                }
-            }
-            y += 4.0 * (cell * 0.8 + 6.0) + 24.0;
-            if unit {
-                p.head("PATTERN", x, y, w);
-                y = self.options(p, 32, &PATTERNS, paint.pattern, x, y + 20.0, w, 4) + 24.0;
-                p.head("NUMBERS", x, y, w);
-                self.options(p, 33, &FIGURES, paint.figures, x, y + 20.0, w, 4);
-            }
-        } else if unit {
-            let slot = sub - 1;
+        if unit {
+            let slot = sub;
             p.head(SLOTS[slot].to_uppercase().as_str(), x, y, w);
             y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4) + 26.0;
             let kit = margins::forge::build(q.spec);
@@ -630,20 +584,20 @@ impl Office {
                 p.t(Face::Mono, 11.0, word, cx, y + 34.0, DIM);
                 p.t(Face::Big, 30.0, &v, cx, y + 64.0, BONE);
             }
-            p.para(Face::Mono, 12.0, "Heavy parts push and stand their ground; light ones turn and get away. What is bolted on is what plays.", x, y + 110.0, w, 3, DIM);
+            p.para(Face::Mono, 12.0, "Heavy parts push and stand their ground; light ones turn and get away. What is bolted on is what plays. The paint is the club's: TEAM UNIFORM.", x, y + 110.0, w, 3, DIM);
         } else {
             for i in ON[sub] {
                 let c = &CHOICES[*i];
                 p.head(c.what, x, y, w);
                 y += 20.0;
                 let own = (c.get)(&q.look);
-                if c.inks.is_empty() {
-                    y = self.options(p, 16 + *i as u8, c.names, own, x, y, w, 5) + 28.0;
+                if !c.names.is_empty() {
+                    y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5) + 26.0;
                 } else {
-                    let cell = 74.0;
+                    let cell = (w / c.inks.len() as f32 - 8.0).min(74.0);
                     for (k, ink) in c.inks.iter().enumerate() {
                         let cx = x + k as f32 * (cell + 8.0);
-                        let lit = p.place(Do::Part(16 + *i as u8, k as i8), cx, y, cell, 54.0);
+                        let lit = p.place(Do::Part(32 + *i as u8, k as i8), cx, y, cell, 54.0);
                         p.rect(cx, y, cell, 54.0, *ink, 1.0);
                         if k == own as usize || lit {
                             p.frame(cx - 4.0, y - 4.0, cell + 8.0, 62.0, 3.0, if lit { LIME } else { BONE });
@@ -662,14 +616,14 @@ impl Office {
 
     /// Names to choose from, side by side; where they end.
     #[allow(clippy::too_many_arguments)]
-    fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize) -> f32 {
+    pub(super) fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize) -> f32 {
         let cw = (w + 8.0) / cols as f32 - 8.0;
         for (i, n) in names.iter().enumerate() {
             let (cx, cy) = (x + (i % cols) as f32 * (cw + 8.0), y + (i / cols) as f32 * 54.0);
             let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, 46.0);
             let it = i == own as usize;
             p.rect(cx, cy, cw, 46.0, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
-            p.fit(Face::Bold, 13.0, &if *n == "black" { "EYE BLACK".into() } else { n.to_uppercase() }, cx + 14.0, cy + 23.0, cw - 26.0, if lit || it { INK } else { BONE });
+            p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + 23.0, cw - 26.0, if lit || it { INK } else { BONE });
         }
         y + names.len().div_ceil(cols) as f32 * 54.0
     }
@@ -687,11 +641,9 @@ impl Office {
             }
             Do::Who(unit) => {
                 self.bay.unit = unit;
-                self.bay.slot = 0;
                 self.sub.insert(Page::Person(0), 0);
                 return Event::Tick;
             }
-            Do::Slot(k) => self.bay.slot = k,
             Do::Next(by) => {
                 if self.bay.shapes {
                     if by == 0 { self.bay.faces_front() } else { self.bay.turns(by as f32 * std::f32::consts::FRAC_PI_4) }
@@ -700,28 +652,12 @@ impl Office {
             }
             _ => {}
         }
-        let (unit, slot) = (self.bay.unit, self.bay.slot as usize);
         let Some(l) = &mut self.l else { return Event::Tick };
-        let club = l.p(u).club;
-        let mut paint = l.p(u).paint(club);
-        let mut suit = l.p(u).suit(club);
         let q = l.p_mut(u);
         match d {
-            Do::Tint(k) if unit => {
-                let c = INKS[k as usize % INKS.len()];
-                match slot { 0 => paint.base = c, 1 => paint.second = c, 2 => paint.third = c, 3 => paint.number = c, 4 => paint.edge = c, _ => paint.dark = c }
-                q.paint = Some(paint);
-            }
-            Do::Tint(k) => {
-                suit.0[slot.min(2)] = INKS[k as usize % INKS.len()];
-                q.suit = Some(suit);
-            }
-            Do::Part(32, k) => q.paint = Some(margins::forge::Paint { pattern: k as u8, ..paint }),
-            Do::Part(33, k) => q.paint = Some(margins::forge::Paint { figures: k as u8, ..paint }),
             Do::Part(s, k) if s < 7 => q.spec.0[s as usize] = k as u8,
-            Do::Part(s, k) if (16..31).contains(&s) => (CHOICES[s as usize - 16].set)(&mut q.look, k as u8),
-            Do::Reset => {
-                if unit { q.paint = None } else { q.suit = None }
+            Do::Part(s, k) if (32..32 + CHOICES.len() as u8).contains(&s) => {
+                (CHOICES[s as usize - 32].set)(&mut q.look, k as u8);
             }
             _ => return Event::Tick,
         }

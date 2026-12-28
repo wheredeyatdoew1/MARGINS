@@ -124,7 +124,11 @@ MEDIA has seventeen desks that only know what anybody could (scouting and box sc
 the game that was really played. In a league game posts come up on the left as things happen.
 
 Everybody has a page with the garage behind it: their agon unit on its stand, themselves in front, in the club's colors.
-CUSTOMIZE changes either; PILOT and AGON UNIT say which. Drag to turn them.
+CUSTOMIZE changes either; PILOT and AGON UNIT say which: a body, a face, hair, makeup and clothes for the one, seven parts
+for the other. Drag to turn them.
+
+What colors they wear is their club's: UNIFORM on the club's page (or TEAM UNIFORM from a player's) has the paint, pattern and
+numbers of every unit and the suits of every pilot, shown on a play that was really played. ANOTHER PLAY picks another one.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -185,6 +189,8 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- books --plays 8                 # the same numbers from games really played
     cargo run --profile quick -- pages --plays 8 --seed 5        # pictures of every page of a franchise (--at 21,28: only these)
     cargo run --profile quick -- night --at 900,2400             # and of a league game
+    cargo run --profile quick -- crew --size 2400x1350           # pilots side by side, their faces and heads
+    cargo run --profile quick -- plays --plays 8 --seed 21 --out scenes/plays.bin   # plays to look at uniforms on
 
 The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
 
@@ -193,13 +199,13 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
-- `src/forge.rs` builds units from seven parts, `mannequin.rs`, `faces.rs`, `logos.rs`, `canvas.rs` pilots and logos, `garage.rs` the workshop, all while the game runs; `src/cast.rs` who is who on the field.
-- `src/office/` the pages of a franchise (`pages.rs`, `person.rs`, and `bay.rs` for the garage behind it), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
+- `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, a field; `src/tape.rs` recorded plays (`scenes/plays.bin`); `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
+- `src/office/` the pages of a franchise (`pages.rs`, `person.rs`, `bay.rs` for the garage behind it, and `wardrobe.rs` for uniforms), drawn with `pen.rs`; `night.rs` a league game while it is on.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
-- `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.
+- `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`: edit that. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who
-  plays is `SQUAD` in `tools/gen_field.py`. It writes `scenes/robots.ron` and `robots/parts.json`; `robots/index.html` is the garage where parts are swapped (needs a web server).
-- Pilots: who sits in which robot is in `robots/crew.json` (by club: looks, temper, faces of their own, and who stands on the versus screen); `node tools/gen_crew.js` writes
-  `scenes/crew/`, which `src/pilot.rs` shows in the windows. Bodies in `robots/pilot.js`, the 16 drawn faces in `robots/face.js`, expression slots and each
-  personality's set in `robots/minds.json`. `node tools/gen_pilots.js` writes `scenes/pilots.ron` and the face sheets for RUSSET.
+  plays is `SQUAD` in `tools/gen_field.py`. It writes `scenes/robots.ron` and `robots/parts.json`; `robots/index.html` is an earlier page to swap parts on, with the pilots as they were until build 18 (needs a web server).
+- Pilots: who sits in which robot is in `robots/crew.json` (by club: temper, body, build, skin, and who stands on the versus screen); the rest of
+  their look is drawn from their club and number. Expression slots and each personality's set are in `robots/minds.json`.
 - `fonts/` the typefaces, Anton, Krona One and IBM Plex Mono, each with its licence (SIL Open Font License).

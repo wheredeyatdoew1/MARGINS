@@ -4,6 +4,7 @@
 mod bay;
 mod pages;
 mod person;
+mod wardrobe;
 
 use crate::kit::{self, LIME, Out, Watch, see};
 use crate::pads::Hands;
@@ -17,7 +18,8 @@ use margins::league::talk::{self, Session};
 use margins::league::{CAMP, DRAFT, FINAL, FREE, League, Pick, Row};
 use std::collections::HashMap;
 
-pub use bay::Bay;
+use bay::Bay;
+use wardrobe::Wardrobe;
 
 /// The tabs along the top.
 pub const TABS: [&str; 10] = ["HOME", "RANKINGS", "SCHEDULE", "TEAMS", "STATS", "STANDINGS", "PLAYERS", "FREE AGENTS", "MEDIA", "OFFICE"];
@@ -33,6 +35,8 @@ pub enum Page {
     Team(u8),
     Draft,
     Person(Uid),
+    /// What a club wears.
+    Kit(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,6 +92,8 @@ pub enum Do {
     Tint(u8),
     Reset,
     Next(i8),
+    /// Another play to see a uniform in.
+    Another,
 }
 
 /// What the window has to do about it.
@@ -161,7 +167,10 @@ pub struct Office {
     slots: Vec<Option<(u32, u32, Option<u8>, Vec<String>)>>,
     saving: Option<std::thread::JoinHandle<()>>,
     /// The garage.
-    pub bay: Bay,
+    bay: Bay,
+    wardrobe: Wardrobe,
+    /// Where the panel of a page with a live picture behind it ends (pixels).
+    panel_ends: f32,
     pub mouse: Option<[f32; 2]>,
     /// Portraits on this page: where (pixels), and whose.
     pub faces: Vec<([f32; 4], Dressed, usize)>,
@@ -174,7 +183,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), saving: None, bay: Bay::default(), mouse: None, faces: Vec::new(), moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), panel_ends: 0.0, mouse: None, faces: Vec::new(), moods: HashMap::new(),
         }
     }
 
@@ -225,6 +234,12 @@ impl Office {
     }
     fn show(&mut self, to: Page) {
         (self.at, self.since, self.on, self.sure, self.story, self.placing) = (to, 0.0, None, None, None, None);
+        if !matches!(to, Page::Person(_)) {
+            self.bay.leaves();
+        }
+        if !matches!(to, Page::Kit(_)) {
+            self.wardrobe.leaves();
+        }
         if let Page::Person(u) = to {
             self.old = usize::MAX;
             self.bay.shapes = false;
@@ -270,6 +285,7 @@ impl Office {
             Page::Person(_) => Page::Person(0),
             Page::Team(_) => Page::Team(0),
             Page::Game(_) => Page::Game(0),
+            Page::Kit(_) => Page::Kit(0),
             p => p,
         }
     }
@@ -403,7 +419,6 @@ impl Office {
                 let kind = self.kind();
                 self.sub.insert(kind, k);
                 (self.since, self.story, self.sure) = (0.0, None, None);
-                self.bay.slot = 0;
             }
             Do::Side(k) => {
                 let kind = self.kind();
@@ -449,7 +464,9 @@ impl Office {
                     self.opens();
                 }
             }
-            Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) => return self.shapes(d),
+            Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) | Do::Another => {
+                return if let Page::Kit(c) = self.at { self.wears(c, d) } else { self.shapes(d) };
+            }
             _ => return self.league(d),
         }
         Event::Tick
@@ -682,6 +699,7 @@ impl Office {
         self.said.0 += dt;
         self.watch.step(dt);
         self.bay.step(dt);
+        self.wardrobe.step(dt);
         if self.runs && self.l.is_some() {
             self.left += dt * PACES[self.pace as usize % 4].1;
             // (No more than a few in a picture.)
@@ -797,15 +815,46 @@ impl Office {
         out
     }
 
-    /// The mouse holds whoever stands in the garage.
+    /// The mouse moves on: it may hold what is behind the page.
     pub fn drags(&mut self, m: Option<[f32; 2]>) {
-        if let (Some(m), true) = (m, self.in_bay()) {
-            self.bay.dragged(m[0]);
+        let Some(m) = m else { return };
+        match self.at {
+            Page::Person(_) => self.bay.dragged(m[0]),
+            Page::Kit(_) => self.wardrobe.dragged(m[0]),
+            _ => {}
+        }
+    }
+    /// It takes hold of it there (None: lets go).
+    pub fn holds(&mut self, m: Option<[f32; 2]>) {
+        (self.bay.drags, self.wardrobe.drags) = (None, None);
+        match (m, self.at) {
+            (Some(m), Page::Person(_)) => self.bay.drags = Some(m[0]),
+            (Some(m), Page::Kit(_)) => self.wardrobe.drags = Some(m[0]),
+            _ => {}
+        }
+    }
+
+    /// Has made what stands behind the page, and hands over what has come in (`all`: waits for it).
+    pub fn stage(&mut self, r: &mut russet_render::Renderer, scenes: &std::path::Path, all: bool) {
+        match self.at {
+            Page::Person(_) => {
+                if let Some((d, club)) = self.who() {
+                    self.bay.shows(&d, club);
+                }
+                self.bay.take(r, all);
+            }
+            Page::Kit(c) => {
+                if let Some(l) = &self.l {
+                    self.wardrobe.shows(l, c, scenes);
+                }
+                self.wardrobe.take(r, all);
+            }
+            _ => {}
         }
     }
 
     /// The living portraits of the page that was drawn just now, for the renderer; those that aren't there yet are left out.
-    pub fn portraits(&mut self, out: &mut Out, crew: &mut crate::pilot::Crew, dt: f32) -> Vec<russet_render::Inset> {
+    pub fn portraits(&mut self, out: &mut Out, crew: &mut crate::pilot::Crew, size: (f32, f32), dt: f32) -> Vec<russet_render::Inset> {
         if self.moods.len() > 60 {
             self.moods.clear();
         }
@@ -821,15 +870,32 @@ impl Office {
         }).collect();
         out.retain_mut(|s| {
             let was = s.picture as usize;
+            if was == wardrobe::PILOTS as usize {
+                s.picture = 0;
+                if let Some((at, n)) = self.wardrobe.box_ {
+                    insets.push(self.wardrobe.stands([at[2], at[3]], n));
+                    s.picture = insets.len() as u32;
+                }
+                return s.picture != 0;
+            }
             s.picture = there.get(was.wrapping_sub(1)).copied().unwrap_or(0);
             was == 0 || s.picture != 0
         });
+        // What stands behind the page.
+        let behind = match self.at {
+            Page::Person(_) if self.bay.card() < 1.0 => self.bay.picture(size),
+            Page::Kit(_) => self.wardrobe.picture(size, self.panel_ends),
+            _ => None,
+        };
+        if let Some(i) = behind {
+            crate::stand::behind(out, &mut insets, i);
+        }
         insets
     }
 
-    /// Whether this page has the garage behind it.
-    pub fn in_bay(&self) -> bool {
-        matches!(self.at, Page::Person(_))
+    /// Whether this page has a live picture behind it.
+    fn staged(&self) -> bool {
+        matches!(self.at, Page::Person(_) | Page::Kit(_))
     }
 }
 

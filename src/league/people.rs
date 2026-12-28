@@ -3,7 +3,7 @@
 
 use super::names;
 use crate::forge::{self, Paint, Spec};
-use crate::mannequin::{self, Look, Suit};
+use crate::crew::{self, Look};
 use crate::temper;
 use crate::traits::{self, *};
 use crate::wear::ZONES;
@@ -294,11 +294,9 @@ pub struct Person {
     pub heavy: u32,
     pub pos: Pos,
     pub number: u32,
-    /// The robot, and what its owner has changed about its paint and their own suit.
+    /// The robot. (Its paint and their suit are their club's: [`super::League::kit`].)
     pub spec: Spec,
-    pub paint: Option<Paint>,
     pub look: Look,
-    pub suit: Option<Suit>,
     pub character: u8,
     /// For the first clubs' people: the temper their pilot was drawn with.
     pub temper: u32,
@@ -428,18 +426,6 @@ impl Person {
     pub fn note(&mut self, year: u32, week: u32, text: impl Into<String>) {
         self.notes.push(Note { year, week, text: text.into() });
     }
-
-    /// The robot's paint in a club's colours, with what its owner changed.
-    pub fn paint(&self, club: Option<u8>) -> Paint {
-        let own = club.map_or(BARE, |c| Paint::club(c as usize, false));
-        match self.paint {
-            Some(p) => Paint { logo: own.logo, ..p },
-            None => own,
-        }
-    }
-    pub fn suit(&self, club: Option<u8>) -> Suit {
-        self.suit.unwrap_or_else(|| { let p = club.map_or(BARE, |c| Paint::club(c as usize, false)); Suit([p.base, p.second, p.third]) })
-    }
 }
 
 /// What somebody without a club wears.
@@ -478,18 +464,9 @@ pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
 
 pub fn look(rng: &mut Rng, woman: bool, pos: Pos) -> Look {
     let n = |rng: &mut Rng, n: usize| (rng.next_u64() % n as u64) as u8;
-    let some = |rng: &mut Rng, p: f32, k: usize| if rng.f32() < p { 1 + n(rng, k - 1) } else { 0 };
     let build = match pos { Pos::Line => [1, 2, 2][n(rng, 3) as usize], Pos::Receiver => [0, 0, 1][n(rng, 3) as usize], _ => n(rng, 3) };
-    let hair = if woman { [2, 3, 4, 5, 6, 7, 1, 4][n(rng, 8) as usize] } else { [0, 1, 2, 3, 0, 1, 5, 3][n(rng, 8) as usize] };
-    let paint = if woman { 0.6 } else { 0.06 };
-    Look {
-        woman, build, face: n(rng, mannequin::FACES.len()), hair,
-        wear: some(rng, 0.22, mannequin::WEAR.len()), bare: rng.f32() < 0.35,
-        lash: if woman { n(rng, mannequin::LASHES.len()) } else { some(rng, 0.10, mannequin::LASHES.len()) },
-        shadow: some(rng, paint * 0.5, mannequin::SHADOW.len()), blush: some(rng, paint * 0.5, mannequin::BLUSH.len()),
-        freckles: some(rng, 0.22, mannequin::FRECKLES.len()), lips: some(rng, paint, mannequin::LIPS.len()), mark: some(rng, 0.20, mannequin::MARKS.len()),
-        skin: n(rng, mannequin::SKIN.len()), tint: if rng.f32() < 0.75 { n(rng, 4) } else { n(rng, mannequin::TINT.len()) }, eye: n(rng, mannequin::EYE.len()),
-    }
+    let skin = n(rng, crew::SKIN.len());
+    Look::fresh(rng.next_u64(), woman, build, skin)
 }
 
 /// Somebody new. `good`: how far above (or below) the usual they are, about -1.5 to 1.5; `age`: how old.
@@ -513,11 +490,11 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
         u if u > 0.58 => 1,
         _ => 0,
     };
-    let base = mannequin::BUILDS.len() as f32;
+    let base = crew::BUILDS.len() as f32;
     let heavy = ((tall as f32 - 60.0) * 4.6 + 118.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(112.0) as u32;
     Person {
         uid, first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
-        number: 0, spec: body_for(pos, rng), paint: None, look: build, suit: None, character, temper: c.temper, growth, xp: 0, top, gap,
+        number: 0, spec: body_for(pos, rng), look: build, character, temper: c.temper, growth, xp: 0, top, gap,
         mood: std::array::from_fn(|i| 50.0 + c.bias[i] * 6.0 + rng.range(-5.0, 5.0)), form: rng.range(-0.3, 0.3), worn: [0.0; ZONES],
         club: None, last_club: None, deal: Deal::default(), captain: false, block: false, prospect: false, retired: false, season: Line::default(), days: Vec::new(), career: Vec::new(),
         notes: Vec::new(), trace: Vec::new(), honors: Vec::new(), drafted: [0; 3],

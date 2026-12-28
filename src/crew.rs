@@ -69,6 +69,77 @@ pub struct Look {
     pub bare: bool,
 }
 
+/// Numbers out of a number, the same on every machine.
+struct Dice(u64);
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+    fn of(&mut self, n: usize) -> u8 {
+        (self.next() % n as u64) as u8
+    }
+    /// Once in so many hundred.
+    fn is(&mut self, percent: u64) -> bool {
+        self.next() % 100 < percent
+    }
+    fn some(&mut self, percent: u64, n: usize) -> u8 {
+        if self.is(percent) { 1 + self.of(n - 1) } else { 0 }
+    }
+    fn from(&mut self, list: &[u8]) -> u8 {
+        list[self.of(list.len()) as usize]
+    }
+}
+
+impl Look {
+    /// Somebody's look, drawn from a number.
+    pub fn fresh(seed: u64, woman: bool, build: u8, skin: u8) -> Look {
+        let mut d = Dice(seed ^ 0x4d41_5247);
+        // (By their numbers in [`HAIR`].)
+        let hair = d.from(if woman { &[2, 3, 4, 5, 6, 7, 7, 8, 8, 9, 10, 10, 11, 11, 12, 0, 2, 3] } else { &[0, 0, 1, 1, 5, 6, 6, 9, 13, 13, 3, 10, 12, 11, 5, 0] });
+        // (Half of them have a colour that nobody is born with.)
+        let tint = if d.is(48) { d.from(&[0, 0, 1, 1, 2, 3, 5]) } else { 4 + d.of(TINT.len() - 4) };
+        let dip = if d.is(46) { 1 + d.of(3) } else { 0 };
+        let mut second = 3 + d.of(TINT.len() - 3);
+        if second == tint {
+            second = if tint > 8 { 4 } else { 13 };
+        }
+        // Darker skin, darker lips and so on is nobody's business here: everything goes with everything.
+        let hair_off = hair == 13 || hair == 9;
+        Look {
+            made: 1, woman, build, skin: skin % SKIN.len() as u8, face: if woman { d.from(&[0, 0, 2, 3, 1]) } else { d.from(&[1, 1, 3, 2, 0]) },
+            hair, tint, dip: if hair == 13 { dip & 1 } else { dip }, second,
+            eyes: d.of(EYES.len()), eye: d.of(EYE.len()), brow: if woman { d.from(&[0, 0, 2, 3]) } else { d.from(&[1, 1, 2, 3]) },
+            lash: if woman { d.of(LASHES.len()) } else { d.some(8, LASHES.len()) }, shadow: if woman { d.some(62, SHADOW.len()) } else { d.some(6, SHADOW.len()) },
+            lips: if woman { d.some(56, LIPS.len()) } else { 0 }, freckles: d.some(20, FRECKLES.len()), mark: d.some(26, MARKS.len()), wear: d.some(24, WEAR.len()),
+            ears: d.some(if woman { 60 } else { 34 }, EARS.len()), cut: d.of(CUTS.len()), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36),
+        }
+    }
+
+    /// Whom a club shows first: their number.
+    pub fn star(club: usize) -> u32 {
+        CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["star"].as_u64().unwrap_or(0) as u32
+    }
+
+    /// Those the clubs began with, by club and number (`robots/crew.json`: who they are; what they look like is drawn).
+    pub fn regular(club: usize, number: u32) -> (Look, Option<u32>) {
+        let m = &CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["men"][number.to_string()];
+        let build = BUILDS.iter().position(|b| m["build"] == **b).unwrap_or(1) as u8;
+        let look = Look::fresh((club as u64) << 32 | number as u64, m["body"] == "woman", build, m["skin"].as_u64().unwrap_or(3) as u8);
+        (look, crate::temper::NAMES.iter().position(|t| m["temper"] == **t).map(|t| t as u32))
+    }
+
+    /// One from before there were these lists: somebody new with the same build and skin.
+    pub fn renewed(self, seed: u64) -> Look {
+        if self.made > 0 { self } else { Look::fresh(seed, self.woman, self.build, [0, 1, 3, 4, 5, 6][self.skin as usize % 6]) }
+    }
+}
+
+static CREW: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../robots/crew.json")).unwrap_or_default());
+
 /// The three colours of a suit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Suit(pub [Rgb; 3]);
@@ -651,7 +722,6 @@ impl Spot {
 /// How a hand is held: how far each finger is bent (thumb first, 0 straight, 1 a fist) and how far they stand apart.
 #[derive(Clone, Copy)]
 struct Grip([f32; 5], f32);
-const OPEN: Grip = Grip([0.0, 0.05, 0.0, 0.05, 0.10], 1.0);
 const LOOSE: Grip = Grip([0.25, 0.22, 0.30, 0.38, 0.46], 0.35);
 const FIST: Grip = Grip([0.9, 1.0, 1.0, 1.0, 1.0], 0.0);
 const POINT: Grip = Grip([0.75, 0.0, 1.0, 1.0, 1.0], 0.0);
@@ -945,7 +1015,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     };
     let glove = if look.bare { skin_c } else { [WHITE, c, dark, c, dark, WHITE][cut] };
     let nails = look.bare.then(|| if w { c } else { mix(skin_c, [255; 3], 0.35) });
-    let mut boots: [Rgb; 3] = [c, WHITE, c];
+    let boots: [Rgb; 3];
     let (mut sole, mut heel) = (0.045f32, true);
     let sign = Some(SIGN);
     match cut {

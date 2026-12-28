@@ -21,7 +21,6 @@ use russet_core::hull::Hulls;
 use russet_core::rigid::Shape;
 use russet_ecs::{Entity, World};
 use russet_render::{Inset, UiShape};
-use std::path::PathBuf;
 
 /// Near the bottom of what it has, in the middle, near its ceiling.
 fn level(u: f32) -> C {
@@ -121,8 +120,8 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+    pub fn new() -> Ui {
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
     }
 
     /// Says who broke what, and who came in.

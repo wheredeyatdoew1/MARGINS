@@ -18,10 +18,10 @@ pub mod sim;
 pub mod staff;
 pub mod talk;
 
-use crate::forge::SQUADS;
-use crate::mannequin::Look;
+use crate::forge::{Paint, SQUADS};
+use crate::crew::{Look, Suit};
 use crate::stage::CLUBS;
-use crate::{temper, wear};
+use crate::wear;
 use people::{Day, Deal, Line, Note, Person, Pos, Uid, Year};
 use record::{Snap, Totals};
 use russet_core::components::Rng;
@@ -91,6 +91,26 @@ pub struct Club {
     pub own: bool,
     /// What its coaches did last week.
     pub worked: Vec<Worked>,
+    /// What its uniform was changed to.
+    #[serde(default)]
+    pub kit: Option<Kit>,
+}
+
+/// A uniform: the paint of a club's units, and its pilots' suits (none: the same colours).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kit {
+    pub paint: Paint,
+    pub suit: Option<Suit>,
+}
+
+impl Kit {
+    /// What a club has worn from the start.
+    pub fn first(club: u8) -> Kit {
+        Kit { paint: Paint::club(club as usize, false), suit: None }
+    }
+    pub fn suit(&self) -> Suit {
+        self.suit.unwrap_or(Suit([self.paint.base, self.paint.second, self.paint.third]))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,6 +362,11 @@ impl League {
         self.wire.push(Wire { year: self.year, week: self.week, day: self.day, kind, club, uid, text: text.into() });
     }
 
+    /// What a club wears now; whoever has none wears grey.
+    pub fn kit(&self, club: Option<u8>) -> Kit {
+        club.map_or(Kit { paint: people::BARE, suit: None }, |c| self.club(c).kit.unwrap_or(Kit::first(c)))
+    }
+
     // ---- The first day ----
     /// A new league: every club with the robots it has always had, two more, a front office, and a pool of those
     /// nobody has taken yet.
@@ -352,7 +377,6 @@ impl League {
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
             weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1,
         };
-        let crew: serde_json::Value = serde_json::from_str(include_str!("../../robots/crew.json")).unwrap_or_default();
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..CLUBS.len() as u8 {
             let mut men = Vec::new();
@@ -362,16 +386,16 @@ impl League {
             let places: Vec<Pos> = PLACES.into_iter().chain(BENCH).collect();
             for ((number, spec), pos) in squad.into_iter().zip(places) {
                 let mut p = l.somebody(&mut rng, pos, None);
-                let m = &crew[&CLUBS[c as usize].id]["men"][number.to_string()];
-                (p.number, p.spec, p.look) = (number, spec, Look::read(&m["look"]));
+                let (look, temper) = Look::regular(c as usize, number);
+                (p.number, p.spec, p.look) = (number, spec, look);
                 if p.woman != p.look.woman {
                     p.woman = p.look.woman;
                     p.first = names::person(&mut rng, p.woman).0;
                 }
-                if let Some(t) = temper::NAMES.iter().position(|t| m["temper"] == **t) {
+                if let Some(t) = temper {
                     // (Somebody whose nature goes with the temper their pilot has.)
-                    p.temper = t as u32;
-                    let same: Vec<usize> = (0..people::CHARACTERS.len()).filter(|k| people::CHARACTERS[*k].temper == t as u32).collect();
+                    p.temper = t;
+                    let same: Vec<usize> = (0..people::CHARACTERS.len()).filter(|k| people::CHARACTERS[*k].temper == t).collect();
                     p.character = same[(rng.next_u64() % same.len() as u64) as usize] as u8;
                 }
                 men.push(l.takes_in(p));
@@ -391,7 +415,7 @@ impl League {
                 p.deal = Deal { pay: (p.value() * by * 10.0).round() / 10.0, years };
                 p.note(1, 0, "FOUNDING MEMBER");
             }
-            l.clubs.push(Club { id: c, men, staff, fifteen: Vec::new(), own: false, worked: Vec::new() });
+            l.clubs.push(Club { id: c, men, staff, fifteen: Vec::new(), own: false, worked: Vec::new(), kit: None });
         }
         for k in 0..44 {
             let pos = people::ALL[k % people::ALL.len()];
@@ -1064,7 +1088,10 @@ impl League {
     pub fn load(slot: usize) -> Option<League> {
         let f = League::folder()?.join(format!("league-{slot}.sav"));
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&std::fs::read(f).ok()?).ok()?;
-        serde_json::from_slice::<League>(&raw).ok().filter(|l| l.version == VERSION && l.clubs.len() == CLUBS.len() && !l.people.is_empty())
+        let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| l.version == VERSION && l.clubs.len() == CLUBS.len() && !l.people.is_empty())?;
+        // (Whoever looked like nobody does any longer.)
+        l.people.iter_mut().for_each(|p| p.look = p.look.renewed(l.seed ^ (p.uid as u64) << 24));
+        Some(l)
     }
 
     pub fn erase(slot: usize) {
