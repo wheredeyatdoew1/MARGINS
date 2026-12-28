@@ -8,6 +8,7 @@ mod chime;
 mod eye;
 mod figure;
 mod film;
+mod lineup;
 mod lane;
 mod lens;
 mod kit;
@@ -789,6 +790,7 @@ fn main() -> ExitCode {
             "monkey" => (0..a.plays as u64).try_for_each(|k| monkey::plays(a.seed + k, 4.0).map(|v| println!("{v:#}"))),
             "trace" => trace(&a),
             "film" => filmed(&a),
+            "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),

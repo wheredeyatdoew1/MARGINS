@@ -317,7 +317,7 @@ fn slab(m: &mut Model, at: [f32; 3], size: [f32; 3], c: [u8; 3], lean: f32) {
                 let mut p = Vec3::ZERO;
                 (p[axis], p[u], p[v]) = (s, a * s, b);
                 let p = Vec3::from(at) + q * (p * Vec3::from(size) * 0.5);
-                m.points.push(Point { pos: p.to_array(), normal: [0, 127, 0, 0], rgba: [c[0], c[1], c[2], 0], uv: [-1.0; 2] });
+                m.points.push(Point { pos: p.to_array(), normal: [0, 127, 0, 0], rgba: [c[0], c[1], c[2], 0], ..Default::default() });
             }
             m.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
         }
@@ -457,7 +457,7 @@ fn assemble(head: Head, nets: Vec<Net>, image: (u32, u32, Vec<u8>)) -> Ready {
                     2 => [(0.5 + p.z / 0.5).clamp(0.0, 1.0) * 0.5, 2.0 / 3.0 + ((1.06 - p.y) / 0.5).clamp(0.0, 1.0) / 3.0],
                     _ => [-1.0; 2],
                 };
-                Point { pos: p.to_array(), normal: [n.x as i8, n.y as i8, n.z as i8, 0], rgba: [c.color[0], c.color[1], c.color[2], if line { 0 } else { 255 }], uv }
+                Point { pos: p.to_array(), normal: [n.x as i8, n.y as i8, n.z as i8, 0], rgba: [c.color[0], c.color[1], c.color[2], if line { 0 } else { 255 }], uv, ..Default::default() }
             }));
         }
         part[1] = m.idx.len() as u32 - part[0];
@@ -628,6 +628,7 @@ impl Mood {
             ink: [0.09, 0.06, 0.14],
             ink_wide: 0.0045,
             pieces,
+            ..Default::default()
         })
     }
 }

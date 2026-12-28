@@ -36,6 +36,26 @@ pub struct Face {
     pub shake: f32,
 }
 
+impl Face {
+    pub fn top(&self) -> f32 { self.top }
+    pub fn bot(&self) -> f32 { self.bot }
+    pub fn tilt(&self) -> f32 { self.tilt }
+    pub fn arc(&self) -> f32 { self.arc }
+    pub fn squeeze(&self) -> f32 { self.squeeze }
+    pub fn spiral(&self) -> f32 { self.spiral }
+    pub fn wink(&self) -> f32 { self.wink }
+    pub fn pupil(&self) -> f32 { self.pupil }
+    pub fn x(&self) -> f32 { self.x }
+    pub fn y(&self) -> f32 { self.y }
+    pub fn brow(&self) -> f32 { self.brow }
+    pub fn slant(&self) -> f32 { self.slant }
+    pub fn bend(&self) -> f32 { self.bend }
+    pub fn lift(&self) -> f32 { self.lift }
+    pub fn blush(&self) -> f32 { self.blush }
+    pub fn sweat(&self) -> f32 { self.sweat }
+    pub fn tear(&self) -> f32 { self.tear }
+}
+
 const REST: Face = Face { name: "", mouth: SMILE, top: 1.0, bot: 0.0, tilt: 0.0, arc: 0.0, squeeze: 0.0, spiral: 0.0, wink: 0.0, pupil: 1.0, x: 0.0, y: 0.0, brow: 0.0, slant: 0.0, bend: 0.25, lift: 0.0, blush: 0.0, sweat: 0.0, tear: 0.0, nod: 0.0, turn: 0.0, roll: 0.0, shake: 0.0 };
 
 const SMILE: usize = 0;

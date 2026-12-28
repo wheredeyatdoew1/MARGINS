@@ -14,7 +14,9 @@ pub mod cast;
 pub mod canvas;
 pub mod catch;
 pub mod cover;
+pub mod clay;
 pub mod craft;
+pub mod crew;
 #[allow(clippy::approx_constant)]
 pub mod faces;
 pub mod fingers;
@@ -30,6 +32,7 @@ pub mod logos;
 pub mod low;
 #[allow(clippy::approx_constant)]
 pub mod mannequin;
+pub mod mien;
 pub mod mind;
 pub mod moves;
 pub mod play;
