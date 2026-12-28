@@ -126,8 +126,8 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
         shoot(&mut r, format!("crew{page}.png"), shapes, vec![inset])?;
     }
     // Faces: everybody close, then all the faces of two.
-    if picked(4) || picked(5) {
-        for (page, list) in [(4u64, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect::<Vec<_>>()), (5, [0usize, 1, 3, 9].iter().flat_map(|i| faces::set([1u32, 2, 0, 3][*i % 4]).into_iter().take(3).map(|f| (*i, LIBRARY.iter().position(|q| q.name == f.name).unwrap_or(0))).collect::<Vec<_>>()).collect())] {
+    if picked(4) || picked(5) || picked(7) {
+        for (page, list) in [(4u64, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect::<Vec<_>>()), (5, [0usize, 1, 3, 9].iter().flat_map(|i| faces::set([1u32, 2, 0, 3][*i % 4]).into_iter().take(3).map(|f| (*i, LIBRARY.iter().position(|q| q.name == f.name).unwrap_or(0))).collect::<Vec<_>>()).collect()), (7, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect())] {
             if !picked(page) {
                 continue;
             }
@@ -141,8 +141,9 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
                 shapes.push(UiShape { picture: i as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
                 let (f, k, _) = &made[who];
                 let mid = f.neck + Vec3::new(0.0, 0.185, 0.0);
-                let q = Quat::from_rotation_y([16.0f32, -18.0, 14.0, -12.0, 18.0, -15.0][i % 6].to_radians());
-                let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, 0.10, 0.0), target: mid, fov_y_deg: 10.4, near: 0.5, far: 20.0 });
+                let q = Quat::from_rotation_y((if page == 7 { [72.0f32, -84.0, 80.0, -72.0, 88.0, -78.0] } else { [16.0f32, -18.0, 14.0, -12.0, 18.0, -15.0] }[i % 6] * if page == 7 && i > 5 { -1.0 } else { 1.0 }).to_radians());
+                let side = if page == 7 { Vec3::Z * (q * Vec3::X).z * 0.06 } else { Vec3::ZERO };
+                let mut v = lit([cw, ch], 2.0, View { eye: mid + side + Vec3::new(4.2, 0.10, 0.0), target: mid + side, fov_y_deg: if page == 7 { 11.4 } else { 10.4 }, near: 0.5, far: 20.0 });
                 v.ink_wide = 0.0085;
                 v.pieces = pieces(f, *k, Vec3::ZERO, 0.0, cell).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
                 insets.push(v);
