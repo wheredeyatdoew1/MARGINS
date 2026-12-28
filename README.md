@@ -42,7 +42,7 @@ Russet Hub's PROJECTS page and `updater.exe` in the game's folder fetch it from 
 
 ## Play
 
-It opens with the menu. 7 ON 7 and 11 ON 11 lead to the versus screen: A and D (or the left stick) change your club, the left and right
+It opens with the menu: FRANCHISE, QUICK PLAY and SETTINGS are there, the others say SOON. In QUICK PLAY, 11 ON 11 and 7 ON 7 lead to the versus screen: A and D (or the left stick) change your club, the left and right
 arrows (or the right stick) the other's, and so do the arrows on the screen. SPACE kicks off, ESC goes back.
 
 You are one of your own at a time: the passer, then whoever has the ball or is meant to get it; on defence whoever you
@@ -108,6 +108,27 @@ theater, where the camera flies wherever you want it. Up close to a robot or the
 | Hide everything on the screen | | H |
 | Done | Y | V, Esc |
 
+## Franchise
+
+A league of eight clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. RUN BY
+ITSELF lets days go by at one of four speeds; NEXT DAY, NEXT WEEK and TO THE NEXT GAMES go on by hand. Any game can be watched
+on the field, with the pilots and units who play for the clubs that week. Whoever takes a club over (OFFICE, or the club's own
+page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
+gets the rest worked out from there.
+
+A year has ten weeks, half finals and a final, then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
+staff and what a game leaves on a unit carry over from week to week; nobody is ever deleted. Three leagues are kept, in
+`.russet/margins-franchise/`, and saved every week.
+
+MEDIA has seventeen desks that only know what anybody could (scouting and box scores), what people post, and interviews about
+the game that was really played. In a league game posts come up on the left as things happen.
+
+Everybody has a page with the garage behind it: their agon unit on its stand, themselves in front, in the club's colors.
+CUSTOMIZE changes either; PILOT and AGON UNIT say which. Drag to turn them.
+
+W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
+mouse does all of it, its wheel for lists.
+
 ## Rules
 
 A pass is over the moment it touches the ground. A fumble, or a ball thrown or dropped backwards, stays live until somebody
@@ -160,12 +181,20 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window (--clubs 2,5: who plays; --cam 1: broadcast, 2: sideline, 3: first person; --on 1: one player from near by; --theater 1)
     cargo run --profile quick -- front --at 150,330              # and of the menu and the versus screen
 
+    cargo run --profile quick -- league --plays 15 --seed 5      # so many years of a league, in numbers
+    cargo run --profile quick -- books --plays 8                 # the same numbers from games really played
+    cargo run --profile quick -- pages --plays 8 --seed 5        # pictures of every page of a franchise (--at 21,28: only these)
+    cargo run --profile quick -- night --at 900,2400             # and of a league game
+
 The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
 
 ## Where things are
 
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
+- `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
+- `src/forge.rs` builds units from seven parts, `mannequin.rs`, `faces.rs`, `logos.rs`, `canvas.rs` pilots and logos, `garage.rs` the workshop, all while the game runs; `src/cast.rs` who is who on the field.
+- `src/office/` the pages of a franchise (`pages.rs`, `person.rs`, and `bay.rs` for the garage behind it), drawn with `pen.rs`; `night.rs` a league game while it is on.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`, `scenes/versus.ron` by `tools/gen_versus.py`: edit those. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who
