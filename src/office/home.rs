@@ -6,7 +6,8 @@ use super::pages::{EDGE, P, TOP, color, name, short};
 use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, TABS};
 use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, ROW, mix, on};
 use margins::league::record::Snap;
-use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, HALVES, Kind, League, REGULAR, SEMIS, half, week_name};
+use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, QUARTERS, SEMIS, week_name};
+use margins::league::founding::Step;
 use margins::stage::CLUBS;
 
 /// How wide the list on the left is, and where the pages beside it begin.
@@ -78,7 +79,7 @@ impl Office {
             let shut = Page::Tab(i as u8) == AGENCY && l.week != FREE && l.pool().next().is_none();
             p.center(Face::Bold, 16.0, word, x + w * 0.5, by + (one - 10.0) * 0.5, if lit || own { INK } else if shut { DIM } else { BONE });
             // Something waits there.
-            let waits = l.week == FREE && Page::Tab(i as u8) == AGENCY || l.week == DRAFT && Page::Tab(i as u8) == CLASS || l.you.is_some() && !l.offers.is_empty() && Page::Tab(i as u8) == FRANCHISES;
+            let waits = l.draft_goes_on() && Page::Tab(i as u8) == CLASS || l.week == FREE && Page::Tab(i as u8) == AGENCY || l.week == DRAFT && Page::Tab(i as u8) == CLASS || l.you.is_some() && !l.offers.is_empty() && Page::Tab(i as u8) == FRANCHISES;
             if waits {
                 p.rect(x + w - 24.0, by + (one - 10.0) * 0.5 - 5.0, 10.0, 10.0, if lit || own { INK } else { LIME }, 1.0);
             }
@@ -100,7 +101,7 @@ impl Office {
     /// What the page is, and when that is.
     pub(super) fn header(&self, p: &mut P, l: &League) {
         let what = match self.at {
-            Page::Tab(t) if self.at == PICTURE => { let _ = t; "PLAYOFF PICTURE" }
+            Page::Tab(t) if self.at == PICTURE => { let _ = t; if l.week > FINAL { "THE CHAMPION" } else { "PLAYOFF PICTURE" } }
             Page::Tab(t) => TABS[t as usize % TABS.len()],
             Page::Team(_) => "FRANCHISE",
             Page::Game(_) => "GAME",
@@ -138,7 +139,7 @@ impl Office {
         let w = p.w - EDGE - right - GAP - x;
         let high = 326.0;
         let from = p.out.len();
-        self.watch_(p, l, x, EDGE, w, high);
+        if l.founding.is_some() { self.building(p, l, x, EDGE, w, high) } else { self.watch_(p, l, x, EDGE, w, high) }
         p.comes(from, x, EDGE, w, high, 0.0, LIME);
         let y = EDGE + high + GAP;
         let from = p.out.len();
@@ -148,7 +149,7 @@ impl Office {
         let rx = p.w - EDGE - right;
         let from = p.out.len();
         p.panel(rx, EDGE, right, high);
-        for (i, (d, word)) in [(Do::Open(PICTURE), "PICTURE"), (Do::Open(MEDIA), "MEDIA")].into_iter().enumerate() {
+        for (i, (d, word)) in [(Do::Open(PICTURE), if l.week > FINAL { "CHAMPION" } else { "PICTURE" }), (Do::Open(MEDIA), "MEDIA")].into_iter().enumerate() {
             let (bx, by, bw) = (rx + 14.0, EDGE + 14.0 + 80.0 * i as f32, right - 28.0);
             let lit = p.place(d, bx, by, bw, 70.0);
             p.rect(bx, by, bw, 70.0, if lit { LIME } else { ROW }, 1.0);
@@ -173,7 +174,7 @@ impl Office {
         let yours = l.you.is_some_and(|c| g.has(c));
         let o = l.odds(g.home, g.away).home;
         let mid = x + w * 0.5;
-        let what = if g.week == FINAL { "THE FINAL" } else if g.week > REGULAR { "HALF FINAL" } else if yours { "YOUR GAME" } else { "WATCH" };
+        let what = if g.week == FINAL { "THE FINAL" } else if g.week == SEMIS { "HALF FINAL" } else if g.week == QUARTERS { "QUARTER FINAL" } else if yours { "YOUR GAME" } else { "WATCH" };
         p.center(Face::Wide, 14.0, what, mid, y + 26.0, LIME);
         let n = p.t(Face::Mono, 11.0, "ODDS", x + 24.0, y + 26.0, DIM);
         p.t(Face::Bold, 12.0, &odds(o), x + 34.0 + n, y + 26.0, BONE);
@@ -236,6 +237,10 @@ impl Office {
         p.t(Face::Wide, 20.0, "TODAY'S GAMES", x + 22.0, y + 40.0, BONE);
         let side = (w * 0.27).clamp(230.0, 320.0);
         let sx = x + w - 14.0 - side;
+        if l.founding.is_some() {
+            p.para(Face::Mono, 14.0, "NO FOOTBALL YET. SEASON 1 BEGINS ONCE EVERY SQUAD IS FULL.", x + 22.0, y + 98.0, w - 60.0, 2, DIM);
+            return;
+        }
         if self.runs {
             p.button(Do::Run, "STOP", sx, y + 14.0, side, 60.0, true);
         } else {
@@ -366,23 +371,43 @@ impl Office {
         let side = (w * 0.27).clamp(290.0, 400.0);
         self.hunt(p, l, 0, x, TOP, side, h);
         self.hunt(p, l, 1, x + w - side, TOP, side, h);
-        // Between them, how it would go on.
+        // Between them, how it would go on: a round below the other, the last one the largest.
         let (mx, mw) = (x + side + 28.0, w - 2.0 * side - 56.0);
-        let known = |k: usize| l.games.iter().find(|g| g.week == SEMIS && half(g.home) == k);
-        p.head(if l.week > REGULAR { "THE PLAYOFFS" } else { "IF THE SEASON ENDED TODAY" }, mx, TOP + 10.0, mw);
-        let one = ((h - 34.0) / 3.0 - 14.0).min(250.0);
-        let mut ahead = [None; 2];
-        for k in [0usize, 1] {
-            let pair = known(k).map(|g| g.clubs()).or_else(|| {
-                let t: Vec<u8> = self.known.table.iter().filter(|r| half(r.club) == k).map(|r| r.club).collect();
-                Some([*t.first()?, *t.get(1)?])
-            });
-            ahead[k] = known(k).and_then(|g| g.winner());
-            let y = TOP + 34.0 + if k == 0 { 0.0 } else { 2.0 * (one + 14.0) };
-            self.tie(p, &format!("HALF FINAL, {}", HALVES[k]), pair.map(|q| q.map(Some)), known(k), mx, y, mw, one);
+        let begun = l.week > l.rules.weeks();
+        p.head(if begun { "THE PLAYOFFS" } else { "IF THE SEASON ENDED TODAY" }, mx, TOP + 10.0, mw);
+        let mut y = TOP + 34.0;
+        let mut high = h - 34.0;
+        // Who has won it.
+        if let Some(c) = l.past.last().filter(|_| l.week > FINAL).map(|q| q.champion) {
+            let ink = crate::kit::on(color(c));
+            p.rect(mx, y, mw, 250.0, color(c), 1.0);
+            p.logo(c, mx + 130.0, y + 125.0, 190.0);
+            p.t(Face::Mono, 13.0, &format!("CHAMPIONS OF SEASON {}", l.year), mx + 250.0, y + 66.0, ink);
+            p.fit(Face::Big, 72.0, name(c), mx + 250.0, y + 124.0, mw - 280.0, ink);
+            p.t(Face::Bold, 15.0, &l.record(c).text(), mx + 250.0, y + 180.0, ink);
+            y += 264.0;
+            high -= 264.0;
         }
-        let last = l.games.iter().find(|g| g.week == FINAL);
-        self.tie(p, "THE FINAL", Some(last.map_or(ahead, |g| g.clubs().map(Some))), last, mx, TOP + 34.0 + one + 14.0, mw, one);
+        let rounds: Vec<u32> = (l.rules.opener()..=FINAL).collect();
+        let part = |w: u32| if w == FINAL { 1.35 } else { 1.0 };
+        let all: f32 = rounds.iter().map(|w| part(*w)).sum();
+        for week in rounds {
+            let one = ((high - 14.0) * part(week) / all - 14.0).min(420.0);
+            let there: Vec<&Game> = l.games.iter().filter(|g| g.week == week).collect();
+            let what = ["QUARTER FINAL", "HALF FINAL", "THE FINAL"][(week - QUARTERS) as usize];
+            let list: Vec<([Option<u8>; 2], Option<&Game>)> = if !there.is_empty() {
+                there.into_iter().map(|g| (g.clubs().map(Some), Some(g))).collect()
+            } else if week == l.rules.opener() {
+                l.meets(week).into_iter().map(|g| (g.map(Some), None)).collect()
+            } else {
+                vec![([None; 2], None); if week == FINAL { 1 } else { 2 }]
+            };
+            let cw = (mw - 12.0 * (list.len() - 1) as f32) / list.len() as f32;
+            for (i, (who, g)) in list.into_iter().enumerate() {
+                self.tie(p, what, Some(who), g, mx + i as f32 * (cw + 12.0), y, cw, one);
+            }
+            y += one + 14.0;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -466,6 +491,11 @@ impl Office {
 }
 
 fn when(l: &League) -> String {
-    if l.week <= REGULAR { format!("WEEK {}", l.week) } else { week_name(l.week) }
+    match l.founding.as_ref().map(|f| f.step) {
+        Some(Step::Setup) => "SETUP".into(),
+        Some(Step::Hirings) => "THE HIRINGS".into(),
+        Some(Step::Draft) => "THE FIRST DRAFT".into(),
+        None => week_name(l.week),
+    }
 }
 const _: () = assert!(matches!(HOME, Page::Tab(0)));

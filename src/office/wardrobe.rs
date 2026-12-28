@@ -17,7 +17,7 @@ use russet_render::{Renderer, UiShape, View};
 
 const EDGE: f32 = 56.0;
 /// The colours of a unit, and of a suit.
-const SLOT: [&str; 6] = ["BASE", "SECOND", "THIRD", "NUMBER", "ITS EDGE", "DARK PARTS"];
+const SLOT: [&str; 6] = ["BASE", "SECOND", "THIRD", "NUMBER", "OUTLINE", "SKELETON"];
 const SUIT: [&str; 3] = ["BASE", "SECOND", "THIRD"];
 /// How fine the paint is there (m), and which of a pilot's stances goes with [`POISE`].
 const DOT: f32 = 0.0036;

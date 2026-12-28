@@ -1,6 +1,7 @@
 //! Who goes where: signings, cuts and trades every day of the season, and what fills the weeks between two of them:
 //! contracts that run out, front offices that are turned over, free agency, the draft and training camp.
 
+use super::founding::Step;
 use super::people::{self, Deal, Person, Pos, Uid};
 use super::staff::{Coach, DEALS, EYE, FRESH, PATIENCE, Role, beliefs};
 use super::{Club, DRESSED, DraftRoom, Kind, League, Offer, Pick, shuffle};
@@ -118,7 +119,7 @@ impl League {
         let gm = &self.club(c).staff[0];
         let after = self.payroll(c) - gives.iter().map(|u| self.p(*u).deal.pay).sum::<f32>() + gets.iter().map(|u| self.p(*u).deal.pay).sum::<f32>();
         let men = self.club(c).men.len() + gets.len() - gives.len().min(self.club(c).men.len());
-        (after <= self.rules.cap || after <= self.payroll(c)) && men >= DRESSED && men <= self.rules.roster as usize + 2 && sum(gets) + picks(gets_picks) >= (sum(gives) + picks(gives_picks)) * (1.08 - 0.10 * gm.is[DEALS])
+        (!self.rules.money || after <= self.rules.cap || after <= self.payroll(c)) && men >= DRESSED && men <= self.rules.roster as usize + 2 && sum(gets) + picks(gets_picks) >= (sum(gives) + picks(gives_picks)) * (1.08 - 0.10 * gm.is[DEALS])
     }
 
     /// Two clubs exchange people and picks.
@@ -226,8 +227,10 @@ impl League {
     /// and the league may change something about itself.
     pub(super) fn drama(&mut self) {
         let mut rng = self.dice("drama", 0);
-        for p in self.people.iter_mut().filter(|p| p.club.is_some()) {
-            p.deal.years = p.deal.years.saturating_sub(1);
+        if self.rules.money {
+            for p in self.people.iter_mut().filter(|p| p.club.is_some()) {
+                p.deal.years = p.deal.years.saturating_sub(1);
+            }
         }
         let done: Vec<Uid> = self.people.iter().filter(|p| !p.retired && !p.prospect && p.age >= 32 && (p.club.is_some() || p.age >= 34)).map(|p| (p.uid, 0.07 * (p.age - 31) as f32 + if p.overall() < 72.0 { 0.15 } else { 0.0 })).filter(|x| rng.f32() < x.1).map(|x| x.0).collect();
         for u in done {
@@ -298,6 +301,9 @@ impl League {
         let r = &mut self.rules;
         let u = rng.f32();
         let text = if u < 0.40 {
+            if !r.money {
+                return;
+            }
             let was = r.cap;
             r.cap = (r.cap * rng.range(1.03, 1.10) / 1.0).round();
             format!("THE CAP GOES FROM {was:.0}M TO {:.0}M.", r.cap)
@@ -305,7 +311,8 @@ impl League {
             r.roster += 1;
             format!("ROSTERS GROW TO {}.", r.roster)
         } else if u < 0.62 {
-            r.deadline = if r.deadline >= 8 { 6 } else { r.deadline + 1 };
+            let most = (r.weeks() * 4 / 5).max(1);
+            r.deadline = if r.deadline >= most { (most * 3 / 4).max(1) } else { r.deadline + 1 };
             format!("TRADES CLOSE AFTER WEEK {} FROM NOW ON.", r.deadline)
         } else if u < 0.70 && r.least < 1.2 {
             r.least = money(r.least + 0.1);
@@ -327,7 +334,7 @@ impl League {
                 let asks = self.asks(u, c);
                 let keeps = self.you != Some(c) && asks <= self.space(c) + self.p(u).deal.pay - 6.0 * self.rules.least && self.worth(c, u) > 0.75 * asks && rng.f32() < 0.55 + 0.3 * self.club(c).staff[0].is[PATIENCE];
                 if keeps {
-                    let years = 1 + (rng.next_u64() % if self.p(u).age < 29 { 4 } else { 2 }) as u32;
+                    let years = self.term(1 + (rng.next_u64() % if self.p(u).age < 29 { 4 } else { 2 }) as u32);
                     self.joins(u, c, Deal { pay: asks, years });
                     let (name, nick) = (self.p(u).name(), self.nick(c));
                     self.tell(Kind::Signed, Some(c), u, format!("{name} STAYS WITH THE {nick}: {years} YEAR{}, {asks:.1}M A YEAR.", if years == 1 { "" } else { "S" }));
@@ -362,7 +369,7 @@ impl League {
                     if wants < 0.3 && rng.f32() < 0.7 {
                         continue;
                     }
-                    Deal { pay: bid.max(self.rules.least), years: 1 + (rng.next_u64() % if self.p(u).age < 29 { 4 } else { 2 }) as u32 }
+                    Deal { pay: bid.max(self.rules.least), years: self.term(1 + (rng.next_u64() % if self.p(u).age < 29 { 4 } else { 2 }) as u32) }
                 };
                 let keep = (DRESSED.saturating_sub(self.club(c).men.len() + 1)) as f32 * self.rules.least;
                 if self.club(c).men.len() >= self.rules.roster as usize || deal.pay + keep > self.space(c) || deal.pay < asks * 0.80 {
@@ -406,7 +413,12 @@ impl League {
     }
 
     pub fn draft_goes_on(&self) -> bool {
-        self.week == super::DRAFT && self.draft.taken.len() < self.draft.order.len() && self.prospects().next().is_some()
+        (self.week == super::DRAFT || self.step_is(Step::Draft)) && self.draft.taken.len() < self.draft.order.len() && self.candidates().next().is_some()
+    }
+    /// Whoever can be chosen: those who come out of school, or everybody when the league is built.
+    pub fn candidates(&self) -> impl Iterator<Item = &Person> {
+        let all = self.step_is(Step::Draft);
+        self.people.iter().filter(move |p| if all { p.club.is_none() && !p.prospect && !p.retired } else { p.prospect })
     }
     pub fn on_the_clock(&self) -> Option<Pick> {
         self.draft.order.get(self.draft.taken.len()).copied()
@@ -415,7 +427,7 @@ impl League {
     /// Those who can be chosen, the best first, as a club sees them.
     pub fn board(&self, c: Option<u8>) -> Vec<(Uid, f32)> {
         let b = self.blur(c) * 1.4;
-        let mut all: Vec<(Uid, f32)> = self.prospects().map(|p| {
+        let mut all: Vec<(Uid, f32)> = self.candidates().map(|p| {
             // (What could become of them counts as much as what they are.)
             let w = p.pos.weights();
             let top = w.iter().map(|(k, x)| p.top[*k] * x).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>();
@@ -433,19 +445,26 @@ impl League {
         let board = self.board(Some(c));
         let mut rng = self.dice("pick", self.draft.taken.len() as u64);
         let likes = self.club(c).staff[0].belief().likes;
-        let u = who.filter(|u| self.p(*u).prospect).or_else(|| {
-            board.iter().take(9).map(|(u, s)| {
+        let first = self.founding.is_some();
+        let must = if first { self.must_take(c) } else { None };
+        let u = who.filter(|u| board.iter().any(|b| b.0 == *u)).or_else(|| {
+            board.iter().filter(|(u, _)| must.as_ref().is_none_or(|m| m.contains(&self.p(*u).pos))).take(if first { 24 } else { 9 }).map(|(u, s)| {
                 let pos = self.p(*u).pos;
-                (*u, s + 2.2 * self.need(c, pos).min(3.0) + if likes.contains(&pos) { 2.0 } else { 0.0 } + rng.range(-1.0, 1.0))
+                (*u, s - if first { 7.0 * self.full_of(c, pos) } else { 0.0 } + 2.2 * self.need(c, pos).min(3.0) + if likes.contains(&pos) { 2.0 } else { 0.0 } + rng.range(-1.0, 1.0))
             }).max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
         })?;
         let n = self.draft.taken.len() as u32;
         let pay = [2.6, 1.6, 1.0, 0.8][(pick.round as usize - 1).min(3)] * (1.0 - 0.02 * (n % 8) as f32);
         let place = board.iter().position(|b| b.0 == u).unwrap_or(0) as i32;
         let year = self.year;
-        self.joins(u, c, Deal { pay: money(pay.max(self.rules.least)), years: 3 });
+        let deal = if first { self.founding_deal(u, n) } else { Deal { pay: money(pay.max(self.rules.least)), years: self.term(3) } };
+        self.joins(u, c, deal);
         let p = self.p_mut(u);
-        p.drafted = [year, pick.round, n + 1];
+        if first {
+            p.note(1, 0, format!("TAKEN IN ROUND {}, PICK {} OF THE FIRST DRAFT", pick.round, n + 1));
+        } else {
+            p.drafted = [year, pick.round, n + 1];
+        }
         let (name, pos, school, nick) = (p.name(), p.pos.name(), p.school.to_uppercase(), self.nick(c));
         self.tell(Kind::Drafted, Some(c), u, format!("ROUND {}, PICK {}: THE {nick} TAKE {pos} {name}, {school}.", pick.round, n + 1));
         let say = |rng: &mut Rng, l: &[&str]| l[(rng.next_u64() % l.len() as u64) as usize].to_string();
@@ -458,6 +477,9 @@ impl League {
         };
         self.draft.talk.push((c, t));
         self.draft.taken.push(u);
+        if first && !self.draft_goes_on() {
+            self.is_founded();
+        }
         Some((pick, u))
     }
 
@@ -469,7 +491,7 @@ impl League {
             p.prospect = false;
         }
         for c in 0..self.clubs.len() as u8 {
-            while self.club(c).men.len() > self.rules.roster as usize || self.payroll(c) > self.rules.cap && self.club(c).men.len() > DRESSED {
+            while self.club(c).men.len() > self.rules.roster as usize || self.space(c) < 0.0 && self.club(c).men.len() > DRESSED {
                 let b = self.blur(Some(c));
                 let out = self.men(c).filter(|p| self.men(c).filter(|q| q.pos == p.pos).count() > 1).min_by(|x, y| {
                     let worth = |p: &Person| p.seen_overall(b) + 1.2 * p.growth as f32 * (26.0 - p.age as f32).max(0.0) * 0.4 - 0.6 * (p.deal.pay - p.value()).max(0.0) + if p.drafted[0] == self.year { 6.0 } else { 0.0 };

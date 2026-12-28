@@ -106,19 +106,19 @@ pub struct From {
     pub opened: usize,
 }
 
-pub fn kick_off(rng: &mut Rng) -> From {
+pub fn kick_off(long: f32, rng: &mut Rng) -> From {
     let opened = (rng.next_u64() >> 63) as usize;
-    From { score: [0; 2], quarter: 1, left: crate::seven::QUARTER, side: opened, at: 25, down: 1, togo: 10, opened }
+    From { score: [0; 2], quarter: 1, left: long, side: opened, at: 25, down: 1, togo: 10, opened }
 }
 
-/// Plays it to its end; `must`: somebody has to win. Home is favoured by a little.
-pub fn play(sides: &[Side; 2], mut f: From, must: bool, rng: &mut Rng) -> Vec<Snap> {
+/// Plays it to its end; `must`: somebody has to win; `long`: a quarter (s). Home is favoured by a little.
+pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng) -> Vec<Snap> {
     let t = TUNED;
     let day = [Today::roll(&sides[0], rng), Today::roll(&sides[1], rng)];
     let mut out: Vec<Snap> = Vec::new();
     let mut extra = false;
     let uid = |s: usize, k: usize| -> Uid { sides[s].men.get(k).map_or(NONE, |p| p.uid) };
-    for _ in 0..600 {
+    for _ in 0..2400 {
         let (o, d) = (f.side, 1 - f.side);
         let (us, them) = (&sides[o], &sides[d]);
         let (a, b) = (&day[o], &day[d]);
@@ -275,7 +275,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, rng: &mut Rng) -> Vec<Sn
         f.left -= if stands { t.clock * 0.42 } else { t.clock * 1.32 } * rng.range(0.7, 1.3);
         if f.left <= 0.0 {
             f.quarter += 1;
-            f.left = crate::seven::QUARTER;
+            f.left = long;
             if f.quarter == 3 {
                 (f.side, f.at, f.down, f.togo) = (1 - f.opened, 25, 1, 10);
             } else if f.quarter > 4 {

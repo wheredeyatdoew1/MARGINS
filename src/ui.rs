@@ -58,7 +58,7 @@ const PANE: [f32; 2] = [184.0, 104.0];
 const PORT: [f32; 2] = [184.0, 192.0];
 const EDGE: f32 = 28.0;
 const GAP: f32 = 10.0;
-/// How wide the picture of what is worn is, which stands beside the person's own card.
+/// How wide the picture of what is worn is, in the lower left corner.
 const WORN: f32 = 168.0;
 /// Its lower edge has their club and number.
 const STRIP: f32 = 30.0;
@@ -100,8 +100,11 @@ pub struct Ui {
     pub insets: Vec<Inset>,
     /// Whoever the person plays, whoever has the ball, and the nearest of the others to that one.
     tags: [Tag; 3],
-    /// How far in from the right the cards reach (pixels).
+    /// How far in from the right the cards reach, and from the left what is worn (pixels).
     reach: f32,
+    left: f32,
+    /// From where down there is room for what people write, along the right edge (pixels).
+    pub posts: f32,
     /// The mouse, if it is over the window (pixels).
     pub mouse: Option<[f32; 2]>,
     /// Where the AI button is just now: x, y, wide, high.
@@ -121,7 +124,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -181,8 +184,10 @@ impl Ui {
             self.cards(&mut out, w, p, eye, size, k, dt);
         }
         self.button = [0.0; 4];
+        (self.left, self.posts) = (0.0, EDGE * k);
         if !paused && !self.watches {
             self.switch(&mut out, p, size, k);
+            self.posts = self.button[1] + self.button[3] + 14.0 * k;
         }
         if p.drill == MATCH && !paused {
             self.board(&mut out, w, p, k);
@@ -219,6 +224,7 @@ impl Ui {
         let bar = 66.0 * k;
         rect(&mut out, 0.0, 0.0, size.0, bar, see(INK, 1.0));
         rect(&mut out, 0.0, size.1 - bar, size.0, bar, see(INK, 1.0));
+        self.posts = bar + 18.0 * k;
         let y = bar * 0.5;
         // What it is, on a block of its own.
         let t = Face::Wide.at(18.0 * k);
@@ -310,8 +316,8 @@ impl Ui {
         let own = |i: Id| if i == mine { NOBODY } else { i };
         let wants = [mine, own(has), own(foe)];
         let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
-        // Side by side from the corner on: the person's own (beside what is worn), whoever has the ball, the other one.
-        let mut x = size.0 - EDGE * k - if p.drill == MATCH && mine != NOBODY { (WORN + GAP) * k } else { 0.0 };
+        // Side by side from the corner on: the person's own, whoever has the ball, the other one.
+        let mut x = size.0 - EDGE * k;
         self.reach = size.0 - x;
         for (i, t) in self.tags.iter_mut().enumerate() {
             if t.whose != wants[i] && t.show.max(t.open) < 0.05 {
@@ -572,7 +578,8 @@ impl Ui {
         let one = (2.6 * k).round().max(1.0);
         let f = figure::of(part, &hulls.0, (164.0 * k / one) as usize);
         let (w_, h) = (WORN * k, if throws { 270.0 } else { 238.0 } * k);
-        let (x, y) = (size.0 - w_ - EDGE * k, size.1 - h - EDGE * k);
+        let (x, y) = (EDGE * k, size.1 - h - EDGE * k);
+        self.left = w_ + GAP * k;
         let since = self.watch.since("who", me.to_bits());
         let from = out.len();
         plate(out, x, y, w_, h, k, 1.0);
@@ -694,11 +701,11 @@ impl Ui {
             return;
         }
         let list: Vec<(&str, &str)> = list.iter().map(|l| (if self.keys { l.1 } else { l.0 }, l.2)).collect();
-        // (From the left on, as far as the cards leave room.)
+        // (From what is worn on, as far as the cards leave room.)
         let long = |high: f32| list.iter().map(|l| crate::kit::does_wide(l.0, l.1, high) + 0.9 * high).sum::<f32>() + 0.3 * high;
-        let room = size.0 - 2.0 * EDGE * k - self.reach;
+        let room = size.0 - 2.0 * EDGE * k - self.reach - self.left;
         let high = 30.0 * k * (room / long(30.0 * k)).clamp(0.6, 1.0);
-        keys(out, &list, EDGE * k + long(high) * 0.5, size.1 - 52.0 * k, high, k, 1.0);
+        keys(out, &list, EDGE * k + self.left + long(high) * 0.5, size.1 - 52.0 * k, high, k, 1.0);
     }
 
     fn pause(&self, out: &mut Out, size: (f32, f32), k: f32, since: f32) {

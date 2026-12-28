@@ -83,7 +83,7 @@ pub(crate) fn series(p: &mut Play, club: u32, spot: f32) {
 
 /// A new match.
 pub fn kick_off(p: &mut Play, rng: &mut Rng) {
-    (p.score, p.quarter, p.left, p.over) = ([0; 2], 1, QUARTER, 0);
+    (p.score, p.quarter, p.left, p.over) = ([0; 2], 1, long(p), 0);
     p.seed = rng.next_u64() as u32;
     p.opened = (rng.next_u64() >> 63) as u32;
     series(p, p.opened, FROM);
@@ -264,11 +264,16 @@ pub fn whistle(p: &mut Play, at: f32) {
     }
 }
 
+/// How long a quarter of this match is.
+fn long(p: &Play) -> f32 {
+    if p.long > 0.0 { p.long } else { QUARTER }
+}
+
 /// The clock is out: another quarter, or the match is over.
 fn quarter(p: &mut Play) {
     p.runs = 0;
     p.quarter += 1;
-    p.left = QUARTER;
+    p.left = long(p);
     if p.quarter == 3 {
         // (Whoever didn't have it first.)
         series(p, 1 - p.opened, FROM);

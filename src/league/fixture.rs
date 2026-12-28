@@ -39,6 +39,8 @@ impl Dressed {
 
 #[derive(Debug, Clone)]
 pub struct Fixture {
+    /// How long a quarter is (s).
+    pub long: f32,
     pub game: u32,
     pub clubs: [u32; 2],
     pub who: [Vec<Dressed>; 2],
@@ -58,7 +60,7 @@ impl Fixture {
                 Dressed::of(l, *u)
             }).collect::<Vec<_>>()
         });
-        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { game: id, clubs: clubs.map(|c| c as u32), who, cast })
+        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: l.rules.minutes as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
     }
 
     pub fn uids(&self) -> [Vec<Uid>; 2] {

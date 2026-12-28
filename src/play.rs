@@ -177,6 +177,8 @@ pub struct Play {
     pub flag_at: f32,
     pub flagged: Id,
     pub stands: u32,
+    /// How long a quarter is (s; 0: [`seven::QUARTER`]).
+    pub long: f32,
 }
 
 impl Default for Play {

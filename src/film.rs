@@ -219,7 +219,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let mut field = load("field.ron")?;
     margins::unit::reads(&scenes);
     let mut l = margins::league::League::found(seed);
-    while (l.year - 1) * (margins::league::CAMP + 1) + l.week < weeks {
+    while (l.year - 1) * 100 + l.week_no() < weeks {
         l.advance();
     }
     (0..if l.week <= margins::league::FINAL { 5 } else { 3 }).for_each(|_| drop(l.advance()));
@@ -233,7 +233,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let coming = l.games.iter().find(|g| g.played.is_none()).map_or(0, |g| g.id);
     let own = l.club(1).men[0];
     let mut o = Office::new();
-    o.l = Some(l);
+    if weeks == 0 { o.opens() } else { o.l = Some(l) }
     let tab = |k| vec![Do::Open(Page::Tab(k))];
     let on = |p: Page, k: u8| vec![Do::Open(p), Do::Sub(k)];
     let mut all: Vec<Vec<Do>> = (0..13).map(tab).collect();
@@ -261,7 +261,17 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Skip]);
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
-    let end = all.len() - 1;
+    if weeks == 0 {
+        // (Before there is a league: where they are kept, a new one, and how it is built from nothing.)
+        let someone = 30;
+        all = vec![
+            vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(1), Do::Dial(3, 1), Do::Dial(6, 1), Do::Dial(8, 1)], vec![Do::Dial(8, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
+            vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(Page::Tab(11))], vec![Do::Open(Page::Tab(12))], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
+            vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::One, Do::One], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
+            vec![Do::Back, Do::Back],
+        ];
+    }
+    let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
     let mut crew = crate::pilot::Crew::new();
     let mut eye = Eye::new();
@@ -270,7 +280,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     for (n, list) in all.into_iter().enumerate() {
         for d in list {
             if let Event::Quit = o.act(d) {
-                return Err("it quit".into());
+                o.opens();
             }
         }
         if !only.is_empty() && !only.contains(&(n as u64)) {
@@ -337,7 +347,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
         eye.follow(&app.world, &p, dt);
         let mut shapes = ui.draw(&app.world, &p, &eye, px, dt, false);
         n.phones.step(dt);
-        n.phones.draw(&mut shapes, px.1 * 0.80, crate::ui::scale(px));
+        n.phones.draw(&mut shapes, px.0, ui.posts, crate::ui::scale(px));
         if shots.contains(&i) {
             written.push(shot(&mut r, &mut app, &film, i, &eye.view, shapes, &ui.insets, None)?);
         }

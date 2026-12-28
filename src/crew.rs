@@ -32,6 +32,13 @@ pub const TINT: [Rgb; 16] = [
     h(0x241d33), h(0x4b2a26), h(0x8a4526), h(0xd9782d), h(0xffcf3d), h(0xfff0b8), h(0xe9ecf7), h(0x8f94ad),
     h(0xe63950), h(0xff6fae), h(0xffb3d4), h(0x9b5be0), h(0x4a48c9), h(0x36a3f2), h(0x3fd6c0), h(0x7bd24a),
 ];
+/// What gloves and earrings can be dyed.
+pub const DYE: [Rgb; 15] = [
+    h(0xfaf6ee), h(0xb9bccb), h(0x6d7183), h(0x231f2e), h(0xf0c04a), h(0xf07a2c), h(0xdd2f45), h(0xff7fb8), h(0x8f52d8), h(0x3b46c4), h(0x3b9df0), h(0x2fbfb0), h(0x2f9e5b), h(0xc0ea3c), h(0x7c4a2d),
+];
+pub fn dye(k: u8) -> Option<Rgb> {
+    DYE.get((k as usize).wrapping_sub(1)).copied()
+}
 pub const EYE: [Rgb; 8] = [h(0x4fc3d6), h(0x3f7fe0), h(0x3fae62), h(0xb7d334), h(0xf2a531), h(0x9a5a34), h(0xe24658), h(0x9a66e6)];
 pub const SHADE: [Rgb; 6] = [h(0xb7a6f2), h(0x7fc8f0), h(0xf59ac0), h(0xf4c04e), h(0x6a5aa8), h(0x57c7a0)];
 pub const SHADOW: [&str; 7] = ["none", "lilac", "sky", "rose", "gold", "plum", "mint"];
@@ -67,6 +74,9 @@ pub struct Look {
     pub cut: u8,
     pub gear: u8,
     pub bare: bool,
+    /// What colour the gloves and what is in the ears are ([`DYE`], counted from 1; 0: what they come in).
+    pub glove: u8,
+    pub metal: u8,
 }
 
 /// Numbers out of a number, the same on every machine.
@@ -115,7 +125,7 @@ impl Look {
             eyes: d.of(EYES.len()), eye: d.of(EYE.len()), brow: if woman { d.from(&[0, 0, 2, 3]) } else { d.from(&[1, 1, 2, 3]) },
             lash: if woman { d.of(LASHES.len()) } else { d.some(8, LASHES.len()) }, shadow: if woman { d.some(62, SHADOW.len()) } else { d.some(6, SHADOW.len()) },
             lips: if woman { d.some(56, LIPS.len()) } else { 0 }, freckles: d.some(20, FRECKLES.len()), mark: d.some(26, MARKS.len()), wear: d.some(24, WEAR.len()),
-            ears: d.some(if woman { 60 } else { 34 }, EARS.len()), cut: d.of(CUTS.len()), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36),
+            ears: d.some(if woman { 60 } else { 34 }, EARS.len()), cut: d.of(CUTS.len()), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36), glove: 0, metal: 0,
         }
     }
 
@@ -872,7 +882,7 @@ impl Trunk {
 const FLAT: How = How { wide: 0.0, ..PLAIN };
 
 /// A hand on the end of an arm: `w` along the fingers, `u` its back, `side`: 1 the right one.
-fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32, c: Rgb, nails: Option<Rgb>) {
+fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32, c: Rgb) {
     let w = w.normalize();
     let u = (back - w * back.dot(w)).normalize_or(w.any_orthonormal_vector());
     // Towards the thumb.
@@ -909,12 +919,6 @@ fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32
         let size = |x: f32| [r * 0.86 * k * along(&[(0.0, 1.0), (0.8, 0.92), (1.0, 0.70)], x), r * k * along(&[(0.0, 1.0), (0.75, 0.98), (1.0, 0.72)], x)];
         let l = Limb { way: Way(way), up: u, size: &size, square: 0.72, rows: 9, cols: 10, ends: [End::Flat, End::Round] };
         to.add(&l.raw(false, &|_, _| c), PLAIN);
-        if let Some(nail) = nails {
-            let rows: Vec<Vec<Vec3>> = (0..=3).map(|i| (0..=2).map(|j| l.on(0.80 + 0.075 * i as f32, 0.13 * (j as f32 - 1.0), 0.0026)).collect()).collect();
-            let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| nail);
-            turn_to(&mut r, l.frame(0.9).1);
-            to.add(&r, FLAT);
-        }
     }
 }
 
@@ -1030,8 +1034,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     let rows = |t0: f32, t1: f32, d: f32, n: usize| -> Vec<(f32, f32)> {
         std::iter::once((t0 + 0.002, d - 0.010)).chain((0..=n).map(|i| (t0 + (t1 - t0) * i as f32 / n as f32, d))).chain([(t1 - 0.002, d - 0.012)]).collect()
     };
-    let glove = if look.bare { skin_c } else { [WHITE, c, dark, c, dark, WHITE][cut] };
-    let nails = look.bare.then(|| if w { c } else { mix(skin_c, [255; 3], 0.35) });
+    let glove = if look.bare { skin_c } else { dye(look.glove).unwrap_or([WHITE, c, dark, c, dark, WHITE][cut]) };
     let boots: [Rgb; 3];
     let (mut sole, mut heel) = (0.045f32, true);
     let sign = Some(SIGN);
@@ -1199,7 +1202,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let (_, _, way, back, grip) = p.hands[i];
         let at = arms[i].at(1.0);
         let along_ = way.normalize();
-        hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, grip, k * 1.38, glove, nails);
+        hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, grip, k * 1.38, glove);
         if !look.bare {
             arm(to, i, 0.93, 1.0, &|_| ra * 1.26, [End::Flat; 2], true, &|_| glove);
         }
@@ -1227,17 +1230,18 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let bl = Blade { way, up: &up, wide: &wide, thick: &th, ridge: 0.0, rows: 12 };
         to.add(&bl.raw(&|_, _| skin_c, None), PLAIN);
         let lobe = r + v(0.012, -0.034, 0.002 * s);
+        let (metal, gem) = (dye(look.metal).unwrap_or(h(0xf0c04a)), dye(look.metal).unwrap_or(c));
         match look.ears % 4 {
-            1 => to.add(&ball(lobe + v(0.004, 0.002, 0.004 * s), Vec3::splat(0.0085), h(0xf0c04a), 8), PLAIN),
+            1 => to.add(&ball(lobe + v(0.004, 0.002, 0.004 * s), Vec3::splat(0.0085), metal, 8), PLAIN),
             2 => {
                 let ring: Vec<Vec3> = (0..20).map(|i| { let (sn, q) = (i as f32 / 20.0 * TAU).sin_cos(); lobe + v(0.040 * q, -0.044 + 0.044 * sn, 0.012 * s) }).collect();
-                to.add(&hoop(&ring, 0.0045, h(0xf0c04a)), PLAIN);
+                to.add(&hoop(&ring, 0.0045, metal), PLAIN);
             }
             3 => {
                 let q = lobe + v(0.004, -0.030, 0.006 * s);
                 let d = |y: f32, r: f32| -> Vec<Vec3> { (0..4).map(|i| { let (sn, k) = (i as f32 / 4.0 * TAU).sin_cos(); q + v(r * k, y, r * sn) }).collect() };
-                to.add(&prism(&d(-0.034, 0.0015), &d(0.0, 0.013), c), PLAIN);
-                to.add(&prism(&d(0.0, 0.013), &d(0.022, 0.0015), c), PLAIN);
+                to.add(&prism(&d(-0.034, 0.0015), &d(0.0, 0.013), gem), PLAIN);
+                to.add(&prism(&d(0.0, 0.013), &d(0.022, 0.0015), gem), PLAIN);
             }
             _ => {}
         }
