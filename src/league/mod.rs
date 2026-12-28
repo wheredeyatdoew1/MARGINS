@@ -236,6 +236,17 @@ pub struct Wire {
     pub text: String,
 }
 
+/// Somebody who went from one club to another, or to none.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Move {
+    pub year: u32,
+    pub week: u32,
+    pub kind: Kind,
+    pub uid: Uid,
+    pub from: Option<u8>,
+    pub to: Option<u8>,
+}
+
 /// A year that is over.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Season {
@@ -292,6 +303,9 @@ pub struct League {
     pub games: Vec<Game>,
     pub past: Vec<Season>,
     pub wire: Vec<Wire>,
+    /// The latest of them at the end, no more than [`MOVES`].
+    #[serde(default)]
+    pub moves: Vec<Move>,
     pub picks: Vec<Pick>,
     pub draft: DraftRoom,
     /// The best of each week: whose it is, and which week.
@@ -314,6 +328,7 @@ pub struct Report {
 }
 
 const VERSION: u32 = 1;
+const MOVES: usize = 80;
 
 impl League {
     // ---- Who is who ----
@@ -362,6 +377,14 @@ impl League {
         self.wire.push(Wire { year: self.year, week: self.week, day: self.day, kind, club, uid, text: text.into() });
     }
 
+    /// Somebody has gone from one club to another (or to none).
+    pub(crate) fn went(&mut self, kind: Kind, uid: Uid, from: Option<u8>, to: Option<u8>) {
+        self.moves.push(Move { year: self.year, week: self.week, kind, uid, from, to });
+        if self.moves.len() > MOVES {
+            self.moves.remove(0);
+        }
+    }
+
     /// What a club wears now; whoever has none wears grey.
     pub fn kit(&self, club: Option<u8>) -> Kit {
         club.map_or(Kit { paint: people::BARE, suit: None }, |c| self.club(c).kit.unwrap_or(Kit::first(c)))
@@ -374,7 +397,7 @@ impl League {
         let mut l = League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
             rules: Rules { cap: 100.0, least: 0.7, roster: 18, deadline: 7, rounds: 3 },
-            people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
+            people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
             weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1,
         };
         let mut rng = Rng::stream(seed, "founding");
@@ -1089,6 +1112,15 @@ impl League {
         let f = League::folder()?.join(format!("league-{slot}.sav"));
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&std::fs::read(f).ok()?).ok()?;
         let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| l.version == VERSION && l.clubs.len() == CLUBS.len() && !l.people.is_empty())?;
+        if l.moves.is_empty() {
+            // (Kept before there was a list of these.)
+            l.moves = l.wire.iter().filter(|w| matches!(w.kind, Kind::Cut | Kind::Signed | Kind::Drafted) && w.uid != 0).map(|w| {
+                let (a, b) = if w.kind == Kind::Cut { (w.club, None) } else { (None, w.club) };
+                Move { year: w.year, week: w.week, kind: w.kind, uid: w.uid, from: a, to: b }
+            }).collect();
+            let n = l.moves.len().saturating_sub(MOVES);
+            l.moves.drain(..n);
+        }
         // (Whoever looked like nobody does any longer.)
         l.people.iter_mut().for_each(|p| p.look = p.look.renewed(l.seed ^ (p.uid as u64) << 24));
         Some(l)

@@ -2,7 +2,7 @@
 //! the wall behind a club before a match; a stretch of the field. Models for [`russet_render::inset`], put together here.
 //! +x is towards whoever looks, y up, left on the screen +z.
 
-use crate::clay::{Clay, Look as How, PLAIN, Raw, Rgb, block, mix, outward, prism, turn_to};
+use crate::clay::{Clay, Look as How, PLAIN, Raw, Rgb, block, mix, prism, turn_to};
 use crate::forge::{self, Paint, Spec};
 use crate::stage::CLUBS;
 use crate::unit::{self, rod};
@@ -47,12 +47,15 @@ impl Clay {
     }
     /// A picture on something upright: its middle, half as wide and high, and which of the model's image.
     fn sign(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32) {
+        self.sign_(at, half, uv, lean, LAID);
+    }
+    fn sign_(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32, how: How) {
         // (Seen from +x, +z is on the left.)
         let q = |a: f32, b: f32| at + v(0.0, b * half[1], -a * half[0] + lean * b * half[1]);
         let mut r = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], tri: vec![([0, 1, 2], [[0; 3]; 3]), ([0, 2, 3], [[0; 3]; 3])], uv: vec![] };
         r.uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(a, b)| Vec2::new(uv[0] + a * uv[2], uv[1] + b * uv[3])).to_vec();
         turn_to(&mut r, Vec3::X);
-        self.add(&r, LAID);
+        self.add(&r, how);
     }
 }
 
@@ -347,56 +350,53 @@ pub fn shade(c: Rgb) -> Model {
     r.model(None)
 }
 
-// ---- The field ----
-/// So much of the field round a play: grass in bands, its lines and numbers of yards, +x the way the ball goes. `from`,
-/// `to`: x of it (m); `wide`: half of it across; `goal`: where the line is they go to.
-pub fn turf(from: f32, to: f32, wide: f32, ends: Rgb, goal: f32) -> Model {
-    const YARD: f32 = 0.9144;
-    let mut r = Clay::default();
-    let (a, b): (Rgb, Rgb) = ([0x2f, 0x7a, 0x4a], [0x35, 0x86, 0x51]);
-    let white: Rgb = [0xe9, 0xf1, 0xe4];
-    r.laid(&[[from - 30.0, -wide - 30.0], [to + 30.0, -wide - 30.0], [to + 30.0, wide + 30.0], [from - 30.0, wide + 30.0]], -0.01, [0x22, 0x3a, 0x35], GLOW);
-    let five = 5.0 * YARD;
-    let first = ((from - goal) / five).floor() as i32;
-    let last = ((to - goal) / five).ceil() as i32;
-    for i in first..last {
-        let x = goal + i as f32 * five;
-        let field = (-20..0).contains(&i);
-        let c = if !field { ends } else if i % 2 == 0 { a } else { b };
-        r.laid(&[[x, -wide], [x + five, -wide], [x + five, wide], [x, wide]], 0.0, c, GLOW);
-        if field {
-            // Every five yards a line, every yard a tick.
-            let w = if i == -20 { 0.10 } else { 0.05 };
-            r.laid(&[[x - w, -wide], [x + w, -wide], [x + w, wide], [x - w, wide]], 0.006, white, GLOW);
-            for k in 1..5 {
-                let x = x + k as f32 * YARD;
-                for z in [-wide + 0.5, -2.82, 2.82, wide - 0.5] {
-                    r.laid(&[[x - 0.045, z - 0.28], [x + 0.045, z - 0.28], [x + 0.045, z + 0.28], [x - 0.045, z + 0.28]], 0.006, white, GLOW);
-                }
-            }
-        }
-    }
-    if last > 0 {
-        r.laid(&[[goal - 0.10, -wide], [goal + 0.10, -wide], [goal + 0.10, wide], [goal - 0.10, wide]], 0.007, white, GLOW);
-    }
-    for s in [1.0f32, -1.0] {
-        let z = s * (wide + 0.45);
-        r.laid(&[[from - 30.0, z - 0.45], [to + 30.0, z - 0.45], [to + 30.0, z + 0.45], [from - 30.0, z + 0.45]], 0.006, white, GLOW);
-    }
-    r.model(None)
-}
+// ---- Behind a uniform ----
+/// Where the two stand whose uniform it is: the pilot in front, the unit behind and to a side of them.
+pub const PAIR: [Vec3; 2] = [Vec3::new(1.25, 0.0, 0.29), Vec3::new(0.0, 0.0, -0.36)];
+/// How large the sign behind them is (m), and how far back.
+pub const MARK: [f32; 2] = [2.7, -3.0];
 
-/// The ball: pointed at both ends (along x), with its laces.
-pub fn ball() -> Model {
+/// A club's sign in front of nothing but one colour: it goes over into that colour from the left to the right. Its middle
+/// is at the origin; round it is only that colour, so that it has no edge. And the same colour on the ground, with the
+/// soft shadows of the two.
+pub fn mark(club: usize, base: Rgb) -> (Model, [[u32; 2]; 2]) {
+    let n = 1024usize;
+    let (sw, _, sign) = unit::sign(club, n);
+    let deep = mix(base, [0, 0, 0], 0.62);
+    use rayon::prelude::*;
+    let mut px = vec![255u8; n * n * 2 * 4];
+    px.par_chunks_exact_mut(n * 2 * 4).enumerate().for_each(|(y, row)| {
+        for x in 0..n * 2 {
+            let q = if x < n {
+                let (u, t) = (x * sw as usize / n, y * sw as usize / n);
+                let l = &sign[(t * sw as usize + u) * 4..][..4];
+                let along = ((x as f32 / n as f32 - 0.30) / 0.62).clamp(0.0, 1.0);
+                // (On the left a little darker than it is, on the right nearly gone.)
+                let own = mix([l[0], l[1], l[2]], deep, 0.30 * (1.0 - along));
+                mix(base, own, l[3] as f32 / 255.0 * (0.94 - 0.82 * along * along * (3.0 - 2.0 * along)))
+            } else {
+                // (Seen from above: x is z, y is x, 4 m each way.)
+                let at = Vec2::new((0.5 - y as f32 / n as f32) * 4.0 + 0.6, (0.5 - (x - n) as f32 / n as f32) * 4.0);
+                let light = PAIR.iter().zip([[0.24, 0.42], [0.28, 0.50]]).map(|(p, [deep, wide])| {
+                    let d = ((at.x - p.x) / deep).powi(2) + ((at.y - p.z) / wide).powi(2);
+                    1.0 - 0.88 * (-d * 0.9).exp()
+                }).product::<f32>();
+                mix(deep.map(|c| (c as f32 * 0.55) as u8), base, light)
+            };
+            row[x * 4..x * 4 + 3].copy_from_slice(&q);
+        }
+    });
+    let glow = How { crease: 0.985, wide: 0.0, shines: true, ..PLAIN };
     let mut r = Clay::default();
-    let c = [0x8a, 0x45, 0x26];
-    let ring = |x: f32, k: f32| (0..14).map(|i| { let (s, q) = (i as f32 / 14.0 * std::f32::consts::TAU).sin_cos(); v(x, q * k, s * k) }).collect::<Vec<_>>();
-    let rows: Vec<Vec<Vec3>> = (0..=12).map(|i| { let u = -1.0 + i as f32 / 6.0; ring(0.142 * u, (0.086 * (1.0 - u * u).max(0.0).powf(0.8)).max(0.004)) }).collect();
-    let mut b = crate::clay::skin(&rows, true, [crate::clay::End::Flat; 2], false, &|t, _| if (0.17..0.23).contains(&t) || (0.77..0.83).contains(&t) { [0xf6, 0xf1, 0xe6] } else { c });
-    outward(&mut b);
-    r.add(&b, PLAIN);
-    r.block([0.045, 0.004, 0.006], [0.0, 0.086, 0.0], [0xf6, 0xf1, 0xe6], LAID);
-    r.model(None)
+    r.sign_(Vec3::ZERO, [MARK[0] * 0.5; 2], [0.0, 0.0, 0.5, 1.0], 0.0, glow);
+    let first = r.idx.len() as u32;
+    // (The ground: the same quad, laid down.)
+    let q = |a: f32, b: f32| v(0.6 + b * 2.0, 0.0, -a * 2.0);
+    let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], tri: vec![([0, 1, 2], [[0; 3]; 3]), ([0, 2, 3], [[0; 3]; 3])], uv: [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(a, b): (f32, f32)| Vec2::new(0.5 + a * 0.5, b)).to_vec() };
+    turn_to(&mut g, Vec3::Y);
+    r.add(&g, glow);
+    let parts = [[0, first], [first, r.idx.len() as u32 - first]];
+    (r.model(Some((n as u32 * 2, n as u32, px))), parts)
 }
 
 /// A turn from degrees about x, y and z (x first).

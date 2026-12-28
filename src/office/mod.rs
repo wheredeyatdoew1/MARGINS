@@ -2,6 +2,7 @@
 //! is drawn from the league as it is; whatever can be chosen on it is a [`Do`].
 
 mod bay;
+mod home;
 mod pages;
 mod person;
 mod wardrobe;
@@ -21,8 +22,16 @@ use std::collections::HashMap;
 use bay::Bay;
 use wardrobe::Wardrobe;
 
-/// The tabs along the top.
-pub const TABS: [&str; 10] = ["HOME", "RANKINGS", "SCHEDULE", "TEAMS", "STATS", "STANDINGS", "PLAYERS", "FREE AGENTS", "MEDIA", "OFFICE"];
+/// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
+pub const TABS: [&str; 13] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "THE LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "THE STAFF", "DRAFT CLASS", "FREE AGENCY", "PICTURE", "MEDIA"];
+pub const HOME: Page = Page::Tab(0);
+pub const SCHEDULE: Page = Page::Tab(2);
+pub const HISTORY: Page = Page::Tab(5);
+pub const FRANCHISES: Page = Page::Tab(7);
+pub const CLASS: Page = Page::Tab(9);
+pub const AGENCY: Page = Page::Tab(10);
+pub const PICTURE: Page = Page::Tab(11);
+pub const MEDIA: Page = Page::Tab(12);
 /// How many leagues can be kept.
 pub const SLOTS: usize = 3;
 
@@ -33,7 +42,6 @@ pub enum Page {
     Tab(u8),
     Game(u32),
     Team(u8),
-    Draft,
     Person(Uid),
     /// What a club wears.
     Kit(u8),
@@ -49,6 +57,8 @@ pub enum Do {
     // ---- The clock ----
     Day,
     Week,
+    /// The same from the first page, where it is asked once more: a day, a week.
+    Ask(bool),
     /// Straight to the next game of the club that is run (or the next day there is any).
     ToGame,
     Run,
@@ -58,6 +68,10 @@ pub enum Do {
     Sim(u32),
     // ---- Lists ----
     WeekOf(u32),
+    /// This game is the one looked at on the first page.
+    Look(u32),
+    /// The rest of a quick game isn't watched.
+    Skip,
     Story(u16),
     Old(u16),
     // ---- Running a club ----
@@ -92,8 +106,6 @@ pub enum Do {
     Tint(u8),
     Reset,
     Next(i8),
-    /// Another play to see a uniform in.
-    Another,
 }
 
 /// What the window has to do about it.
@@ -153,6 +165,11 @@ pub struct Office {
     left: f32,
     /// Asked once already.
     sure: Option<Do>,
+    /// The game looked at on the first page, and the one that goes by quickly.
+    look: Option<u32>,
+    quick: Option<home::Quick>,
+    /// Until when a press on the same thing counts as the second one (s).
+    until: f32,
     /// Who is to be exchanged, and what there is for them.
     pub swaps: Vec<Swap>,
     shopped: Uid,
@@ -169,8 +186,6 @@ pub struct Office {
     /// The garage.
     bay: Bay,
     wardrobe: Wardrobe,
-    /// Where the panel of a page with a live picture behind it ends (pixels).
-    panel_ends: f32,
     pub mouse: Option<[f32; 2]>,
     /// Portraits on this page: where (pixels), and whose.
     pub faces: Vec<([f32; 4], Dressed, usize)>,
@@ -183,7 +198,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), panel_ends: 0.0, mouse: None, faces: Vec::new(), moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), moods: HashMap::new(),
         }
     }
 
@@ -247,7 +262,7 @@ impl Office {
                 self.swaps.clear();
             }
         }
-        if to == Page::Tab(2) {
+        if to == SCHEDULE {
             self.week = self.l.as_ref().map_or(1, |l| l.week.min(FINAL));
         }
     }
@@ -262,8 +277,8 @@ impl Office {
             self.show(p);
             return true;
         }
-        if self.at != Page::Tab(0) && self.at != Page::Start {
-            self.show(Page::Tab(0));
+        if self.at != HOME && self.at != Page::Start {
+            self.show(HOME);
             return true;
         }
         false
@@ -380,7 +395,7 @@ impl Office {
     /// taken back.
     fn first(&self) -> Option<Do> {
         let find = |f: &dyn Fn(&Do) -> bool| self.places.iter().map(|p| p.1).find(|d| f(d));
-        find(&|d| matches!(d, Do::Play(_))).or_else(|| find(&|d| matches!(d, Do::Watch(_)))).or_else(|| find(&|d| !matches!(d, Do::Open(Page::Tab(_) | Page::Game(_)) | Do::Sub(_) | Do::Side(_) | Do::Back | Do::Take(_) | Do::Leave | Do::Release(_) | Do::Erase(_)))).or(self.places.first().map(|p| p.1))
+        find(&|d| matches!(d, Do::Play(_))).or_else(|| find(&|d| matches!(d, Do::Watch(_)))).or_else(|| find(&|d| !matches!(d, Do::Open(Page::Tab(_) | Page::Game(_)) | Do::Sub(_) | Do::Side(_) | Do::Back | Do::Take(_) | Do::Leave | Do::Ask(_) | Do::Release(_) | Do::Erase(_)))).or(self.places.first().map(|p| p.1))
     }
 
     /// The next tab: of the page if it is one with tabs of its own, else along the top.
@@ -424,6 +439,15 @@ impl Office {
                 let kind = self.kind();
                 self.side.insert(kind, k);
             }
+            Do::Skip => self.quick = self.quick.take().map(|q| q.ends()),
+            Do::Look(id) => self.look = Some(id),
+            Do::Ask(week) => {
+                if self.asked(d) {
+                    return self.league(if week { Do::Week } else { Do::Day });
+                }
+                self.until = self.clock + 1.4;
+            }
+            Do::Back if self.quick.is_some() => self.quick = self.quick.take().map(|q| q.ends()),
             Do::Back => {
                 if !self.back() {
                     self.runs = false;
@@ -464,7 +488,7 @@ impl Office {
                     self.opens();
                 }
             }
-            Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) | Do::Another => {
+            Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) => {
                 return if let Page::Kit(c) = self.at { self.wears(c, d) } else { self.shapes(d) };
             }
             _ => return self.league(d),
@@ -476,7 +500,7 @@ impl Office {
         self.scroll.clear();
         self.before.clear();
         self.touched();
-        self.show(Page::Tab(0));
+        self.show(HOME);
     }
 
     /// What changes the league.
@@ -526,7 +550,10 @@ impl Office {
                     self.days(l, 1);
                 }
                 l.simulate(id, None);
-                self.go(Page::Game(id));
+                self.runs = false;
+                self.look = Some(id);
+                self.quick = l.game(id).and_then(home::Quick::new);
+                return Event::Loud;
             }
             Do::Take(c) => {
                 l.you = Some(c);
@@ -700,6 +727,15 @@ impl Office {
         self.watch.step(dt);
         self.bay.step(dt);
         self.wardrobe.step(dt);
+        if self.until > 0.0 && self.clock > self.until {
+            (self.sure, self.until) = (None, 0.0);
+        }
+        if let Some(q) = &mut self.quick && q.step(dt) {
+            // (It is over: how it went.)
+            let id = q.game;
+            self.quick = None;
+            self.go(Page::Game(id));
+        }
         if self.runs && self.l.is_some() {
             self.left += dt * PACES[self.pace as usize % 4].1;
             // (No more than a few in a picture.)
@@ -772,8 +808,8 @@ impl Office {
             Do::Watch(_) | Do::Play(_) => Some("KICK OFF"),
             Do::Load(_) => Some("FRANCHISE"),
             Do::New(_) => Some("SEASON 1"),
-            Do::Back if self.at == Page::Start || self.at == Page::Tab(0) && self.before.is_empty() => Some("MARGINS"),
-            Do::Open(Page::Draft) => Some("THE DRAFT"),
+            Do::Back if self.at == Page::Start || self.at == HOME && self.before.is_empty() => Some("MARGINS"),
+            Do::Open(CLASS) => Some("THE DRAFT"),
             _ => None,
         }
     }
@@ -782,7 +818,7 @@ impl Office {
     pub fn draw(&mut self, size: (f32, f32), keys: bool) -> Out {
         let mut out = Vec::new();
         // (All of a page always fits, however narrow the window is.)
-        let k = (size.1 / 1080.0).min(size.0 / 1740.0).max(0.1);
+        let k = (size.1 / 1080.0).min(size.0 / 1900.0).max(0.1);
         if let Some(d) = self.under(self.mouse) {
             self.on = Some(d);
         }
@@ -835,7 +871,7 @@ impl Office {
     }
 
     /// Has made what stands behind the page, and hands over what has come in (`all`: waits for it).
-    pub fn stage(&mut self, r: &mut russet_render::Renderer, scenes: &std::path::Path, all: bool) {
+    pub fn stage(&mut self, r: &mut russet_render::Renderer, all: bool) {
         match self.at {
             Page::Person(_) => {
                 if let Some((d, club)) = self.who() {
@@ -845,7 +881,7 @@ impl Office {
             }
             Page::Kit(c) => {
                 if let Some(l) = &self.l {
-                    self.wardrobe.shows(l, c, scenes);
+                    self.wardrobe.shows(l, c);
                 }
                 self.wardrobe.take(r, all);
             }
@@ -870,10 +906,10 @@ impl Office {
         }).collect();
         out.retain_mut(|s| {
             let was = s.picture as usize;
-            if was == wardrobe::PILOTS as usize {
+            if was == wardrobe::PAIR_ as usize {
                 s.picture = 0;
-                if let Some((at, n)) = self.wardrobe.box_ {
-                    insets.push(self.wardrobe.stands([at[2], at[3]], n));
+                if let Some(at) = self.wardrobe.box_ {
+                    insets.push(self.wardrobe.picture([at[2], at[3]]));
                     s.picture = insets.len() as u32;
                 }
                 return s.picture != 0;
@@ -884,7 +920,6 @@ impl Office {
         // What stands behind the page.
         let behind = match self.at {
             Page::Person(_) if self.bay.card() < 1.0 => self.bay.picture(size),
-            Page::Kit(_) => self.wardrobe.picture(size, self.panel_ends),
             _ => None,
         };
         if let Some(i) = behind {
@@ -954,13 +989,59 @@ mod tests {
         });
     }
 
+    /// The first page: a game is chosen and worked out while one looks on, a day goes by only when asked twice, and
+    /// whoever goes somewhere is among the moves.
+    #[test]
+    fn a_day_goes_by_on_the_first_page() {
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        o.l = Some(League::found(77));
+        o.show(HOME);
+        let when = |o: &Office| o.l.as_ref().map(|l| (l.week, l.day)).unwrap();
+        // To a day with more than one game.
+        while o.l.as_ref().unwrap().today().len() < 2 {
+            let was = when(&o);
+            let _ = o.act(Do::Ask(false));
+            assert_eq!(when(&o), was, "asked once");
+            let _ = o.act(Do::Ask(false));
+            assert_ne!(when(&o), was, "asked twice");
+        }
+        // (Whoever says nothing for a while has changed their mind.)
+        let was = when(&o);
+        let _ = o.act(Do::Ask(false));
+        (0..40).for_each(|_| o.step(0.05));
+        let _ = o.act(Do::Ask(false));
+        assert_eq!(when(&o), was);
+        let id = o.l.as_ref().unwrap().today()[1];
+        let _ = o.act(Do::Look(id));
+        o.draw((1920.0, 1080.0), true);
+        assert!(o.places.iter().any(|p| p.1 == Do::Sim(id)) && o.places.iter().any(|p| p.1 == Do::Watch(id)), "the one that was chosen is on top");
+        let _ = o.act(Do::Sim(id));
+        let mut t = 0.0;
+        while o.quick.is_some() && t < 20.0 {
+            o.step(1.0 / 60.0);
+            o.draw((1920.0, 1080.0), true);
+            t += 1.0 / 60.0;
+        }
+        assert!((5.0..10.0).contains(&t) && o.at == Page::Game(id), "{t:.1} s, then {:?}", o.at);
+        // Half a season on, somebody has moved, and where they went is where they are.
+        (0..4).for_each(|_| drop(o.act(Do::Week)));
+        let l = o.l.as_ref().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        assert!(!l.moves.is_empty());
+        for m in l.moves.iter().rev().filter(|m| seen.insert(m.uid)) {
+            assert_eq!(l.p(m.uid).club, m.to, "{}", l.p(m.uid).name());
+        }
+    }
+
     fn presses(seed: u64) {
         let mut rng = Rng::stream(seed, "presses");
         let mut o = Office::new();
         // (Nothing of it is kept.)
         o.slot = usize::MAX;
         o.l = Some(League::found(seed + 40));
-        o.show(Page::Tab(0));
+        o.show(HOME);
         let size = [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][seed as usize % 4];
         let mut seen = std::collections::HashSet::new();
         for i in 0..1600u32 {
@@ -973,8 +1054,8 @@ mod tests {
             }
             let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_))).collect();
             // (Time goes by often enough to get through a year.)
-            let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, Page::Draft | Page::Person(_));
-            let d = if drafts && rng.f32() < 0.6 { Do::Open(Page::Draft) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 || list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, CLASS | Page::Person(_));
+            let d = if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 || list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
             let _ = o.leads(d);
             match o.act(d) {
                 Event::Match { game, plays } => {
@@ -986,7 +1067,7 @@ mod tests {
                     }
                     o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(&mut rng)));
                 }
-                Event::Quit => o.show(Page::Tab(0)),
+                Event::Quit => o.show(HOME),
                 _ => {}
             }
             if i % 50 == 0 {

@@ -148,13 +148,16 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let (mut menu, mut eye, mut written) = (Menu::new(Screen::Hub), Eye::new(), Vec::new());
+    let (mut menu, mut aura, mut written) = (Menu::new(Screen::Hub), crate::aura::Aura::new(3), Vec::new());
     menu.ready = true;
     let (mut wipe, mut load) = (Wipe::default(), None::<crate::load::Load>);
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
+    let stays = shots.iter().any(|n| *n > 1200);
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
+            // (Many pictures: only the menu, for all its shots.)
+            _ if stays => {}
             240 | 600 => wipe = Wipe::over(menu.leads(Act::Go).unwrap_or("")),
             120 => drop(menu.act(Act::Row(1))),
             150 => drop(menu.act(Act::Tile(0))),
@@ -176,15 +179,17 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             l.draw(&mut shapes, on);
         }
         wipe.draw(&mut shapes, on, crate::ui::scale(on));
-        menu.feed = "LIVE / HOME 7 - 3 AWAY / Q2 4:12".into();
         let hub = menu.at == Screen::Hub;
         let app = &mut field;
         let mut insets = Vec::new();
         let view = if hub {
-            let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
-            app.frame(app.cfg.frame_ns);
-            eye.about(&app.world, &p, dt);
-            eye.view
+            aura.step(dt);
+            aura.take(&mut r, true);
+            let mut all = Vec::new();
+            aura.draw(on, &mut all, &mut insets);
+            all.append(&mut shapes);
+            shapes = all;
+            View { eye: glam::Vec3::new(0.0, 30.0, 0.0), target: glam::Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 }
         } else {
             let t = std::time::Instant::now();
             duel.ask(menu.clubs());
@@ -217,7 +222,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     while (l.year - 1) * (margins::league::CAMP + 1) + l.week < weeks {
         l.advance();
     }
-    (0..3).for_each(|_| drop(l.advance()));
+    (0..if l.week <= margins::league::FINAL { 5 } else { 3 }).for_each(|_| drop(l.advance()));
     l.you = Some(1);
     let star = l.people.iter().filter(|q| q.club.is_some()).max_by_key(|q| q.season.pass).map_or(1, |q| q.uid);
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
@@ -231,7 +236,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     o.l = Some(l);
     let tab = |k| vec![Do::Open(Page::Tab(k))];
     let on = |p: Page, k: u8| vec![Do::Open(p), Do::Sub(k)];
-    let mut all: Vec<Vec<Do>> = (0..10).map(tab).collect();
+    let mut all: Vec<Vec<Do>> = (0..13).map(tab).collect();
     all.extend((0..6).map(|k| on(Page::Team(1), k)));
     all.extend((0..4).map(|k| on(Page::Game(played), k)));
     all.push(on(Page::Game(coming), 0));
@@ -243,11 +248,17 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Who(false), Do::Sub(1)]);
     all.extend((2..6).map(|k| vec![Do::Sub(k)]));
     all.push(vec![Do::Open(Page::Kit(1))]);
-    all.push(vec![Do::Slot(0), Do::Tint(33), Do::Part(32, 6), Do::Another]);
+    all.push(vec![Do::Slot(0), Do::Tint(33), Do::Part(32, 6), Do::Next(1)]);
     all.push(vec![Do::Who(false)]);
-    all.push(vec![Do::Back, Do::Open(Page::Tab(8)), Do::Sub(1)]);
-    all.extend((2..5).map(|k| on(Page::Tab(8), k)));
-    all.push(vec![Do::Open(Page::Draft)]);
+    all.push(vec![Do::Back, Do::Open(Page::Tab(12)), Do::Sub(1)]);
+    all.extend((2..6).map(|k| on(Page::Tab(12), k)));
+    all.extend((1..8).map(|k| on(Page::Tab(4), k)));
+    all.push(on(Page::Tab(5), 1));
+    all.push(on(Page::Tab(1), 1));
+    all.push(on(Page::Tab(6), 2));
+    // (A game that goes by, some of the way.)
+    all.push(vec![Do::Open(Page::Tab(0)), Do::Sim(coming)]);
+    all.push(vec![Do::Skip]);
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
     let end = all.len() - 1;
@@ -271,7 +282,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         for i in 0..400 {
             o.step(1.0 / 60.0);
             let t = std::time::Instant::now();
-            o.stage(&mut r, &scenes, true);
+            o.stage(&mut r, true);
             if i < 2 {
                 eprintln!("[margins] page {n}, picture {i}: {:?}", t.elapsed());
             }

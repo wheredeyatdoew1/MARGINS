@@ -1,4 +1,4 @@
-//! What comes before a match: the menu, over a match that plays itself, and the versus screen, where two clubs stand
+//! What comes before a match: the menu, over shots of whoever plays, and the versus screen, where two clubs stand
 //! against each other until both are chosen ([`crate::duel`]).
 
 use crate::kit::{self, BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, PLATE, ROW, Watch, barcode, center, chevron, comes, corners, decode, fit, frame, mid, plate, plus, rect, right, see, up, wide, write};
@@ -88,9 +88,6 @@ pub struct Menu {
     beside: bool,
     /// What the settings are at just now: sound, full screen, the mouse.
     pub sets: [String; 3],
-    /// Where somebody's portrait goes on the first screen (pixels), and who they are.
-    pub star: Option<[f32; 4]>,
-    pub who: (String, String),
     sides: [Side; 2],
     clock: f32,
     /// Since this screen came up.
@@ -104,8 +101,6 @@ pub struct Menu {
     waits: bool,
     /// How long ago what changed.
     watch: Watch,
-    /// What goes on behind it, for the line under it.
-    pub feed: String,
     /// The hands a frame ago, for what is new in them.
     was: Hands,
 }
@@ -125,7 +120,7 @@ fn ease(u: f32) -> f32 {
 impl Menu {
     pub fn new(at: Screen) -> Menu {
         let side = |now| Side { now, before: now, since: 9.0 };
-        Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), star: None, who: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, watch: Watch::default(), feed: String::new(), was: Hands::default() }
+        Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, watch: Watch::default(), was: Hands::default() }
     }
 
     /// This screen has only just come up.
@@ -314,10 +309,16 @@ impl Menu {
         }
     }
 
+    /// How large the first screen is drawn, and how far its lists go to the right.
+    pub fn reach(size: (f32, f32)) -> (f32, f32) {
+        let k = (size.1 / 1080.0).min(size.0 / 1740.0).max(0.1);
+        (k, (size.0 * 0.62).min(size.0 - 420.0 * k).max(1072.0 * k).min(size.0).round())
+    }
+
     pub fn draw(&mut self, size: (f32, f32), hot: Option<Act>, keys: bool) -> Out {
         let mut out = Vec::new();
         self.places.clear();
-        let k = if self.at == Screen::Hub { (size.1 / 1080.0).min(size.0 / 1740.0).max(0.1) } else { crate::ui::scale(size) };
+        let k = if self.at == Screen::Hub { Menu::reach(size).0 } else { crate::ui::scale(size) };
         match self.at {
             Screen::Hub => self.hub(&mut out, size, k, hot, keys),
             Screen::Versus => self.versus(&mut out, size, k, hot, keys),
@@ -328,12 +329,9 @@ impl Menu {
 
     fn hub(&mut self, out: &mut Out, size: (f32, f32), k: f32, hot: Option<Act>, keys: bool) {
         let since = self.since;
-        // The left is the menu's, the right one shows what goes on behind it.
+        // The left is the menu's, on the right is who stands behind it in the dark ([`crate::aura`]).
         let band = 172.0 * k;
-        let wall = (size.0 * 0.62).min(size.0 - 420.0 * k).max(band + 900.0 * k).min(size.0).round();
-        rect(out, 0.0, 0.0, wall, size.1, see(INK, 1.0));
-        rect(out, wall, 0.0, size.0 - wall, size.1, see(INK, 0.16));
-        rect(out, wall, 0.0, kit::fine(k), size.1, see(LINE, 1.0));
+        let wall = Menu::reach(size).1;
         banner(out, band, "MARGINS", "ENGINE / RUSSET", size, k, since);
         for (px, py) in [(band + 26.0 * k, 26.0 * k), (wall - 26.0 * k, 26.0 * k), (band + 26.0 * k, size.1 - 90.0 * k), (wall - 26.0 * k, size.1 - 90.0 * k)] {
             plus(out, px, py, 9.0 * k, kit::fine(k), see(LINE, 1.0));
@@ -437,37 +435,10 @@ impl Menu {
         // What is seen on the right.
         let m = 30.0 * k;
         corners(out, wall + m, m, size.0 - wall - 2.0 * m, size.1 - 2.0 * m - 56.0 * k, 26.0 * k, 3.0 * k, see(BONE, 1.0));
-        if !self.feed.is_empty() {
-            let t = Face::Bold.at(12.0 * k);
-            let long = wide(t, &self.feed) + 60.0 * k;
-            let (fx, fy, fh) = (wall + m + 18.0 * k, m + 18.0 * k, 38.0 * k);
-            plate(out, fx, fy, long, fh, k, 1.0);
-            if (self.clock * 1.6).fract() < 0.6 {
-                rect(out, fx + 16.0 * k, fy + fh * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIME, 1.0));
-            }
-            mid(out, t, &self.feed, fx + 40.0 * k, fy + fh * 0.5, see(BONE, 1.0));
-        }
-        // Somebody large, from the clubs that play there.
-        let side = (size.0 - wall - 2.0 * m - 36.0 * k).min(520.0 * k).min(size.1 * 0.5);
-        if side > 160.0 * k && !self.who.0.is_empty() {
-            let (sx, sy) = ((size.0 - m - 18.0 * k - side).round(), (size.1 - m - 74.0 * k - side - 44.0 * k).round());
-            let from = out.len();
-            rect(out, sx, sy, side, side + 44.0 * k, see(INK, 1.0));
-            let b = 5.0 * k;
-            let r = [(sx + b).round(), (sy + b).round(), (side - 2.0 * b).round(), (side - 2.0 * b).round()];
-            out.push(UiShape { picture: 1, ..UiShape::panel(r[0], r[1], r[2], r[3], 0.0, see(BONE, 1.0)) });
-            self.star = Some(r);
-            rect(out, sx, sy + side, side, 44.0 * k, see(BONE, 1.0));
-            mid(out, Face::Wide.at(17.0 * k), &self.who.0, sx + 18.0 * k, sy + side + 22.0 * k, see(INK, 1.0));
-            right(out, Face::Big.at(26.0 * k), &self.who.1, sx + side - 16.0 * k, sy + side + 22.0 * k, see(INK, 1.0));
-            comes(out, from, [sx, sy, side, side + 44.0 * k], since.min(self.watch.since("star", self.who.0.bytes().chain(self.who.1.bytes()).fold(7, |h, b| h * 31 % 1_000_003 + b as u64))), 9.0, k, LIME);
-        } else {
-            self.star = None;
-        }
         if let Some((what, does)) = self.news {
             let t = Face::Bold.at(13.0 * k);
             let (w, h) = (wide(t, what).max(kit::does_wide("F8", does, 32.0 * k)) + 60.0 * k, 104.0 * k);
-            let (x, y) = (wall + m + 18.0 * k, m + 66.0 * k);
+            let (x, y) = (wall + m + 18.0 * k, m + 18.0 * k);
             let since = self.watch.since("news", what.len() as u64).min(since - 0.4);
             let from = out.len();
             plate(out, x, y, w, h, k, 1.0);

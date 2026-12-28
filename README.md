@@ -110,10 +110,14 @@ theater, where the camera flies wherever you want it. Up close to a robot or the
 
 ## Franchise
 
-A league of eight clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. RUN BY
-ITSELF lets days go by at one of four speeds; NEXT DAY, NEXT WEEK and TO THE NEXT GAMES go on by hand. Any game can be watched
-on the field, with the pilots and units who play for the clubs that week. Whoever takes a club over (OFFICE, or the club's own
-page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
+A league of eight clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. The first
+page has the list of all the others on the left. In the middle is the game one looks at, with TODAY'S GAMES below it: choose
+one of them and it goes on top. SPECTATE shows it on the field, with the pilots and units who play for the clubs that week;
+QUICK SIM lets it go by in a few seconds, with the ball on its way up and down between the two. ADVANCE DAY and ADVANCE WEEK
+ask once more before anything happens. On the right are PICTURE (who would play for it if the season ended today), MEDIA, what
+day it is, and PLAYER MOVES.
+
+SETTINGS lets days go by on their own at one of four speeds. Whoever takes a club over (there, or on the club's own page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
 gets the rest worked out from there.
 
 A year has ten weeks, half finals and a final, then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
@@ -128,7 +132,7 @@ CUSTOMIZE changes either; PILOT and AGON UNIT say which: a body, a face, hair, m
 for the other. Drag to turn them.
 
 What colors they wear is their club's: UNIFORM on the club's page (or TEAM UNIFORM from a player's) has the paint, pattern and
-numbers of every unit and the suits of every pilot, shown on a play that was really played. ANOTHER PLAY picks another one.
+numbers of every unit and the suits of every pilot, shown on a pilot and their agon unit in front of the club's sign. The arrow below them turns both.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -190,7 +194,6 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- pages --plays 8 --seed 5        # pictures of every page of a franchise (--at 21,28: only these)
     cargo run --profile quick -- night --at 900,2400             # and of a league game
     cargo run --profile quick -- crew --size 2400x1350           # pilots side by side, their faces and heads
-    cargo run --profile quick -- plays --plays 8 --seed 21 --out scenes/plays.bin   # plays to look at uniforms on
 
 The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
 
@@ -200,8 +203,8 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
 - `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
-- `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, a field; `src/tape.rs` recorded plays (`scenes/plays.bin`); `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
-- `src/office/` the pages of a franchise (`pages.rs`, `person.rs`, `bay.rs` for the garage behind it, and `wardrobe.rs` for uniforms), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, what the uniforms are shown in front of; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
+- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `pages.rs`, `person.rs`, `bay.rs` for the garage behind it, and `wardrobe.rs` for uniforms), drawn with `pen.rs`; `night.rs` a league game while it is on.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`: edit that. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who

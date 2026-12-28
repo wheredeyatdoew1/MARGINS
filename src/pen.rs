@@ -61,6 +61,13 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
     pub fn fit(&mut self, f: Face, high: f32, text: &str, x: f32, y: f32, room: f32, c: C) -> f32 {
         let k = self.k;
         let t = kit::fit(f.at(high * k), text, room * k);
+        // (The smallest letters there are may still be too wide for a small window: then the end of it is left out.)
+        let mut text = std::borrow::Cow::from(text);
+        while text.len() > 3 && kit::wide(t, &text) > room * k + 1.0 {
+            let cut: String = text.trim_end_matches('.').chars().rev().skip(1).collect::<Vec<_>>().into_iter().rev().collect();
+            text = format!("{}..", cut.trim_end()).into();
+        }
+        let text = &text;
         kit::mid(self.out, t, text, x * k, y * k, see(c, 1.0)) / k
     }
     pub fn wide(&self, f: Face, high: f32, text: &str) -> f32 {
