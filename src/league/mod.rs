@@ -8,12 +8,15 @@
 pub mod book;
 pub mod crowd;
 pub mod fixture;
+pub mod founding;
 pub mod market;
 pub mod names;
 pub mod notebook;
 pub mod people;
 pub mod press;
 pub mod record;
+pub mod shape;
+pub mod speech;
 pub mod sim;
 pub mod staff;
 pub mod talk;
@@ -26,6 +29,7 @@ use people::{Day, Deal, Line, Note, Person, Pos, Uid, Year};
 use record::{Snap, Totals};
 use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
+pub use shape::Rules;
 use staff::{Coach, ROLES, Worked};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -43,21 +47,24 @@ pub fn half(club: u8) -> usize {
 }
 
 // The year, by weeks.
-pub const REGULAR: u32 = 10;
-pub const SEMIS: u32 = 11;
-pub const FINAL: u32 = 12;
-pub const DRAMA: u32 = 13;
-pub const FREE: u32 = 14;
-pub const DRAFT: u32 = 15;
-pub const CAMP: u32 = 16;
+// (The season itself is as long as [`Rules`] have it; what comes after it has numbers no season gets to.)
+pub const QUARTERS: u32 = 41;
+pub const SEMIS: u32 = 42;
+pub const FINAL: u32 = 43;
+pub const DRAMA: u32 = 44;
+pub const FREE: u32 = 45;
+pub const DRAFT: u32 = 46;
+pub const CAMP: u32 = 47;
 /// A week begins on a Tuesday, when everything that comes of the last one is known.
 pub const DAYS: [&str; 7] = ["TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY", "MONDAY"];
 const THURSDAY: u32 = 2;
+const SATURDAY: u32 = 4;
 const SUNDAY: u32 = 5;
 const MONDAY: u32 = 6;
 
 pub fn week_name(week: u32) -> String {
     match week {
+        QUARTERS => "QUARTER FINALS".into(),
         SEMIS => "HALF FINALS".into(),
         FINAL => "THE FINAL".into(),
         DRAMA => "DRAMA".into(),
@@ -67,17 +74,12 @@ pub fn week_name(week: u32) -> String {
         w => format!("WEEK {w}"),
     }
 }
-
-/// What the league changes about itself, once a year at most.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Rules {
-    /// Millions a club may pay in a year, and the least anybody gets.
-    pub cap: f32,
-    pub least: f32,
-    pub roster: u32,
-    /// Until the end of which week trades are allowed.
-    pub deadline: u32,
-    pub rounds: u32,
+/// The same in a few letters: "W7", "SF".
+pub fn week_short(week: u32) -> String {
+    match week {
+        QUARTERS..=CAMP => ["QF", "SF", "FINAL", "DRAMA", "FA", "DRAFT", "CAMP"][(week - QUARTERS) as usize].into(),
+        w => format!("W{w}"),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,6 +120,7 @@ pub enum Stage {
     Regular,
     Semi,
     Final,
+    Quarter,
 }
 
 /// What was known before a game: how strong scouts take each side for (home, away), and how likely home was to win.
@@ -316,6 +319,12 @@ pub struct League {
     /// What they have offered free agents: who, how much and for how long.
     pub bids: Vec<(Uid, Deal)>,
     next_game: u32,
+    /// What it is called, if anybody has said.
+    #[serde(default)]
+    pub name: String,
+    /// It is only being built.
+    #[serde(default)]
+    pub founding: Option<founding::Founding>,
 }
 
 /// What a day brought.
@@ -327,7 +336,7 @@ pub struct Report {
     pub new_year: bool,
 }
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MOVES: usize = 80;
 
 impl League {
@@ -359,10 +368,10 @@ impl League {
         Rng::stream(self.seed ^ ((self.year as u64) << 40) ^ ((self.week as u64) << 34) ^ ((self.day as u64) << 30) ^ k.wrapping_mul(0x9e37_79b9), what)
     }
     pub fn payroll(&self, c: u8) -> f32 {
-        self.men(c).map(|p| p.deal.pay).sum()
+        self.men(c).map(|p| p.deal.pay).fold(0.0, |a, b| a + b)
     }
     pub fn space(&self, c: u8) -> f32 {
-        self.rules.cap - self.payroll(c)
+        if self.rules.money { self.rules.cap - self.payroll(c) } else { 9999.0 }
     }
     /// By how much a club's scouts are off; whoever runs none sees what an ordinary scout sees.
     pub fn blur(&self, c: Option<u8>) -> f32 {
@@ -394,11 +403,14 @@ impl League {
     /// A new league: every club with the robots it has always had, two more, a front office, and a pool of those
     /// nobody has taken yet.
     pub fn found(seed: u64) -> League {
+        League::with(seed, Rules { cap: 0.0, ..Default::default() }, false)
+    }
+    fn first(seed: u64, rules: Rules) -> League {
         let mut l = League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
-            rules: Rules { cap: 100.0, least: 0.7, roster: 18, deadline: 7, rounds: 3 },
+            rules,
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
-            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1,
+            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), founding: None,
         };
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..CLUBS.len() as u8 {
@@ -431,7 +443,7 @@ impl League {
             }
             let staff = ROLES.map(|r| { let mut k = Coach::new(&mut rng, r, 1); k.stands = 0.5 + 0.2 * (rng.f32() - 0.5); k }).to_vec();
             for u in &men {
-                let years = 1 + (rng.next_u64() % 4) as u32;
+                let years = l.term(1 + (rng.next_u64() % 4) as u32);
                 let by = rng.range(0.72, 1.12);
                 let p = l.p_mut(*u);
                 (p.club, p.last_club) = (Some(c), Some(c));
@@ -446,9 +458,7 @@ impl League {
             let p = l.somebody(&mut rng, pos, Some(good));
             l.takes_in(p);
         }
-        // (Enough for everybody, but not for everything.)
-        let most = (0..l.clubs.len() as u8).map(|c| l.payroll(c)).fold(0.0, f32::max);
-        l.rules.cap = (most * 1.04 / 5.0).ceil() * 5.0;
+        l.fits_cap();
         for year in 1..=3 {
             l.new_picks(year);
         }
@@ -459,6 +469,14 @@ impl League {
             l.set_fifteen(c);
         }
         l
+    }
+
+    /// A cap that is enough for everybody, but not for everything, if nobody has said how much it is.
+    fn fits_cap(&mut self) {
+        if self.rules.cap <= 0.0 {
+            let most = (0..self.clubs.len() as u8).map(|c| self.payroll(c)).fold(0.0, f32::max);
+            self.rules.cap = (most * 1.04 / 5.0).ceil() * 5.0;
+        }
     }
 
     fn somebody(&self, rng: &mut Rng, pos: Pos, good: Option<f32>) -> Person {
@@ -485,7 +503,7 @@ impl League {
 
     /// Those who come out of school this year.
     fn new_class(&mut self, rng: &mut Rng) {
-        for k in 0..32 {
+        for k in 0..(self.rules.rounds as usize * CLUBS.len() + 8).max(32) {
             let pos = [Pos::Line, Pos::Receiver, Pos::Runner, Pos::Passer, Pos::Receiver, Pos::Line, Pos::Tight, Pos::Line][k % 8];
             let good = rng.range(-1.5, 0.7) + if rng.f32() < 0.08 { 0.8 } else { 0.0 };
             let age = 21 + (rng.next_u64() % 3) as u32;
@@ -505,33 +523,6 @@ impl League {
             let best = self.men(c).max_by(|a, b| (a.overall() + a.exp as f32 + a.nature().bias[0] * 3.0).total_cmp(&(b.overall() + b.exp as f32 + b.nature().bias[0] * 3.0))).map(|p| p.uid);
             if let Some(u) = best {
                 self.p_mut(u).captain = true;
-            }
-        }
-    }
-
-    /// Every club against each of its half twice, and once against each of the other: a different order every year.
-    fn schedule(&mut self) {
-        let mut rng = self.dice("schedule", 0);
-        let mut of: [Vec<u8>; 2] = [(0..4).collect(), (4..8).collect()];
-        for h in &mut of {
-            shuffle(h, &mut rng);
-        }
-        let pairs = [[(0, 1), (2, 3)], [(0, 2), (3, 1)], [(0, 3), (1, 2)]];
-        let mut weeks: Vec<Vec<[u8; 2]>> = Vec::new();
-        for turn in 0..2 {
-            for p in pairs {
-                weeks.push(of.iter().flat_map(|h| p.map(|(a, b)| if turn == 0 { [h[a], h[b]] } else { [h[b], h[a]] })).collect());
-            }
-        }
-        for k in 0..4 {
-            weeks.push((0..4).map(|i| { let (a, b) = (of[0][i], of[1][(i + k) % 4]); if (i + k) % 2 == 0 { [a, b] } else { [b, a] } }).collect());
-        }
-        shuffle(&mut weeks, &mut rng);
-        self.games.clear();
-        for (w, mut list) in weeks.into_iter().enumerate() {
-            shuffle(&mut list, &mut rng);
-            for (g, day) in list.into_iter().zip([THURSDAY, SUNDAY, SUNDAY, MONDAY]) {
-                self.new_game(w as u32 + 1, day, Stage::Regular, g);
             }
         }
     }
@@ -640,8 +631,9 @@ impl League {
         self.lines_up(id);
         let mut rng = self.dice("game", id as u64);
         let who = g.clubs().map(|c| self.club(c).fifteen.clone());
-        let (f, before) = from.unwrap_or_else(|| (sim::kick_off(&mut rng), Vec::new()));
-        let rest = sim::play(&[self.side(g.home), self.side(g.away)], f, true, &mut rng);
+        let (f, before) = from.unwrap_or_else(|| (sim::kick_off(self.rules.minutes as f32 * 60.0, &mut rng), Vec::new()));
+        let must = g.stage != Stage::Regular || !self.rules.ties;
+        let rest = sim::play(&[self.side(g.home), self.side(g.away)], f, must, self.rules.minutes as f32 * 60.0, &mut rng);
         let real = !before.is_empty();
         let snaps: Vec<Snap> = before.into_iter().chain(rest).collect();
         let mut hurt = Vec::new();
@@ -668,13 +660,13 @@ impl League {
             }
         }
         // (Nobody goes home with a tie when it is about everything.)
-        let must = self.game(id).is_some_and(|g| g.stage != Stage::Regular) && snaps.last().is_some_and(|s| s.score[0] == s.score[1]);
+        let must = self.game(id).is_some_and(|g| g.stage != Stage::Regular || !self.rules.ties) && snaps.last().is_some_and(|s| s.score[0] == s.score[1]);
         let mut snaps = snaps;
         if must && let Some(g) = self.game(id).cloned() {
             let mut rng = self.dice("overtime", id as u64);
             let score = snaps.last().map_or([0; 2], |s| s.score);
             let from = sim::From { score, quarter: 4, left: 0.0, side: 0, at: 50, down: 1, togo: 10, opened: 0 };
-            snaps.extend(sim::play(&[self.side(g.home), self.side(g.away)], from, true, &mut rng));
+            snaps.extend(sim::play(&[self.side(g.home), self.side(g.away)], from, true, self.rules.minutes as f32 * 60.0, &mut rng));
         }
         self.ends(id, who, snaps, hurt, true);
     }
@@ -771,26 +763,11 @@ impl League {
         t
     }
     pub fn table_of(&self, h: usize) -> Vec<Row> {
-        self.table().into_iter().filter(|r| half(r.club) == h).collect()
+        let one = self.rules.halves == 1;
+        self.table().into_iter().filter(|r| if one { h == 0 } else { half(r.club) == h }).collect()
     }
     pub fn record(&self, c: u8) -> Row {
         self.row(c, true)
-    }
-
-    /// Whether a club is sure to be among the best two of its half, or sure not to be.
-    pub fn fate(&self, c: u8) -> Option<bool> {
-        let t = self.table_of(half(c));
-        let left = |c: u8| self.games.iter().filter(|g| g.stage == Stage::Regular && g.played.is_none() && g.has(c)).count() as u32;
-        let me = t.iter().find(|r| r.club == c)?;
-        if (0..self.clubs.len() as u8).all(|c| left(c) == 0) {
-            return Some(t.iter().take(2).any(|r| r.club == c));
-        }
-        let above = t.iter().filter(|r| r.club != c && r.won + left(r.club) >= me.won).count();
-        if above < 2 {
-            return Some(true);
-        }
-        let surely = t.iter().filter(|r| r.club != c && r.won > me.won + left(c)).count();
-        (surely >= 2).then_some(false)
     }
 
     /// Clubs by how good they look, not by what they have won: strength, record and who has been beaten.
@@ -808,13 +785,18 @@ impl League {
     /// A day goes by: today's games that nobody has played are worked out, and then it is tomorrow.
     pub fn advance(&mut self) -> Report {
         let mut out = Report::default();
+        if self.founding.is_some() {
+            // (No day goes by before there is a league.)
+            self.founds();
+            return out;
+        }
         for id in self.today() {
             self.simulate(id, None);
             out.games.push(id);
         }
         self.heal();
         match self.week {
-            1..=REGULAR => self.business(),
+            w if w <= self.rules.weeks() => self.business(),
             FREE => self.free_agency(),
             _ => {}
         }
@@ -822,7 +804,7 @@ impl League {
         if self.day >= DAYS.len() as u32 {
             self.day = 0;
             self.close_week();
-            self.week += 1;
+            self.week = self.rules.after(self.week);
             out.new_week = true;
             if self.week > CAMP {
                 self.new_year();
@@ -889,23 +871,19 @@ impl League {
         // (Papers are thrown away after a while.)
         let keep = self.wire.len().saturating_sub(900);
         self.wire.drain(..keep);
-        self.offers.retain(|o| o.week + 1 >= self.week);
+        let last = self.week_before();
+        self.offers.retain(|o| o.week == self.week || o.week == last);
     }
 
     /// What a new week begins with.
     fn open_week(&mut self) {
         match self.week {
-            SEMIS => {
-                let t = [self.table_of(0), self.table_of(1)];
-                for (h, day) in t.iter().zip([5, 5]) {
-                    self.new_game(SEMIS, day, Stage::Semi, [h[0].club, h[1].club]);
-                }
-            }
-            FINAL => {
-                let won: Vec<u8> = self.games.iter().filter(|g| g.stage == Stage::Semi).filter_map(|g| g.winner()).collect();
-                if let [a, b] = won[..] {
-                    let at = if self.record(a).rate() >= self.record(b).rate() { [a, b] } else { [b, a] };
-                    self.new_game(FINAL, SUNDAY, Stage::Final, at);
+            QUARTERS..=FINAL => {
+                let stage = [Stage::Quarter, Stage::Semi, Stage::Final][(self.week - QUARTERS) as usize];
+                let list = self.meets(self.week);
+                let n = list.len();
+                for (k, g) in list.into_iter().enumerate() {
+                    self.new_game(self.week, if n > 2 { [THURSDAY, SATURDAY, SUNDAY, MONDAY][k % 4] } else { SUNDAY }, stage, g);
                 }
             }
             DRAMA => self.drama(),
@@ -926,7 +904,7 @@ impl League {
             for (side, c) in g.clubs().into_iter().enumerate() {
                 for u in &p.who[side] {
                     let w = p.lines.get(u).map_or(0.0, |l| l.worth()) + if g.winner() == Some(c) { 3.0 } else { 0.0 };
-                    let b = &mut best[half(c)];
+                    let b = &mut best[if self.rules.halves == 1 { 0 } else { half(c) }];
                     if w > b.0 {
                         *b = (w, *u);
                     }
@@ -934,15 +912,16 @@ impl League {
             }
         }
         let who = best.map(|b| b.1);
-        if who.contains(&0) && self.week <= REGULAR || who == [0, 0] {
+        if who.contains(&0) && self.week <= self.rules.weeks() && self.rules.halves == 2 && self.rules.byes == 0 || who == [0, 0] {
             return;
         }
         self.weekly.push((self.year, self.week, who));
+        let one = self.rules.halves == 1;
         for (h, u) in who.into_iter().enumerate().filter(|x| x.1 != 0) {
             let (y, w, name, club) = (self.year, self.week, self.p(u).name(), self.p(u).club);
-            self.p_mut(u).honors.push(Note { year: y, week: w, text: format!("{} PLAYER OF THE WEEK", HALVES[h]) });
+            self.p_mut(u).honors.push(Note { year: y, week: w, text: format!("{}PLAYER OF THE WEEK", if one { String::new() } else { format!("{} ", HALVES[h]) }) });
             self.p_mut(u).mood[people::CNF] = (self.p(u).mood[people::CNF] + 5.0).min(98.0);
-            self.tell(Kind::Honor, club, u, format!("{name} IS THE {} PLAYER OF THE WEEK.", HALVES[h]));
+            self.tell(Kind::Honor, club, u, format!("{name} IS THE {}PLAYER OF THE WEEK.", if one { String::new() } else { format!("{} ", HALVES[h]) }));
         }
     }
 
@@ -1111,7 +1090,7 @@ impl League {
     pub fn load(slot: usize) -> Option<League> {
         let f = League::folder()?.join(format!("league-{slot}.sav"));
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&std::fs::read(f).ok()?).ok()?;
-        let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| l.version == VERSION && l.clubs.len() == CLUBS.len() && !l.people.is_empty())?;
+        let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| (1..=VERSION).contains(&l.version) && l.clubs.len() == CLUBS.len() && !l.people.is_empty())?;
         if l.moves.is_empty() {
             // (Kept before there was a list of these.)
             l.moves = l.wire.iter().filter(|w| matches!(w.kind, Kind::Cut | Kind::Signed | Kind::Drafted) && w.uid != 0).map(|w| {
@@ -1121,11 +1100,19 @@ impl League {
             let n = l.moves.len().saturating_sub(MOVES);
             l.moves.drain(..n);
         }
+        if l.version < 2 {
+            l.shifts();
+            l.version = VERSION;
+        }
         // (Whoever looked like nobody does any longer.)
         l.people.iter_mut().for_each(|p| p.look = p.look.renewed(l.seed ^ (p.uid as u64) << 24));
         Some(l)
     }
 
+    /// When it was last written down.
+    pub fn kept(slot: usize) -> Option<std::time::SystemTime> {
+        std::fs::metadata(League::folder()?.join(format!("league-{slot}.sav"))).ok()?.modified().ok()
+    }
     pub fn erase(slot: usize) {
         if let Some(d) = League::folder() {
             let _ = std::fs::remove_file(d.join(format!("league-{slot}.sav")));
@@ -1174,9 +1161,9 @@ mod tests {
         sound(&l);
         assert_eq!(l.games.len(), 40);
         for year in 1..=4 {
-            for week in 1..=CAMP {
+            for week in (1..=l.rules.weeks()).chain(SEMIS..=CAMP) {
                 assert_eq!((l.year, l.week), (year, week));
-                if week <= REGULAR {
+                if week <= l.rules.weeks() {
                     let mut on: Vec<u8> = l.games.iter().filter(|g| g.week == week).flat_map(|g| g.clubs()).collect();
                     on.sort_unstable();
                     assert_eq!(on, (0..8).collect::<Vec<u8>>());
@@ -1186,7 +1173,7 @@ mod tests {
             }
             let y = l.past.last().unwrap();
             assert_eq!((y.year, y.games.len()), (year, 43));
-            assert!(y.table.iter().all(|r| r.won + r.lost + r.tied == REGULAR));
+            assert!(y.table.iter().all(|r| r.won + r.lost + r.tied == 10));
         }
         assert!(l.wire.iter().any(|w| w.kind == Kind::Trade) && l.wire.iter().any(|w| w.kind == Kind::Signed) && l.wire.iter().any(|w| w.kind == Kind::Drafted));
         assert_eq!(l.people.iter().filter(|p| p.drafted[0] == 2).count(), 24);

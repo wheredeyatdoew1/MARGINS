@@ -49,30 +49,32 @@ impl Phones {
         }
     }
 
-    /// Up the left edge, the newest at the bottom (`low`, pixels).
-    pub fn draw(&self, out: &mut Out, low: f32, k: f32) {
-        let (x, w) = (28.0 * k, 372.0 * k);
-        let mut y = low;
+    /// Down the right edge (`end`) from `top` on (pixels), the newest first.
+    pub fn draw(&self, out: &mut Out, end: f32, top: f32, k: f32) {
+        let w = 372.0 * k;
+        let x = end - 28.0 * k - w;
+        let mut y = top;
+        if !self.shown.is_empty() {
+            let a = (self.shown.back().map_or(9.0, |s| STAYS - s.1) / 0.6).clamp(0.0, 1.0);
+            right(out, Face::Mono.at(10.0 * k), "LIVE", x + w, y + 6.0 * k, see(DIM, a));
+            rect(out, x, y + 14.0 * k, w, fine(k), see(DIM, 0.6 * a));
+            y += 20.0 * k;
+        }
         for (p, age) in self.shown.iter().rev() {
             let t = Face::Mono.at(12.0 * k);
             let lines = wrap(t, &p.text, w - 34.0 * k);
             let h = (32.0 + 18.0 * lines.len() as f32) * k;
-            // (The newest pushes the others up.)
+            // (The newest pushes the others down.)
             let come = (age / 0.16).min(1.0);
-            y -= (h + 5.0 * k) * come;
             let a = come * ((STAYS - age) / 0.6).clamp(0.0, 1.0);
-            let slide = (1.0 - come) * -40.0 * k;
-            rect(out, x + slide, y, w, h, see(INK, 0.80 * a));
-            rect(out, x + slide, y, 4.0 * k, h, see(if *age < 0.4 { LIME } else { DIM }, a));
-            mid(out, fit(Face::Bold.at(11.0 * k), p.handle, w), p.handle, x + slide + 18.0 * k, y + 14.0 * k, see(LIME, a));
+            let x = x + (1.0 - come) * 40.0 * k;
+            rect(out, x, y, w, h, see(INK, 0.80 * a));
+            rect(out, x + w - 4.0 * k, y, 4.0 * k, h, see(if *age < 0.4 { LIME } else { DIM }, a));
+            mid(out, fit(Face::Bold.at(11.0 * k), p.handle, w), p.handle, x + 16.0 * k, y + 14.0 * k, see(LIME, a));
             for (i, l) in lines.iter().enumerate() {
-                mid(out, t, l, x + slide + 18.0 * k, y + (32.0 + 18.0 * i as f32) * k, see(BONE, a));
+                mid(out, t, l, x + 16.0 * k, y + (32.0 + 18.0 * i as f32) * k, see(BONE, a));
             }
-        }
-        if !self.shown.is_empty() {
-            let a = (self.shown.back().map_or(9.0, |s| STAYS - s.1) / 0.6).clamp(0.0, 1.0);
-            right(out, Face::Mono.at(10.0 * k), "LIVE", x + w, y - 12.0 * k, see(DIM, a));
-            rect(out, x, y - 4.0 * k, w, fine(k), see(DIM, 0.6 * a));
+            y += (h + 5.0 * k) * come;
         }
     }
 }

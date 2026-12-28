@@ -327,9 +327,10 @@ fn long(c: &Ctx, _: &mut Rng) -> Out {
     if c.g.week < 4 {
         return None;
     }
-    let left = super::REGULAR.saturating_sub(c.g.week);
+    let left = c.l.rules.weeks().saturating_sub(c.g.week);
     let stakes = match c.g.stage {
         Stage::Final => "There is nothing after this one. That is the whole view.".into(),
+        Stage::Quarter => "A year of plans can end in an afternoon. For one of them they will.".into(),
         Stage::Semi => "One of them has a week left and the other one doesn't.".into(),
         _ => format!("{left} week{} left after this. A club at {} can still talk about January. A club at {} should be talking about the draft, quietly.", s(left as i32), if a.rate() > b.rate() { a.text() } else { b.text() }, if a.rate() > b.rate() { b.text() } else { a.text() }),
     };
@@ -466,6 +467,7 @@ fn long2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
     match c.g.stage {
         Stage::Final => return Some((format!("THE {} ARE CHAMPIONS", nick(d.winner)), format!("{}. Everything written about them this year can be thrown out now, this included. They have the only sentence that counts.", d.score))),
+        Stage::Quarter => return Some((format!("THE {} GO THROUGH", nick(d.winner)), format!("{}. The {} had a week to get ready and it took one afternoon to find out.", d.score, nick(d.loser)))),
         Stage::Semi => return Some((format!("ONE MORE FOR THE {}", nick(d.winner)), format!("The {} go home at {}. It was a good year until about the third quarter.", nick(d.loser), d.score))),
         _ => {}
     }

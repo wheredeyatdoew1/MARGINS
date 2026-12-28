@@ -32,6 +32,13 @@ pub const TINT: [Rgb; 16] = [
     h(0x241d33), h(0x4b2a26), h(0x8a4526), h(0xd9782d), h(0xffcf3d), h(0xfff0b8), h(0xe9ecf7), h(0x8f94ad),
     h(0xe63950), h(0xff6fae), h(0xffb3d4), h(0x9b5be0), h(0x4a48c9), h(0x36a3f2), h(0x3fd6c0), h(0x7bd24a),
 ];
+/// What gloves and earrings can be dyed.
+pub const DYE: [Rgb; 15] = [
+    h(0xfaf6ee), h(0xb9bccb), h(0x6d7183), h(0x231f2e), h(0xf0c04a), h(0xf07a2c), h(0xdd2f45), h(0xff7fb8), h(0x8f52d8), h(0x3b46c4), h(0x3b9df0), h(0x2fbfb0), h(0x2f9e5b), h(0xc0ea3c), h(0x7c4a2d),
+];
+pub fn dye(k: u8) -> Option<Rgb> {
+    DYE.get((k as usize).wrapping_sub(1)).copied()
+}
 pub const EYE: [Rgb; 8] = [h(0x4fc3d6), h(0x3f7fe0), h(0x3fae62), h(0xb7d334), h(0xf2a531), h(0x9a5a34), h(0xe24658), h(0x9a66e6)];
 pub const SHADE: [Rgb; 6] = [h(0xb7a6f2), h(0x7fc8f0), h(0xf59ac0), h(0xf4c04e), h(0x6a5aa8), h(0x57c7a0)];
 pub const SHADOW: [&str; 7] = ["none", "lilac", "sky", "rose", "gold", "plum", "mint"];
@@ -67,6 +74,9 @@ pub struct Look {
     pub cut: u8,
     pub gear: u8,
     pub bare: bool,
+    /// What colour the gloves and what is in the ears are ([`DYE`], counted from 1; 0: what they come in).
+    pub glove: u8,
+    pub metal: u8,
 }
 
 /// Numbers out of a number, the same on every machine.
@@ -115,7 +125,7 @@ impl Look {
             eyes: d.of(EYES.len()), eye: d.of(EYE.len()), brow: if woman { d.from(&[0, 0, 2, 3]) } else { d.from(&[1, 1, 2, 3]) },
             lash: if woman { d.of(LASHES.len()) } else { d.some(8, LASHES.len()) }, shadow: if woman { d.some(62, SHADOW.len()) } else { d.some(6, SHADOW.len()) },
             lips: if woman { d.some(56, LIPS.len()) } else { 0 }, freckles: d.some(20, FRECKLES.len()), mark: d.some(26, MARKS.len()), wear: d.some(24, WEAR.len()),
-            ears: d.some(if woman { 60 } else { 34 }, EARS.len()), cut: d.of(CUTS.len()), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36),
+            ears: d.some(if woman { 60 } else { 34 }, EARS.len()), cut: d.of(CUTS.len()), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36), glove: 0, metal: 0,
         }
     }
 
@@ -170,6 +180,33 @@ pub struct Figure {
     /// Where the head turns, and how it is held.
     pub neck: Vec3,
     pub held: Vec3,
+    /// Which points belong to a limb and which triangles they are: what it is, and which one of them (a hand: how it is
+    /// closed). For whoever moves it ([`crate::actor`]).
+    pub limbs: Vec<(Of, u8, [u32; 2], [u32; 2])>,
+}
+
+/// What a part of a body belongs to: the right one (0) or the left one (1).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Of {
+    Arm(u8),
+    Leg(u8),
+    Hand(u8),
+    Shoe(u8),
+}
+
+/// Where the joints are in some pose.
+#[derive(Clone, Copy, Debug)]
+pub struct Joints {
+    pub hip: Vec3,
+    pub pelvis: Quat,
+    pub waist: Vec3,
+    pub chest: Quat,
+    pub neck: Vec3,
+    /// Shoulder, elbow, wrist; hip, knee, ankle.
+    pub arms: [[Vec3; 3]; 2],
+    pub legs: [[Vec3; 3]; 2],
+    /// Which way out elbows and knees go.
+    pub poles: [[Vec3; 2]; 2],
 }
 
 /// The middle of the head over the neck, and half as high as the face's picture is.
@@ -723,25 +760,25 @@ impl Spot {
 
 /// How a hand is held: how far each finger is bent (thumb first, 0 straight, 1 a fist) and how far they stand apart.
 #[derive(Clone, Copy)]
-struct Grip([f32; 5], f32);
-const LOOSE: Grip = Grip([0.25, 0.22, 0.30, 0.38, 0.46], 0.35);
-const FIST: Grip = Grip([0.9, 1.0, 1.0, 1.0, 1.0], 0.0);
-const POINT: Grip = Grip([0.75, 0.0, 1.0, 1.0, 1.0], 0.0);
-const PEACE: Grip = Grip([0.95, 0.0, 0.0, 1.0, 1.0], 1.7);
-const HOLD: Grip = Grip([0.55, 0.62, 0.62, 0.62, 0.62], 0.1);
+pub struct Grip(pub [f32; 5], pub f32);
+pub const LOOSE: Grip = Grip([0.25, 0.22, 0.30, 0.38, 0.46], 0.35);
+pub const FIST: Grip = Grip([0.9, 1.0, 1.0, 1.0, 1.0], 0.0);
+pub const POINT: Grip = Grip([0.75, 0.0, 1.0, 1.0, 1.0], 0.0);
+pub const PEACE: Grip = Grip([0.95, 0.0, 0.0, 1.0, 1.0], 1.7);
+pub const HOLD: Grip = Grip([0.55, 0.62, 0.62, 0.62, 0.62], 0.1);
 
 /// Joints: hips, how the pelvis and the chest are turned (degrees: leans to its left, turns to its left, tips back), the
 /// head the same way, ankles with how far the toes turn out, wrists, where elbows go, which way the fingers point and
 /// where the back of the hand looks.
-struct Pose {
-    hip: Vec3,
-    pelvis: [f32; 3],
-    chest: [f32; 3],
-    head: [f32; 3],
-    feet: [(Vec3, f32); 2],
+pub struct Pose {
+    pub hip: Vec3,
+    pub pelvis: [f32; 3],
+    pub chest: [f32; 3],
+    pub head: [f32; 3],
+    pub feet: [(Vec3, f32); 2],
     /// How far a knee goes out sideways as it bends (below 0: in).
-    knees: [f32; 2],
-    hands: [(Vec3, Vec3, Vec3, Vec3, Grip); 2],
+    pub knees: [f32; 2],
+    pub hands: [(Vec3, Vec3, Vec3, Vec3, Grip); 2],
 }
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
@@ -751,7 +788,7 @@ fn turned(t: [f32; 3]) -> Quat {
     Quat::from_rotation_y(t[1].to_radians()) * Quat::from_rotation_z(t[2].to_radians()) * Quat::from_rotation_x(t[0].to_radians())
 }
 
-fn pose(s: Stance) -> Pose {
+pub fn pose(s: Stance) -> Pose {
     match s {
         // Weight on one leg, a hand on the hip.
         Stance::Stands(0) => Pose {
@@ -872,7 +909,7 @@ impl Trunk {
 const FLAT: How = How { wide: 0.0, ..PLAIN };
 
 /// A hand on the end of an arm: `w` along the fingers, `u` its back, `side`: 1 the right one.
-fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32, c: Rgb, nails: Option<Rgb>) {
+fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32, c: Rgb) {
     let w = w.normalize();
     let u = (back - w * back.dot(w)).normalize_or(w.any_orthonormal_vector());
     // Towards the thumb.
@@ -909,12 +946,6 @@ fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32
         let size = |x: f32| [r * 0.86 * k * along(&[(0.0, 1.0), (0.8, 0.92), (1.0, 0.70)], x), r * k * along(&[(0.0, 1.0), (0.75, 0.98), (1.0, 0.72)], x)];
         let l = Limb { way: Way(way), up: u, size: &size, square: 0.72, rows: 9, cols: 10, ends: [End::Flat, End::Round] };
         to.add(&l.raw(false, &|_, _| c), PLAIN);
-        if let Some(nail) = nails {
-            let rows: Vec<Vec<Vec3>> = (0..=3).map(|i| (0..=2).map(|j| l.on(0.80 + 0.075 * i as f32, 0.13 * (j as f32 - 1.0), 0.0026)).collect()).collect();
-            let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| nail);
-            turn_to(&mut r, l.frame(0.9).1);
-            to.add(&r, FLAT);
-        }
     }
 }
 
@@ -953,15 +984,18 @@ fn shoe(to: &mut Clay, at: Vec3, out: f32, side: f32, sole: f32, k: f32, c: [Rgb
 
 /// Everything about somebody, as one figure.
 pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
-    let mut out = Figure::default();
-    let [a, b, c] = suit.0;
-    let skin_c = SKIN[look.skin as usize % SKIN.len()];
+    let mut f = body(look, suit, &pose(stance), stance == Stance::Sits, true, &[]);
+    head_of(look, suit, &mut f);
+    f
+}
+
+/// Where a body of this look has its joints in a pose.
+pub fn joints(look: &Look, p: &Pose) -> Joints {
+    set(look, p).2
+}
+fn set(look: &Look, p: &Pose) -> (Trunk, Spot, Joints) {
     let g = [0.90f32, 1.0, 1.20][look.build as usize % 3];
     let w = look.woman;
-    let p = pose(stance);
-    let sit = stance == Stance::Sits;
-    let to = &mut out.clay;
-    // ---- Where everything is ----
     let pelvis = Spot { p: p.hip, q: turned(p.pelvis) };
     let chest_q = turned(p.chest);
     let waist = pelvis.to(v(0.0, 0.095, 0.0));
@@ -979,23 +1013,48 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         Trunk { line: Way(vec![crotch, pelvis.p, waist, mid, top]), turn: [pelvis.q, chest_q], deep: (0..7).map(|i| (ts[i], deep[i] * fat[i])).collect(), wide: (0..7).map(|i| (ts[i], wide[i] * fat[i])).collect(), front: (0..7).map(|i| (ts[i], front[i])).collect() }
     };
     let out_z = soft(&trunk.wide, 0.80);
-    let legs: [(Way, f32); 2] = std::array::from_fn(|i| {
+    let legs: [[Vec3; 3]; 2] = std::array::from_fn(|i| {
         let s = if i == 0 { 1.0 } else { -1.0 };
         let hip = pelvis.to(v(0.0, -0.010, s * 0.052 * g.powf(0.6)));
-        let (foot, turn) = p.feet[i];
-        let knee = joint(hip, foot, 0.355, 0.360, v(1.0, 0.0, s * p.knees[i]));
+        let foot = p.feet[i].0;
+        [hip, joint(hip, foot, 0.355, 0.360, v(1.0, 0.0, s * p.knees[i])), foot]
+    });
+    let arms: [[Vec3; 3]; 2] = std::array::from_fn(|i| {
+        let a = trunk.line.at(0.84) + chest_q * v(-0.004, 0.0, if i == 0 { 1.0 } else { -1.0 } * (out_z + 0.012));
+        let (h, pole, ..) = p.hands[i];
+        let e = joint(a, h, 0.180, 0.185, pole);
+        let d = h - a;
+        [a, e, if d.length() > 0.362 { a + d.normalize() * 0.362 } else { h }]
+    });
+    let neck = trunk.line.at(1.0) + v(0.004, 0.030, 0.0);
+    let poles = std::array::from_fn(|i| [p.hands[i].1, v(1.0, 0.0, if i == 0 { 1.0 } else { -1.0 } * p.knees[i])]);
+    let j = Joints { hip: pelvis.p, pelvis: pelvis.q, waist, chest: chest_q, neck, arms, legs, poles };
+    (trunk, pelvis, j)
+}
+
+/// Everything below the head in some pose: that is quick enough to be done over for every picture. `sits`: in the cockpit,
+/// where nobody sees their feet; `sign`: their club's is on their back; `grips`: their hands closed in
+/// each of these ways, for whoever chooses later.
+pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &[Grip]) -> Figure {
+    let mut out = Figure::default();
+    let [a, b, c] = suit.0;
+    let skin_c = SKIN[look.skin as usize % SKIN.len()];
+    let g = [0.90f32, 1.0, 1.20][look.build as usize % 3];
+    let w = look.woman;
+    let sit = sits;
+    let to = &mut out.clay;
+    let (trunk, pelvis, j) = set(look, p);
+    let legs: [(Way, f32); 2] = std::array::from_fn(|i| {
+        let s = if i == 0 { 1.0 } else { -1.0 };
+        let [hip, knee, foot] = j.legs[i];
         // (Bowed a little back below the knee.)
         let cap = knee + v(0.006, 0.0, 0.0);
-        (Way(vec![hip, hip.lerp(cap, 0.5) + v(0.006, 0.0, s * 0.008), cap, cap.lerp(foot, 0.5) + v(-0.010, 0.0, s * 0.006), foot]), turn)
+        (Way(vec![hip, hip.lerp(cap, 0.5) + v(0.006, 0.0, s * 0.008), cap, cap.lerp(foot, 0.5) + v(-0.010, 0.0, s * 0.006), foot]), p.feet[i].1)
     });
-    let shoulder: [Vec3; 2] = std::array::from_fn(|i| trunk.line.at(0.84) + chest_q * v(-0.004, 0.0, if i == 0 { 1.0 } else { -1.0 } * (out_z + 0.012)));
-    let arms: [Way; 2] = std::array::from_fn(|i| {
-        let (h, pole, ..) = p.hands[i];
-        let e = joint(shoulder[i], h, 0.180, 0.185, pole);
-        let d = h - shoulder[i];
-        let h = if d.length() > 0.362 { shoulder[i] + d.normalize() * 0.362 } else { h };
-        Way(vec![shoulder[i], shoulder[i].lerp(e, 0.5), e, e.lerp(h, 0.5), h])
-    });
+    let arms: [Way; 2] = j.arms.map(|[a, e, h]| Way(vec![a, a.lerp(e, 0.5), e, e.lerp(h, 0.5), h]));
+    let limbs = std::cell::RefCell::new(Vec::new());
+    let notes = |to: &Clay, of: Of, n: u8, from: [u32; 2]| limbs.borrow_mut().push((of, n, [from[0], to.points.len() as u32 - from[0]], [from[1], to.len() - from[1]]));
+    let mark = |to: &Clay| [to.points.len() as u32, to.len()];
     let ra = if w { 0.0245 } else { 0.031 } * g.powf(0.8);
     let rl = if w { 1.0 } else { 0.97 } * g.powf(0.75);
     let neck_at = trunk.line.at(1.0);
@@ -1009,7 +1068,9 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let l = Limb { way: arms[i].clone(), up: Vec3::X, size: &s, square: 1.0, rows: 0, cols: 14, ends };
         let n = 14;
         let ts: Vec<f32> = (0..=n).map(|k| from + (till - from) * k as f32 / n as f32).collect();
+        let from = mark(to);
         to.add(&l.cut(&ts, hard, &|t, _| paint(t)), PLAIN);
+        notes(to, Of::Arm(i as u8), 0, from);
     };
     // An arm by itself: thin, a little wider at the wrist.
     let bare = |t: f32| ra * along(&[(0.0, 1.10), (0.25, 0.98), (0.5, 0.92), (0.8, 1.06), (1.0, 1.10)], t);
@@ -1017,7 +1078,9 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let s = |t: f32| [size(t) * 0.94, size(t)];
         let l = Limb { way: legs[i].0.clone(), up: Vec3::X, size: &s, square: 0.94, rows: 0, cols: 24, ends };
         let ts: Vec<f32> = (0..=rows).map(|k| from + (till - from) * k as f32 / rows as f32).collect();
+        let from = mark(to);
         to.add(&l.cut(&ts, true, paint), PLAIN);
+        notes(to, Of::Leg(i as u8), 0, from);
     };
     // A leg by itself: narrow at the knee, and wide again further down.
     let calf = |t: f32| rl * along(&[(0.0, 0.076), (0.25, 0.066), (0.48, 0.047), (0.62, 0.050), (0.80, 0.063), (1.0, 0.072)], t);
@@ -1030,11 +1093,10 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     let rows = |t0: f32, t1: f32, d: f32, n: usize| -> Vec<(f32, f32)> {
         std::iter::once((t0 + 0.002, d - 0.010)).chain((0..=n).map(|i| (t0 + (t1 - t0) * i as f32 / n as f32, d))).chain([(t1 - 0.002, d - 0.012)]).collect()
     };
-    let glove = if look.bare { skin_c } else { [WHITE, c, dark, c, dark, WHITE][cut] };
-    let nails = look.bare.then(|| if w { c } else { mix(skin_c, [255; 3], 0.35) });
+    let glove = if look.bare { skin_c } else { dye(look.glove).unwrap_or([WHITE, c, dark, c, dark, WHITE][cut]) };
     let boots: [Rgb; 3];
     let (mut sole, mut heel) = (0.045f32, true);
-    let sign = Some(SIGN);
+    let sign = sign.then_some(SIGN);
     match cut {
         // A short jacket over high trousers that open wide.
         0 => {
@@ -1199,19 +1261,35 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let (_, _, way, back, grip) = p.hands[i];
         let at = arms[i].at(1.0);
         let along_ = way.normalize();
-        hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, grip, k * 1.38, glove, nails);
+        for (n, grip) in if grips.is_empty() { std::slice::from_ref(&grip) } else { grips }.iter().enumerate() {
+            let from = mark(to);
+            hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, *grip, k * 1.38, glove);
+            notes(to, Of::Hand(i as u8), n as u8, from);
+        }
         if !look.bare {
             arm(to, i, 0.93, 1.0, &|_| ra * 1.26, [End::Flat; 2], true, &|_| glove);
         }
         if !sit {
+            let from = mark(to);
             shoe(to, legs[i].0.at(1.0), legs[i].1, if i == 0 { 1.0 } else { -1.0 }, sole, (if w { 0.98 } else { 1.12 }) * g.powf(0.3), boots, heel);
+            notes(to, Of::Shoe(i as u8), 0, from);
         }
     }
     out.body = [0, to.len()];
+    out.limbs = limbs.take();
     // ---- The head: at rest, straight ahead; whoever draws it turns it about the neck ----
     out.neck = head_at + v(0.0, 0.030, 0.0);
     out.held = Vec3::from(p.head);
-    let base = head_at + v(0.036, UP * SIZE, 0.0);
+    out
+}
+
+/// And the head on it.
+fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
+    let c = suit.0[2];
+    let skin_c = SKIN[look.skin as usize % SKIN.len()];
+    let w = look.woman;
+    let base = out.neck - v(0.0, 0.030, 0.0) + v(0.036, UP * SIZE, 0.0);
+    let to = &mut out.clay;
     let from = to.points.len();
     let first = to.len();
     let head = Head(look.face % 4, w);
@@ -1227,17 +1305,18 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let bl = Blade { way, up: &up, wide: &wide, thick: &th, ridge: 0.0, rows: 12 };
         to.add(&bl.raw(&|_, _| skin_c, None), PLAIN);
         let lobe = r + v(0.012, -0.034, 0.002 * s);
+        let (metal, gem) = (dye(look.metal).unwrap_or(h(0xf0c04a)), dye(look.metal).unwrap_or(c));
         match look.ears % 4 {
-            1 => to.add(&ball(lobe + v(0.004, 0.002, 0.004 * s), Vec3::splat(0.0085), h(0xf0c04a), 8), PLAIN),
+            1 => to.add(&ball(lobe + v(0.004, 0.002, 0.004 * s), Vec3::splat(0.0085), metal, 8), PLAIN),
             2 => {
                 let ring: Vec<Vec3> = (0..20).map(|i| { let (sn, q) = (i as f32 / 20.0 * TAU).sin_cos(); lobe + v(0.040 * q, -0.044 + 0.044 * sn, 0.012 * s) }).collect();
-                to.add(&hoop(&ring, 0.0045, h(0xf0c04a)), PLAIN);
+                to.add(&hoop(&ring, 0.0045, metal), PLAIN);
             }
             3 => {
                 let q = lobe + v(0.004, -0.030, 0.006 * s);
                 let d = |y: f32, r: f32| -> Vec<Vec3> { (0..4).map(|i| { let (sn, k) = (i as f32 / 4.0 * TAU).sin_cos(); q + v(r * k, y, r * sn) }).collect() };
-                to.add(&prism(&d(-0.034, 0.0015), &d(0.0, 0.013), c), PLAIN);
-                to.add(&prism(&d(0.0, 0.013), &d(0.022, 0.0015), c), PLAIN);
+                to.add(&prism(&d(-0.034, 0.0015), &d(0.0, 0.013), gem), PLAIN);
+                to.add(&prism(&d(0.0, 0.013), &d(0.022, 0.0015), gem), PLAIN);
             }
             _ => {}
         }
@@ -1368,7 +1447,6 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     out.skull = [first, skull_end - first];
     out.swings = Vec::new();
     let _ = list;
-    out
 }
 
 /// A thin rod along some places.
@@ -1481,6 +1559,21 @@ mod tests {
 
     /// Nothing before their eyes goes through their skin, on any head: rims and panes stand clear of the face, and the
     /// arms of it lie beside the cheeks.
+    #[test]
+    #[ignore]
+    fn how_long_a_body_takes() {
+        for cut in 0..6 {
+            let look = Look { cut, ..Look::fresh(3, true, 1, 2) };
+            let t = std::time::Instant::now();
+            let mut n = 0;
+            for i in 0..50 {
+                let mut p = pose(Stance::Stands(i % 5));
+                p.hip.y -= 0.001 * i as f32;
+                n = body(&look, &Suit([[200; 3]; 3]), &p, false, false, &[]).clay.points.len();
+            }
+            println!("{}: {:?} each, {n} points", CUTS[cut as usize], t.elapsed() / 50);
+        }
+    }
     #[test]
     fn glasses_stand_clear_of_every_face() {
         let mut bad = Vec::new();

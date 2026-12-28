@@ -15,41 +15,41 @@ pub const PILOT: Vec3 = Vec3::new(1.75, 0.0, 1.02);
 /// So high is the stand it is on.
 pub const STAND: f32 = 0.16;
 /// Nobody makes spares or tools with a heavy line.
-const FLAT: How = How { crease: 0.985, wide: 0.62, ..PLAIN };
-const THIN: How = How { crease: 0.6, wide: 0.5, ..PLAIN };
-const GLOW: How = How { crease: 0.985, wide: 0.0, shines: true, ..PLAIN };
-const LAID: How = How { crease: 0.985, wide: 0.0, ..PLAIN };
+pub(crate) const FLAT: How = How { crease: 0.985, wide: 0.62, ..PLAIN };
+pub(crate) const THIN: How = How { crease: 0.6, wide: 0.5, ..PLAIN };
+pub(crate) const GLOW: How = How { crease: 0.985, wide: 0.0, shines: true, ..PLAIN };
+pub(crate) const LAID: How = How { crease: 0.985, wide: 0.0, ..PLAIN };
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
 impl Clay {
-    fn block(&mut self, half: [f32; 3], at: [f32; 3], c: Rgb, how: How) {
+    pub(crate) fn block(&mut self, half: [f32; 3], at: [f32; 3], c: Rgb, how: How) {
         self.add(&block(Vec3::from(half), Vec3::from(at), c), how);
     }
     /// Along x, y or z: how thick and how long (half).
-    fn rod(&mut self, r: f32, half: f32, axis: Vec3, at: [f32; 3], c: Rgb, how: How) {
+    pub(crate) fn rod(&mut self, r: f32, half: f32, axis: Vec3, at: [f32; 3], c: Rgb, how: How) {
         let at = Vec3::from(at);
         self.add(&rod(at - axis * half, at + axis * half, r, if r > 0.5 { 36 } else { 14 }, c), how);
     }
     /// Something flat on the ground: its corners, and how high above it.
-    fn laid(&mut self, pts: &[[f32; 2]], y: f32, c: Rgb, how: How) {
+    pub(crate) fn laid(&mut self, pts: &[[f32; 2]], y: f32, c: Rgb, how: How) {
         let at: Vec<Vec3> = pts.iter().map(|p| v(p[0], y, p[1])).collect();
         let mut r = Raw { tri: (1..at.len() as u32 - 1).map(|k| ([0, k, k + 1], [c; 3])).collect(), at, uv: Vec::new() };
         turn_to(&mut r, Vec3::Y);
         self.add(&r, how);
     }
     /// A round shadow under somebody.
-    fn shadow(&mut self, x: f32, z: f32, wide: f32, y: f32, c: Rgb) {
+    pub(crate) fn shadow(&mut self, x: f32, z: f32, wide: f32, y: f32, c: Rgb) {
         let pts: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); [x - 0.10 * wide + q * wide * 0.8, z - 0.10 * wide + s * wide] }).collect();
         self.laid(&pts, y, c, GLOW);
     }
     /// A picture on something upright: its middle, half as wide and high, and which of the model's image.
-    fn sign(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32) {
+    pub(crate) fn sign(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32) {
         self.sign_(at, half, uv, lean, LAID);
     }
-    fn sign_(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32, how: How) {
+    pub(crate) fn sign_(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32, how: How) {
         // (Seen from +x, +z is on the left.)
         let q = |a: f32, b: f32| at + v(0.0, b * half[1], -a * half[0] + lean * b * half[1]);
         let mut r = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], tri: vec![([0, 1, 2], [[0; 3]; 3]), ([0, 2, 3], [[0; 3]; 3])], uv: vec![] };

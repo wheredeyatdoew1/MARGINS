@@ -4,7 +4,7 @@
 use super::pages::{P, color, name, short, tint, worth};
 use super::{Do, Event, Office, Page};
 use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW};
-use margins::crew::{BROWS, BUILDS, CUTS, DIPS, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
+use margins::crew::{BROWS, BUILDS, CUTS, DIPS, DYE, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
 use margins::forge::{SLOTS, Spec};
 use margins::league::notebook;
 use margins::league::people::{GROWTH, Line, MOODS, Person, TIERS, WIRED, rating, sure, tier};
@@ -47,7 +47,7 @@ struct Choice {
     get: fn(&Look) -> u8,
     set: fn(&mut Look, u8),
 }
-const CHOICES: [Choice; 21] = [
+const CHOICES: [Choice; 23] = [
     Choice { what: "BODY", names: &["man", "woman"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
     Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
     Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
@@ -69,9 +69,12 @@ const CHOICES: [Choice; 21] = [
     Choice { what: "GLASSES", names: &WEAR, inks: &[], get: |l| l.wear, set: |l, v| l.wear = v },
     Choice { what: "IN THE EARS", names: &EARS, inks: &[], get: |l| l.ears, set: |l, v| l.ears = v },
     Choice { what: "GLOVES", names: &["on", "off"], inks: &[], get: |l| l.bare as u8, set: |l, v| l.bare = v == 1 },
+    // (These two belong to the ones above, and begin with what they come in.)
+    Choice { what: "", names: &[], inks: &DYE, get: |l| l.metal, set: |l, v| l.metal = v },
+    Choice { what: "", names: &[], inks: &DYE, get: |l| l.glove, set: |l, v| l.glove = v },
 ];
 /// Which of them each of the pilot's tabs has.
-const ON: [&[usize]; 6] = [&[0, 1, 2], &[3, 4, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 20]];
+const ON: [&[usize]; 6] = [&[0, 1, 2], &[3, 4, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 21, 20, 22]];
 
 fn height(inches: u32) -> String {
     format!("{}'{}\"", inches / 12, inches % 12)
@@ -171,7 +174,7 @@ impl Office {
             list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
         } else if q.club.is_some() && l.you.is_some() {
             list.push((Do::Shop(u), "TRY TO GET THEM".into()));
-        } else if let (Some(c), false, false) = (l.you, q.prospect, q.retired) {
+        } else if let (Some(c), false, false, false) = (l.you, q.prospect, q.retired, l.founding.is_some()) {
             let out = l.bids.iter().any(|b| b.0 == u);
             list.push((Do::Sign(u), if out { "TAKE THE OFFER BACK".into() } else { format!("{} {:.1}M", if l.week == FREE { "OFFER" } else { "SIGN FOR" }, l.asks(u, c)) }));
         }
@@ -278,6 +281,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         p.t(Face::Mono, 11.0, "WHAT SCOUTS SAY THEY CAN DO ON A GOOD DAY, AND HOW OFTEN YOU GET IT", x, y + 6.0, DIM);
+        let sets = l.step_is(margins::league::founding::Step::Setup);
         let b = l.eyes();
         let mut list: Vec<usize> = (0..COUNT).collect();
         let weight = |k: usize| q.pos.weights().iter().find(|w| w.0 == k).map_or(0.0, |w| w.1);
@@ -300,8 +304,16 @@ impl Office {
             let at = |v: f32| bx + bw * ((v - 20.0) / 79.0).clamp(0.0, 1.0);
             p.rect(bx, m - 3.0, bw, 6.0, if lit { INK } else { LINE }, 0.6);
             p.rect(at(top - g), m - 5.0, (at(top) - at(top - g)).max(3.0), 10.0, if lit { INK } else { tint(v) }, 1.0);
-            p.fit(Face::Mono, 10.0, sure(g), x + w * 0.64, m, w * 0.27, dim);
+            p.fit(Face::Mono, 10.0, sure(g), x + w * 0.64, m, w * 0.27 - if sets { 50.0 } else { 0.0 }, dim);
             p.right(Face::Big, (one * 0.52).min(20.0), &format!("{v:.0}"), x + w - 10.0, m, ink);
+            if sets {
+                for (j, by) in [-1i8, 1].into_iter().enumerate() {
+                    let bx = x + w - 104.0 + j as f32 * 32.0;
+                    let on = p.place(Do::Trait(k as u8, by), bx, yy + 2.0, 28.0, one - 7.0);
+                    p.rect(bx, yy + 2.0, 28.0, one - 7.0, if on { LIME } else { LINE }, 1.0);
+                    p.center(Face::Bold, 13.0, if j == 0 { "-" } else { "+" }, bx + 14.0, m, if on { INK } else { BONE });
+                }
+            }
         }
     }
 
@@ -327,7 +339,7 @@ impl Office {
             p.t(Face::Mono, 12.0, &format!("TOUGHNESS: {}. STAMINA: {}.", TIERS[tier(k)], TIERS[tier(q.usual(STAMINA))]), x, yy + 30.0, BONE);
             let hurt: Vec<&margins::league::people::Note> = q.notes.iter().rev().filter(|n| n.text.starts_with("HURT")).take(6).collect();
             for (i, n) in hurt.iter().enumerate() {
-                p.t(Face::Mono, 11.0, &format!("SEASON {}, WEEK {}: {}", n.year, n.week, n.text), x, yy + 62.0 + i as f32 * 24.0, DIM);
+                p.t(Face::Mono, 11.0, &format!("SEASON {}, {}: {}", n.year, margins::league::week_name(n.week), n.text), x, yy + 62.0 + i as f32 * 24.0, DIM);
             }
         }
     }
@@ -447,7 +459,7 @@ impl Office {
                 let yy = y + (i - first) as f32 * one;
                 p.rect(x, yy, 3.0, one, LINE, 1.0);
                 p.rect(x - 4.0, yy + 11.0, 11.0, 11.0, LIME, 1.0);
-                p.t(Face::Mono, 11.0, &if *week == 0 { "BEFORE".to_string() } else { format!("S{year} W{week}") }, x + 24.0, yy + 17.0, DIM);
+                p.t(Face::Mono, 11.0, &if *week == 0 { "BEFORE".to_string() } else { format!("S{year} {}", margins::league::week_short(*week)) }, x + 24.0, yy + 17.0, DIM);
                 p.fit(Face::Bold, 13.0, t, x + 110.0, yy + 17.0, w - 120.0, BONE);
             }
             self.more_(p, list.len(), first, shown, x + w, y, h);
@@ -588,22 +600,38 @@ impl Office {
         } else {
             for i in ON[sub] {
                 let c = &CHOICES[*i];
-                p.head(c.what, x, y, w);
-                y += 20.0;
+                // (Nothing to dye.)
+                if *i == 21 && q.look.ears == 0 || *i == 22 && q.look.bare {
+                    continue;
+                }
+                let more = c.what.is_empty();
+                if more {
+                    y -= 22.0;
+                } else {
+                    p.head(c.what, x, y, w);
+                    y += 20.0;
+                }
                 let own = (c.get)(&q.look);
                 if !c.names.is_empty() {
                     y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5) + 26.0;
                 } else {
-                    let cell = (w / c.inks.len() as f32 - 8.0).min(74.0);
+                    let high = if more { 38.0 } else { 54.0 };
+                    let from = if more { 90.0 } else { 0.0 };
+                    let cell = ((w - from) / c.inks.len() as f32 - 8.0).min(74.0);
+                    if more {
+                        let lit = p.place(Do::Part(32 + *i as u8, 0), x, y, from - 8.0, high);
+                        p.rect(x, y, from - 8.0, high, if lit { LIME } else if own == 0 { BONE } else { PANEL }, 1.0);
+                        p.center(Face::Bold, 11.0, "STOCK", x + from * 0.5 - 4.0, y + high * 0.5, if lit || own == 0 { INK } else { BONE });
+                    }
                     for (k, ink) in c.inks.iter().enumerate() {
-                        let cx = x + k as f32 * (cell + 8.0);
-                        let lit = p.place(Do::Part(32 + *i as u8, k as i8), cx, y, cell, 54.0);
-                        p.rect(cx, y, cell, 54.0, *ink, 1.0);
+                        let (cx, k) = (x + from + k as f32 * (cell + 8.0), k + more as usize);
+                        let lit = p.place(Do::Part(32 + *i as u8, k as i8), cx, y, cell, high);
+                        p.rect(cx, y, cell, high, *ink, 1.0);
                         if k == own as usize || lit {
-                            p.frame(cx - 4.0, y - 4.0, cell + 8.0, 62.0, 3.0, if lit { LIME } else { BONE });
+                            p.frame(cx - 4.0, y - 4.0, cell + 8.0, high + 8.0, 3.0, if lit { LIME } else { BONE });
                         }
                     }
-                    y += 82.0;
+                    y += high + 28.0;
                 }
             }
         }

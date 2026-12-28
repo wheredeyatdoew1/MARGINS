@@ -1,0 +1,737 @@
+//! The night of the draft, as somebody with a camera sees it: a club's speaker at the desk, then whoever was chosen as
+//! they hear it, in the building or at home, the walk to the stage, their unit's head in its new paint, and what they
+//! have to say, in large letters beside their head. Whoever comes next is made while this one is still talking.
+
+use crate::acting::{self, Beat, CALM, FIRM, GRIN, SMIRK, UP, plays};
+use crate::kit::{self, BONE, Face, INK, LIME, Out, rect, see};
+use crate::stand::{self, Bot, Man, Slot, key};
+use glam::{Quat, Vec3};
+use margins::actor::{Act, Actor, Posed};
+use margins::clay::{Rgb, mix};
+use margins::crew::{Look, Suit};
+use margins::forge::{Paint, Spec};
+use margins::league::people::BARE;
+use margins::league::speech::{Feel, Night};
+use margins::league::{League, people};
+use margins::sets::{self, Props, SOFA, Set, Shows};
+use margins::stage::CLUBS;
+use margins::unit::Bent;
+use russet_render::inset::{Inset, Model, Piece, Point};
+use russet_render::{Renderer, UiShape, View};
+use std::sync::Arc;
+
+const fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// Whoever is chosen, as far as a picture needs to know.
+#[derive(Clone)]
+pub struct Who {
+    pub night: Night,
+    pub name: String,
+    pub what: String,
+    look: Look,
+    spec: Spec,
+    number: u32,
+    paint: Paint,
+    suit: Suit,
+    year: u32,
+}
+
+impl Who {
+    pub fn of(l: &League, night: Night) -> Who {
+        let (p, kit) = (l.p(night.uid), l.kit(Some(night.club)));
+        // (What they came in is their own, not a club's yet.)
+        let c = |k: u64| { const OWN: [Rgb; 10] = [[36, 38, 58], [196, 60, 78], [232, 224, 206], [58, 112, 156], [226, 166, 70], [92, 70, 130], [66, 130, 110], [214, 118, 150], [120, 124, 146], [44, 78, 70]]; OWN[((night.seed ^ night.uid as u64 * 2654435761) >> k) as usize % 10] };
+        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, number: p.number.max(1), paint: kit.paint, suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, night }
+    }
+    fn color(&self) -> Rgb {
+        self.paint.base
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Shot {
+    /// The hall, and the screen that turns.
+    Hall,
+    /// The speaker, with one of the things they say.
+    Call(usize),
+    /// How they hear it: where they wait, or at home.
+    Hears,
+    Walk,
+    /// They are handed its head.
+    Head,
+    /// One of the things they say, on the stage or at home.
+    Says(usize),
+}
+use Shot::*;
+
+/// How long it takes to read something (s).
+fn reads(t: &str) -> f32 {
+    (1.1 + 0.29 * t.split(' ').count() as f32).max(2.4)
+}
+
+fn list(n: &Night) -> Vec<(Shot, f32)> {
+    let mut out = Vec::new();
+    if !n.short {
+        out.push((Hall, 2.8));
+    }
+    out.extend(n.calls.iter().enumerate().map(|(k, t)| (Call(k), reads(t) + 0.3)));
+    let long = match n.feel { Feel::Tears | Feel::Shock => 6.4, Feel::Still | Feel::Cool => 5.2, _ => 4.8 };
+    out.push((Hears, if n.short { long - 0.9 } else { long }));
+    if !n.home {
+        if !n.short {
+            out.push((Walk, 3.9));
+        }
+        out.push((Head, 4.6));
+    }
+    out.extend(n.says.iter().enumerate().map(|(k, t)| (Says(k), reads(t) + 0.8)));
+    out
+}
+
+/// Somebody who can move.
+struct Player {
+    man: Man,
+    actor: Actor,
+}
+fn player(look: Look, suit: Suit) -> (Model, Player) {
+    let (a, (m, man)) = rayon::join(|| Actor::new(&look, &suit), || stand::head(&look, &suit, 0, &acting::mine()));
+    (m, Player { man, actor: a })
+}
+
+/// Everybody and everything of one night.
+#[derive(Default)]
+struct Cast {
+    who: Option<Arc<Who>>,
+    speaker: Slot<Player>,
+    chosen: Slot<Player>,
+    friends: [Slot<Player>; 3],
+    screens: [Slot<()>; 2],
+    home: Slot<Set>,
+    /// Their unit in its paint, and as it was.
+    unit: Slot<Bot>,
+    bare: Slot<Bot>,
+}
+
+impl Cast {
+    fn asks(&mut self) {
+        let Some(w) = self.who.clone() else { return };
+        let n = &w.night;
+        let id = |k: u32| key((n.uid, n.club, n.n, k, n.seed));
+        let (look, own) = (n.voice.2, Suit([mix(w.paint.base, w.paint.dark, 0.45), w.paint.second, w.paint.third]));
+        self.speaker.ask(key((look, own)), move || player(look, own));
+        let (look, own) = (w.look, w.suit);
+        self.chosen.ask(id(1), move || player(look, own));
+        for (k, s) in self.friends.iter_mut().enumerate() {
+            if let Some(f) = n.friends.get(k) {
+                let (look, own) = (f.look, f.suit);
+                s.ask(id(10 + k as u32), move || player(look, own));
+            }
+        }
+        let c = [w.paint.base, w.paint.second, w.paint.dark];
+        let at = format!("ROUND {}, PICK {}", n.pick.round, n.n);
+        let (a, b, club) = (w.clone(), w.clone(), n.club);
+        self.screens[0].ask(key((n.club, c, &at)), move || (sets::screen(Shows::In(club), c, "", &at), ()));
+        self.screens[1].ask(id(3), move || {
+            let k = &CLUBS[b.night.club as usize % CLUBS.len()];
+            (sets::screen(Shows::Whom(b.night.club), c, &b.name, &format!("{} / {}", b.what, k.name)), ())
+        });
+        self.unit.ask(id(4), move || stand::bot(a.spec, &a.paint, a.number, 0.0045));
+        if n.home {
+            let (seed, spec) = (n.seed, w.spec);
+            self.home.ask(id(5), move || { let (s, m) = sets::home(seed); (m, s) });
+            self.bare.ask(id(6), move || stand::bot(spec, &Paint { number: BARE.base, edge: BARE.base, ..BARE }, 0, 0.0055));
+        }
+    }
+    fn there(&self) -> bool {
+        let Some(w) = &self.who else { return false };
+        let n = &w.night;
+        self.speaker.there() && self.chosen.there() && self.friends.iter().take(n.friends.len()).all(|f| f.there()) && self.screens.iter().all(|s| s.there()) && self.unit.there() && (!n.home || self.home.there() && self.bare.there())
+    }
+    fn take(&mut self, r: &mut Renderer, all: bool) {
+        self.speaker.take(r, all);
+        self.chosen.take(r, all);
+        self.friends.iter_mut().for_each(|f| { f.take(r, all); });
+        self.screens.iter_mut().for_each(|s| { s.take(r, all); });
+        self.home.take(r, all);
+        self.unit.take(r, all);
+        self.bare.take(r, all);
+    }
+}
+
+/// Something that is said: by whom, what they are, the words, whose colour, how long ago it began, and where their head
+/// is (a share of the picture).
+struct Said {
+    name: String,
+    what: String,
+    text: String,
+    color: Rgb,
+    since: f32,
+    head: [f32; 2],
+    /// How large that is (a share of the picture's height).
+    size: f32,
+}
+
+#[derive(Default)]
+pub struct Draft {
+    hall: Slot<Set>,
+    lounge: Slot<Set>,
+    props: Slot<Props>,
+    /// Those who come along with a camera, a lamp and a microphone.
+    crew: [Slot<Player>; 2],
+    casts: [Cast; 2],
+    /// Which of the two it is.
+    n: usize,
+    shots: Vec<(Shot, f32)>,
+    at: usize,
+    t: f32,
+    clock: f32,
+    /// All bodies there are in this picture, in one model.
+    bodies: Option<u32>,
+    made: Model,
+    pieces: Vec<Piece>,
+    view: Option<View>,
+    said: Option<Said>,
+    ready: bool,
+    /// How long it has been waiting for somebody to be made.
+    waits: f32,
+    pub over: bool,
+}
+
+/// What is drawn of a scene, before the bodies are bent.
+struct Stage<'a> {
+    acts: Vec<(&'a Player, u32, Beat)>,
+    pieces: Vec<Piece>,
+}
+impl<'a> Stage<'a> {
+    fn put(&mut self, s: &'a Slot<Player>, b: Beat) {
+        if let Some((m, p)) = s.get() {
+            self.acts.push((p, m, b));
+        }
+    }
+}
+
+fn turned(yaw: f32) -> Quat {
+    Quat::from_rotation_y(yaw)
+}
+/// So much larger is a unit's head in somebody's hands: it has to hold its own beside theirs.
+const GROWN: f32 = 1.45;
+const QUARTER: f32 = std::f32::consts::FRAC_PI_2;
+
+impl Draft {
+    /// This one is next; `now`: at once.
+    pub fn shows(&mut self, w: Who, now: bool) {
+        let k = if now { self.n } else { 1 - self.n };
+        let same = |c: &Cast, w: &Who| c.who.as_ref().is_some_and(|x| (x.night.uid, x.night.n) == (w.night.uid, w.night.n));
+        if now && same(&self.casts[1 - self.n], &w) {
+            // (Somebody saw them coming.)
+            self.n = 1 - self.n;
+        } else if !same(&self.casts[k], &w) {
+            self.casts[k].who = Some(Arc::new(w.clone()));
+        }
+        if now {
+            self.shots = list(&w.night);
+            (self.at, self.t, self.over, self.ready, self.waits) = (0, 0.0, false, false, 0.0);
+        }
+    }
+    /// It has begun: everybody is there.
+    pub fn started(&self) -> bool {
+        self.ready
+    }
+    pub fn has(&self) -> bool {
+        self.casts[self.n].who.is_some()
+    }
+    pub fn forgets(&mut self) {
+        self.casts.iter_mut().for_each(|c| c.who = None);
+        (self.over, self.ready, self.said) = (false, false, None);
+        self.shots.clear();
+    }
+    pub fn who(&self) -> Option<&Who> {
+        self.casts[self.n].who.as_deref()
+    }
+    /// How many shots there are; and straight to a moment of one of them (for pictures).
+    pub fn many(&self) -> usize {
+        self.shots.len()
+    }
+    pub fn jump(&mut self, at: usize, u: f32) {
+        self.at = at.min(self.shots.len() - 1);
+        self.t = u * self.shots[self.at].1;
+        self.clock = 3.0 + self.t + at as f32 * 7.0;
+        (self.ready, self.waits, self.over) = (false, 9.0, false);
+    }
+    /// On to the next shot.
+    pub fn cut(&mut self) {
+        if !self.ready {
+            return;
+        }
+        (self.at, self.t) = (self.at + 1, 0.0);
+        if self.at >= self.shots.len() {
+            (self.at, self.over) = (self.shots.len().saturating_sub(1), true);
+        }
+    }
+    /// The rest of this one isn't watched.
+    pub fn ends(&mut self) {
+        self.over = true;
+    }
+
+    fn asks(&mut self) {
+        self.hall.ask(1, || { let (s, m) = sets::hall(); (m, s) });
+        self.lounge.ask(1, || { let (s, m) = sets::lounge(); (m, s) });
+        self.props.ask(1, || { let (s, m) = sets::props(); (m, s) });
+        for (k, s) in self.crew.iter_mut().enumerate() {
+            let look = Look { gear: 0, cut: 4, ..Look::fresh(91 + k as u64, k == 1, 1, 3 + 2 * k as u8) };
+            s.ask(1, move || player(look, Suit([[40, 42, 54], [92, 96, 112], [210, 214, 222]])));
+        }
+        self.casts[self.n].asks();
+        if self.casts[self.n].there() {
+            self.casts[1 - self.n].asks();
+        }
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        let dt = dt.min(0.1);
+        self.clock += dt;
+        if self.ready {
+            self.t += dt;
+            if self.shots.get(self.at).is_some_and(|s| self.t > s.1) {
+                self.cut();
+            }
+        } else {
+            self.waits += dt;
+        }
+    }
+
+    /// Has everything made, and the bodies bent for this picture (`all`: waits for whatever is still missing).
+    pub fn take(&mut self, r: &mut Renderer, all: bool, wide: f32) {
+        if !self.has() {
+            return;
+        }
+        loop {
+            self.asks();
+            self.hall.take(r, all);
+            self.lounge.take(r, all);
+            self.props.take(r, all);
+            self.crew.iter_mut().for_each(|c| { c.take(r, all); });
+            self.casts.iter_mut().for_each(|c| c.take(r, all));
+            let there = self.hall.there() && self.lounge.there() && self.props.there() && self.crew.iter().all(|c| c.there()) && self.casts[self.n].there();
+            // (The card before it stays for a moment, however quick everything was.)
+            self.ready |= there && (self.waits > 0.7 || self.at > 0);
+            if there || !all {
+                break;
+            }
+        }
+        if self.ready {
+            self.scene(r, wide);
+        }
+    }
+
+    /// Who is where in this picture, who looks, and what is said.
+    fn scene(&mut self, r: &mut Renderer, wide: f32) {
+        let (t, clock) = (self.t, self.clock);
+        let Some(&(shot, long)) = self.shots.get(self.at) else { return };
+        let (mut m, mut bodies) = (std::mem::take(&mut self.made), self.bodies);
+        let cast = &self.casts[self.n];
+        let Some(w) = cast.who.clone() else { return };
+        let n = &w.night;
+        let color = w.color();
+        let u = (t / long).clamp(0.0, 1.0);
+        let mut s = Stage { acts: Vec::new(), pieces: Vec::new() };
+        let mut said: Option<(usize, String, String, String)> = None;
+        let prop = |part: fn(&Props) -> [u32; 2], at: Vec3, turn: Quat| self.props.get().map(|(m, p)| Piece { model: m, part: part(p), at, turn, ..Default::default() });
+        let stand_ = |act: Act, at: Vec3, yaw: f32, face: usize| Beat { t, act: acting::alive(&act, clock), at, yaw, face };
+        // The middle of a unit's head, held somewhere.
+        let mut head: Option<(Vec3, Quat)> = None;
+        // (While somebody speaks, the screen behind them goes dark.)
+        let first = self.at == 0 || !matches!(self.shots[self.at - 1].0, Call(_) | Says(_));
+        let quiet = match shot { Call(_) | Says(_) if first => (t / 0.7).clamp(0.0, 1.0), Call(_) | Says(_) => 1.0, _ => 0.0 };
+        let hall = |s: &mut Stage, k: usize| {
+            if let Some((m, h)) = self.hall.get() {
+                s.pieces.extend(h.pieces(m, color));
+            }
+            if let Some((m, _)) = cast.screens[k].get() {
+                s.pieces.push(Piece { model: m, part: [0, 6], cells: [[0.0; 2], [0.0, 0.5]], mix: quiet, ..Default::default() });
+            }
+        };
+        // (Speakers stand on something: a desk is made for somebody taller.)
+        let desk = v(0.05, 0.16, 0.0);
+        let calls = |k: usize| (0usize, n.voice.0.clone(), format!("{}, {}", n.voice.1, CLUBS[n.club as usize % CLUBS.len()].name), n.calls[k].clone());
+        let (eye, at, fov): (Vec3, Vec3, f32) = match shot {
+            Hall => {
+                hall(&mut s, 0);
+                s.put(&cast.speaker, stand_(acting::speaking(0.0), desk, 0.0, CALM));
+                let k = u * u * (3.0 - 2.0 * u);
+                (v(10.6 - 3.4 * k, 1.75 - 0.15 * k, 2.6 - 1.6 * k), v(-1.0, 1.55, 0.35), 36.0)
+            }
+            Call(k) => {
+                hall(&mut s, if k > 0 || n.calls.len() == 1 && u > 0.55 { 1 } else { 0 });
+                let ends = k + 1 == n.calls.len();
+                s.put(&cast.speaker, stand_(acting::speaking(clock), desk, 0.0, if ends && u > 0.5 { GRIN } else { CALM }));
+                if let Some(p) = prop(|p| p.card, v(0.42, sets::DESK_HIGH + 0.026, 0.0), turned(0.06)) {
+                    s.pieces.push(p);
+                }
+                said = Some(calls(k));
+                if ends && n.calls.len() > 1 { (v(3.15 - 0.25 * u, 1.20, 0.55), v(0.0, 1.20, -0.42), 32.0) } else { (v(3.7 - 0.3 * u, 1.05, -0.95), v(0.0, 1.22, -0.50), 34.0) }
+            }
+            Hears if !n.home => {
+                if let Some((m, h)) = self.lounge.get() {
+                    s.pieces.extend(h.pieces(m, color));
+                }
+                let list = acting::reacts(n.feel, if n.feel == Feel::Cool { &acting::LOUNGE } else { &acting::WAIT });
+                let b = plays(&list, t);
+                s.put(&cast.chosen, Beat { act: acting::alive(&b.act, clock), at: b.at + v(SOFA, 0.0, 0.0), ..b });
+                for (k, f) in cast.friends.iter().take(n.friends.len()).enumerate() {
+                    // (Two beside them, one behind the sofa.)
+                    let b = acting::cheers(k, if k < 2 { &acting::SIT } else { &acting::STAND }, t, clock);
+                    let far = if n.feel == Feel::Cool { 1.24 } else { 1.0 };
+                    let z = [0.70f32 * far, -0.70 * far, 0.32][k];
+                    let x = if k < 2 { SOFA } else { -0.86 };
+                    let toward = [0.55f32, -0.55, -0.15][k] * ((t - 1.6) / 0.6).clamp(0.0, 1.0);
+                    s.put(f, Beat { act: acting::alive(&b.act, clock + k as f32), at: b.at + v(x, 0.0, z), yaw: toward, ..b });
+                }
+                let up = ((t - 1.2) / 2.2).clamp(0.0, 1.0);
+                let up = up * up * (3.0 - 2.0 * up);
+                (v(3.7 - 0.2 * u, 1.25 + 0.15 * up, 0.75 - 0.25 * u), v(0.1, 0.80 + 0.28 * up, 0.0), 36.0)
+            }
+            Hears => {
+                let b = self.at_home(&mut s, cast, n, t, clock, None);
+                let lens = prop(|p| p.camera, Vec3::ZERO, Quat::IDENTITY).is_some();
+                self.follows(&mut s, clock, lens, b.at.z);
+                let up = ((t - 1.0) / 2.2).clamp(0.0, 1.0);
+                (v(4.15 - 0.25 * u, 1.22 + 0.14 * up, -0.95 + 0.20 * u), v(0.2, 0.78 + 0.18 * up, 0.02), 40.0)
+            }
+            Walk => {
+                hall(&mut s, 1);
+                let stride = 0.56;
+                let speed = stride / 0.60 * 1.0;
+                let z = (1.32 + speed * (long - 0.45 - t)).max(1.32);
+                let gone = ((long - 0.45 - t) / 0.35).clamp(0.0, 1.0);
+                let phase = -(z - 1.32) / (stride / 0.60);
+                let mut act = acting::walking(phase, stride).mix(&acting::STAND, 1.0 - gone);
+                if n.feel == Feel::Show || n.feel == Feel::Burst {
+                    // (For everybody who has come.)
+                    let up = ((t - 0.8) / 0.4).clamp(0.0, 1.0) * ((3.0 - t) / 0.4).clamp(0.0, 1.0);
+                    let wave = acting::HIGH.hands[0];
+                    act.hands[0] = std::array::from_fn(|k| act.hands[0][k].lerp(wave[k] + if k == 0 { v(0.0, 0.0, 0.05 * (clock * 9.0).sin()) } else { Vec3::ZERO }, up));
+                }
+                let face = match n.feel { Feel::Fist | Feel::Still => FIRM, Feel::Cool => SMIRK, _ => GRIN };
+                s.put(&cast.chosen, Beat { t, act: acting::alive(&act, clock), at: v(-0.02, 0.0, z), yaw: QUARTER, face });
+                let mid = v(0.30, 0.985, 0.0);
+                let place = v(-0.02, 0.0, 0.52);
+                s.put(&cast.speaker, stand_(acting::holding(&acting::STAND, mid, 0.165), place, -QUARTER, GRIN));
+                head = Some((place + turned(-QUARTER) * mid, turned(0.0)));
+                (v(3.7, 1.12, 0.15 + 0.10 * (z - 1.32)), v(0.0, 0.92, 0.95 + 0.80 * (z - 1.32)), 36.0)
+            }
+            Head => {
+                hall(&mut s, 1);
+                // From one's hands into the other's, and then up for everybody to see.
+                let (a, b) = (v(-0.02, 0.0, 0.52), v(-0.02, 0.0, 1.32));
+                let given = ((t - 0.35) / 1.1).clamp(0.0, 1.0);
+                let given = given * given * (3.0 - 2.0 * given);
+                let front = ((t - 1.7) / 0.7).clamp(0.0, 1.0);
+                let front = front * front * (3.0 - 2.0 * front);
+                let lift = ((t - 2.5) / 0.6).clamp(0.0, 1.0) * if matches!(n.feel, Feel::Still | Feel::Tears) { 0.0 } else { 1.0 };
+                let lift = lift * lift * (3.0 - 2.0 * lift);
+                let yaw = QUARTER * (1.0 - front);
+                let own = v(0.300, 0.985, 0.0).lerp(v(0.200, 1.335, 0.375), lift);
+                let from = a + turned(-QUARTER) * v(0.300, 0.985, 0.0);
+                let to = b + turned(yaw) * own;
+                let p = from.lerp(to, given) + v(0.0, 0.03 * (given * std::f32::consts::PI).sin(), 0.0);
+                let q = turned(0.0);
+                // (Both have a hand on it for a moment.)
+                let reach = |root: Vec3, yaw: f32, much: f32, base: &Act| {
+                    let mid = turned(-yaw) * (p - root);
+                    let held = acting::holding(base, mid, 0.165);
+                    base.mix(&held, much)
+                };
+                let mut there = reach(b, yaw, (t / 0.45).clamp(0.0, 1.0), &acting::STAND);
+                // (Up on one hand, the other one in the air.)
+                let mid = turned(-yaw) * (p - b);
+                let shown = Act { hands: [[mid + v(-0.02, -0.165, -0.02), v(-0.5, -0.8, 0.6), v(0.45, 0.15, 0.85), v(0.15, -1.0, 0.0)], acting::FIST.hands[0].map(|h| v(h.x, h.y, -h.z))], grip: [margins::actor::OPEN, margins::actor::SHUT], chest: v(5.0, 6.0, 4.0), ..there };
+                there = there.mix(&shown, lift);
+                there.head = v(0.0, 0.0, -14.0 * (1.0 - front) - 6.0 * (1.0 - lift) + 8.0 * lift);
+                let face = if t < 1.7 { CALM } else { match n.feel { Feel::Still => CALM, Feel::Cool => SMIRK, Feel::Tears | Feel::Shock => acting::SAD, Feel::Fist => FIRM, _ => acting::LAUGH } };
+                s.put(&cast.chosen, Beat { t, act: acting::alive(&there, clock), at: b, yaw, face });
+                let gives = reach(a, -QUARTER, (1.0 - (given - 0.75) / 0.25).clamp(0.0, 1.0), &acting::STAND);
+                let claps = ((t - 1.9) / 0.4).clamp(0.0, 1.0);
+                s.put(&cast.speaker, stand_(gives.mix(&acting::clapping(&acting::STAND, clock), claps), a, -QUARTER * (1.0 - 0.45 * front), GRIN));
+                head = Some((p, q));
+                (v(3.0 - 0.25 * u, 1.18 + 0.10 * lift, 0.95 + 0.30 * front), v(0.0, 1.05 + 0.10 * lift, 0.90 + 0.25 * front), 34.0)
+            }
+            Says(k) if !n.home => {
+                hall(&mut s, 1);
+                let root = v(0.10, 0.0, 1.32);
+                let mid = v(0.275, 0.900, 0.050);
+                let mut act = acting::talking(&acting::STAND, clock, 0.0);
+                // (Its head under one arm; the other hand talks.)
+                act = acting::holding(&act, mid, 0.16);
+                act.hands[0] = [mid + v(-0.02, 0.055, 0.175), v(-0.4, -0.7, 1.0), v(0.80, -0.35, -0.35), v(0.20, 0.55, 0.9)];
+                act.hands[1] = [mid + v(-0.02, -0.150, -0.070), v(-0.5, -0.6, -1.0), v(0.85, 0.05, 0.35), v(0.05, -1.0, -0.2)];
+                let looks = ((clock * 0.35).sin() - 0.55).max(0.0) * 2.2;
+                act.head += v(0.0, 0.0, -16.0 * looks);
+                s.put(&cast.chosen, stand_(act, root, -0.10, says_face(n.feel, k, n.says.len())));
+                head = Some((root + turned(-0.10) * (mid + v(0.0, 0.0, 0.03)), turned(-0.10 + 0.22)));
+                said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
+                if k % 2 == 0 { (v(2.75 - 0.2 * u, 1.18, 1.00), v(0.0, 1.13, 0.83), 32.0) } else { (v(2.35 - 0.12 * u, 1.06, 1.75), v(0.0, 1.17, 0.88), 32.0) }
+            }
+            Says(k) => {
+                self.at_home(&mut s, cast, n, 9.0 + t, clock, Some(k));
+                said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
+                if k % 2 == 0 { (v(2.55 - 0.2 * u, 0.98, -0.42), v(0.0, 0.80, -0.50), 34.0) } else { (v(2.30 - 0.12 * u, 0.88, 0.62), v(0.0, 0.78, -0.42), 34.0) }
+            }
+        };
+        if let (Some((m, b)), Some((p, q))) = (cast.unit.get(), head) {
+            // (Its middle there.)
+            let mid = (b.unit.at[2] + v(0.0, 0.10, 0.0)) * GROWN;
+            s.pieces.push(Piece { model: m, part: b.unit.part[2], at: p - q * mid, turn: q, scale: GROWN, ..Default::default() });
+        }
+        // ---- The bodies ----
+        let Stage { acts, mut pieces } = s;
+        let n_: usize = acts.iter().map(|a| a.0.actor.len()).sum();
+        m.points.resize(n_, Point::default());
+        m.idx.clear();
+        let mut starts = Vec::new();
+        let mut from = 0u32;
+        for (p, _, _) in &acts {
+            starts.push(m.idx.len() as u32);
+            m.idx.extend(p.actor.idx.iter().map(|i| i + from));
+            from += p.actor.len() as u32;
+        }
+        let mut rest = &mut m.points[..];
+        let mut jobs = Vec::new();
+        for (p, _, b) in &acts {
+            let (own, more) = rest.split_at_mut(p.actor.len());
+            jobs.push((&p.actor, &b.act, own));
+            rest = more;
+        }
+        use rayon::prelude::*;
+        let done: Vec<Posed> = stand::hands().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(act, own)).collect());
+        // (No room for it yet: the picture before this one is good enough.)
+        let there = !m.idx.is_empty() && match bodies {
+            None => {
+                bodies = r.add_model(&m);
+                bodies.is_some()
+            }
+            Some(old) => r.swap_model(old, &m),
+        };
+        let model = bodies.unwrap_or(0);
+        let mut heads = Vec::new();
+        for (((p, own, b), done), start) in acts.iter().zip(&done).zip(&starts) {
+            let q = turned(b.yaw);
+            pieces.extend(p.actor.pieces(&b.act, *start, Piece { model, at: b.at, turn: q, ..Default::default() }));
+            let neck = b.at + q * done.neck;
+            let h = b.act.head;
+            let turn = q * Quat::from_rotation_y(h.y.to_radians()) * Quat::from_rotation_z(h.z.to_radians()) * Quat::from_rotation_x(h.x.to_radians());
+            let blink = ((clock + b.at.z * 3.1 + b.at.x) % 3.9) < 0.12;
+            pieces.extend(p.man.on(*own, neck, turn, b.face, blink));
+            heads.push(neck + v(0.0, 0.17, 0.0));
+        }
+        let sway = v(0.0, 0.006 * (clock * 0.7).sin(), 0.008 * (clock * 0.43).cos());
+        let view = View { eye: eye + sway, target: at, fov_y_deg: fov, near: 0.05, far: 40.0 };
+        let said = said.and_then(|(k, name, what, text)| {
+            let p = *heads.get(k)?;
+            let f = (view.target - view.eye).normalize();
+            let side = f.cross(Vec3::Y).normalize();
+            let (up, d) = (side.cross(f), p - view.eye);
+            let half = (fov * 0.5).to_radians().tan() * d.dot(f);
+            Some(Said { name, what, text, color, since: t, head: [0.5 + 0.5 * d.dot(side) / (half * wide), 0.5 - 0.5 * d.dot(up) / half], size: 0.5 * 0.40 / half })
+        });
+        (self.made, self.bodies) = (m, bodies);
+        if there {
+            (self.pieces, self.view, self.said) = (pieces, Some(view), said);
+        }
+    }
+
+    /// Whoever carries the camera, the lamp that came with them, and whoever holds the microphone.
+    fn follows<'a>(&'a self, s: &mut Stage<'a>, clock: f32, _there: bool, z: f32) {
+        let Some((m, p)) = self.props.get() else { return };
+        let put = |part: [u32; 2], at: Vec3, turn: Quat| Piece { model: m, part, at, turn, ..Default::default() };
+        let half = std::f32::consts::PI;
+        // The camera: before their face, held by both hands.
+        let (at, yaw) = (v(2.15, 0.0, 1.18), half - 0.42);
+        let mid = v(0.345, 1.085 + 0.006 * (clock * 1.1).sin(), 0.02);
+        let act = acting::holding(&acting::STAND, mid, 0.075);
+        s.put(&self.crew[0], Beat { t: 0.0, act: acting::alive(&act, clock), at, yaw, face: FIRM });
+        s.pieces.push(put(p.camera, at + turned(yaw) * (mid - v(0.0, 0.075, 0.0)), turned(yaw + 0.02 * (clock * 0.5).sin())));
+        s.pieces.push(put(p.lamp, v(1.75, 0.0, -1.72), turned(half + 0.72)));
+        // The microphone, over everybody.
+        let (at, yaw) = (v(1.55, 0.0, 1.95), half - 0.75);
+        let (a, b) = (v(0.10, 1.400, 0.16), v(0.30, 1.375, -0.10));
+        let act = Act { hands: [[a, v(-0.4, 0.0, 1.0), v(0.6, 0.6, -0.4), v(-0.5, 0.6, 0.5)], [b, v(0.0, 0.0, -1.0), v(0.3, 0.8, 0.5), v(0.4, 0.5, -0.7)]], grip: [margins::actor::ROUND; 2], ..acting::STAND };
+        s.put(&self.crew[1], Beat { t: 0.0, act: acting::alive(&act, clock), at, yaw, face: CALM });
+        let from = at + turned(yaw) * (a + v(0.02, 0.05, -0.05));
+        let to = v(0.35, 1.72 + 0.01 * (clock * 0.8).sin(), z);
+        s.pieces.push(put(p.boom, from, Quat::from_rotation_arc(Vec3::X, (to - from).normalize())));
+    }
+
+    /// Their home with everybody in it. `says`: they talk, and it is long over.
+    fn at_home<'a>(&'a self, s: &mut Stage<'a>, cast: &'a Cast, n: &Night, t: f32, clock: f32, says: Option<usize>) -> Beat {
+        if let Some((m, h)) = cast.home.get() {
+            s.pieces.extend(h.pieces(m, [255; 3]));
+        }
+        // The unit sits beside them, or on the floor against the sofa.
+        let floor = n.seed >> 9 & 1 == 1;
+        if let Some((m, b)) = cast.bare.get() {
+            let bent: Bent = acting::slumped(floor, clock);
+            let hips = b.unit.at[0].y;
+            let (at, yaw) = if floor { (v(0.50, 0.145 - hips, 0.86), 0.10) } else { (v(-0.02, 0.545 - hips, 0.70), 0.0) };
+            let places = b.unit.places(&bent, at, turned(yaw));
+            s.pieces.extend(b.unit.pieces(m, &places));
+        }
+        let own = v(SOFA, 0.0, -0.22);
+        let sits = if n.feel == Feel::Cool { acting::LOUNGE } else if n.seed >> 13 & 1 == 1 { acting::PHONES } else { acting::WAIT };
+        let b = match says {
+            None => {
+                let b = plays(&acting::reacts(n.feel, &sits), t);
+                Beat { act: acting::alive(&b.act, clock), at: b.at + own, ..b }
+            }
+            Some(k) => Beat { t, act: acting::alive(&acting::talking(&acting::SIT, clock, 0.85), clock), at: own, yaw: if k % 2 == 1 { -0.10 } else { -0.02 }, face: says_face(n.feel, k, n.says.len()) },
+        };
+        s.put(&cast.chosen, b);
+        if says.is_none() && sits == acting::PHONES && t < 1.0 && let Some((m, p)) = self.props.get() {
+            let h = b.act.hands[0][0];
+            s.pieces.push(Piece { model: m, part: p.phone, at: b.at + h + v(0.0, 0.085, -0.035), turn: Quat::from_rotation_y(QUARTER) * Quat::from_rotation_z(0.18), ..Default::default() });
+        }
+        for (k, f) in cast.friends.iter().take(n.friends.len()).enumerate() {
+            let c = match says {
+                None => acting::cheers(k, if k == 0 { &acting::FLOOR } else { &acting::STAND }, t, clock),
+                // (By now they have sat down again, or lean on the back of it.)
+                Some(_) => Beat { t, act: if k == 0 { acting::FLOOR } else { Act { hands: [[v(0.27, 0.86, 0.15), v(-0.3, -0.4, 1.0), v(0.8, -0.3, -0.4), v(0.3, 0.9, 0.2)], [v(0.27, 0.86, -0.15), v(-0.3, -0.4, -1.0), v(0.8, -0.3, 0.4), v(0.3, 0.9, -0.2)]], chest: v(0.0, 0.0, -9.0), ..acting::STAND } }, at: Vec3::ZERO, yaw: 0.0, face: [GRIN, SMIRK, CALM][k % 3] },
+            };
+            let (x, z) = [(0.36f32, -0.80f32), (-0.76, 0.98), (-0.76, 0.24)][k];
+            let yaw = [-0.55f32, 0.45, 0.10][k] * if says.is_some() { 1.0 } else { ((t - 1.4) / 0.6).clamp(0.0, 1.0) };
+            s.put(f, Beat { act: acting::alive(&c.act, clock + k as f32 * 2.3), at: c.at + v(x, 0.0, z), yaw, ..c });
+        }
+        b
+    }
+
+    /// The picture of it.
+    pub fn picture(&self, size: (f32, f32)) -> Option<Inset> {
+        let view = self.view.filter(|_| self.ready)?;
+        let w = self.who()?;
+        let home = w.night.home && matches!(self.shots.get(self.at), Some((Hears | Says(_), _)));
+        let mut i = stand::lit([size.0, size.1], view, [9, 9, 14], self.pieces.clone());
+        i.rim_color = mix(w.color(), [255; 3], 0.35).map(|c| c as f32 / 255.0);
+        if home {
+            // (A bulb, a screen somewhere that flickers, and the lamp of whoever films it.)
+            let f = 0.02 * ((self.clock * 7.3).sin() + (self.clock * 11.9).sin());
+            i.key = v(0.80, 0.45, -0.40).normalize();
+            i.from = 0.12;
+            i.lit = [0.90 + f, 0.80 + f, 0.70 + f];
+            i.dark = [0.34 + f, 0.29 + f, 0.42 + f];
+            i.rim = v(-0.45, 0.65, 0.61);
+            i.rim_color = [1.0, 0.72, 0.40];
+            i.rim_by = 0.30;
+        } else {
+            i.key = v(0.62, 0.62, 0.48).normalize();
+            i.from = 0.10;
+            i.lit = [1.0, 0.98, 1.0];
+            i.dark = [0.52, 0.47, 0.68];
+            i.rim = v(-0.72, 0.22, -0.66).normalize();
+            i.rim_by = 0.55;
+        }
+        Some(i)
+    }
+
+    // ---- What lies over it ----
+    pub fn over_it(&self, size: (f32, f32), k: f32, out: &mut Out) {
+        let Some(w) = self.who() else { return };
+        if !self.ready {
+            return self.card(w, size, k, out);
+        }
+        // (It opens out of the club's colour.)
+        let gone = ((self.at == 0) as u32 as f32 * (1.0 - self.t / 0.4)).max(0.0);
+        if gone > 0.0 {
+            let n = 14;
+            for i in 0..n {
+                let h = size.1 / n as f32;
+                let long = size.0 * (gone * 1.5 - 0.5 * ((i * 5) % n) as f32 / n as f32).clamp(0.0, 1.0);
+                rect(out, size.0 - long, i as f32 * h, long, h + 1.0, see(w.color(), 1.0));
+            }
+        }
+        if let Some(s) = &self.said {
+            says(s, size, k, out);
+        }
+    }
+
+    /// Before it: whose pick is in.
+    fn card(&self, w: &Who, size: (f32, f32), k: f32, out: &mut Out) {
+        let c = w.color();
+        let ink = kit::on(c);
+        rect(out, 0.0, 0.0, size.0, size.1, see(c, 1.0));
+        // (Bands that run.)
+        for i in 0..12 {
+            let wide = size.0 / 6.0;
+            let x = (i as f32 * wide * 1.0 + self.clock * 60.0 * k) % (size.0 + wide * 2.0) - wide;
+            if i % 2 == 0 {
+                out.push(UiShape { round: 0.0, ..UiShape::line([x, size.1 + 40.0], [x + size.1 * 0.45, -40.0], wide * 0.42, see(mix(c, [255; 3], 0.10), 1.0)) });
+            }
+        }
+        let (mx, my) = (size.0 * 0.5, size.1 * 0.5);
+        kit::logo(out, w.night.club, mx - 330.0 * k, my, 340.0 * k, 1.0);
+        let x = mx - 120.0 * k;
+        kit::mid(out, Face::Mono.at(18.0 * k), &format!("SEASON {} / ROUND {}, PICK {}", w.year, w.night.pick.round, w.night.n), x, my - 104.0 * k, see(ink, 1.0));
+        kit::mid(out, Face::Big.at(124.0 * k), "THE PICK IS IN", x, my - 10.0 * k, see(ink, 1.0));
+        kit::mid(out, Face::Wide.at(26.0 * k), &CLUBS[w.night.club as usize % CLUBS.len()].name, x, my + 96.0 * k, see(ink, 1.0));
+        let n = ((self.clock * 9.0) as i32).rem_euclid(24);
+        for i in 0..24 {
+            rect(out, x + i as f32 * 22.0 * k, my + 136.0 * k, 16.0 * k, 10.0 * k, see(ink, if (i - n).rem_euclid(24) < 7 { 1.0 } else { 0.22 }));
+        }
+    }
+}
+
+fn says_face(f: Feel, k: usize, all: usize) -> usize {
+    let list: [usize; 3] = match f {
+        Feel::Still => [CALM, CALM, GRIN],
+        Feel::Cool => [SMIRK, SMIRK, GRIN],
+        Feel::Burst => [acting::LAUGH, GRIN, acting::SHOUT],
+        Feel::Tears => [acting::SAD, GRIN, acting::LAUGH],
+        Feel::Fist => [FIRM, CALM, FIRM],
+        Feel::Show => [GRIN, SMIRK, acting::LAUGH],
+        Feel::Shock => [acting::SAD, CALM, GRIN],
+    };
+    list[if k + 1 == all { 2 } else { k.min(1) }]
+}
+
+/// Large letters beside whoever speaks: a bar in the colour of the club, their name, what they are, and the words.
+fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
+    let [w, h] = [size.0, size.1];
+    let r = s.size * h * 0.78;
+    let (hx, hy) = (s.head[0] * w, s.head[1] * h);
+    let edge = 46.0 * k;
+    // On the side with more room, and always inside the picture.
+    let right = hx < w * 0.58;
+    let room = if right { w - edge - (hx + r) } else { hx - r - edge };
+    let wide = room.min(940.0 * k).max(420.0 * k);
+    let gap = 26.0 * k;
+    let x = if right { (hx + r + gap).min(w - edge - wide) } else { (hx - r - gap - wide).max(edge) };
+    let words = Face::Bold.at(39.0 * k);
+    let inner = wide - 26.0 * k;
+    let lines = kit::wrap(words, &s.text, inner);
+    let step = 56.0 * k;
+    let high = 122.0 * k + lines.len() as f32 * step;
+    let y = (hy - (120.0 + 22.0 * (lines.len() as f32 - 2.0).max(0.0)) * k).clamp(110.0 * k, h - 120.0 * k - high);
+    let come = (s.since / 0.22).clamp(0.0, 1.0);
+    let come = 1.0 - (1.0 - come).powi(3);
+    // (Dark behind them, soft, so that they can be read before anything.)
+    let soft = 90.0 * k;
+    out.push(UiShape { soft, ..UiShape::panel(x - 34.0 * k, y - 26.0 * k, wide + 60.0 * k, high + 44.0 * k, 0.0, see(INK, 0.74 * come)) });
+    rect(out, x, y, 7.0 * k, high * come, see(mix(s.color, [255; 3], 0.12), 1.0));
+    let tx = x + 26.0 * k;
+    let name = kit::fit(Face::Big.at(62.0 * k), &s.name, inner);
+    kit::mid(out, name, &kit::decode(&s.name, s.since - 0.05), tx, y + 32.0 * k, see(LIME, come));
+    kit::mid(out, kit::fit(Face::Mono.at(21.0 * k), &s.what, inner), &s.what, tx, y + 83.0 * k, see(BONE, 0.78 * come));
+    // Word after word, as fast as somebody speaks.
+    let mut left = ((s.since - 0.15).max(0.0) * 34.0) as usize;
+    for (i, l) in lines.iter().enumerate() {
+        let n = left.min(l.chars().count());
+        let t: String = l.chars().take(n).collect();
+        kit::mid(out, words, &t, tx, y + 140.0 * k + i as f32 * step, see(BONE, 1.0));
+        left -= n;
+        if left == 0 {
+            break;
+        }
+    }
+}
+
+const _: fn(&people::Person) -> Feel = margins::league::speech::feel;
+const _: f32 = UP;

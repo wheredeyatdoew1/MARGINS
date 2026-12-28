@@ -5,17 +5,21 @@ mod bay;
 mod home;
 mod pages;
 mod person;
+mod setup;
 mod wardrobe;
 
 use crate::kit::{self, LIME, Out, Watch, see};
 use crate::pads::Hands;
 use crate::pen::Pen;
 use margins::league::fixture::{Dressed, Fixture};
+use margins::league::founding::Step;
 use margins::league::people::{Deal, Uid};
 use margins::league::press::{self, Story, Tone};
 use margins::league::record::Snap;
 use margins::league::sim;
+use margins::league::speech;
 use margins::league::talk::{self, Session};
+use crate::draft::Who;
 use margins::league::{CAMP, DRAFT, FINAL, FREE, League, Pick, Row};
 use std::collections::HashMap;
 
@@ -45,6 +49,12 @@ pub enum Page {
     Person(Uid),
     /// What a club wears.
     Kit(u8),
+    /// A new league, before it begins.
+    Found,
+    /// The jobs are handed out.
+    Hirings,
+    /// The night of the draft.
+    Night,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,6 +108,22 @@ pub enum Do {
     New(u8),
     Load(u8),
     Erase(u8),
+    /// What it is called.
+    Named(u8),
+    // ---- A new one, and the rules of this one ----
+    Shaped(u8),
+    Build(bool),
+    Dial(u8, i8),
+    Begin,
+    ToHirings,
+    HandOut,
+    Speed(u8),
+    /// Somebody can do that better, or worse (while a league is being set up).
+    Trait(u8, i8),
+    /// The draft, as it happens; the next shot of it, and the next pick.
+    See,
+    Cut,
+    After,
     // ---- The garage ----
     Shape,
     Who(bool),
@@ -181,7 +207,18 @@ pub struct Office {
     said: (f32, String),
     was: Hands,
     held: f32,
-    slots: Vec<Option<(u32, u32, Option<u8>, Vec<String>)>>,
+    slots: Vec<Option<setup::Slot>>,
+    /// A name that is being written, and whose.
+    typing: Option<(u8, String)>,
+    pub plan: setup::Plan,
+    hire: setup::Hire,
+    night: crate::draft::Draft,
+    /// Somebody watches the draft, and has a pick of their own just now.
+    watching: bool,
+    /// For which of the league's changes somebody has been sent for.
+    sent: u64,
+    /// The window's width for its height.
+    wide: f32,
     saving: Option<std::thread::JoinHandle<()>>,
     /// The garage.
     bay: Bay,
@@ -198,14 +235,14 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), watching: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), moods: HashMap::new(),
         }
     }
 
     /// Where it begins: with the leagues there are, or where it was left.
     pub fn opens(&mut self) {
         if self.l.is_none() {
-            self.slots = (0..SLOTS).map(|k| League::load(k).map(|l| (l.year, l.week, l.you, l.past.iter().rev().take(3).map(|y| format!("SEASON {}: {}", y.year, margins::stage::CLUBS[y.champion as usize].name)).collect()))).collect();
+            self.slots = (0..SLOTS).map(setup::Slot::of).collect();
             self.at = Page::Start;
         }
         self.since = 0.0;
@@ -248,7 +285,8 @@ impl Office {
         self.show(to);
     }
     fn show(&mut self, to: Page) {
-        (self.at, self.since, self.on, self.sure, self.story, self.placing) = (to, 0.0, None, None, None, None);
+        (self.at, self.since, self.on, self.sure, self.story, self.placing, self.typing) = (to, 0.0, None, None, None, None, None);
+        self.hire = setup::Hire { speed: self.hire.speed, ..Default::default() };
         if !matches!(to, Page::Person(_)) {
             self.bay.leaves();
         }
@@ -273,12 +311,31 @@ impl Office {
             self.on = None;
             return true;
         }
+        if self.at == Page::Night {
+            self.watching = false;
+            self.show(CLASS);
+            return true;
+        }
         if let Some(p) = self.before.pop() {
             self.show(p);
             return true;
         }
+        if self.at == Page::Found {
+            self.show(Page::Start);
+            return true;
+        }
         if self.at != HOME && self.at != Page::Start {
             self.show(HOME);
+            return true;
+        }
+        if self.at == HOME && self.l.is_some() {
+            // Out of this league, to all of them.
+            self.runs = false;
+            self.save();
+            self.done();
+            self.l = None;
+            self.opens();
+            self.show(Page::Start);
             return true;
         }
         false
@@ -382,6 +439,7 @@ impl Office {
             // (Nothing is done that nobody has seen chosen.)
             match self.on {
                 Some(d) => out.push(d),
+                None if self.at == Page::Night => out.push(Do::Cut),
                 None => (self.on, self.mouse) = (self.first(), None),
             }
         }
@@ -439,6 +497,10 @@ impl Office {
                 let kind = self.kind();
                 self.side.insert(kind, k);
             }
+            Do::Cut => {
+                self.night.cut();
+                return Event::Tick;
+            }
             Do::Skip => self.quick = self.quick.take().map(|q| q.ends()),
             Do::Look(id) => self.look = Some(id),
             Do::Ask(week) => {
@@ -467,13 +529,37 @@ impl Office {
             Do::Story(k) => self.story = if self.story == Some(k) { None } else { Some(k) },
             Do::Old(k) => self.old = k as usize,
             Do::New(k) => {
-                self.slot = k as usize;
+                self.plan = setup::Plan::new(k as usize);
+                self.go(Page::Found);
+                return Event::Loud;
+            }
+            Do::Named(k) => {
+                let now = if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                match self.typing.take() {
+                    // (Pressed once more: that is what it is called.)
+                    Some((_, t)) => self.named(k, t.trim().to_string()),
+                    None => self.typing = Some((k, now)),
+                }
+            }
+            Do::Shaped(k) => (self.plan.shape, self.plan.rules) = (Some(k), margins::league::shape::shaped(k as usize)),
+            Do::Build(b) => self.plan.build = b,
+            Do::Dial(k, by) if self.at == Page::Found => {
+                let r = &mut self.plan.rules;
+                (margins::league::shape::DIALS[k as usize % margins::league::shape::SET].turn)(r, by as i32);
+                *r = r.clone().sane();
+                self.plan.shape = (0..3).find(|i| margins::league::shape::shaped(*i as usize) == self.plan.rules);
+            }
+            Do::Begin => {
+                self.slot = self.plan.slot;
                 let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
-                self.l = Some(League::found(seed));
+                let mut l = League::with(seed, self.plan.rules.clone(), self.plan.build);
+                l.name = self.plan.name.clone();
+                self.l = Some(l);
                 self.starts();
                 self.save();
                 return Event::Loud;
             }
+            Do::Speed(k) => self.hire.speed = k,
             Do::Load(k) => {
                 self.slot = k as usize;
                 self.l = League::load(k as usize);
@@ -596,7 +682,7 @@ impl Office {
                         l.bids.remove(k);
                         self.say("THE OFFER IS OFF THE TABLE");
                     } else {
-                        l.bids.push((u, Deal { pay: (pay * 11.0).round() / 10.0, years: if l.p(u).age < 29 { 3 } else { 1 } }));
+                        l.bids.push((u, Deal { pay: (pay * 11.0).round() / 10.0, years: l.term(if l.p(u).age < 29 { 3 } else { 1 }) }));
                         self.say("OFFERED: THEY ANSWER WHEN THE DAY IS OVER");
                     }
                 } else if l.sign(u, c, Deal { pay, years: 1 }) {
@@ -685,16 +771,76 @@ impl Office {
                     let _ = gm;
                 }
             }
+            Do::Dial(k, by) => {
+                let d = &margins::league::shape::DIALS[k as usize % margins::league::shape::SET];
+                if setup::can(d.when, Some(l)) {
+                    (d.turn)(&mut l.rules, by as i32);
+                    l.rules = l.rules.clone().sane();
+                }
+            }
+            Do::See => {
+                self.watching = true;
+                self.on_with(l);
+                return Event::Loud;
+            }
+            Do::After => {
+                self.night.ends();
+                self.on_with(l);
+                return Event::Loud;
+            }
+            Do::ToHirings => {
+                l.to_the_hirings();
+                self.save_of(l);
+                return Event::Loud;
+            }
+            Do::HandOut => {
+                if l.step_is(Step::Hirings) {
+                    l.founds();
+                    self.save_of(l);
+                }
+                self.show(HOME);
+                return Event::Loud;
+            }
+            Do::Trait(k, by) => {
+                if let (Page::Person(u), true) = (self.at, l.step_is(Step::Setup)) {
+                    let t = &mut l.p_mut(u).top[k as usize % margins::traits::COUNT];
+                    *t = (*t + 3.0 * by as f32).clamp(20.0, 99.0);
+                }
+            }
             Do::One => drop(l.draft_pick(None)),
             Do::Mine => {
                 while l.draft_goes_on() && l.on_the_clock().is_some_and(|p| Some(p.owner) != you) {
                     l.draft_pick(None);
                 }
             }
-            Do::All => while l.draft_goes_on() { l.draft_pick(None); },
+            Do::All => {
+                self.watching = false;
+                while l.draft_goes_on() {
+                    l.draft_pick(None);
+                }
+                if l.week != DRAFT {
+                    // (That was a league's first one: it begins.)
+                    self.before.clear();
+                    self.show(HOME);
+                    self.say("EVERY SQUAD IS FULL");
+                } else if self.at == Page::Night {
+                    self.show(CLASS);
+                }
+                self.save_of(l);
+                return Event::Loud;
+            }
             Do::Choose(u) => {
                 if l.on_the_clock().is_some_and(|p| Some(p.owner) == you) {
-                    l.draft_pick(Some(u));
+                    // (Whoever still presses their way through what they watched hasn't chosen anybody.)
+                    if self.since < 0.8 {
+                        return Event::Tick;
+                    }
+                    let n = l.draft.taken.len() as u32 + 1;
+                    if let Some((pick, u)) = l.draft_pick(Some(u)) && (self.watching || l.week == DRAFT) {
+                        // (And that is seen, also by somebody who doesn't watch the others.)
+                        self.night.shows(Who::of(l, speech::night(l, u, pick, n)), true);
+                        self.show(Page::Night);
+                    }
                     return Event::Loud;
                 }
                 self.go(Page::Person(u));
@@ -736,6 +882,20 @@ impl Office {
             self.quick = None;
             self.go(Page::Game(id));
         }
+        if self.at == Page::Hirings {
+            self.hires(dt);
+        }
+        if self.at == Page::Night {
+            self.night.step(dt * setup::SPEEDS[self.hire.speed as usize % 3]);
+            if self.night.over && let Some(mut l) = self.l.take() {
+                self.on_with(&mut l);
+                self.l = Some(l);
+                self.touched();
+            } else if self.sent != self.changed && self.night.started() && let Some(l) = self.l.take() {
+                self.sends_for(&l);
+                (self.l, self.sent) = (Some(l), self.changed);
+            }
+        }
         if self.runs && self.l.is_some() {
             self.left += dt * PACES[self.pace as usize % 4].1;
             // (No more than a few in a picture.)
@@ -758,6 +918,60 @@ impl Office {
         }
     }
 
+    /// The next pick of the draft, for whoever watches it: straight on the stage, or on the clock if it is their own.
+    fn on_with(&mut self, l: &mut League) {
+        if !self.watching && l.draft_goes_on() {
+            self.show(CLASS);
+            return;
+        }
+        if !l.draft_goes_on() {
+            self.watching = false;
+            self.night.forgets();
+            self.save_of(l);
+            self.show(if l.week == DRAFT { CLASS } else { HOME });
+            self.say(if l.week == DRAFT { "THAT WAS THE LAST PICK OF THE NIGHT" } else { "EVERY SQUAD IS FULL" });
+            return;
+        }
+        if l.on_the_clock().is_some_and(|p| Some(p.owner) == l.you) {
+            self.show(CLASS);
+            self.say("YOUR PICK: CHOOSE SOMEBODY");
+            return;
+        }
+        let n = l.draft.taken.len() as u32 + 1;
+        if let Some((pick, u)) = l.draft_pick(None) {
+            self.night.shows(Who::of(l, speech::night(l, u, pick, n)), true);
+            self.show(Page::Night);
+        }
+    }
+    /// Whoever comes after this one is sent for while everybody still looks at this one.
+    fn sends_for(&mut self, l: &League) {
+        if !l.draft_goes_on() || l.on_the_clock().is_none_or(|p| Some(p.owner) == l.you) {
+            return;
+        }
+        // (The same dice, so the same pick.)
+        let mut then = l.clone();
+        let n = then.draft.taken.len() as u32 + 1;
+        if let Some((pick, u)) = then.draft_pick(None) {
+            self.night.shows(Who::of(&then, speech::night(&then, u, pick, n)), false);
+        }
+    }
+
+    /// The next job goes to somebody, once the last one has been seen.
+    fn hires(&mut self, dt: f32) {
+        self.hire.t += dt.min(0.1) * setup::SPEEDS[self.hire.speed as usize % 3];
+        let on = self.l.as_ref().is_some_and(|l| l.step_is(Step::Hirings));
+        if on && (self.hire.t > setup::LOOK || self.hire.given.is_empty() && self.hire.t > 0.6) {
+            if let Some((c, k)) = self.l.as_mut().and_then(|l| l.hires()) {
+                self.hire.given.push((c, k as u8));
+                self.hire.t = 0.0;
+                self.touched();
+            }
+            if self.l.as_ref().is_some_and(|l| l.step_is(Step::Draft)) {
+                self.save();
+            }
+        }
+    }
+
     /// Works out what the pages show, if the league isn't what it was.
     fn knows(&mut self, l: &League) {
         if self.known.stamp == self.changed {
@@ -765,9 +979,15 @@ impl Office {
         }
         let k = &mut self.known;
         k.stamp = self.changed;
-        (k.table, k.ranks) = (l.table(), l.rankings());
+        k.table = l.table();
+        if l.founding.is_some() {
+            // (Nobody writes about clubs with nobody in them.)
+            *k = Known { stamp: k.stamp, table: std::mem::take(&mut k.table), ranks: (0..l.clubs.len() as u8).map(|c| (c, 0.0)).collect(), ..Default::default() };
+            return;
+        }
+        k.ranks = l.rankings();
         // The papers: of this week's games before they are played, of the last ones after.
-        let fits = |g: &&margins::league::Game| g.week <= FINAL && (g.week == l.week || g.week + 1 == l.week && g.played.is_some());
+        let fits = |g: &&margins::league::Game| g.week <= FINAL && (g.week == l.week || g.week == l.week_before() && g.played.is_some());
         let mut games: Vec<_> = l.games.iter().filter(fits).collect();
         games.sort_by_key(|g| std::cmp::Reverse((g.played.is_some(), g.week, g.day)));
         k.big = l.games.iter().filter(|g| g.week == l.week).max_by_key(|g| {
@@ -807,8 +1027,11 @@ impl Office {
         match d {
             Do::Watch(_) | Do::Play(_) => Some("KICK OFF"),
             Do::Load(_) => Some("FRANCHISE"),
-            Do::New(_) => Some("SEASON 1"),
-            Do::Back if self.at == Page::Start || self.at == HOME && self.before.is_empty() => Some("MARGINS"),
+            Do::Begin => Some(if self.plan.build { "SETUP" } else { "SEASON 1" }),
+            Do::Open(Page::Hirings) => Some("THE HIRINGS"),
+            Do::See => Some("THE DRAFT"),
+            Do::Back if self.at == Page::Start => Some("MARGINS"),
+            Do::Back if self.at == HOME && self.before.is_empty() => Some("FRANCHISE"),
             Do::Open(CLASS) => Some("THE DRAFT"),
             _ => None,
         }
@@ -819,6 +1042,7 @@ impl Office {
         let mut out = Vec::new();
         // (All of a page always fits, however narrow the window is.)
         let k = (size.1 / 1080.0).min(size.0 / 1900.0).max(0.1);
+        self.wide = size.0 / size.1.max(1.0);
         if let Some(d) = self.under(self.mouse) {
             self.on = Some(d);
         }
@@ -879,6 +1103,7 @@ impl Office {
                 }
                 self.bay.take(r, all);
             }
+            Page::Night => self.night.take(r, all, self.wide),
             Page::Kit(c) => {
                 if let Some(l) = &self.l {
                     self.wardrobe.shows(l, c);
@@ -920,6 +1145,7 @@ impl Office {
         // What stands behind the page.
         let behind = match self.at {
             Page::Person(_) if self.bay.card() < 1.0 => self.bay.picture(size),
+            Page::Night => self.night.picture(size),
             _ => None,
         };
         if let Some(i) = behind {
@@ -930,7 +1156,7 @@ impl Office {
 
     /// Whether this page has a live picture behind it.
     fn staged(&self) -> bool {
-        matches!(self.at, Page::Person(_) | Page::Kit(_))
+        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night)
     }
 }
 
@@ -946,7 +1172,7 @@ fn shops(l: &League, u: Uid) -> Vec<Swap> {
     if l.week > l.rules.deadline && l.week <= FINAL || l.week == CAMP {
         return Vec::new();
     }
-    let room = |gives: Uid, gets: Uid| l.payroll(you) - l.p(gives).deal.pay + l.p(gets).deal.pay <= l.rules.cap;
+    let room = |gives: Uid, gets: Uid| !l.rules.money || l.payroll(you) - l.p(gives).deal.pay + l.p(gets).deal.pay <= l.rules.cap;
     let mut out: Vec<(f32, Swap)> = Vec::new();
     if at == you {
         for d in (0..l.clubs.len() as u8).filter(|d| *d != you) {
@@ -984,7 +1210,19 @@ mod tests {
         margins::plug_in();
         std::thread::scope(|s| {
             for seed in 0..4u64 {
-                s.spawn(move || presses(seed));
+                s.spawn(move || presses(seed, false));
+            }
+        });
+    }
+
+    /// The same from the page where a league is thought up: any rules there can be, everybody in one room, the jobs, and
+    /// a first draft of every squad.
+    #[test]
+    fn whatever_is_set_a_league_comes_of_it() {
+        margins::plug_in();
+        std::thread::scope(|s| {
+            for seed in 4..8u64 {
+                s.spawn(move || presses(seed, true));
             }
         });
     }
@@ -1035,27 +1273,46 @@ mod tests {
         }
     }
 
-    fn presses(seed: u64) {
+    fn inside(o: &Office, size: (f32, f32)) {
+        for (r, d) in &o.places {
+            assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
+        }
+    }
+
+    fn presses(seed: u64, build: bool) {
         let mut rng = Rng::stream(seed, "presses");
         let mut o = Office::new();
         // (Nothing of it is kept.)
         o.slot = usize::MAX;
-        o.l = Some(League::found(seed + 40));
-        o.show(HOME);
         let size = [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][seed as usize % 4];
+        o.l = Some(League::found(seed + 40));
+        if build {
+            o.l = None;
+            o.show(Page::Found);
+            for _ in 0..240 {
+                o.step(0.05);
+                o.draw(size, true);
+                inside(&o, size);
+                let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| matches!(d, Do::Dial(..) | Do::Shaped(_) | Do::Build(_))).collect();
+                let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
+            }
+            o.l = Some(League::with(seed + 40, o.plan.rules.clone(), true));
+        }
+        o.show(HOME);
         let mut seen = std::collections::HashSet::new();
         for i in 0..1600u32 {
             o.step(0.05);
             let out = o.draw(size, i % 2 == 0);
             assert!(!out.is_empty());
             seen.insert(std::mem::discriminant(&o.at));
-            for (r, d) in &o.places {
-                assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
-            }
-            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_))).collect();
+            inside(&o, size);
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_) | Do::Named(_))).collect();
             // (Time goes by often enough to get through a year.)
             let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, CLASS | Page::Person(_));
-            let d = if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 || list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            // (Nor does anybody leave it.)
+            let stays = o.at == HOME && o.before.is_empty();
+            let list: Vec<Do> = list.into_iter().filter(|d| !stays || *d != Do::Back).collect();
+            let d = if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if (i % 13 == 0 || list.is_empty()) && !stays { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
             let _ = o.leads(d);
             match o.act(d) {
                 Event::Match { game, plays } => {
@@ -1065,7 +1322,7 @@ mod tests {
                     if rng.f32() < 0.5 {
                         l.simulate(game, None);
                     }
-                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(&mut rng)));
+                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(f.long as f32, &mut rng)));
                 }
                 Event::Quit => o.show(HOME),
                 _ => {}
@@ -1073,12 +1330,12 @@ mod tests {
             if i % 50 == 0 {
                 let l = o.l.as_ref().unwrap();
                 // (Between two seasons they may be short of some.)
-                for c in l.clubs.iter().filter(|_| l.week <= FINAL) {
+                for c in l.clubs.iter().filter(|_| l.week <= FINAL && l.founding.is_none()) {
                     assert!(c.fifteen.len() == margins::league::DRESSED && c.fifteen.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.fifteen);
                 }
             }
         }
         let l = o.l.as_ref().unwrap();
-        assert!(l.year > 6 && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
+        assert!(l.year > if build { 2 } else { 6 } && l.founding.is_none() && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
     }
 }

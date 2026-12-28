@@ -18,6 +18,11 @@ static HANDS: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
     rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("stand{i}")).build().expect("threads")
 });
 
+/// Those hands, for whoever has something for them at once.
+pub fn hands() -> &'static rayon::ThreadPool {
+    &HANDS
+}
+
 /// A number for whatever tells two things apart.
 pub fn key(t: impl std::fmt::Debug) -> u64 {
     format!("{t:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)).max(1)
@@ -143,7 +148,22 @@ pub fn posed(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize]
     (m, Man { f })
 }
 
+/// Only the head of somebody who moves ([`margins::actor`]), with these faces (eight at most), each with their eyes shut too.
+pub fn head(look: &Look, suit: &Suit, club: usize, own: &[Face]) -> (Model, Man) {
+    let list: Vec<(Face, bool)> = own.iter().flat_map(|f| [(*f, false), (*f, true)]).collect();
+    let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(0)), || crew::picture(look, &list, club, 320));
+    let m = std::mem::take(&mut f.clay).model(Some(image));
+    (m, Man { f })
+}
+
 impl Man {
+    /// Their head alone: where the neck is, how it is turned, and which face; `shut`: their eyes are.
+    pub fn on(&self, model: u32, neck: Vec3, turn: Quat, face: usize, shut: bool) -> [Piece; 2] {
+        let base = Piece { model, at: neck - turn * self.f.neck, turn, ..Default::default() };
+        let cell = face % 8 * 2 + shut as usize;
+        let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
+        [Piece { part: self.f.skull, ..base }, Piece { part: self.f.face, cells: [c, c], facing: 0.10, ..base }]
+    }
     /// Standing at `at`, turned by `yaw` (radians), alive: they breathe, look about a little and blink. `face`: which of
     /// those they were made with.
     pub fn pieces(&self, model: u32, at: Vec3, yaw: f32, face: usize, clock: f32) -> [Piece; 3] {

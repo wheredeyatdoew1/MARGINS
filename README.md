@@ -110,6 +110,16 @@ theater, where the camera flies wherever you want it. Up close to a robot or the
 
 ## Franchise
 
+There are three slots, each with a name of its own. A NEW LEAGUE has three shapes to start from and fourteen settings: games,
+byes, tables, who goes on, how long a quarter is, squads, cap, rounds, deadline and more. Its page says which can still be changed
+later (in SETTINGS) and which never. DEAL THE SQUADS begins in week one. BUILD IT YOURSELF puts every player and coach into one
+room, where anybody can be changed; then the jobs are handed out one after the other, and a first draft fills every squad.
+
+A draft can be watched, simulated, or both. A pick is a few short scenes: the club's speaker at the desk, whoever was chosen as
+they hear it (in the building, or at home with their bare unit, whoever came along and a camera crew), the walk, their unit's
+head in its new paint, and what they have to say. How they take it and how they talk comes from who they are. SPACE is the next
+shot; NEXT PICK, 1X to 4X and SIM THE REST are at the top.
+
 A league of eight clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. The first
 page has the list of all the others on the left. In the middle is the game one looks at, with TODAY'S GAMES below it: choose
 one of them and it goes on top. SPECTATE shows it on the field, with the pilots and units who play for the clubs that week;
@@ -120,7 +130,7 @@ day it is, and PLAYER MOVES.
 SETTINGS lets days go by on their own at one of four speeds. Whoever takes a club over (there, or on the club's own page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
 gets the rest worked out from there.
 
-A year has ten weeks, half finals and a final, then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
+A year has ten weeks, half finals and a final unless its league was set up otherwise, then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
 staff and what a game leaves on a unit carry over from week to week; nobody is ever deleted. Three leagues are kept, in
 `.russet/margins-franchise/`, and saved every week.
 
@@ -193,6 +203,7 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- books --plays 8                 # the same numbers from games really played
     cargo run --profile quick -- pages --plays 8 --seed 5        # pictures of every page of a franchise (--at 21,28: only these)
     cargo run --profile quick -- night --at 900,2400             # and of a league game
+    cargo run --profile quick -- draft --seed 5 --at 0,4      # the scenes of these picks (--side 1: a league's first draft)
     cargo run --profile quick -- crew --size 2400x1350           # pilots side by side, their faces and heads
 
 The same seed and the same hands give the same game, bit for bit (`hash` in what `trials` prints).
@@ -201,10 +212,11 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
-- `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
+- `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
 - `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, what the uniforms are shown in front of; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
-- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `pages.rs`, `person.rs`, `bay.rs` for the garage behind it, and `wardrobe.rs` for uniforms), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `pages.rs`, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`: edit that. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who

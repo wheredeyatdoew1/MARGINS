@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::PhysicalKey;
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowId};
 
@@ -450,7 +450,7 @@ impl Game {
             return;
         };
         logbook::note(format!("a game of the league: {game}, {}", if plays.is_some() { "played" } else { "watched" }));
-        let night = Night::new(f.clone());
+        let (night, long) = (Night::new(f.clone()), f.long);
         self.ui.crew.seat(f.who.iter().flatten().map(Sitter::of).collect());
         self.ui.crew.names = night.names();
         self.ui.watches = plays.is_none();
@@ -459,7 +459,7 @@ impl Game {
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
         let (to, coming) = channel();
         std::thread::spawn(move || {
-            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, |p| (p.drill, p.auto, p.mine) = (MATCH, plays.is_none() as u32, plays.unwrap_or(0)))).map(|mut app| {
+            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, |p| (p.drill, p.auto, p.mine, p.long) = (MATCH, plays.is_none() as u32, plays.unwrap_or(0), long))).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
                 if let Some(e) = seat {
                     app.world.insert(e, f.cast);
@@ -858,7 +858,7 @@ impl Game {
     fn phones(&mut self, shapes: &mut Shapes, size: (f32, f32), dt: f32) {
         if let Some(n) = &mut self.night {
             n.phones.step(dt);
-            n.phones.draw(shapes, size.1 * 0.80, crate::ui::scale(size));
+            n.phones.draw(shapes, size.0, self.ui.posts, crate::ui::scale(size));
         }
     }
 
@@ -1138,6 +1138,20 @@ impl ApplicationHandler for Game {
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.ui.over() => self.clicked |= AUTO,
+            WindowEvent::KeyboardInput { event, .. } if self.menu.at == Screen::Office && self.office.types() => {
+                if event.state == ElementState::Pressed {
+                    self.ui.keys = true;
+                    // (Not every system calls these two text.)
+                    let text = match event.physical_key {
+                        PhysicalKey::Code(KeyCode::Backspace) => "\u{8}".into(),
+                        PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => "\r".into(),
+                        PhysicalKey::Code(KeyCode::Escape) => "\u{1b}".into(),
+                        _ => event.text.as_ref().map_or(String::new(), |t| t.to_string()),
+                    };
+                    self.office.typed(&text);
+                    self.click(0.16);
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     let down = event.state == ElementState::Pressed;

@@ -82,10 +82,10 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
         let set: Vec<_> = LIBRARY.iter().map(|f| (*f, false)).collect();
         let image = crew::picture(&c.look, &set, c.club, 384);
         let n = f.clay.idx.len() / 3;
-        let Figure { clay, body, skull, face, swings, neck, held, locks, specs } = f;
+        let Figure { clay, body, skull, face, swings, neck, held, locks, specs, .. } = f;
         let m = clay.model(Some(image));
         let k = r.add_model(&m).ok_or("no room")?;
-        made.push((Figure { clay: Default::default(), body, skull, face, swings, neck, held, locks, specs }, k, n));
+        made.push((Figure { clay: Default::default(), body, skull, face, swings, neck, held, locks, specs, limbs: Vec::new() }, k, n));
     }
     eprintln!("[margins] {} pilots in {:?}, about {} triangles each", all.len(), t.elapsed(), made.iter().map(|m| m.2).sum::<usize>() / made.len());
     let mut written = Vec::new();
