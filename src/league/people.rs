@@ -1,0 +1,538 @@
+//! Everybody in a league: who they are, what they can do (a range, never a number), how they feel, what they are paid
+//! and what they have done.
+
+use super::names;
+use crate::forge::{self, Paint, Spec};
+use crate::mannequin::{self, Look, Suit};
+use crate::temper;
+use crate::traits::{self, *};
+use crate::wear::ZONES;
+use russet_core::components::Rng;
+use serde::{Deserialize, Serialize};
+
+pub type Uid = u32;
+
+/// What somebody plays, attacking and defending: everybody is on the field for both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Pos {
+    Passer,
+    Runner,
+    Receiver,
+    Tight,
+    Line,
+}
+
+pub const ALL: [Pos; 5] = [Pos::Passer, Pos::Runner, Pos::Receiver, Pos::Tight, Pos::Line];
+
+impl Pos {
+    pub fn short(self) -> &'static str {
+        ["QB", "RB", "WR", "TE", "OL"][self as usize]
+    }
+    /// And without the ball.
+    pub fn other(self) -> &'static str {
+        ["FS", "LB", "CB", "SS", "DL"][self as usize]
+    }
+    pub fn name(self) -> &'static str {
+        ["QUARTERBACK", "RUNNING BACK", "RECEIVER", "TIGHT END", "LINEMAN"][self as usize]
+    }
+    /// What that asks for, in the game's own terms.
+    pub fn jobs(self) -> [Job; 2] {
+        [[Job::Passer, Job::Deep], [Job::Runner, Job::Backer], [Job::Receiver, Job::Cover], [Job::Receiver, Job::Blocker], [Job::Blocker, Job::Rusher]][self as usize]
+    }
+    /// What makes somebody good at it: traits and how much each counts.
+    pub fn weights(self) -> &'static [(usize, f32)] {
+        match self {
+            Pos::Passer => &[(ACCURACY, 5.0), (POWER, 3.5), (RELEASE, 2.5), (AWARENESS, 3.0), (VISION, 2.0), (INTELLIGENCE, 2.0), (TUP, 2.5), (ARM_STAMINA, 1.0), (COVERAGE, 1.0), (SPEED, 1.0)],
+            Pos::Runner => &[(SPEED, 3.5), (AGILITY, 3.0), (VISION, 2.5), (STRENGTH, 2.5), (SECURITY, 2.0), (TACKLING, 2.5), (STAMINA, 1.0), (HANDS, 1.0), (AWARENESS, 1.0)],
+            Pos::Receiver => &[(SPEED, 3.5), (HANDS, 3.5), (ROUTES, 3.0), (AGILITY, 2.5), (COVERAGE, 3.0), (AWARENESS, 1.0), (STAMINA, 1.0)],
+            Pos::Tight => &[(HANDS, 3.0), (BLOCKING, 3.0), (STRENGTH, 2.5), (ROUTES, 2.0), (SPEED, 1.5), (TACKLING, 2.5), (COVERAGE, 1.5)],
+            Pos::Line => &[(BLOCKING, 4.0), (STRENGTH, 4.0), (RUSH, 3.5), (TACKLING, 2.0), (TOUGHNESS, 1.0), (AWARENESS, 1.0)],
+        }
+    }
+    /// How many of them a club keeps.
+    pub fn wanted(self) -> usize {
+        [2, 3, 5, 2, 6][self as usize]
+    }
+    /// The kinds each comes in: a name and what they lean on.
+    pub fn kinds(self) -> [(&'static str, [usize; 3]); 3] {
+        match self {
+            Pos::Passer => [("FIELD GENERAL", [ACCURACY, AWARENESS, INTELLIGENCE]), ("CANNON", [POWER, RELEASE, ARM_STAMINA]), ("IMPROVISER", [TUP, SPEED, VISION])],
+            Pos::Runner => [("WORKHORSE", [STRENGTH, SECURITY, STAMINA]), ("SLASHER", [SPEED, VISION, AGILITY]), ("THUMPER", [TACKLING, STRENGTH, AWARENESS])],
+            Pos::Receiver => [("BURNER", [SPEED, STAMINA, AGILITY]), ("TECHNICIAN", [ROUTES, HANDS, AGILITY]), ("SHUTDOWN", [COVERAGE, AWARENESS, SPEED])],
+            Pos::Tight => [("SAFETY VALVE", [HANDS, ROUTES, AWARENESS]), ("SIXTH LINEMAN", [BLOCKING, STRENGTH, TOUGHNESS]), ("ENFORCER", [TACKLING, STRENGTH, COVERAGE])],
+            Pos::Line => [("ROAD GRADER", [STRENGTH, BLOCKING, TOUGHNESS]), ("WALL", [BLOCKING, AWARENESS, STAMINA]), ("HUNTER", [RUSH, TACKLING, STRENGTH])],
+        }
+    }
+}
+
+/// How a mood wanders and where it comes back to: how far it goes, how soon it is back, and what is normal for them
+/// (motivation, confidence, social battery).
+pub struct Character {
+    pub name: &'static str,
+    pub drift: f32,
+    pub rebound: f32,
+    pub bias: [f32; 3],
+    /// How that shows on the field ([`temper`]).
+    pub temper: u32,
+    pub about: &'static str,
+}
+
+pub const CHARACTERS: [Character; 12] = [
+    Character { name: "RESERVED", drift: 0.5, rebound: 0.8, bias: [0.0, 0.0, -2.0], temper: temper::COOL, about: "KEEPS TO THEMSELVES" },
+    Character { name: "PROFESSIONAL", drift: 0.3, rebound: 1.2, bias: [1.0, 1.0, 0.0], temper: temper::COOL, about: "THE SAME EVERY DAY" },
+    Character { name: "CONFIDENT", drift: 0.7, rebound: 1.0, bias: [0.0, 2.0, 1.0], temper: temper::SHOWY, about: "NEVER IN DOUBT" },
+    Character { name: "COCKY", drift: 1.4, rebound: 0.5, bias: [-1.0, 2.0, 2.0], temper: temper::SHOWY, about: "GOOD, AND KNOWS IT" },
+    Character { name: "RAMBUNCTIOUS", drift: 1.5, rebound: 0.7, bias: [1.0, 1.0, 2.0], temper: temper::HOT, about: "LOUD IN EVERY ROOM" },
+    Character { name: "QUIET LEADER", drift: 0.4, rebound: 1.3, bias: [2.0, 1.0, 0.0], temper: temper::GRITTY, about: "OTHERS WATCH THEM WORK" },
+    Character { name: "EMOTIONAL", drift: 1.8, rebound: 0.4, bias: [1.0, -1.0, 1.0], temper: temper::HOT, about: "RIDES THE WHOLE SEASON" },
+    Character { name: "COMPETITIVE", drift: 0.9, rebound: 1.1, bias: [2.0, 1.0, 0.0], temper: temper::HOT, about: "KEEPS SCORE AT PRACTICE" },
+    Character { name: "SHOWMAN", drift: 1.2, rebound: 0.8, bias: [0.0, 2.0, 3.0], temper: temper::SHOWY, about: "BIGGER CROWD, BETTER GAME" },
+    Character { name: "STOIC", drift: 0.3, rebound: 1.0, bias: [1.0, 0.0, -1.0], temper: temper::COOL, about: "YOU NEVER KNOW" },
+    Character { name: "ANXIOUS", drift: 1.6, rebound: 0.5, bias: [1.0, -2.0, -1.0], temper: temper::GRITTY, about: "FEELS EVERY MISTAKE" },
+    Character { name: "GRITTY", drift: 0.6, rebound: 1.4, bias: [2.0, 0.0, 0.0], temper: temper::GRITTY, about: "UP BEFORE ANYBODY ELSE" },
+];
+
+/// Five ways of saying the same thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Voice {
+    Hedging,
+    Blunt,
+    Brash,
+    Steady,
+    Hot,
+}
+
+pub const MOT: usize = 0;
+pub const CNF: usize = 1;
+pub const SOC: usize = 2;
+pub const MOODS: [&str; 3] = ["MOTIVATION", "CONFIDENCE", "SOCIAL BATTERY"];
+
+/// Which mood makes a trait's gap smaller, and which one makes it wider.
+pub const WIRED: [(usize, usize); COUNT] = [
+    (MOT, SOC), // strength
+    (MOT, CNF), // speed: a motivated one is reliably fast, a cocky one when they feel like it
+    (CNF, MOT), // agility
+    (SOC, MOT), // awareness
+    (CNF, SOC), // throwing power
+    (CNF, MOT), // accuracy
+    (MOT, SOC), // release
+    (CNF, MOT), // hands
+    (SOC, CNF), // blocking
+    (SOC, CNF), // coverage
+    (MOT, SOC), // rush
+    (MOT, CNF), // tackling
+    (SOC, MOT), // vision
+    (CNF, SOC), // kicking
+    (CNF, MOT),
+    (MOT, SOC), // toughness: doing the rehab against a head that is elsewhere
+    (SOC, CNF), // intelligence
+    (CNF, MOT), // under pressure
+    (MOT, CNF), // ball security
+    (SOC, CNF), // routes
+    (MOT, SOC), // stamina
+    (MOT, SOC),
+];
+
+/// What a scout says in place of a number, and what they say about how much to rely on it.
+pub const TIERS: [&str; 7] = ["DIRT LOW", "LOW", "NOTICEABLE", "CONSIDERABLE", "HIGH", "HIGHER", "SUPERSTAR"];
+const STEPS: [f32; 6] = [48.0, 58.0, 67.0, 76.0, 84.0, 92.0];
+pub fn tier(x: f32) -> usize {
+    STEPS.iter().filter(|s| x >= **s).count()
+}
+pub fn sure(gap: f32) -> &'static str {
+    match gap {
+        g if g < 8.0 => "NEAR ABSOLUTE CERTAINTY",
+        g if g < 12.0 => "VERY DEPENDABLE",
+        g if g < 17.0 => "DEPENDABLE",
+        g if g < 23.0 => "STREAKY",
+        g if g < 30.0 => "VOLATILE",
+        _ => "PURE COIN FLIP",
+    }
+}
+
+/// How fast somebody gets better.
+pub const GROWTH: [&str; 4] = ["STEADY", "RISING", "STAR", "PHENOM"];
+
+/// What somebody did in a game, or in a season.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Line {
+    pub games: u32,
+    pub snaps: u32,
+    pub att: u32,
+    pub cmp: u32,
+    pub pass: i32,
+    pub pass_td: u32,
+    pub picked: u32,
+    pub sacked: u32,
+    pub car: u32,
+    pub rush: i32,
+    pub rush_td: u32,
+    pub tgt: u32,
+    pub rec: u32,
+    pub recv: i32,
+    pub recv_td: u32,
+    pub drops: u32,
+    pub fum: u32,
+    pub tackles: u32,
+    pub sacks: u32,
+    pub ints: u32,
+    pub broke_up: u32,
+    pub forced: u32,
+    pub fell_on: u32,
+    /// The longest one (yards): run, catch, throw.
+    pub long: [i32; 3],
+}
+
+impl Line {
+    pub fn add(&mut self, o: &Line) {
+        self.games += o.games;
+        self.snaps += o.snaps;
+        self.att += o.att;
+        self.cmp += o.cmp;
+        self.pass += o.pass;
+        self.pass_td += o.pass_td;
+        self.picked += o.picked;
+        self.sacked += o.sacked;
+        self.car += o.car;
+        self.rush += o.rush;
+        self.rush_td += o.rush_td;
+        self.tgt += o.tgt;
+        self.rec += o.rec;
+        self.recv += o.recv;
+        self.recv_td += o.recv_td;
+        self.drops += o.drops;
+        self.fum += o.fum;
+        self.tackles += o.tackles;
+        self.sacks += o.sacks;
+        self.ints += o.ints;
+        self.broke_up += o.broke_up;
+        self.forced += o.forced;
+        self.fell_on += o.fell_on;
+        for k in 0..3 {
+            self.long[k] = self.long[k].max(o.long[k]);
+        }
+    }
+
+    pub fn touchdowns(&self) -> u32 {
+        self.rush_td + self.recv_td
+    }
+
+    /// How good that was, all in all: about 10 is a good day, 20 a day to remember.
+    pub fn worth(&self) -> f32 {
+        self.pass as f32 * 0.035 + self.pass_td as f32 * 4.0 - self.picked as f32 * 3.0 - self.sacked as f32 * 0.4
+            + self.rush as f32 * 0.09 + self.rush_td as f32 * 5.0
+            + self.recv as f32 * 0.09 + self.rec as f32 * 0.4 + self.recv_td as f32 * 5.0 - self.drops as f32 * 1.0
+            - self.fum as f32 * 3.0
+            + self.tackles as f32 * 0.7 + self.sacks as f32 * 2.6 + self.ints as f32 * 4.5 + self.broke_up as f32 * 1.2 + self.forced as f32 * 2.5 + self.fell_on as f32 * 1.0
+    }
+}
+
+/// Passes by the usual formula (0 to 158.3).
+pub fn rating(l: &Line) -> f32 {
+    if l.att == 0 {
+        return 0.0;
+    }
+    let n = l.att as f32;
+    let k = |x: f32| x.clamp(0.0, 2.375);
+    (k((l.cmp as f32 / n - 0.3) * 5.0) + k((l.pass as f32 / n - 3.0) * 0.25) + k(l.pass_td as f32 / n * 20.0) + k(2.375 - l.picked as f32 / n * 25.0)) / 6.0 * 100.0
+}
+
+/// One game somebody was in, for their notebook.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Day {
+    pub year: u32,
+    pub week: u32,
+    pub game: u32,
+    pub club: u8,
+    pub foe: u8,
+    pub home: bool,
+    pub score: [u32; 2],
+    pub line: Line,
+    /// How they felt that week, and what hurt afterwards ([`crate::wear::NAMES`], 255: nothing).
+    pub mood: [f32; 3],
+    pub sore: u8,
+    /// Whether they were on the field from the start.
+    pub started: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Year {
+    pub year: u32,
+    pub club: u8,
+    pub line: Line,
+    pub overall: f32,
+}
+
+/// Something that happened to somebody.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub year: u32,
+    pub week: u32,
+    pub text: String,
+}
+
+/// So much a year (millions), and for how many more years.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Deal {
+    pub pay: f32,
+    pub years: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Person {
+    pub uid: Uid,
+    pub first: String,
+    pub last: String,
+    pub woman: bool,
+    pub age: u32,
+    pub exp: u32,
+    pub town: String,
+    pub school: String,
+    /// The pilot: how tall (inches) and how heavy (pounds).
+    pub tall: u32,
+    pub heavy: u32,
+    pub pos: Pos,
+    pub number: u32,
+    /// The robot, and what its owner has changed about its paint and their own suit.
+    pub spec: Spec,
+    pub paint: Option<Paint>,
+    pub look: Look,
+    pub suit: Option<Suit>,
+    pub character: u8,
+    /// For the first clubs' people: the temper their pilot was drawn with.
+    pub temper: u32,
+    pub growth: u8,
+    pub xp: u32,
+    pub top: Row,
+    pub gap: Row,
+    pub mood: [f32; 3],
+    /// Hot or cold (-1 to 1).
+    pub form: f32,
+    pub worn: [f32; ZONES],
+    /// Which club has them (none: the pool), and which had them last.
+    pub club: Option<u8>,
+    pub last_club: Option<u8>,
+    pub deal: Deal,
+    pub captain: bool,
+    /// On the trade block; still at school, waiting for the draft; done with it for good.
+    pub block: bool,
+    pub prospect: bool,
+    pub retired: bool,
+    pub season: Line,
+    pub days: Vec<Day>,
+    pub career: Vec<Year>,
+    pub notes: Vec<Note>,
+    /// Week by week, all year: how good they are taken for, and how wide the gaps are.
+    pub trace: Vec<[f32; 3]>,
+    pub honors: Vec<Note>,
+    /// Which draft they came in with, round and pick (0: before there was one).
+    pub drafted: [u32; 3],
+}
+
+impl Person {
+    pub fn name(&self) -> String {
+        format!("{} {}", self.first, self.last).to_uppercase()
+    }
+    /// D. MARLOWE
+    pub fn brief(&self) -> String {
+        format!("{}. {}", &self.first[..1], self.last).to_uppercase()
+    }
+    pub fn nature(&self) -> &'static Character {
+        &CHARACTERS[self.character as usize % CHARACTERS.len()]
+    }
+
+    /// How they talk.
+    pub fn voice(&self) -> Voice {
+        use Voice::*;
+        [Hedging, Steady, Brash, Brash, Hot, Steady, Hot, Blunt, Brash, Blunt, Hedging, Blunt][self.character as usize % 12]
+    }
+
+    /// A trait's gap as it is today: how they feel moves it, never the ceiling.
+    pub fn gap_now(&self, k: usize) -> f32 {
+        let (less, more) = WIRED[k];
+        let m = |i: usize| ((self.mood[i] - 50.0) / 50.0).clamp(-1.0, 1.0);
+        (self.gap[k] * (1.0 - 0.35 * m(less) + 0.25 * m(more))).clamp(3.0, 45.0)
+    }
+
+    /// What there is of a trait on an ordinary day.
+    pub fn usual(&self, k: usize) -> f32 {
+        self.top[k] - self.gap_now(k) * 0.42
+    }
+
+    /// How good they are at a place, on an ordinary day.
+    pub fn at(&self, pos: Pos) -> f32 {
+        let w = pos.weights();
+        w.iter().map(|(k, x)| self.usual(*k) * x).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>()
+    }
+    pub fn overall(&self) -> f32 {
+        self.at(self.pos)
+    }
+
+    /// What a scout makes of a trait, who is off by up to `blur` points: always by the same amount for the same person.
+    pub fn seen(&self, k: usize, blur: f32) -> f32 {
+        let u = Rng::stream(((self.uid as u64) << 8) | k as u64, "scout").f32();
+        (self.usual(k) + (u * 2.0 - 1.0) * blur).clamp(5.0, PEAK)
+    }
+    /// And of their gap.
+    pub fn seen_gap(&self, k: usize, blur: f32) -> f32 {
+        let u = Rng::stream(((self.uid as u64) << 8) | k as u64, "scout gap").f32();
+        (self.gap_now(k) * (1.0 + (u * 2.0 - 1.0) * blur * 0.05)).clamp(3.0, 45.0)
+    }
+    pub fn seen_overall(&self, blur: f32) -> f32 {
+        let w = self.pos.weights();
+        w.iter().map(|(k, x)| self.seen(*k, blur) * x).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>()
+    }
+
+    /// Which of their position's kinds they are, and how much of each.
+    pub fn kinds(&self) -> [(&'static str, f32); 3] {
+        self.pos.kinds().map(|(n, t)| (n, t.iter().map(|k| self.usual(*k)).sum::<f32>() / 3.0))
+    }
+    pub fn kind(&self) -> &'static str {
+        self.kinds().into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |k| k.0)
+    }
+
+    /// The worst that is wrong with them: which part, and how bad.
+    pub fn hurt(&self) -> Option<(usize, f32)> {
+        self.worn.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).filter(|w| w.1 > crate::wear::SLIGHT)
+    }
+    /// Whether they can go out at all.
+    pub fn can_play(&self) -> bool {
+        self.worn[0] < 0.60 && self.worn.iter().all(|w| *w < 0.80)
+    }
+    /// By how much a part is mended in a day, when it is this worn: what has come off takes longest.
+    pub fn mends(&self, worn: f32) -> f32 {
+        (0.022 + 0.040 * self.usual(TOUGHNESS) / 99.0) * if worn > crate::wear::SEVERE { 0.45 } else { 1.0 }
+    }
+    /// How many days until they can, if nothing goes wrong.
+    pub fn days_out(&self) -> u32 {
+        self.worn.iter().enumerate().map(|(z, w)| {
+            let ok = if z == 0 { 0.60 } else { 0.80 };
+            let (mut w, mut n) = (*w, 0);
+            while w >= ok && n < 99 {
+                w -= self.mends(w);
+                n += 1;
+            }
+            n
+        }).max().unwrap_or(0)
+    }
+
+    /// What somebody is worth in a year (millions), at their age.
+    pub fn value(&self) -> f32 {
+        let q = ((self.overall() - 62.0) / 24.0).clamp(0.0, 1.3);
+        let place = [1.55, 0.95, 1.05, 0.85, 1.0][self.pos as usize];
+        let old = if self.age > 30 { 1.0 - 0.10 * (self.age - 30) as f32 } else { 1.0 };
+        (0.7 + 17.0 * q * q * place) * old.max(0.25)
+    }
+
+    pub fn note(&mut self, year: u32, week: u32, text: impl Into<String>) {
+        self.notes.push(Note { year, week, text: text.into() });
+    }
+
+    /// The robot's paint in a club's colours, with what its owner changed.
+    pub fn paint(&self, club: Option<u8>) -> Paint {
+        let own = club.map_or(BARE, |c| Paint::club(c as usize, false));
+        match self.paint {
+            Some(p) => Paint { logo: own.logo, ..p },
+            None => own,
+        }
+    }
+    pub fn suit(&self, club: Option<u8>) -> Suit {
+        self.suit.unwrap_or_else(|| { let p = club.map_or(BARE, |c| Paint::club(c as usize, false)); Suit([p.base, p.second, p.third]) })
+    }
+}
+
+/// What somebody without a club wears.
+pub const BARE: Paint = Paint { base: [120, 126, 134], second: [62, 66, 74], third: [214, 218, 222], number: [240, 242, 244], edge: [40, 42, 50], dark: [38, 40, 50], pattern: 3, logo: 0, figures: 0 };
+
+/// A robot that suits a position.
+pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
+    // (Stock, slab, blade, curve: how often each.)
+    let odds: [f32; 4] = match pos {
+        Pos::Passer => [0.60, 0.04, 0.10, 0.26],
+        Pos::Runner => [0.34, 0.10, 0.12, 0.44],
+        Pos::Receiver => [0.10, 0.00, 0.52, 0.38],
+        Pos::Tight => [0.62, 0.22, 0.04, 0.12],
+        Pos::Line => [0.16, 0.84, 0.00, 0.00],
+    };
+    let draw = |rng: &mut Rng| {
+        let mut u = rng.f32();
+        for (k, o) in odds.iter().enumerate() {
+            u -= o;
+            if u < 0.0 {
+                return k as u8;
+            }
+        }
+        0
+    };
+    let make = draw(rng);
+    let mut s = Spec::whole(make, (rng.next_u64() % forge::HEADS.len() as u64) as u8);
+    for k in 1..7 {
+        // (Most are of one line, with something swapped in.)
+        if rng.f32() < 0.20 {
+            s.0[k] = draw(rng);
+        }
+    }
+    s
+}
+
+pub fn look(rng: &mut Rng, woman: bool, pos: Pos) -> Look {
+    let n = |rng: &mut Rng, n: usize| (rng.next_u64() % n as u64) as u8;
+    let some = |rng: &mut Rng, p: f32, k: usize| if rng.f32() < p { 1 + n(rng, k - 1) } else { 0 };
+    let build = match pos { Pos::Line => [1, 2, 2][n(rng, 3) as usize], Pos::Receiver => [0, 0, 1][n(rng, 3) as usize], _ => n(rng, 3) };
+    let hair = if woman { [2, 3, 4, 5, 6, 7, 1, 4][n(rng, 8) as usize] } else { [0, 1, 2, 3, 0, 1, 5, 3][n(rng, 8) as usize] };
+    let paint = if woman { 0.6 } else { 0.06 };
+    Look {
+        woman, build, face: n(rng, mannequin::FACES.len()), hair,
+        wear: some(rng, 0.22, mannequin::WEAR.len()), bare: rng.f32() < 0.35,
+        lash: if woman { n(rng, mannequin::LASHES.len()) } else { some(rng, 0.10, mannequin::LASHES.len()) },
+        shadow: some(rng, paint * 0.5, mannequin::SHADOW.len()), blush: some(rng, paint * 0.5, mannequin::BLUSH.len()),
+        freckles: some(rng, 0.22, mannequin::FRECKLES.len()), lips: some(rng, paint, mannequin::LIPS.len()), mark: some(rng, 0.20, mannequin::MARKS.len()),
+        skin: n(rng, mannequin::SKIN.len()), tint: if rng.f32() < 0.75 { n(rng, 4) } else { n(rng, mannequin::TINT.len()) }, eye: n(rng, mannequin::EYE.len()),
+    }
+}
+
+/// Somebody new. `good`: how far above (or below) the usual they are, about -1.5 to 1.5; `age`: how old.
+pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
+    let woman = rng.next_u64() >> 63 == 1;
+    let (first, last) = names::person(rng, woman);
+    let (mut top, mut gap) = traits::draw_for(rng, woman, &pos.jobs());
+    let young = ((25.0 - age as f32) / 4.0).clamp(-1.0, 1.0);
+    for k in 0..COUNT {
+        top[k] = (top[k] - 5.0 + 5.5 * good + rng.range(-3.0, 3.0)).clamp(28.0, PEAK);
+        // (The young ones are anything from one day to the next.)
+        gap[k] = (gap[k] * (1.0 + 0.30 * young)).clamp(5.0, 38.0);
+    }
+    let character = (rng.next_u64() % CHARACTERS.len() as u64) as u8;
+    let c = &CHARACTERS[character as usize];
+    let build = look(rng, woman, pos);
+    let tall = (if woman { 66.0 } else { 70.0 } + rng.range(-4.0, 5.0)) as u32;
+    let growth = match rng.f32() + 0.10 * good {
+        u if u > 0.97 => 3,
+        u if u > 0.86 => 2,
+        u if u > 0.58 => 1,
+        _ => 0,
+    };
+    let base = mannequin::BUILDS.len() as f32;
+    let heavy = ((tall as f32 - 60.0) * 4.6 + 102.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(98.0) as u32;
+    Person {
+        uid, first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
+        number: 0, spec: body_for(pos, rng), paint: None, look: build, suit: None, character, temper: c.temper, growth, xp: 0, top, gap,
+        mood: std::array::from_fn(|i| 50.0 + c.bias[i] * 6.0 + rng.range(-5.0, 5.0)), form: rng.range(-0.3, 0.3), worn: [0.0; ZONES],
+        club: None, last_club: None, deal: Deal::default(), captain: false, block: false, prospect: false, retired: false, season: Line::default(), days: Vec::new(), career: Vec::new(),
+        notes: Vec::new(), trace: Vec::new(), honors: Vec::new(), drafted: [0; 3],
+    }
+}
+
+/// A number nobody in `taken` has, out of those their position usually wears.
+pub fn number(pos: Pos, taken: &[u32], rng: &mut Rng) -> u32 {
+    let (lo, hi) = [(1, 19), (20, 49), (10, 39), (80, 89), (50, 79)][pos as usize];
+    let mut n = lo + (rng.next_u64() % (hi - lo + 1) as u64) as u32;
+    for _ in 0..99 {
+        if !taken.contains(&n) {
+            return n;
+        }
+        n = n % 99 + 1;
+    }
+    n
+}

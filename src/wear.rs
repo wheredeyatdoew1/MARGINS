@@ -32,6 +32,8 @@ pub const fn a_leg(side: usize) -> usize {
     4 + side
 }
 pub const NAMES: [&str; ZONES] = ["HEAD", "BODY", "R ARM", "L ARM", "R LEG", "L LEG"];
+/// And in a sentence.
+pub const SAID: [&str; ZONES] = ["head", "body", "right arm", "left arm", "right leg", "left leg"];
 
 /// Which one a limb belongs to.
 pub fn zone(limb: usize) -> usize {

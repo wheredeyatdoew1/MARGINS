@@ -165,6 +165,103 @@ fn alone(seed: u64, drill: u32, robots: [u32; 2], clubs: [u32; 2]) -> Result<App
     Ok(app)
 }
 
+/// What so many games come to, play by play: to hold those that were worked out against those that were played.
+fn numbers(snaps: &[margins::league::record::Snap], n: f64) -> serde_json::Map<String, serde_json::Value> {
+    use margins::league::record;
+    let mut out = serde_json::Map::new();
+    let mut say = |k: &str, v: f64| drop(out.insert(k.into(), json!((v * 100.0).round() / 100.0)));
+    let count = |f: &dyn Fn(&record::Snap) -> bool| snaps.iter().filter(|s| f(s)).count() as f64;
+    let sum = |f: &dyn Fn(&record::Snap) -> bool| snaps.iter().filter(|s| f(s)).map(|s| s.yards as f64).sum::<f64>();
+    say("plays", snaps.len() as f64 / n);
+    let (tries, caught) = (count(&|s| s.pass && s.end != record::End::Sack && s.end != record::End::Flag), count(&|s| s.caught()));
+    say("passes", tries / n);
+    say("caught", caught / tries);
+    say("yards_a_catch", sum(&|s| s.caught()) / caught);
+    let runs = count(&|s| !s.pass && s.end != record::End::Flag);
+    say("runs", runs / n);
+    say("yards_a_run", sum(&|s| !s.pass && s.end != record::End::Flag) / runs);
+    use record::End::*;
+    for (k, e) in [("tackled", Tackled), ("out", Out), ("incomplete", Incomplete), ("dropped", Dropped), ("sacks", Sack), ("picked", Picked), ("picksix", PickSix), ("lost", Lost), ("kept", Kept), ("touchdowns", Touchdown), ("safeties", Safety), ("flags", Flag)] {
+        say(k, count(&|s| s.end == e) / n);
+    }
+    say("no_tackler", count(&|s| s.end == Tackled && s.stop == 0) / count(&|s| s.end == Tackled));
+    for w in [5, 10, 20, 40] {
+        say(&format!("runs_over_{w}"), count(&|s| !s.pass && s.yards >= w) / runs);
+        say(&format!("catches_over_{w}"), count(&|s| s.caught() && s.yards >= w) / caught);
+    }
+    out
+}
+
+/// So many years of a league that nobody touches.
+fn years(a: &Args) -> Result<serde_json::Value, String> {
+    use margins::league::League;
+    let t = std::time::Instant::now();
+    let mut l = League::found(a.seed);
+    let mut list = Vec::new();
+    let (mut snaps, mut games, mut home, mut points) = (Vec::new(), 0.0, 0.0, 0.0);
+    for _ in 0..a.plays {
+        while l.week <= margins::league::FINAL {
+            l.advance();
+        }
+        for g in &l.games {
+            let Some(p) = &g.played else { continue };
+            snaps.extend(p.snaps.iter().copied());
+            games += 1.0;
+            home += (p.score[0] > p.score[1]) as u32 as f64;
+            points += (p.score[0] + p.score[1]) as f64;
+        }
+        let on: Vec<_> = l.people.iter().filter(|p| p.club.is_some()).collect();
+        let mean = |f: &dyn Fn(&margins::league::people::Person) -> f32| on.iter().map(|p| f(p)).sum::<f32>() / on.len() as f32;
+        let of = |k: margins::league::Kind| l.wire.iter().filter(|w| w.year == l.year && w.kind == k).count();
+        use margins::league::Kind::*;
+        let best = on.iter().map(|p| p.overall()).fold(0.0, f32::max);
+        list.push(json!({"year": l.year, "champion": margins::stage::CLUBS[l.past.last().map_or(0, |p| p.champion) as usize].name, "table": l.table().iter().map(|r| format!("{} {}", margins::stage::CLUBS[r.club as usize].short, r.text())).collect::<Vec<_>>().join(", "),
+            "overall": mean(&|p| p.overall()), "best": best, "age": mean(&|p| p.age as f32), "gap": mean(&|p| p.gap.iter().sum::<f32>() / 22.0), "mood": mean(&|p| p.mood.iter().sum::<f32>() / 3.0), "out": on.iter().filter(|p| !p.can_play()).count(),
+            "pay": (0..8).map(|c| format!("{:.0}", l.payroll(c))).collect::<Vec<_>>().join(" "), "cap": l.rules.cap, "men": (0..8).map(|c| l.club(c).men.len().to_string()).collect::<Vec<_>>().join(" "),
+            "signed": of(Signed), "cut": of(Cut), "trades": of(Trade), "hurt": of(Hurt), "fired": l.wire.iter().filter(|w| w.year == l.year && w.kind == Fired).count(), "honors": l.past.last().map(|p| p.honors.iter().map(|(w, u)| format!("{w}: {} {} {:.0}", l.p(*u).pos.short(), l.p(*u).name(), l.p(*u).overall())).collect::<Vec<_>>())}));
+        while l.week > margins::league::FINAL {
+            l.advance();
+        }
+    }
+    let mut out = numbers(&snaps, games);
+    out.insert("points".into(), json!(points / games));
+    out.insert("home_wins".into(), json!(home / games));
+    out.insert("seconds_a_year".into(), json!(t.elapsed().as_secs_f64() / a.plays as f64));
+    out.insert("people".into(), json!(l.people.len()));
+    out.insert("saved_kb".into(), json!(serde_json::to_vec(&l).map_or(0, |v| v.len() / 1024)));
+    Ok(json!({"years": list, "games": out}))
+}
+
+/// Whole matches of eleven a side, `plays` of them, and what is written down of each ([`margins::league::book`]).
+fn books(a: &Args) -> Result<serde_json::Value, String> {
+    use margins::league::book::Book;
+    use rayon::prelude::*;
+    let all: Vec<_> = (0..a.plays as u64).collect::<Vec<_>>().par_iter().map(|r| -> Result<_, String> {
+        let mut app = alone(a.seed + r, ELEVEN, [0; 2], [(r % 8) as u32, ((r + 3) % 8) as u32])?;
+        let (mut book, who) = (Book::new(), Book::strangers());
+        let mut frames = 0u64;
+        loop {
+            app.frame(app.cfg.frame_ns);
+            frames += 1;
+            let (_, p) = game(&app);
+            if book.look(&app.world, &p, &who) && a.tell {
+                eprintln!("{r} {:?}", book.snaps[book.snaps.len() - 1]);
+            }
+            if p.over != 0 || frames > 60 * 60 * 90 {
+                let shop = app.world.query_ref::<&margins::wear::Shop>().next().copied().unwrap_or_default();
+                return Ok((book.snaps, p.score, frames, shop.worn));
+            }
+        }
+    }).collect::<Result<_, _>>()?;
+    let mut out = numbers(&all.iter().flat_map(|x| x.0.iter().copied()).collect::<Vec<_>>(), all.len() as f64);
+    out.insert("minutes".into(), json!(all.iter().map(|x| x.2 as f64).sum::<f64>() / all.len() as f64 / 3600.0));
+    let worn: Vec<f32> = all.iter().flat_map(|x| x.3.iter().flat_map(|c| c.iter().take(11).flatten().copied())).collect();
+    for w in [0.12f32, 0.42, 0.72, 0.999] {
+        out.insert(format!("worn_over_{w}"), json!(worn.iter().filter(|x| **x >= w).count() as f64 / worn.len() as f64));
+    }
+    Ok(serde_json::Value::Object(out))
+}
+
 /// What is wrong with a body: not a number, too fast, or a joint come apart.
 fn broken(app: &App) -> Option<String> {
     for (_, l, t, v) in app.world.query_ref::<(Entity, &Limb, &Transform, &Velocity)>() {
@@ -665,6 +762,8 @@ fn main() -> ExitCode {
         }
         match a.what.as_str() {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
+            "league" => years(&a).map(|v| println!("{v:#}")),
+            "books" => books(&a).map(|v| println!("{v:#}")),
             "pile" => pile(&a).map(|v| println!("{v:#}")),
             "lane" => {
                 use rayon::prelude::*;
