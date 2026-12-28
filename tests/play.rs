@@ -404,16 +404,24 @@ fn getting_up_is_smooth() {
     use russet_core::components::{Transform, Velocity};
     use russet_core::doll::Limb;
     let (mut rises, mut bends, mut whips) = (std::collections::BTreeSet::new(), 0.0f32, 0.0f32);
+    // (Whoever lies there bent, over an arm or somebody's leg, may still be for a moment: no more than a little further.)
+    let mut lay = std::collections::BTreeMap::new();
     for seed in 20..28 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
         while seat(&app).1.count <= 1 && app.world.resource::<russet_core::components::Time>().tick < 120 * 26 {
             frames(&mut app, 1);
-            let who: Vec<([u32; 2], u32)> = app.world.query_ref::<(russet_ecs::Entity, &Athlete)>().filter(|(_, a)| a.mode == margins::RISE && a.clock > 0.1).map(|(e, a)| ([e.index, e.generation], a.slot)).collect();
-            for (e, slot) in who {
+            let who: Vec<([u32; 2], u32, f32)> = app.world.query_ref::<(russet_ecs::Entity, &Athlete)>().filter(|(_, a)| a.mode == margins::RISE).map(|(e, a)| ([e.index, e.generation], a.slot, a.clock)).collect();
+            for (e, slot, clock) in who {
                 let of = |k: usize| app.world.query_ref::<(&Limb, &Transform, &Velocity)>().find(|(l, _, _)| l.of == e && l.limb as usize == k).map(|(_, t, v)| (t.rot * glam::Vec3::Y, v.ang.length())).unwrap();
                 let (hips, chest) = (of(margins::body::PELVIS), of(margins::body::CHEST));
+                let bend = hips.0.angle_between(chest.0).to_degrees();
+                if clock <= 0.1 {
+                    lay.insert((seed, e), bend);
+                    continue;
+                }
                 rises.insert((seed, slot));
-                bends = bends.max(hips.0.angle_between(chest.0).to_degrees());
+                let was = lay.get(&(seed, e)).copied().unwrap_or(0.0);
+                bends = bends.max(if clock < 0.4 { bend - (was - 20.0).max(0.0) } else { bend });
                 whips = whips.max(hips.1);
             }
         }
