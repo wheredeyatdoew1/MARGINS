@@ -736,7 +736,7 @@ fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32
         let l = Limb { way: Way(way), up: u, size: &size, square: 0.72, rows: 9, cols: 10, ends: [End::Flat, End::Round] };
         to.add(&l.raw(false, &|_, _| c), PLAIN);
         if let Some(nail) = nails {
-            let rows: Vec<Vec<Vec3>> = (0..=3).map(|i| (0..=2).map(|j| l.on(0.80 + 0.075 * i as f32, 0.13 * (j as f32 - 1.0), 0.0012)).collect()).collect();
+            let rows: Vec<Vec<Vec3>> = (0..=3).map(|i| (0..=2).map(|j| l.on(0.80 + 0.075 * i as f32, 0.13 * (j as f32 - 1.0), 0.0026)).collect()).collect();
             let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| nail);
             turn_to(&mut r, l.frame(0.9).1);
             to.add(&r, FLAT);
@@ -1023,7 +1023,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let (_, _, way, back, grip) = p.hands[i];
         let at = arms[i].at(1.0);
         let along_ = way.normalize();
-        hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, grip, k, glove, nails);
+        hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, grip, k * 1.38, glove, nails);
         if !look.bare {
             arm(to, i, 0.93, 1.0, &|_| ra * 1.26, [End::Flat; 2], true, &|_| glove);
         }

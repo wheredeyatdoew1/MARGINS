@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use margins::clay::Rgb;
 use margins::crew::{self, Figure, Look, Stance, Suit};
-use margins::faces::{self, LIBRARY};
+use margins::faces::LIBRARY;
 use margins::forge::Paint;
 use russet_core::App;
 use russet_core::scene::Scene;
@@ -127,7 +127,7 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
     }
     // Faces: everybody close, then all the faces of two.
     if picked(4) || picked(5) || picked(7) {
-        for (page, list) in [(4u64, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect::<Vec<_>>()), (5, [0usize, 1, 3, 9].iter().flat_map(|i| faces::set([1u32, 2, 0, 3][*i % 4]).into_iter().take(3).map(|f| (*i, LIBRARY.iter().position(|q| q.name == f.name).unwrap_or(0))).collect::<Vec<_>>()).collect()), (7, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect())] {
+        for (page, list) in [(4u64, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect::<Vec<_>>()), (5, [(0usize, "smirk"), (0, "glare"), (0, "grit"), (6, "calm"), (6, "grin"), (6, "shout"), (3, "sulk"), (3, "focus"), (3, "shout"), (8, "smirk"), (8, "laugh"), (8, "gasp")].iter().map(|(i, n)| (*i, LIBRARY.iter().position(|q| q.name == *n).unwrap_or(0))).collect()), (7, (0..12).map(|i| (i, LIBRARY.iter().position(|q| q.name == all[i].face).unwrap_or(0))).collect())] {
             if !picked(page) {
                 continue;
             }

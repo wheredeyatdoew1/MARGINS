@@ -199,26 +199,40 @@ fn eye(c: &mut Canvas, f: &Face, look: &Look, k: &Kind, side: f32, shut: bool, i
     c.paint(&clip, color(PAPER));
     let was = c.clip.take();
     c.clip = Some(match &was { Some(w) => clip.both(w), None => clip });
+    let rim = |x: f32| { let q = x / w; (up * 1.02 * (1.0 - (q - 0.05).abs().powf(2.4) * 0.62) + k.lift * q.max(0.0) * 0.5).min(lid(x)) };
+    // The lid's shade, one flat tone, deeper towards the outer corner.
+    let n = 20;
+    let xs = |i: usize| w * (-1.1 + 2.2 * i as f32 / n as f32);
+    let mut shade: Vec<Vec2> = (0..=n).map(|i| v(xs(i), rim(xs(i).clamp(-w, w)) + 0.30)).collect();
+    shade.extend((0..=n).rev().map(|i| { let x = xs(i).clamp(-w, w); v(xs(i), rim(x) - h * (0.36 + 0.10 * x / w)) }));
+    c.alpha = 0.34;
+    c.fill(std::slice::from_ref(&shade), color([0x3c, 0x2c, 0x86]));
+    c.alpha = 1.0;
     // Rings: line, colour, its darker upper half, line, a pale middle.
     let r = h.min(w) * 0.82 * f.pupil().sqrt();
     let (x, y) = (side * f.x() * w * 0.55 - w * 0.02, -h * 0.02 + f.y() * h * 0.45);
     let (rx, ry) = (r * 0.94, r * 1.06);
     c.fill(&[oval(x, y, rx, ry)], color(INK));
     c.fill(&[oval(x, y, rx - 0.045, ry - 0.045)], color(iris));
-    let dark = mix(iris, [0x1c, 0x16, 0x48], 0.40);
-    let half: Vec<Vec2> = oval(x, y, rx - 0.045, ry - 0.045).into_iter().filter(|p| p.y > y + ry * 0.12).collect();
-    c.fill(&[half], color(dark));
+    // (Two tones: a light one lies in it from below, along a curve.)
+    let (ax, ay) = (rx - 0.045, ry - 0.045);
+    let arc = |from: f32, to: f32, down: f32, k: f32| (0..=16).map(move |i| { let (s, q) = (from + (to - from) * i as f32 / 16.0).to_radians().sin_cos(); v(x + ax * q * k, y + ay * s * down) });
+    let mut glow: Vec<Vec2> = arc(196.0, 344.0, 1.0, 1.0).collect();
+    glow.extend(arc(344.0, 196.0, 0.36, 1.0).map(|p| v(p.x, p.y - ay * 0.18)));
+    c.fill(&[glow], color(mix(iris, [0xff, 0xff, 0xe0], 0.22)));
     c.fill(&[oval(x, y, rx * 0.56, ry * 0.56)], color(INK));
     c.fill(&[oval(x, y, rx * 0.27, ry * 0.27)], color(PAPER));
     let g = v(x - side * rx * 0.42, y + ry * 0.50);
     c.fill(&[vec![g + v(-0.085, 0.0), g + v(0.0, 0.085), g + v(0.085, 0.0), g + v(0.0, -0.085)]], color(PAPER));
-    // (The lid's shade on it.)
-    c.alpha = 0.22;
-    c.fill(&[vec![v(-w * 1.1, lid(-w * 1.1) + 0.02), v(w * 1.1, lid(w * 1.1) + 0.02), v(w * 1.1, lid(w * 1.1) - h * 0.30), v(-w * 1.1, lid(-w * 1.1) - h * 0.30)]], color([0x3a, 0x2c, 0x7a]));
+    // (The same shade on the iris, in a darker tone, so its colour stays its own.)
+    let inner = c.inside(&[oval(x, y, rx, ry)]);
+    let whole = c.clip.take();
+    c.clip = Some(match &whole { Some(w) => inner.both(w), None => inner });
+    c.alpha = 0.42;
+    c.fill(&[shade], color([0x16, 0x10, 0x38]));
     c.alpha = 1.0;
     c.clip = was;
     // The upper line: thin at the nose, heavy outside, past the corner.
-    let rim = |x: f32| { let q = x / w; (up * 1.02 * (1.0 - (q - 0.05).abs().powf(2.4) * 0.62) + k.lift * q.max(0.0) * 0.5).min(lid(x)) };
     let end = (w * 1.06, (h * 0.10 + k.lift).min(lid(w)));
     let far = if lash == 1 || lash == 3 { (w * 1.42, end.1 + 0.20) } else { (w * 1.20, end.1 + 0.04) };
     brush(c, &[(-w * 1.02, (-h * 0.16).min(lid(-w)), 0.02), (-w * 0.70, rim(-w * 0.70), 0.10 * fat), (0.0, rim(0.0) + 0.02, 0.17 * fat), (w * 0.62, rim(w * 0.62) + 0.02, 0.23 * fat), (end.0, end.1 + 0.03, 0.20 * fat), (far.0, far.1, 0.0)], INK);
@@ -267,8 +281,6 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
     // (Never quite in the middle.)
     c.to = base * Affine2::from_translation(v(0.06, -1.10));
     let lip: Option<Rgb> = [None, Some([0xf4, 0x7c, 0x78]), Some([0xd8, 0x26, 0x3c]), Some([0x8c, 0x35, 0x74]), Some([0x2a, 0x1c, 0x34])][look.lips as usize % 5];
-    let red = [0xc8, 0x2a, 0x48];
-    let tongue = [0xff, 0x7d, 0x86];
     let line = |c: &mut Canvas, p: &[(f32, f32, f32)]| {
         if let Some(l) = lip {
             let fat: Vec<_> = p.iter().map(|(x, y, w)| (*x * 0.86, *y - 0.02, w * 1.0 + 0.10)).collect();
@@ -276,25 +288,16 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
         }
         brush(c, p, INK);
     };
-    let hole = |c: &mut Canvas, pts: &[(f32, f32, bool)], teeth: Option<f32>, low: Option<f32>| {
+    // Open: black all through; only clenched ones show teeth.
+    let hole = |c: &mut Canvas, pts: &[(f32, f32, bool)], teeth: bool| {
         let p = round(pts);
         let m = c.wire(&p, if lip.is_some() { 0.15 } else { 0.085 }, true);
         c.paint(&m, color(lip.unwrap_or(INK)));
-        if lip.is_some() {
-            let m = c.wire(&p, 0.05, true);
+        c.fill(std::slice::from_ref(&p), color(if teeth { PAPER } else { INK }));
+        if teeth {
+            let m = c.wire(&p, 0.045, true);
             c.paint(&m, color(INK));
         }
-        c.fill(std::slice::from_ref(&p), color(red));
-        let was = c.clip.take();
-        let own = c.inside(&[p]);
-        c.clip = Some(match &was { Some(w) => own.both(w), None => own });
-        if let Some(y) = low {
-            c.fill(&[oval(0.03, y, 0.26, 0.16)], color(tongue));
-        }
-        if let Some(y) = teeth {
-            c.fill(&[vec![v(-1.0, 1.0), v(1.0, 1.0), v(1.0, y), v(-1.0, y)]], color(PAPER));
-        }
-        c.clip = was;
     };
     match f.name {
         "calm" => line(c, &[(-0.24, 0.02, 0.0), (0.0, -0.05, 0.06), (0.25, 0.055, 0.0)]),
@@ -312,18 +315,18 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
         }
         "grit" | "wince" => {
             let t = if f.name == "wince" { 0.05 } else { 0.0 };
-            hole(c, &[(-0.32, 0.05 - t, true), (0.0, 0.10, false), (0.32, 0.05 + t, true), (0.28, -0.10 + t, true), (0.0, -0.09, false), (-0.28, -0.10 - t, true)], Some(-1.0), None);
+            hole(c, &[(-0.32, 0.05 - t, true), (0.0, 0.10, false), (0.32, 0.05 + t, true), (0.28, -0.10 + t, true), (0.0, -0.09, false), (-0.28, -0.10 - t, true)], true);
             for i in -2..=2 {
                 let x = i as f32 * 0.11;
                 brush(c, &[(x, 0.09, 0.022), (x, -0.09, 0.022)], INK);
             }
             brush(c, &[(-0.29, 0.0, 0.022), (0.0, 0.01, 0.026), (0.29, 0.0, 0.022)], INK);
         }
-        "dazed" => hole(c, &[(-0.15, 0.03, false), (0.02, 0.09, false), (0.16, 0.0, false), (0.02, -0.10, false)], None, Some(-0.16)),
-        "gasp" => hole(c, &[(-0.10, 0.12, false), (0.10, 0.12, false), (0.13, -0.10, false), (-0.13, -0.10, false)], None, Some(-0.22)),
-        "grin" => hole(c, &[(-0.32, 0.08, true), (0.0, 0.045, false), (0.36, 0.12, true), (0.22, -0.12, false), (-0.08, -0.16, false)], Some(-0.045), None),
-        "laugh" => hole(c, &[(-0.34, 0.12, true), (0.0, 0.09, false), (0.37, 0.15, true), (0.24, -0.19, false), (0.0, -0.28, false), (-0.22, -0.17, false)], Some(0.035), Some(-0.27)),
-        "shout" => hole(c, &[(-0.27, 0.13, true), (0.0, 0.17, false), (0.30, 0.13, true), (0.25, -0.22, true), (0.0, -0.25, false), (-0.22, -0.22, true)], Some(0.07), Some(-0.28)),
+        "dazed" => hole(c, &[(-0.15, 0.03, false), (0.02, 0.09, false), (0.16, 0.0, false), (0.02, -0.10, false)], false),
+        "gasp" => hole(c, &[(-0.10, 0.12, false), (0.10, 0.12, false), (0.13, -0.10, false), (-0.13, -0.10, false)], false),
+        "grin" => hole(c, &[(-0.32, 0.08, true), (0.0, 0.045, false), (0.36, 0.12, true), (0.22, -0.12, false), (-0.08, -0.16, false)], false),
+        "laugh" => hole(c, &[(-0.34, 0.12, true), (0.0, 0.09, false), (0.37, 0.15, true), (0.24, -0.19, false), (0.0, -0.28, false), (-0.22, -0.17, false)], false),
+        "shout" => hole(c, &[(-0.27, 0.13, true), (0.0, 0.17, false), (0.30, 0.13, true), (0.25, -0.22, true), (0.0, -0.25, false), (-0.22, -0.22, true)], false),
         _ => line(c, &[(-0.2, 0.0, 0.0), (0.0, -0.02, 0.06), (0.2, 0.0, 0.0)]),
     }
     c.to = base;
