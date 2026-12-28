@@ -850,6 +850,9 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         return Some(o);
     }
     if men[c].com.x > p.line + if c == i { 1.0 } else { 0.3 } {
+        if c == i && slot == RUNNER && men[c].a.carries == 0 && p.given != 0 {
+            return Some(crate::mind::run(men, i, rng));
+        }
         return None;
     }
     let by = match p.keeps {
@@ -864,6 +867,8 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
         }
         return match slot {
             0 => (p.given != 0).then(|| Order { go: Vec3::new(-0.6, 0.0, -sides(p).2 * 2.2), ..Default::default() }),
+            // (In his arms, if not quite his yet: he runs with it all the same.)
+            RUNNER if p.given != 0 && p.lost == 0 => Some(carry(men, i, p, rng, by)),
             RUNNER if meets(p) || run => {
                 if p.given == 0 { Some(track(men, i, p)) } else { Some(Order { go: (Vec3::new(p.line, 0.0, by) - level(men[i].com)).normalize_or(Vec3::X) * 4.0, takes: Some(0), ..Default::default() }) }
             }

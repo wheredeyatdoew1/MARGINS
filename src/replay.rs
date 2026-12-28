@@ -13,6 +13,7 @@ use margins::{Athlete, Id, NOBODY, body};
 use russet_core::anim::{Animator, Turns};
 use russet_core::components::{Time, Transform};
 use russet_core::doll::Limb;
+use russet_core::fx::{Fx, LEAF, Particle};
 use russet_ecs::{Entity, World};
 use russet_render::View;
 
@@ -55,6 +56,8 @@ struct Shot {
     turns: Vec<(Entity, Turns)>,
     /// The lamps on their hands, and what the referees and their flag do.
     looks: Vec<(Entity, Animator)>,
+    /// Sparks and puffs.
+    flies: Vec<Particle>,
 }
 
 /// A part of the play that is seen from near by, slowly.
@@ -117,6 +120,7 @@ pub struct Replay {
     real: Vec<(Entity, Transform)>,
     fingers: Vec<(Entity, Turns)>,
     looks: Vec<(Entity, Animator)>,
+    flying: Vec<Particle>,
     pub clock: f32,
     pub theater: Option<Theater>,
     /// The last picture of it was seen from here.
@@ -128,7 +132,7 @@ impl Default for Replay {
         let seen_from = View { eye: Vec3::new(0.0, 14.0, 40.0), target: Vec3::Y, fov_y_deg: 40.0, near: 0.12, far: 400.0 };
         Replay {
             tape: Vec::new(), marks: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
-            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), clock: 0.0, theater: None, seen_from,
+            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, seen_from,
         }
     }
 }
@@ -164,8 +168,20 @@ fn between(a: &Animator, b: &Animator, u: f32) -> Animator {
     x
 }
 
+/// What flies and is gone in a moment.
+fn flies(w: &World) -> Vec<Particle> {
+    w.try_resource::<Fx>().map_or(Vec::new(), |f| f.particles.iter().filter(|p| p.kind != LEAF).copied().collect())
+}
+
 fn fingers(w: &World) -> Vec<(Entity, Turns)> {
     w.query_ref::<(Entity, &Turns)>().map(|(e, t)| (e, *t)).collect()
+}
+
+fn fly(w: &mut World, all: impl Iterator<Item = Particle>) {
+    if let Some(f) = w.try_resource_mut::<Fx>() {
+        f.particles.retain(|p| p.kind == LEAF);
+        f.particles.extend(all);
+    }
 }
 
 /// How a robot faces: its chest.
@@ -212,7 +228,7 @@ impl Replay {
         if !matches!(p.phase, SET | LIVE | OVER) || self.shown || last.is_some_and(|c| self.t > c + AFTER + 0.1) || self.tape.last().is_some_and(|s| self.t - s.t < 1.0 / RATE) {
             return;
         }
-        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w), looks: looks(w) });
+        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w), looks: looks(w), flies: flies(w) });
         // (Before the snap only the last moments count.)
         if self.marks.is_empty() {
             let old = self.tape.partition_point(|s| s.t < self.t - BEFORE - 0.1);
@@ -244,7 +260,7 @@ impl Replay {
         let (Some(snap), Some(end)) = (self.marks.first().copied(), self.marks.last().copied().filter(|m| m.what == What::Whistle)) else { return false };
         (self.from, self.to) = ((snap.t - BEFORE).max(self.tape[0].t), (end.t + AFTER).min(self.tape[self.tape.len() - 1].t - 0.01));
         (self.now, self.shown, self.clock, self.near) = (Some(self.from), true, 0.0, None);
-        (self.real, self.fingers, self.looks) = (things(w), fingers(w), looks(w));
+        (self.real, self.fingers, self.looks, self.flying) = (things(w), fingers(w), looks(w), flies(w));
         self.lens.cut();
         // (Nobody has a pass that comes down: then it is whoever is nearest to it.)
         let mut end = end;
@@ -382,6 +398,8 @@ impl Replay {
                 *t = if e == f { between(x, y, u) } else { *x };
             }
         }
+        // (What flew then, and not what flew when the game stood still.)
+        fly(w, a.flies.iter().map(|p| Particle { pos: p.pos + p.vel * (now - a.t).clamp(0.0, 0.05), ..*p }));
     }
 
     /// Everything back to where it really is.
@@ -401,6 +419,7 @@ impl Replay {
                 *x = a;
             }
         }
+        fly(w, self.flying.drain(..));
         self.now = None;
         self.theater = None;
         self.tape.clear();

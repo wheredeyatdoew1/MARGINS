@@ -117,7 +117,7 @@ pub fn hops(a: &Athlete) -> Option<usize> {
 
 /// Whether limb `k` only hangs there.
 pub fn hangs(a: &Athlete, k: usize) -> bool {
-    a.fits >= 0.0 && a.fits > FITS || k >= 3 && broken(a, zone(k))
+    a.fits > FITS || k >= 3 && broken(a, zone(k))
 }
 
 /// Nobody can go on without a head, or on no leg at all.

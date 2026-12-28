@@ -1,6 +1,7 @@
 //! Pictures of a play without a window: `margins film`.
 
 use crate::eye::Eye;
+use crate::kit::Wipe;
 use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::ui::Ui;
@@ -31,6 +32,7 @@ pub struct Film {
 #[allow(clippy::too_many_arguments)]
 fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
     r.shapes = shapes;
+    crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
     crate::lens::headless(&mut app.world, inside, |w| r.render(w, view)).ok_or("no picture came out")?;
     let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));
@@ -45,6 +47,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let check = std::env::var_os("MARGINS_CHECK").is_some();
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
+    crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
     let (mut eye, mut ui) = (Eye::new(), Ui::new(f.crew.clone()));
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
@@ -112,10 +115,12 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if f.bench {
             let mut b = crate::bench::Bench::default();
             b.show();
-            b.draw(&mut shapes, &app.world, &p, size, None, true);
+            b.draw(&mut shapes, &app.world, &p, size, None, true, 0.0);
             b.act(crate::bench::Does::Row(2), &app.world, &p);
-            shapes.truncate(0);
-            b.draw(&mut shapes, &app.world, &p, size, None, true);
+            shapes.clear();
+            b.draw(&mut shapes, &app.world, &p, size, None, true, 2.0);
+            shapes.clear();
+            b.draw(&mut shapes, &app.world, &p, size, None, true, 2.0);
             ui.insets.clear();
         }
         written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, if f.beside { None } else { eye.inside() })?);
@@ -126,7 +131,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     Ok(written)
 }
 
-/// Pictures of the menu and of the versus screen: into the one at 4 s, another club on each side at 6 and 8.
+/// Pictures of the menu and of the versus screen: into the one at 4 s, another club on each side at 6 and 8; at 10 s on
+/// to a match, whose loading screen goes by.
 pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, String> {
     use crate::menu::{Act, Menu, Screen};
     margins::plug_in();
@@ -139,20 +145,35 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     field.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, ..p });
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let (mut menu, mut eye, mut written) = (Menu::new(Screen::Hub), Eye::new(), Vec::new());
     menu.ready = true;
+    let (mut wipe, mut load) = (Wipe::default(), None::<crate::load::Load>);
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false, crew: scenes.join("crew") };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
-            240 => drop(menu.act(Act::Go)),
+            240 | 600 => wipe = Wipe::over(menu.leads(Act::Go).unwrap_or("")),
             360 => drop(menu.act(Act::Club(0, 1))),
             480 => drop(menu.act(Act::Club(1, 1))),
             _ => {}
         }
+        if wipe.step(dt) && menu.act(Act::Go) {
+            load = Some(crate::load::Load::new(Some(menu.clubs()), 0.9, 4));
+        }
         menu.step(dt);
-        let shapes = menu.draw((size.0 as f32, size.1 as f32), None, true, dt);
+        let on = (size.0 as f32, size.1 as f32);
+        let mut shapes = menu.draw(on, None, true);
+        if let Some(l) = &mut load {
+            // (As if there were less and less to wait for.)
+            l.got = n > 640;
+            l.look(700u64.saturating_sub(n) as usize, dt);
+            l.goes(dt);
+            l.draw(&mut shapes, on);
+        }
+        wipe.draw(&mut shapes, on, crate::ui::scale(on));
+        menu.feed = "LIVE / HOME 7 - 3 AWAY / Q2 4:12".into();
         let hub = menu.at == Screen::Hub;
         let app = if hub { &mut field } else { &mut versus };
         app.frame(app.cfg.frame_ns);

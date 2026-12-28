@@ -1,13 +1,13 @@
-//! The interface: glass that floats where it is needed, and as little of it as will do. Beside the
-//! player hangs the one trait that is being asked for most, joined to them by a white line, and
-//! teeters as it wanders between its ceiling and the bottom of its gap: its number is made of dots,
-//! and the less there is to rely on, the worse they hold their places. Between the two floats a window:
-//! the robot's pilot, live ([`crate::pilot`]).
+//! What lies over the field, in the language of [`crate::kit`], and as little of it as will do. Beside the player hangs
+//! the one trait that is being asked for most, joined to them by a line: its number stands still as long as there is
+//! something to rely on, and slips to pieces the less there is. Between the two hangs a window: the robot's pilot, live
+//! ([`crate::pilot`]).
 
 use crate::eye::{Eye, limb};
+use crate::figure;
+use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
 use crate::pilot::{Crew, Mood};
 use crate::replay::Replay;
-use crate::letters::{dot, scatter, width, write};
 use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, MATCH, OPEN_FIELD, Play};
@@ -16,53 +16,49 @@ use margins::stage::CLUBS;
 use margins::traits::{self, Job};
 use margins::{Athlete, Id, NOBODY, body, temper, wear};
 use russet_core::components::{Name, Transform};
+use russet_core::grunge::Parts;
+use russet_core::hull::Hulls;
+use russet_core::rigid::Shape;
 use russet_ecs::{Entity, World};
 use russet_render::{Inset, UiShape};
 use std::path::PathBuf;
 
-pub const WHITE: [u8; 3] = [255, 255, 255];
-/// Near the ceiling, in the middle, far down.
-const MINT: [f32; 3] = [150.0, 245.0, 205.0];
-const CREAM: [f32; 3] = [255.0, 244.0, 200.0];
-const ROSE: [f32; 3] = [255.0, 168.0, 160.0];
-
-pub fn see(c: [u8; 3], a: f32) -> [u8; 4] {
-    [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
+/// Near the bottom of what it has, in the middle, near its ceiling.
+fn level(u: f32) -> C {
+    if u < 0.5 { mix(RED, BONE, u * 2.0) } else { mix(BONE, LIME, u * 2.0 - 1.0) }
 }
-
-fn blend(u: f32) -> [u8; 3] {
-    let (a, b, k) = if u < 0.5 { (ROSE, CREAM, u * 2.0) } else { (CREAM, MINT, u * 2.0 - 1.0) };
-    [0, 1, 2].map(|i| (a[i] + (b[i] - a[i]) * k.clamp(0.0, 1.0)) as u8)
-}
-
-/// What stands on the grass, or on nothing: dark enough to read white against.
-pub const INK: [u8; 3] = [6, 7, 9];
-pub const AMBER: [u8; 3] = [255, 224, 150];
 
 /// Which club side `i` of a match is: what it is called for short, and its color.
-pub fn club_of(p: &Play, i: u32) -> (&'static str, [u8; 3]) {
-    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", WHITE), |c| (c.short.as_str(), c.color))
+pub fn club_of(p: &Play, i: u32) -> (&'static str, C) {
+    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", BONE), |c| (c.short.as_str(), c.color))
 }
 
-/// A pane of black glass: a soft shadow, dark clear glass, a thin bright rim, and the light of the sky
-/// along its upper edge.
-pub fn glass(out: &mut Vec<UiShape>, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
-    let round = (h * 0.30).min(16.0 * k);
-    out.push(UiShape { soft: 16.0 * k, ..UiShape::panel(x + 2.0 * k, y + 6.0 * k, w - 4.0 * k, h - 4.0 * k, round, see([0, 0, 0], 0.30 * show)) });
-    out.push(UiShape::panel(x, y, w, h, round, see(INK, 0.94 * show)));
-    out.push(UiShape::panel(x + 1.5 * k, y + 1.5 * k, w - 3.0 * k, h * 0.42, round * 0.9, see(WHITE, 0.022 * show)));
-    out.push(UiShape { rim: 1.2 * k, ..UiShape::panel(x, y, w, h, round, see(WHITE, 0.34 * show)) });
-    out.push(UiShape::line([x + round, y + 0.8 * k], [x + w - round, y + 0.8 * k], 1.4 * k, see(WHITE, 0.40 * show)));
+/// So large is everything on a screen this high.
+pub fn scale(size: (f32, f32)) -> f32 {
+    (size.1 / 1080.0).max(0.45)
+}
+
+/// From one corner to the next, `n` of them round a square on the ground, `half` as wide: its corners only.
+fn corners_on(aim: Vec3, half: f32, turn: f32) -> [[Vec3; 3]; 4] {
+    std::array::from_fn(|i| {
+        let at = |a: f32, r: f32| { let (s, c) = (turn + a).sin_cos(); aim + Vec3::new(c * r, 0.0, s * r) };
+        let a = (i as f32 + 0.5) * std::f32::consts::FRAC_PI_2;
+        let c = at(a, half * std::f32::consts::SQRT_2);
+        let (b, d) = (at(a - std::f32::consts::FRAC_PI_2, half * std::f32::consts::SQRT_2), at(a + std::f32::consts::FRAC_PI_2, half * std::f32::consts::SQRT_2));
+        [c.lerp(b, 0.28), c, c.lerp(d, 0.28)]
+    })
 }
 
 /// (Not one of the nineteen.)
 const TEMPER: usize = traits::COUNT;
 
 /// A tag is this wide and high.
-const PANE: [f32; 2] = [236.0, 86.0];
+const PANE: [f32; 2] = [232.0, 96.0];
 /// The pilot's window, and how far apart it and the tag hang.
-const PORT: [f32; 2] = [156.0, 172.0];
-const APART: f32 = 10.0;
+const PORT: [f32; 2] = [152.0, 192.0];
+/// Its lower edge has their club and number.
+const STRIP: f32 = 30.0;
+const APART: f32 = 6.0;
 /// So much of a route is drawn (m).
 const REACH: f32 = 26.0;
 
@@ -89,6 +85,9 @@ struct Tag {
     port: [f32; 2],
     port_goes: [f32; 2],
     open: f32,
+    /// Seconds since it opened, and since the tag came up.
+    born: f32,
+    came: f32,
     mood: Mood,
 }
 
@@ -106,10 +105,8 @@ pub struct Ui {
     pub mouse: Option<[f32; 2]>,
     /// Where the AI button is just now: x, y, wide, high.
     button: [f32; 4],
-    /// It lights up under the mouse and when it is pressed.
-    lit: f32,
-    auto: u32,
-    /// The last result, and how long it has been there.
+    /// How long ago what changed.
+    watch: Watch,
     pub keys: bool,
     pub hints: bool,
     clock: f32,
@@ -123,7 +120,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], left: false, wrong: 0.0, mouse: None, button: [0.0; 4], lit: 0.0, auto: 0, keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], left: false, wrong: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -149,86 +146,101 @@ impl Ui {
     }
 
     /// What was said, for a moment.
-    fn saying(&mut self, out: &mut Vec<UiShape>, size: (f32, f32), k: f32, dt: f32) {
+    fn saying(&mut self, out: &mut Out, size: (f32, f32), k: f32, dt: f32) {
         self.said.0 += dt;
-        let show = ((1.4 - self.said.0) * 5.0).clamp(0.0, 1.0) * (self.said.0 * 10.0).min(1.0);
-        if show > 0.01 {
-            let s = 17.0 * k;
-            let long = width(&self.said.1, s) + 48.0 * k;
-            let (x, y) = ((size.0 - long) * 0.5, size.1 - 150.0 * k);
-            glass(out, x, y, long, 50.0 * k, k, show);
-            write(out, &self.said.1, x + 24.0 * k, y + (50.0 * k - s) * 0.5, s, see(AMBER, show));
+        let stays = 1.9 - self.said.0;
+        if stays > 0.0 && !self.said.1.is_empty() {
+            let t = Face::Bold.at(15.0 * k);
+            let (w, h) = (wide(t, &self.said.1) + 74.0 * k, 46.0 * k);
+            let (x, y) = ((size.0 - w) * 0.5, size.1 - 158.0 * k);
+            let from = out.len();
+            plate(out, x, y, w, h, k, 1.0);
+            rect(out, x, y, 6.0 * k, h, see(LIME, 1.0));
+            rect(out, x + 24.0 * k, y + h * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIME, 1.0));
+            mid(out, t, &decode(&self.said.1, self.said.0 - 0.12), x + 50.0 * k, y + h * 0.5, see(BONE, 1.0));
+            comes(out, from, [x, y, w, h], self.said.0, stays, k, LIME);
         }
     }
 
-    pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Vec<UiShape> {
+    pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Out {
         let mut out = Vec::new();
         self.insets.clear();
-        let k = (size.1 / 1080.0).max(0.45);
+        let k = scale(size);
         self.clock += dt;
+        self.watch.step(dt.max(1.0 / 240.0));
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
         if p.drill == MATCH {
             self.routes(&mut out, w, p, eye, size, k);
         }
-        if let Some(a) = &me {
-            self.places(&mut out, w, p, a, eye, size, k);
+        // (While it is paused there is only what the pause says.)
+        if !paused {
+            if let Some(a) = &me {
+                self.places(&mut out, w, p, a, eye, size, k);
+            }
+            self.cards(&mut out, w, p, eye, size, k, dt);
         }
-        self.cards(&mut out, w, p, eye, size, k, dt);
         self.button = [0.0; 4];
         if !paused {
-            self.switch(&mut out, p, size, k, dt);
+            self.switch(&mut out, p, size, k);
         }
-        if p.drill == MATCH {
-            self.board(&mut out, p, k);
+        if p.drill == MATCH && !paused {
+            self.board(&mut out, w, p, k);
             if let Some(a) = me.as_ref().filter(|_| p.auto == 0) {
-                crate::bench::corner(&mut out, a, p, size, k);
+                self.corner(&mut out, w, a, p, size, k);
             }
             self.tidings(w, p);
         }
-        self.ending(&mut out, p, size, k);
-        if self.hints && let Some(a) = &me {
+        if !paused {
+            self.ending(&mut out, p, size, k);
+        }
+        if self.hints && !paused && let Some(a) = &me {
             self.help(&mut out, p, a, size, k);
         }
+        let since = self.watch.since("pause", paused as u64);
         if paused {
-            self.pause(&mut out, size, k);
+            self.pause(&mut out, size, k, since);
             // (The mouse is free while it stands still.)
-            self.switch(&mut out, p, size, k, 1.0 / 60.0);
+            self.switch(&mut out, p, size, k);
         }
         self.saying(&mut out, size, k, dt.max(1.0 / 240.0));
         out
     }
 
     /// A play once more: dark bars, whom it is about with their pilot, which camera, and how to get on.
-    pub fn replay(&mut self, w: &World, p: &Play, r: &Replay, size: (f32, f32), dt: f32) -> Vec<UiShape> {
+    pub fn replay(&mut self, w: &World, p: &Play, r: &Replay, size: (f32, f32), dt: f32) -> Out {
         let mut out = Vec::new();
         self.insets.clear();
-        let k = (size.1 / 1080.0).max(0.45);
+        let k = scale(size);
         self.clock += dt;
-        let come = (r.clock * 5.0).min(1.0);
-        let come = come * come * (3.0 - 2.0 * come);
-        let bar = 72.0 * k * come;
-        out.push(UiShape::panel(0.0, 0.0, size.0, bar, 0.0, see(INK, 0.96)));
-        out.push(UiShape::panel(0.0, size.1 - bar, size.0, bar, 0.0, see(INK, 0.96)));
-        let s = 22.0 * k;
-        let y = bar - 47.0 * k;
-        let m = [54.0 * k, y + s * 0.5];
-        out.push(UiShape::line(m, m, 18.0 * k, see([255, 96, 86], come * (0.55 + 0.45 * (self.clock * 5.0).sin()))));
-        scatter(&mut out, "REPLAY", 78.0 * k, y, s, see(WHITE, come), (1.0 - come) * 40.0 * k, self.clock);
-        let small = 15.0 * k;
+        self.watch.step(dt);
+        let bar = 66.0 * k;
+        rect(&mut out, 0.0, 0.0, size.0, bar, see(INK, 1.0));
+        rect(&mut out, 0.0, size.1 - bar, size.0, bar, see(INK, 1.0));
+        let y = bar * 0.5;
+        // What it is, on a block of its own.
+        let t = Face::Wide.at(18.0 * k);
+        let long = wide(t, "REPLAY") + 78.0 * k;
+        rect(&mut out, 0.0, 0.0, long + 28.0 * k, bar, see(LIME, 1.0));
+        if (self.clock * 2.5).fract() < 0.6 {
+            rect(&mut out, 28.0 * k, y - 7.0 * k, 14.0 * k, 14.0 * k, see(INK, 1.0));
+        }
+        mid(&mut out, t, "REPLAY", 58.0 * k, y, see(INK, 1.0));
+        barcode(&mut out, long + 44.0 * k, y - 10.0 * k, 120.0 * k, 20.0 * k, p.count, see(LINE, 1.0));
         let name = r.angle.name();
-        write(&mut out, name, size.0 - 54.0 * k - width(name, small), y + 3.5 * k, small, see(WHITE, 0.9 * come));
+        let since = self.watch.since("angle", name.len() as u64 * 31 + name.as_bytes().first().copied().unwrap_or(0) as u64);
+        let wrote = right(&mut out, Face::Bold.at(14.0 * k), &decode(name, since), size.0 - 34.0 * k, y, see(BONE, 1.0));
+        right(&mut out, Face::Mono.at(12.0 * k), "CAMERA /", size.0 - 48.0 * k - wrote, y, see(DIM, 1.0));
         // How far it is, along the edge of the lower bar.
         let u = ((r.at() - r.from) / (r.to - r.from).max(0.1)).clamp(0.0, 1.0);
-        out.push(UiShape::line([0.0, size.1 - bar], [size.0 * u, size.1 - bar], 3.0 * k, see(AMBER, come)));
+        ruler(&mut out, 0.0, size.1 - bar - 9.0 * k, size.0, 9.0 * k, 60, fine(k), see(BONE, 0.45));
+        rect(&mut out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIME, 1.0));
         let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "GO ON")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "GO ON")] };
-        let y = size.1 - bar + 29.0 * k;
-        let mut x = size.0 - 54.0 * k;
+        let (y, high) = (size.1 - bar * 0.5 + 2.0 * k, 30.0 * k);
+        let mut x = size.0 - 34.0 * k;
         for (key, does) in list.into_iter().rev() {
-            x -= width(does, small);
-            write(&mut out, does, x, y, small, see(WHITE, 0.9 * come));
-            x -= 10.0 * k + width(key, small);
-            write(&mut out, key, x, y, small, see(AMBER, come));
-            x -= 34.0 * k;
+            x -= crate::kit::does_wide(key, does, high);
+            crate::kit::does(&mut out, key, does, x, y, high, 1.0);
+            x -= 30.0 * k;
         }
         let who = Entity { index: r.who[0], generation: r.who[1] };
         let (Some(a), Some(name)) = (w.get::<Athlete>(who), w.get::<Name>(who).map(|n| n.0.clone())) else { return out };
@@ -242,38 +254,42 @@ impl Ui {
             _ => crate::pilot::STRAINING,
         };
         self.caught.1.feel(&self.crew, &name, slot, dt);
-        let [ww, wh] = PORT.map(|x| x * k * 1.15);
-        let (x, y) = (54.0 * k - (1.0 - come) * 300.0 * k, size.1 - 48.0 * k - wh);
-        glass(&mut out, x, y, ww, wh, k, 1.0);
+        let [ww, wh] = [170.0 * k, 186.0 * k];
+        let (x, y) = (34.0 * k, size.1 - 18.0 * k - wh);
+        rect(&mut out, x, y, ww, wh, see(INK, 1.0));
         let b = 5.0 * k;
         if let Some(i) = self.caught.1.picture(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
             self.insets.push(i);
-            out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 11.0 * k, see(WHITE, 1.0)) });
+            out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 0.0, see(BONE, 1.0)) });
         }
+        corners(&mut out, x, y, ww, wh, 18.0 * k, 3.0 * k, see(LIME, 1.0));
         let club = club_of(p, if a.team == 0 { p.club } else { 1 - p.club.min(1) });
         let number = name.rsplit('_').next().unwrap_or("").to_string();
         // (The one trait that counted: hands for whoever caught it, strength for whoever only ran.)
         let trait_ = if r.since().is_some() { traits::HANDS } else { traits::STRENGTH };
         let (word, worth) = (traits::NAMES[trait_], format!("{:.0}", a.live[trait_]));
-        let s = 15.0 * k;
-        let (x, h) = (x + ww + 12.0 * k, 46.0 * k);
-        let y = size.1 - bar - 12.0 * k - h;
-        let long = 18.0 * k + 12.0 * k + 10.0 * k + width(club.0, s) + 10.0 * k + width(&number, s) + 26.0 * k + width(word, s) + 10.0 * k + width(&worth, s) + 18.0 * k;
-        glass(&mut out, x, y, long, h, k, 1.0);
-        let ty = y + (h - s) * 0.5;
-        let m = [x + 24.0 * k, y + h * 0.5];
-        out.push(UiShape::line(m, m, 12.0 * k, see(club.1, 1.0)));
-        let mut at = x + 40.0 * k;
-        for (word, c, gap) in [(club.0, WHITE, 10.0), (number.as_str(), WHITE, 26.0), (word, WHITE, 10.0), (worth.as_str(), AMBER, 0.0)] {
-            write(&mut out, word, at, ty, s, see(c, 1.0));
-            at += width(word, s) + gap * k;
-        }
+        let (x, h) = (x + ww + 8.0 * k, 50.0 * k);
+        let y = size.1 - bar - 14.0 * k - h;
+        let since = r.clock - 0.35;
+        let from = out.len();
+        let who = format!("{} {}", club.0, number);
+        let (t, s, n) = (Face::Wide.at(16.0 * k), Face::Mono.at(12.0 * k), Face::Big.at(30.0 * k));
+        let one = wide(t, &who) + 44.0 * k;
+        let two = wide(s, word) + wide(n, &worth) + 52.0 * k;
+        rect(&mut out, x, y, one, h, see(BONE, 1.0));
+        rect(&mut out, x, y, 8.0 * k, h, see(club.1, 1.0));
+        mid(&mut out, t, &who, x + 26.0 * k, y + h * 0.5, see(INK, 1.0));
+        plate(&mut out, x + one, y, two, h, k, 1.0);
+        let at = x + one + 18.0 * k;
+        let l = mid(&mut out, s, word, at, y + h * 0.5, see(DIM, 1.0));
+        mid(&mut out, n, &worth, at + l + 16.0 * k, y + h * 0.5, see(LIME, 1.0));
+        comes(&mut out, from, [x, y, one + two, h], since, 9.0, k, LIME);
         out
     }
 
     /// The windows: only for whoever the person plays, whoever has the ball, and the nearest of the others to them.
     #[allow(clippy::too_many_arguments)]
-    fn cards(&mut self, out: &mut Vec<UiShape>, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
+    fn cards(&mut self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
         let men: Vec<(Id, Athlete, Vec3)> = w.query_ref::<(Entity, &Athlete)>().filter_map(|(e, a)| { let i = [e.index, e.generation]; Some((i, *a, limb(w, i, body::PELVIS)?.0)) }).collect();
         let mine = if p.auto == 0 { p.human } else { NOBODY };
         let has = men.iter().find(|m| m.1.carries != 0);
@@ -321,29 +337,37 @@ impl Ui {
     }
 
     /// The switch in the corner: whether the computer plays the person's player.
-    fn switch(&mut self, out: &mut Vec<UiShape>, p: &Play, size: (f32, f32), k: f32, dt: f32) {
-        let (w, h) = (196.0 * k, 46.0 * k);
+    fn switch(&mut self, out: &mut Out, p: &Play, size: (f32, f32), k: f32) {
+        let (h, one) = (40.0 * k, 62.0 * k);
+        let head = 58.0 * k;
+        let lead = if self.keys { 40.0 * k } else { 0.0 };
+        let w = lead + head + 2.0 * one;
         let (x, y) = (size.0 - w - 28.0 * k, 28.0 * k);
         self.button = [x, y, w, h];
-        if self.auto != p.auto {
-            (self.auto, self.lit) = (p.auto, 1.6);
+        let since = self.watch.since("auto", p.auto as u64);
+        let hot = self.over();
+        plate(out, x, y, w, h, k, 1.0);
+        let t = Face::Bold.at(13.0 * k);
+        mid(out, t, "AI", x + lead + 18.0 * k, y + h * 0.5, see(DIM, 1.0));
+        for (i, word) in ["OFF", "ON"].into_iter().enumerate() {
+            let own = (p.auto != 0) == (i == 1);
+            let (bx, by, bw, bh) = (x + lead + head + i as f32 * one, y + 4.0 * k, one - 4.0 * k, h - 8.0 * k);
+            let from = out.len();
+            if own {
+                rect(out, bx, by, bw, bh, see(if i == 1 { LIME } else { BONE }, 1.0));
+            } else if hot {
+                rect(out, bx, by, bw, bh, see(ROW, 1.0));
+            }
+            center(out, t, word, bx + bw * 0.5, y + h * 0.5, see(if own { INK } else { DIM }, 1.0));
+            if own && since < 0.3 {
+                comes(out, from, [bx, by, bw, bh], since, 9.0, k, LIME);
+            }
         }
-        let to = if self.over() { 0.6 } else { 0.0 };
-        self.lit += (to - self.lit) * (1.0 - (-9.0 * dt).exp());
-        glass(out, x, y, w, h, k, 1.0);
-        out.push(UiShape::panel(x, y, w, h, 14.0 * k, see(WHITE, 0.20 * self.lit)));
-        let (on, s) = (p.auto != 0, 15.0 * k);
-        let ty = y + (h - s) * 0.5;
-        write(out, "AI", x + 18.0 * k, ty, s, see(WHITE, 1.0));
-        // A small slide with a knob: to the right and lit when it plays.
-        let (a, b, mid) = (x + 64.0 * k, x + 86.0 * k, y + h * 0.5);
-        let c = if on { blend(1.0) } else { WHITE };
-        out.push(UiShape::line([a, mid], [b, mid], 16.0 * k, see(c, if on { 0.45 } else { 0.16 })));
-        let knob = if on { [b, mid] } else { [a, mid] };
-        out.push(UiShape::line(knob, knob, 12.0 * k, see(c, if on { 1.0 } else { 0.85 })));
-        write(out, if on { "ON" } else { "OFF" }, x + 108.0 * k, ty, s, see(c, if on { 1.0 } else { 0.75 }));
+        if hot {
+            frame(out, x, y, w, h, 2.0 * k, see(LIME, 1.0));
+        }
         if self.keys {
-            write(out, "I", x + w - 28.0 * k, ty, s, see(WHITE, 0.45));
+            crate::kit::key(out, "I", x + 7.0 * k, y + h * 0.5, 28.0 * k, see(BONE, 1.0));
         }
     }
 
@@ -355,42 +379,50 @@ impl Ui {
 
     /// What hangs in the field itself: whom a button throws to, and where a pass comes down.
     #[allow(clippy::too_many_arguments)]
-    fn places(&self, out: &mut Vec<UiShape>, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
+    fn places(&self, out: &mut Out, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
         if a.job == Job::Passer as u32 && a.carries != 0 && play::passes(p) && p.phase != play::OVER && !eleven::only_runs(p) {
             for (i, (button, slot)) in play::TO.into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
                 let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
                 let name = if self.keys { ["1", "2", "3", "4", "5"][i] } else { ["A", "X", "Y", "B", "RB"][i] };
                 let lit = p.button == button && p.held > 0.0;
-                let d = 34.0 * k;
-                out.push(UiShape { soft: 10.0 * k, ..UiShape::line(at, at, d, see([0, 0, 0], 0.30)) });
-                out.push(UiShape::line(at, at, d, see(if lit { WHITE } else { INK }, if lit { 0.90 } else { 0.92 })));
-                // (The rim fills as the throw goes from a bullet to a lob.)
+                let d = 36.0 * k;
+                let (x, y) = (at[0] - d * 0.5, at[1] - d * 0.5);
+                rect(out, x, y, d, d, see(PANEL, 0.94));
+                // (It fills as the throw goes from a bullet to a lob.)
                 let hard = if lit { (p.held / 0.40).clamp(0.0, 1.0) } else { 0.0 };
-                out.push(UiShape { rim: (2.0 + 4.0 * hard) * k, ..UiShape::line(at, at, d + 8.0 * hard * k, see(if lit { [255, 214, 130] } else { WHITE }, 0.9)) });
-                write(out, name, at[0] - width(name, 15.0 * k) * 0.5, at[1] - 7.5 * k, 15.0 * k, see(if lit { INK } else { WHITE }, 1.0));
+                rect(out, x, y + d * (1.0 - hard), d, d * hard, see(LIME, 1.0));
+                frame(out, x, y, d, d, 2.0 * k, see(if lit { LIME } else { BONE }, 1.0));
+                rect(out, at[0] - k, y + d, 2.0 * k, 9.0 * k, see(if lit { LIME } else { BONE }, 1.0));
+                center(out, Face::Bold.at(17.0 * k), name, at[0], at[1], see(if hard > 0.5 { INK } else { BONE }, 1.0));
+                if lit {
+                    corners(out, x - 7.0 * k, y - 7.0 * k, d + 14.0 * k, d + 14.0 * k, 9.0 * k, 2.0 * k, see(LIME, 1.0));
+                }
             }
         }
-        if let Some((b, t)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0) {
-            // A ring on the grass that closes as the ball comes.
+        if let Some((b, _)) = w.query_ref::<(&Ball, &Transform)>().next().filter(|x| x.0.state == THROWN && x.0.dead == 0) {
+            // A mark on the grass, and corners that close round it as the ball comes.
             let aim = Vec3::new(b.aim[0], 0.02, b.aim[2]);
             let left = (1.0 - b.clock / b.after.max(0.1)).clamp(0.0, 1.0);
-            let ring = |r: f32, thick: f32, c: [u8; 4], out: &mut Vec<UiShape>| {
-                let p: Vec<Option<[f32; 2]>> = (0..=28).map(|i| { let (s, c) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); eye.on_screen(aim + Vec3::new(c * r, 0.0, s * r), size) }).collect();
-                for q in p.windows(2) {
-                    if let [Some(a), Some(b)] = q {
-                        out.push(UiShape::line(*a, *b, thick, c));
-                    }
+            let line = |a: Vec3, b: Vec3, thick: f32, c: [u8; 4], out: &mut Out| {
+                if let (Some(a), Some(b)) = (eye.on_screen(a, size), eye.on_screen(b, size)) {
+                    out.push(UiShape { round: 0.0, ..UiShape::line(a, b, thick, c) });
                 }
             };
-            ring(0.55, 2.4 * k, see(WHITE, 0.85), out);
-            ring(0.55 + 1.5 * left, 1.8 * k, see([255, 224, 150], 0.8), out);
-            let _ = t;
+            for [a, b] in [[Vec3::X, -Vec3::X], [Vec3::Z, -Vec3::Z]] {
+                line(aim + a * 0.22, aim + b * 0.22, 2.0 * k, see(BONE, 0.9), out);
+            }
+            for (half, turn, thick, c) in [(0.50, 0.0, 2.2, see(BONE, 0.9)), (0.50 + 1.6 * left, left * 0.9, 3.4, see(LIME, 1.0))] {
+                for [a, b, c_] in corners_on(aim, half, turn) {
+                    line(a, b, thick * k, c, out);
+                    line(b, c_, thick * k, c, out);
+                }
+            }
         }
     }
 
     /// The routes of the play that is called, dotted on the grass until the ball is on its way: only for whose play it is.
-    fn routes(&self, out: &mut Vec<UiShape>, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
+    fn routes(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
         let show = match p.phase {
             play::SET => (p.clock * 4.0).min(1.0),
             play::LIVE => 1.0 - p.clock / 0.8,
@@ -423,107 +455,170 @@ impl Ui {
             }
             let fade = |u: f32| show * (1.0 - 0.45 * u / REACH);
             for q in way.windows(2) {
-                out.push(UiShape::line(q[0].1, q[1].1, 8.0 * q[0].2, see([16, 52, 40], 0.42 * fade(q[0].0))));
+                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, 8.0 * q[0].2, see(INK, 0.40 * fade(q[0].0))) });
             }
             for q in way.windows(2) {
                 // (A light runs along it, the way it goes.)
                 let run = 1.0 - (q[0].0 - self.clock * 12.0).rem_euclid(18.0) / 4.0;
-                out.push(UiShape::line(q[0].1, q[1].1, 3.6 * q[0].2, see(if run > 0.0 { AMBER } else { WHITE }, fade(q[0].0))));
+                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else { 2.6 } * q[0].2, see(if run > 0.0 { LIME } else { BONE }, fade(q[0].0))) });
             }
             if let Some(q) = way.last() {
-                dot(out, q.1, 17.0 * q.2, see([16, 52, 40], 0.5 * fade(q.0)));
-                dot(out, q.1, 12.0 * q.2, see(WHITE, fade(q.0)));
+                let d = 13.0 * q.2;
+                rect(out, q.1[0] - d * 0.5 - 2.0, q.1[1] - d * 0.5 - 2.0, d + 4.0, d + 4.0, see(INK, 0.6 * fade(q.0)));
+                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(LIME, fade(q.0)));
             }
         }
     }
 
-    /// The board in the corner: who has how much, who has the ball, the clock, and how far there is to go; and the
-    /// name of the play while there is a choice.
-    fn board(&self, out: &mut Vec<UiShape>, p: &Play, k: f32) {
-        let (x, y, h, s) = (28.0 * k, 28.0 * k, 46.0 * k, 15.0 * k);
-        let ty = y + (h - s) * 0.5;
+    /// The board in the corner: who has how much, who has the ball, the clock, and how far there is to go; under it the
+    /// field from one goal line to the other with the ball on it, and the name of the play while there is a choice.
+    fn board(&mut self, out: &mut Out, w: &World, p: &Play, k: f32) {
+        let (x, y, h) = (28.0 * k, 28.0 * k, 60.0 * k);
+        let cy = y + h * 0.5;
+        let (small, name, big) = (Face::Mono.at(11.0 * k), Face::Wide.at(15.0 * k), Face::Big.at(36.0 * k));
         let to_go = ((p.first - p.line) / seven::YARD).round().max(1.0) as i32;
         let nth = ["1ST", "2ND", "3RD", "4TH"][(p.down.max(1) - 1).min(3) as usize];
         // (While the ball is dead: what comes next is not known to everyone yet, so it stays as it was.)
-        let down = if p.first >= seven::GOAL - 0.1 { format!("{nth} AND GOAL") } else { format!("{nth} AND {to_go}") };
-        let left = p.left.ceil() as u32;
-        let time = format!("Q{} {}:{:02}", p.quarter, left / 60, left % 60);
-        let scores = p.score.map(|n| n.to_string());
-        let (pill, gap, wide) = (12.0 * k, 9.0 * k, 26.0 * k);
-        // (A dot for each time out left, after the points.)
-        let outs = seven::OUTS as f32 * 9.0 * k;
-        let club = |i: usize| pill + 2.4 * gap + width(club_of(p, i as u32).0, s) + width(&scores[i], s) + gap + outs;
-        // (The clock keeps its place while its digits change.)
-        let clock = width("Q4 0:00", s);
-        let long = wide * 0.7 + club(0) + wide + club(1) + wide + clock + wide + width(&down, s) + wide * 0.7;
-        glass(out, x, y, long, h, k, 1.0);
-        let mut at = x + wide * 0.7;
+        let down = if p.first >= seven::GOAL - 0.1 { format!("{nth} & GOAL") } else { format!("{nth} & {to_go}") };
+        let mut at = x;
         for i in 0..2 {
-            let c = club_of(p, i as u32).1;
+            let (short, c) = club_of(p, i as u32);
             let has = p.club.min(1) as usize == i;
-            // (Whoever has the ball: a full one, the other a ring.)
-            let m = [at + 0.5 * pill, y + 0.5 * h];
-            let spot = UiShape::line(m, m, pill, see(c, 1.0));
-            out.push(if has { spot } else { UiShape { rim: 2.4 * k, ..spot } });
-            write(out, club_of(p, i as u32).0, at + pill + gap, ty, s, see(WHITE, if has { 1.0 } else { 0.7 }));
-            write(out, &scores[i], at + pill + 2.4 * gap + width(club_of(p, i as u32).0, s), ty, s, see(AMBER, 1.0));
+            let long = 172.0 * k;
+            let from = out.len();
+            // (Whoever has the ball stands on a light tile.)
+            if has { rect(out, at, y, long, h, see(BONE, 1.0)) } else { plate(out, at, y, long, h, k, 1.0) }
+            rect(out, at, y, 9.0 * k, h, see(c, 1.0));
+            let ink = if has { INK } else { BONE };
+            mid(out, name, short, at + 24.0 * k, y + 22.0 * k, see(ink, 1.0));
+            // (A mark for each time out left.)
             for j in 0..seven::OUTS {
-                let at = [at + club(i) - outs + (j as f32 + 0.8) * 9.0 * k, y + 0.5 * h];
-                dot(out, at, 5.0 * k, see(WHITE, if j < p.outs[i] { 0.95 } else { 0.22 }));
+                let (sx, sy, d) = (at + 24.0 * k + j as f32 * 16.0 * k, y + 39.0 * k, 9.0 * k);
+                if j < p.outs[i] { rect(out, sx, sy, d, d, see(ink, 1.0)) } else { frame(out, sx, sy, d, d, fine(k), see(ink, 0.45)) }
             }
-            at += club(i) + wide;
+            let since = self.watch.since(["score 0", "score 1"][i], p.score[i] as u64);
+            let n = out.len();
+            right(out, big, &p.score[i].to_string(), at + long - 16.0 * k, cy, see(if since < 1.5 && (since * 8.0).fract() < 0.5 { LIME } else { ink }, 1.0));
+            slips(out, n, [at, cy - big.high * 0.5, long, big.high], (1.0 - since / 0.8).max(0.0) * 22.0 * k, (since * 24.0) as u32);
+            // (The ball changes hands.)
+            let turned = self.watch.since(["has 0", "has 1"][i], has as u64);
+            if turned < 0.3 && has {
+                comes(out, from, [at, y, long, h], turned, 9.0, k, LIME);
+            }
+            at += long + 4.0 * k;
         }
-        write(out, &time, at, ty, s, see(if p.left < 15.0 { [255, 168, 160] } else { WHITE }, 0.9));
-        at += clock + wide;
-        write(out, &down, at, ty, s, see(WHITE, 1.0));
-        // Under it: who has called time, or that it is about to be snapped for them.
+        // The clock.
+        let left = p.left.ceil() as u32;
+        let long = 118.0 * k;
+        plate(out, at, y, long, h, k, 1.0);
+        mid(out, small, &format!("QTR {}", p.quarter), at + 18.0 * k, y + 19.0 * k, see(DIM, 1.0));
+        let late = p.left < 15.0;
+        let own = Face::Bold.at(18.0 * k);
+        mid(out, own, &format!("{}:{:02}", left / 60, left % 60), at + 18.0 * k, y + 41.0 * k, see(if late { RED } else { BONE }, 1.0));
+        at += long + 4.0 * k;
+        // How far there is to go.
+        let long = wide(name, &down) + 40.0 * k;
+        let since = self.watch.since("down", p.down as u64 * 1000 + to_go as u64 + 100_000 * p.club as u64);
+        let from = out.len();
+        rect(out, at, y, long, h, see(LIME, 1.0));
+        mid(out, name, &down, at + 20.0 * k, cy, see(INK, 1.0));
+        comes(out, from, [at, y, long, h], since, 9.0, k, BONE);
+        at += long;
+        // From one goal line to the other: where it was snapped, where they have to get, and the ball.
+        let (fw, fy) = (at - x, y + h + 8.0 * k);
+        let on = |v: f32| x + fw * ((v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
+        rect(out, x, fy, fw, 20.0 * k, see(PANEL, PLATE));
+        let (a, b) = (on(p.line), on(p.first));
+        rect(out, a, fy, (b - a).max(0.0), 20.0 * k, see(LIME, 0.26));
+        ruler(out, x, fy + 4.0 * k, fw, 12.0 * k, 20, fine(k), see(BONE, 0.40));
+        rect(out, b - k, fy, 3.0 * k, 20.0 * k, see(LIME, 1.0));
+        if let Some((_, t)) = w.query_ref::<(&Ball, &Transform)>().next() {
+            rect(out, on(t.pos.x) - 5.0 * k, fy + 4.0 * k, 10.0 * k, 12.0 * k, see(BONE, 1.0));
+        }
+        // Beside it: who has called time, or that it is about to be snapped for them.
         let left = seven::SNAPS - p.clock;
         let word = if p.flag != 0 && p.phase != play::SET {
-            Some("FLAG".to_string())
+            Some(("FLAG".to_string(), RED, 1))
         } else if p.called != 0 && p.phase == play::OVER {
-            Some(format!("TIME OUT {}", club_of(p, p.called - 1).0))
+            Some((format!("TIME OUT {}", club_of(p, p.called - 1).0), BONE, 2))
         } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 {
-            Some(format!("SNAP IN {}", left.ceil().max(0.0)))
+            Some((format!("SNAP IN {}", left.ceil().max(0.0)), if left < 4.0 { RED } else { BONE }, 3))
         } else {
             None
         };
-        if let Some(word) = word {
-            let x = x + long + 10.0 * k;
-            glass(out, x, y, width(&word, s) + 1.4 * wide, h, k, 1.0);
-            write(out, &word, x + wide * 0.7, ty, s, see(AMBER, 1.0));
+        let since = self.watch.since("word", word.as_ref().map_or(0, |w| w.2));
+        if let Some((word, c, _)) = word {
+            let (x, long) = (at + 4.0 * k, wide(name, &word) + 40.0 * k);
+            let from = out.len();
+            rect(out, x, y, long, h, see(c, 1.0));
+            mid(out, name, &word, x + 20.0 * k, cy, see(INK, 1.0));
+            comes(out, from, [x, y, long, h], since, 9.0, k, LIME);
         }
         if p.phase == play::SET && p.side == 0 {
-            let name = seven::name(p);
-            let show = (p.clock * 5.0).min(1.0);
-            let y = y + h + 10.0 * k;
+            let call = seven::name(p);
             let from = if p.eleven != 0 { eleven::formation(p) } else { "" };
-            let gap = if from.is_empty() { 0.0 } else { 14.0 * k };
-            glass(out, x, y, width(name, s) + gap + width(from, s) + 2.0 * wide * 0.7, h, k, show);
-            write(out, name, x + wide * 0.7, y + (h - s) * 0.5, s, see(AMBER, show));
-            write(out, from, x + wide * 0.7 + width(name, s) + gap, y + (h - s) * 0.5, s, see(WHITE, 0.70 * show));
+            let since = self.watch.since("call", call.bytes().fold(p.count as u64, |h, b| h.wrapping_mul(31) + b as u64)).min(p.clock);
+            let (y, h) = (fy + 28.0 * k, 44.0 * k);
+            let gap = if from.is_empty() { 0.0 } else { 18.0 * k };
+            let long = wide(name, call) + gap + wide(small, from) + 48.0 * k;
+            let n = out.len();
+            plate(out, x, y, long, h, k, 1.0);
+            rect(out, x, y, 9.0 * k, h, see(LIME, 1.0));
+            let l = mid(out, name, call, x + 26.0 * k, y + h * 0.5, see(LIME, 1.0));
+            mid(out, small, from, x + 26.0 * k + l + gap, y + h * 0.5, see(DIM, 1.0));
+            comes(out, n, [x, y, long, h], since, 9.0, k, LIME);
         }
     }
 
-    fn ending(&self, out: &mut Vec<UiShape>, p: &Play, size: (f32, f32), k: f32) {
+    /// In the corner during a play: how whoever the person is holds together, and what there is to run on.
+    fn corner(&mut self, out: &mut Out, w: &World, a: &Athlete, p: &Play, size: (f32, f32), k: f32) {
+        let me = Entity { index: p.human[0], generation: p.human[1] };
+        let (Some(s), Some(parts), Some(hulls)) = (w.get::<Shape>(me), w.try_resource::<Parts>(), w.try_resource::<Hulls>()) else { return };
+        let Some(part) = parts.0.get(s.hull_index()) else { return };
+        let throws = p.club == p.mine && a.job == Job::Passer as u32;
+        // (Dots of whole pixels: as many as go into the height there is.)
+        let one = (2.6 * k).round().max(1.0);
+        let f = figure::of(part, &hulls.0, (164.0 * k / one) as usize);
+        let (w_, h) = (168.0 * k, if throws { 270.0 } else { 238.0 } * k);
+        let (x, y) = (28.0 * k, size.1 - h - 28.0 * k);
+        let since = self.watch.since("who", me.to_bits());
+        let from = out.len();
+        plate(out, x, y, w_, h, k, 1.0);
+        let small = Face::Mono.at(10.0 * k);
+        f.draw(out, x + w_ * 0.5, y + 18.0 * k, one, &a.worn, &a.zaps, self.clock, 1.0);
+        let number = part.name.rsplit('_').next().unwrap_or("");
+        let up_ = out.len();
+        write(out, Face::Bold.at(12.0 * k), number, 0.0, 0.0, see(BONE, 1.0));
+        up(out, up_, x + 11.0 * k, y + 12.0 * k + wide(Face::Bold.at(12.0 * k), number));
+        for (i, (word, full)) in [("STA", a.wind), ("ARM", a.arm)].into_iter().take(1 + throws as usize).enumerate() {
+            let y = y + (206.0 + 32.0 * i as f32) * k;
+            mid(out, small, word, x + 14.0 * k, y, see(DIM, 1.0));
+            cells(out, x + 50.0 * k, y - 6.0 * k, w_ - 64.0 * k, 12.0 * k, 12, full, if full < 0.25 { RED } else if full < 0.5 { BONE } else { LIME }, 1.0);
+        }
+        if since < 0.3 {
+            comes(out, from, [x, y, w_, h], since, 9.0, k, LIME);
+        }
+    }
+
+    fn ending(&mut self, out: &mut Out, p: &Play, size: (f32, f32), k: f32) {
         if p.phase != play::OVER {
             return;
         }
-        let word = match p.result {
-            _ if p.over != 0 => "FULL TIME",
-            seven::TOUCHDOWN | seven::RETURNED => "TOUCHDOWN",
-            seven::SAFETY => "SAFETY",
-            _ if p.news == seven::FLAGGED && p.drill == MATCH => "PASS INTERFERENCE",
-            _ if p.news == seven::STOPPED && p.drill == MATCH => "TURNOVER ON DOWNS",
-            _ if p.news == seven::NEW_SET && p.drill == MATCH => "FIRST DOWN",
-            play::TACKLED => "TACKLED",
-            play::AWAY_CLEAN => "CLEAN AWAY",
-            play::OUT => "OUT OF BOUNDS",
-            play::INCOMPLETE => "INCOMPLETE",
-            play::FUMBLE => "FUMBLE",
-            play::INTERCEPTED => "INTERCEPTED",
-            _ => "TIME",
+        let (word, big) = match p.result {
+            _ if p.over != 0 => ("FULL TIME", true),
+            seven::TOUCHDOWN | seven::RETURNED => ("TOUCHDOWN", true),
+            seven::SAFETY => ("SAFETY", true),
+            _ if p.news == seven::FLAGGED && p.drill == MATCH => ("PASS INTERFERENCE", false),
+            _ if p.news == seven::STOPPED && p.drill == MATCH => ("TURNOVER ON DOWNS", true),
+            _ if p.news == seven::NEW_SET && p.drill == MATCH => ("FIRST DOWN", false),
+            play::TACKLED => ("TACKLED", false),
+            play::AWAY_CLEAN => ("CLEAN AWAY", false),
+            play::OUT => ("OUT OF BOUNDS", false),
+            play::INCOMPLETE => ("INCOMPLETE", false),
+            play::FUMBLE => ("FUMBLE", true),
+            play::INTERCEPTED => ("INTERCEPTED", true),
+            _ => ("TIME", false),
         };
-        let show = (p.clock * 6.0).min(1.0) * ((3.4 - p.clock) * 5.0).clamp(0.0, 1.0);
         let yards = (p.gain / 0.9144).round() as i32;
         // (Points: whose they are.)
         let them = club_of(p, 1 - p.club.min(1)).0;
@@ -537,22 +632,45 @@ impl Ui {
         } else if matches!(p.result, seven::RETURNED | seven::SAFETY) {
             them.into()
         } else if matches!(p.result, play::TACKLED | play::AWAY_CLEAN | play::OUT) { format!("{}{} YD", if yards >= 0 { "+" } else { "" }, yards) } else { String::new() };
-        let (big, small) = (30.0 * k, 30.0 * k);
-        let gap = if far.is_empty() { 0.0 } else { 34.0 * k };
-        let long = width(word, big) + gap + if far.is_empty() { 0.0 } else { width(&far, small) };
-        let (w, h) = (long + 64.0 * k, 74.0 * k);
-        let (x, y) = ((size.0 - w) * 0.5, 74.0 * k - (1.0 - show) * 14.0 * k);
-        glass(out, x, y, w, h, k, show);
-        // The dots come together into the word, and fly apart again.
-        let loose = (1.0 - (p.clock * 3.2).min(1.0) * ((3.4 - p.clock) * 5.0).clamp(0.0, 1.0)).powi(2) * 90.0 * k;
-        scatter(out, word, x + 32.0 * k, y + 22.0 * k, big, see(WHITE, show), loose, 1.0);
-        if !far.is_empty() {
-            scatter(out, &far, x + 32.0 * k + width(word, big) + gap, y + 22.0 * k, small, see([255, 224, 150], show), loose, 2.0);
+        let (since, stays) = (p.clock, 3.4 - p.clock);
+        let from = out.len();
+        if big {
+            // Right across the picture.
+            let (y, h) = (size.1 * 0.17, 176.0 * k);
+            let b = [0.0, y, size.0, h];
+            rect(out, 0.0, y, size.0, h, see(LIME, 1.0));
+            let t = Face::Big.at(104.0 * k);
+            let n = out.len();
+            // (Its outline first, then all of it.)
+            center(out, if since < 0.46 { Face::Hollow.at(104.0 * k) } else { t }, word, size.0 * 0.5, y + h * 0.5, see(INK, 1.0));
+            slips(out, n, [0.0, y + 36.0 * k, size.0, 104.0 * k], if (0.46..0.62).contains(&since) { 26.0 * k } else { 0.0 }, (since * 30.0) as u32);
+            let long = wide(t, word);
+            let (l, r) = ((size.0 - long) * 0.5 - 70.0 * k, (size.0 + long) * 0.5 + 70.0 * k);
+            barcode(out, l - 230.0 * k, y + h * 0.5 - 14.0 * k, 230.0 * k, 28.0 * k, p.count + 3, see(INK, 1.0));
+            write(out, Face::Wide.at(22.0 * k), &far, r, y + h * 0.5 - 11.0 * k, see(INK, 1.0));
+            for (x, y) in [(24.0 * k, y + 24.0 * k), (size.0 - 24.0 * k, y + 24.0 * k), (24.0 * k, y + h - 24.0 * k), (size.0 - 24.0 * k, y + h - 24.0 * k)] {
+                plus(out, x, y, 9.0 * k, 2.0 * k, see(INK, 1.0));
+            }
+            comes(out, from, b, since, stays, k, LIME);
+            return;
         }
+        let (t, n) = (Face::Wide.at(26.0 * k), Face::Big.at(40.0 * k));
+        let h = 74.0 * k;
+        let one = wide(t, word) + 60.0 * k;
+        let two = if far.is_empty() { 0.0 } else { wide(n, &far) + 48.0 * k };
+        let (x, y) = ((size.0 - one - two) * 0.5, 116.0 * k);
+        rect(out, x, y, one, h, see(BONE, 1.0));
+        mid(out, t, word, x + 30.0 * k, y + h * 0.5, see(INK, 1.0));
+        if two > 0.0 {
+            let c = if yards < 0 && far.ends_with("YD") { RED } else { LIME };
+            rect(out, x + one, y, two, h, see(c, 1.0));
+            mid(out, n, &far, x + one + 24.0 * k, y + h * 0.5, see(INK, 1.0));
+        }
+        comes(out, from, [x, y, one + two, h], since, stays, k, LIME);
     }
 
     /// What the buttons do just now, in one quiet line.
-    fn help(&self, out: &mut Vec<UiShape>, p: &Play, a: &Athlete, size: (f32, f32), k: f32) {
+    fn help(&self, out: &mut Out, p: &Play, a: &Athlete, size: (f32, f32), k: f32) {
         let pocket = a.job == Job::Passer as u32 && play::passes(p);
         let seven = p.drill == MATCH;
         let list: &[(&str, &str, &str)] = if p.auto != 0 {
@@ -583,23 +701,12 @@ impl Ui {
         if list.is_empty() {
             return;
         }
-        let size_ = 14.0 * k;
-        let name = |x: &(&'static str, &'static str, &'static str)| if self.keys { x.1 } else { x.0 };
-        let (edge, gap, apart) = (12.0 * k, 12.0 * k, 12.0 * k);
-        let long = |l: &(&'static str, &'static str, &'static str)| width(name(l), size_) + gap + width(l.2, size_) + 2.0 * edge;
-        let total: f32 = list.iter().map(|l| long(l) + apart).sum::<f32>() - apart;
-        let (mut x, y) = ((size.0 - total) * 0.5, size.1 - 58.0 * k);
-        for l in list {
-            // (Button and what it does in one pane: dots want something dark behind them.)
-            glass(out, x, y - 11.0 * k, long(l), size_ + 22.0 * k, k * 0.8, 1.0);
-            write(out, name(l), x + edge, y, size_, see([255, 224, 150], 1.0));
-            write(out, l.2, x + edge + width(name(l), size_) + gap, y, size_, see(WHITE, 0.95));
-            x += long(l) + apart;
-        }
+        let list: Vec<(&str, &str)> = list.iter().map(|l| (if self.keys { l.1 } else { l.0 }, l.2)).collect();
+        keys(out, &list, size.0 * 0.5, size.1 - 52.0 * k, 30.0 * k, k, 1.0);
     }
 
-    fn pause(&self, out: &mut Vec<UiShape>, size: (f32, f32), k: f32) {
-        out.push(UiShape::panel(0.0, 0.0, size.0, size.1, 0.0, see([0, 0, 0], 0.45)));
+    fn pause(&self, out: &mut Out, size: (f32, f32), k: f32, since: f32) {
+        rect(out, 0.0, 0.0, size.0, size.1, see(INK, 0.80));
         let rows: &[(&str, &str, &str)] = &[
             ("MENU", "ESC", "GO ON"),
             ("RS CLICK", "C", "CAMERA"),
@@ -614,17 +721,49 @@ impl Ui {
             ("", "F8", "A REPORT OF WHAT WENT WRONG"),
             ("", "BACKSPACE", "QUIT TO THE MENU"),
         ];
-        let (w, h) = (780.0 * k, (120.0 + 46.0 * rows.len() as f32) * k);
-        let (x, y) = ((size.0 - w) * 0.5, (size.1 - h) * 0.5);
-        glass(out, x, y, w, h, k * 1.4, 1.0);
-        scatter(out, "MARGINS", x + 40.0 * k, y + 38.0 * k, 36.0 * k, see(WHITE, 1.0), 2.4 * k, self.clock);
+        let rows: Vec<_> = rows.iter().filter(|r| self.keys || !r.0.is_empty()).collect();
+        let band = 172.0 * k;
+        banner(out, band, "PAUSED", "MARGINS / THE GAME WAITS", size, k, since);
+        // What there is to press, a row each.
+        let (high, x, w) = (56.0 * k, band + 84.0 * k, 760.0 * k);
+        let y = (size.1 - (high + 4.0 * k) * rows.len() as f32) * 0.5;
+        heading(out, "CONTROLS", rows.len(), x, y - 44.0 * k, w, k);
         for (i, r) in rows.iter().enumerate() {
-            let y = y + (112.0 + 46.0 * i as f32) * k;
-            write(out, r.0, x + 40.0 * k, y, 15.0 * k, see(blend(1.0), 1.0));
-            write(out, r.1, x + 210.0 * k, y, 15.0 * k, see([255, 224, 150], 1.0));
-            write(out, r.2, x + 385.0 * k, y, 15.0 * k, see(WHITE, 1.0));
+            let y = y + i as f32 * (high + 4.0 * k);
+            let from = out.len();
+            rect(out, x, y, w, high, see(if i % 2 == 0 { PANEL } else { ROW }, PLATE));
+            mid(out, Face::Mono.at(11.0 * k), &format!("{:02}", i + 1), x + 20.0 * k, y + high * 0.5, see(DIM, 0.8));
+            crate::kit::key(out, if self.keys { r.1 } else { r.0 }, x + 66.0 * k, y + high * 0.5, 34.0 * k, see(LIME, 1.0));
+            mid(out, Face::Bold.at(14.0 * k), r.2, x + 250.0 * k, y + high * 0.5, see(BONE, 1.0));
+            comes(out, from, [x, y, w, high], since - 0.06 - 0.022 * i as f32, 9.0, k, LIME);
         }
     }
+}
+
+/// A band of colour down the left edge with a word that reads upwards, as on the hub.
+pub fn banner(out: &mut Out, band: f32, word: &str, small: &str, size: (f32, f32), k: f32, since: f32) {
+    let from = out.len();
+    rect(out, 0.0, 0.0, band, size.1, see(LIME, 1.0));
+    plus(out, band * 0.5, 44.0 * k, 11.0 * k, 2.4 * k, see(INK, 1.0));
+    let n = out.len();
+    let t = fit(Face::Big.at(band * 0.68), word, size.1 * 0.66);
+    write(out, t, word, 0.0, 0.0, see(INK, 1.0));
+    let long = wide(t, word);
+    up(out, n, (band - t.high) * 0.5, 84.0 * k + long);
+    let n = out.len();
+    let s = Face::Bold.at(11.0 * k);
+    write(out, s, small, 0.0, 0.0, see(INK, 1.0));
+    up(out, n, (band - t.high) * 0.5, 84.0 * k + long + 26.0 * k + wide(s, small));
+    barcode(out, (band - t.high) * 0.5, size.1 - 66.0 * k, t.high, 30.0 * k, word.len() as u32 * 5 + 2, see(INK, 1.0));
+    comes(out, from, [0.0, 0.0, band, size.1], since, 9.0, k * 2.0, LIME);
+}
+
+/// A small line over a list: what it is, and how many.
+pub fn heading(out: &mut Out, what: &str, n: usize, x: f32, y: f32, w: f32, k: f32) {
+    let t = Face::Mono.at(12.0 * k);
+    mid(out, t, what, x, y, see(BONE, 0.85));
+    right(out, t, &format!("[{n:02}]"), x + w, y, see(BONE, 0.85));
+    rect(out, x, y + 18.0 * k, w, fine(k), see(BONE, 0.30));
 }
 
 /// What a card is drawn from.
@@ -652,7 +791,7 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
 /// One player's pilot and trait, hung to the left of them or to the right. `others`: where windows hang
 /// already, which it keeps clear of; `wanted`: whether it stays or fades out.
 #[allow(clippy::too_many_arguments)]
-fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, others: &[([f32; 2], bool)], wanted: bool) {
+fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, others: &[([f32; 2], bool)], wanted: bool) {
     let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
@@ -665,8 +804,14 @@ fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene,
     t.mood.step(crew, &name, a, p, far, dt);
     // (To the other side of its player it doesn't fly past them: it goes, and comes back there.)
     let stays = wanted && (t.left == left || !t.seen);
+    t.born += dt;
+    t.came += dt;
+    let was = t.show;
     let asked = stays && (after || a.effort[now] > if t.show > 0.5 { 0.18 } else { 0.30 } && !matches!(p.phase, play::SET | play::OVER));
     t.show += ((asked as u32 as f32) - t.show) * (1.0 - (-dt * if asked || !stays { 18.0 } else { 3.0 }).exp());
+    if was < 0.05 && t.show >= 0.05 {
+        t.came = 0.0;
+    }
     let open = stays;
     t.open += ((open as u32 as f32) - t.open) * (1.0 - (-dt * if open { 16.0 } else { 20.0 }).exp());
     if t.left != left && t.open < 0.05 {
@@ -677,8 +822,8 @@ fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene,
         (t.trait_, t.turned) = (now, 1.0);
     }
     t.turned *= (-5.0 * dt).exp();
-    let right = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z) * if left { -1.0 } else { 1.0 };
-    let (Some(from), Some(top)) = (eye.on_screen(chest + right * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + right * 0.30, size)) else { return };
+    let aside = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z) * if left { -1.0 } else { 1.0 };
+    let (Some(from), Some(top)) = (eye.on_screen(chest + aside * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + aside * 0.30, size)) else { return };
     let ([pw, ph], [ww, wh]) = (PANE.map(|x| x * k), PORT.map(|x| x * k));
     let (edge, apart) = (20.0 * k, APART * k);
     // The window next to the player, the tag on its far side; both of them stay in the picture.
@@ -702,7 +847,7 @@ fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene,
     }
     let beside = |port: [f32; 2]| [if left { port[0] - apart - pw } else { port[0] + ww + apart }, port[1] + wh - ph];
     if !t.seen || t.open < 0.02 {
-        (t.port, t.port_goes, t.at, t.goes, t.seen) = (goal, [0.0; 2], beside(goal), [0.0; 2], true);
+        (t.port, t.port_goes, t.at, t.goes, t.seen, t.born) = (goal, [0.0; 2], beside(goal), [0.0; 2], true, 0.0);
     }
     swing(&mut t.port, &mut t.port_goes, goal, 95.0, 16.0, dt);
     // (The tag hangs on the window, looser.)
@@ -711,67 +856,92 @@ fn card(t: &mut Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, s: &Scene,
     // (Never over the face.)
     t.at[0] = if left { t.at[0].min(place[0] + 0.6 * apart) } else { t.at[0].max(place[0] - 0.6 * apart) };
     // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
-    let (up, wide, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
-    let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide) - t.goes[0] * 0.00035;
+    let (up, wide_, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
+    let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide_) - t.goes[0] * 0.00035;
     for _ in 0..4 {
         let h = dt.min(0.05) / 4.0;
         t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
         t.beam += t.beam_goes * h;
     }
+    let team = club_of(p, if a.team == 0 { p.club } else { 1 - p.club.min(1) });
     if t.open > 0.02 {
-        window(t, out, insets, crew, &name, from, k);
+        window(t, out, insets, crew, &name, team, from, k);
     }
     let s = (t.show * 2.2).min(1.0) * t.open;
     if s < 0.02 {
         return;
     }
-    let (x, y) = (t.at[0], t.at[1] + (1.0 - s) * 10.0 * k);
-    glass(out, x, y, pw, ph, k, s);
-    if t.turned > 0.02 {
-        out.push(UiShape::panel(x, y, pw, ph, 16.0 * k, see(WHITE, 0.16 * t.turned * s)));
-    }
-    let c = blend(up);
+    let (x, y) = (t.at[0].round(), t.at[1].round());
+    let first = out.len();
+    plate(out, x, y, pw, ph, k, 1.0);
+    let c = if after { mix(LIME, RED, a.heat) } else { level(up) };
     let name = if after { "TEMPER" } else { traits::NAMES[now] };
-    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), 18.0 * k) } else { (format!("{:.0}", a.live[now]), 32.0 * k) };
-    let edge = 16.0 * k;
-    let left = pw - 2.0 * edge - width(&word, big) - 14.0 * k;
+    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), Face::Wide.at(17.0 * k)) } else { (format!("{:.0}", a.live[now]), Face::Big.at(40.0 * k)) };
+    let edge = 14.0 * k;
+    let room = pw - 2.0 * edge - wide(big, &word) - 10.0 * k;
     // (A long name is written smaller.)
-    let small = (14.0 * k).min(14.0 * k * left / width(name, 14.0 * k));
-    write(out, name, x + edge, y + 17.0 * k, small, see(WHITE, 0.95 * s));
+    mid(out, fit(Face::Bold.at(12.0 * k), name, room), &decode(name, (1.0 - t.turned) * 0.5), x + edge, y + 22.0 * k, see(BONE, 1.0));
     // The wider the gap, the further down it is and the more it sways, the less its number holds together.
-    let shaky = if after { 0.4 } else { 0.8 } + if after { 0.9 } else { 5.0 } * wide * wide.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 3.0 } else { 14.0 };
-    t.drift += dt * (0.7 + 0.8 * wide);
-    scatter(out, &word, x + pw - edge - width(&word, big), y + 17.0 * k, big, see(c, s), shaky * k, t.drift);
-    // The range: a dot for every so many points up to the ceiling, bright as far as it is now.
+    let shaky = if after { 0.4 } else { 0.0 } + if after { 0.9 } else { 5.0 } * wide_ * wide_.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 3.0 } else { 14.0 };
+    t.drift += dt * (0.7 + 0.8 * wide_);
+    let n = out.len();
+    let ty = if after { y + 22.0 * k } else { y + 34.0 * k };
+    right(out, big, &word, x + pw - edge, ty, see(c, 1.0));
+    slips(out, n, [x, ty - big.high * 0.5, pw, big.high], (shaky - 1.6).clamp(0.0, 6.0) * 0.9 * k, (t.drift * 11.0) as u32);
+    // The range: a mark for every so many points up to the ceiling, full ones as far as it is now.
     let n = 24;
+    let (rx, rw, ry) = (x + edge, pw - 2.0 * edge, y + ph - 14.0 * k);
     for i in 0..n {
         let u = i as f32 / (n - 1) as f32;
         let on = up >= u;
-        let at = [x + edge + u * (pw - 2.0 * edge), y + ph - 17.0 * k];
-        let last = i == n - 1;
-        dot(out, at, if last { 7.0 } else if on { 5.2 } else { 2.6 } * k, if last { see(WHITE, 0.95 * s) } else if on { see(c, 0.95 * s) } else { see(WHITE, 0.45 * s) });
+        let h = if i == n - 1 { 20.0 } else if on { 14.0 } else { 6.0 } * k;
+        rect(out, rx + u * (rw - 3.0 * k), ry - h, 3.0 * k, h, if i == n - 1 { see(BONE, 1.0) } else if on { see(c, 1.0) } else { see(BONE, 0.35) });
     }
+    if t.turned > 0.55 {
+        rect(out, x, y, pw, ph, see(LIME, 0.75 * t.turned));
+    }
+    comes(out, first, [x, y, pw, ph], t.came, if asked && t.open > 0.9 { 9.0 } else { ((t.show - 0.30) * 0.8).min(if t.open > 0.9 { 9.0 } else { t.open * crate::kit::GOES }) }, k, LIME);
 }
 
 /// The pilot's window, and the line from their robot to it.
-fn window(t: &Tag, out: &mut Vec<UiShape>, insets: &mut Vec<Inset>, crew: &Crew, name: &str, from: [f32; 2], k: f32) {
-    let s = t.open;
+#[allow(clippy::too_many_arguments)]
+fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), from: [f32; 2], k: f32) {
     let [ww, wh] = PORT.map(|x| x * k);
-    // (It comes up like a screen: from a slit.)
-    let high = wh * (0.12 + 0.88 * s);
-    let (x, y) = (t.port[0], t.port[1] + (wh - high) * 0.5);
+    let (x, y) = (t.port[0].round(), t.port[1].round());
     let way = if x + 0.5 * ww < from[0] { 1.0 } else { -1.0 };
-    let end = [if way > 0.0 { x + ww } else { x }, y + high * 0.72];
+    let end = [if way > 0.0 { x + ww } else { x }, y + wh * 0.72];
     let hook = [end[0] + way * 26.0 * k, end[1]];
-    out.push(UiShape::line(from, hook, 2.0 * k, see(WHITE, 0.92 * s)));
-    out.push(UiShape::line(hook, end, 2.0 * k, see(WHITE, 0.92 * s)));
-    out.push(UiShape { rim: 2.0 * k, ..UiShape::line(from, from, 11.0 * k, see(WHITE, 0.95 * s)) });
-    glass(out, x, y, ww, high, k, s);
-    let b = 5.0 * k;
-    let Some(i) = t.mood.picture(crew, name, [ww - 2.0 * b, wh - 2.0 * b]) else { return };
-    insets.push(i);
-    let round = ((high * 0.30).min(16.0 * k) - b).max(2.0 * k);
-    let inner = UiShape::panel(x + b, y + b, ww - 2.0 * b, high - 2.0 * b, round, see(WHITE, s));
-    out.push(UiShape { picture: insets.len() as u32, ..inner });
-    out.push(UiShape { rim: 1.0 * k, ..UiShape { rgba: see(WHITE, 0.14 * s), ..inner } });
+    let line = |a, b, w: f32, c, out: &mut Out| out.push(UiShape { round: 0.0, ..UiShape::line(a, b, w, c) });
+    line(from, hook, 5.0 * k, see(INK, 0.35 * t.open), out);
+    line(from, hook, 2.0 * k, see(BONE, t.open), out);
+    line(hook, end, 2.0 * k, see(BONE, t.open), out);
+    let d = 10.0 * k;
+    rect(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, see(INK, t.open));
+    frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.0 * k, see(BONE, t.open));
+    // (It comes as a block, and out of dashes; it goes the same way.)
+    let first = out.len();
+    let stays = if t.open > 0.98 || t.born < 0.4 { 9.0 } else { t.open * crate::kit::GOES };
+    let b = [x, y, ww, wh];
+    if t.born < 0.10 || stays < 0.05 {
+        rect(out, x, y, ww, wh, see(LIME, 1.0));
+        comes(out, first, b, t.born, stays, k, LIME);
+        return;
+    }
+    rect(out, x, y, ww, wh, see(INK, 1.0));
+    let (m, strip) = (4.0 * k, STRIP * k);
+    if let Some(i) = t.mood.picture(crew, name, [ww - 2.0 * m, wh - strip - m]) {
+        insets.push(i);
+        out.push(UiShape { picture: insets.len() as u32, ..UiShape::panel(x + m, y + m, ww - 2.0 * m, wh - strip - m, 0.0, see(BONE, 1.0)) });
+    }
+    // Whose it is, on the club's colour.
+    rect(out, x, y + wh - strip, ww, strip, see(team.1, 1.0));
+    let ink = on(team.1);
+    let ty = y + wh - strip * 0.5;
+    mid(out, Face::Bold.at(12.0 * k), team.0, x + 10.0 * k, ty, see(ink, 1.0));
+    right(out, Face::Big.at(18.0 * k), name.rsplit('_').next().unwrap_or(""), x + ww - 10.0 * k, ty, see(ink, 1.0));
+    frame(out, x, y, ww, wh, fine(k), see(LINE, 1.0));
+    corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(BONE, 1.0));
+    let u = if stays < 1.0 { (stays - 0.05) / (crate::kit::GOES - 0.05) } else { (t.born - 0.10) / (crate::kit::COMES - 0.10) };
+    let veil = out.len();
+    dashes(out, veil, b, u, 9.0 * k, LIME);
 }

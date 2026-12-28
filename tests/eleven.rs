@@ -118,6 +118,9 @@ fn what_happens_to_the_ball_is_up_to_the_person() {
         for _ in 0..130 {
             frames(&mut app, 1);
             let p = seat(&app).1;
+            if p.phase == play::LIVE && p.given != 0 {
+                assert_eq!(slot(&app, p.human), Some(4), "the person goes on as the runner from the moment it is handed over");
+            }
             if p.phase == play::LIVE && has(&app) == Some(4) {
                 handed += 1;
                 assert_eq!(p.tally[HANDED], 1);

@@ -1,5 +1,5 @@
 //! Sounds of glass for the interface and for what hands do. Each is worked out once, when the game
-//! starts: a struck pane rings in a few notes that don't quite fit together.
+//! starts: a struck pane rings in a few notes that don't quite fit together; menus click and slam.
 
 use margins::play::{self, CATCHES, GRABS, Play, SHED, SWATS, THROWS, TORN, TOUCHES};
 use crate::steps::Step;
@@ -11,7 +11,7 @@ use russet_ecs::{Entity, World};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-type Clip = Arc<Vec<f32>>;
+pub type Clip = Arc<Vec<f32>>;
 
 /// How a pane of glass rings: how high each note is, how loud, and how long (s).
 const GLASS: [(f32, f32, f32); 5] = [(1.0, 1.0, 0.75), (2.32, 0.46, 0.42), (4.25, 0.26, 0.22), (6.63, 0.14, 0.12), (9.38, 0.07, 0.06)];
@@ -64,6 +64,26 @@ fn breath(from: f32, to: f32, long: f32, rise: f32) -> Clip {
     finish(out.collect())
 }
 
+/// Short tones with hard edges, one after the other: (how high, from when on, how long), and a knock under the first.
+fn beeps(all: &[(f32, f32, f32)], thud: f32, long: f32) -> Clip {
+    let rate = RATE as f32;
+    let mut s = 0x51EDu32;
+    let out = (0..(long * rate) as usize).map(|i| {
+        let t = i as f32 / rate;
+        s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+        let white = (s >> 16) as f32 / 32768.0 - 1.0;
+        let tone: f32 = all.iter().filter(|b| (b.1..b.1 + b.2).contains(&t)).map(|b| {
+            // (Square, with its corners taken off.)
+            let u = (t - b.1) / b.2;
+            ((t * b.0 * TAU).sin() * 4.0).clamp(-1.0, 1.0) * 0.35 * (1.0 - u) * (u * 12.0).min(1.0)
+        }).sum();
+        // (The knock falls from twice as high in a twentieth of a second.)
+        let low = (TAU * (52.0 * t + 2.6 * (1.0 - (-t * 26.0).exp()))).sin() * (-t * 17.0).exp();
+        tone + thud * (low + 0.28 * white * (-t * 70.0).exp())
+    });
+    finish(out.collect())
+}
+
 /// As loud as the others, and silent at its end.
 fn finish(mut v: Vec<f32>) -> Clip {
     let top = v.iter().fold(1e-6f32, |m, x| m.max(x.abs()));
@@ -85,7 +105,10 @@ pub struct Chime {
     snap: Clip,
     good: Clip,
     flat: Clip,
-    pub tick: Clip,
+    /// Of the menus: something else is chosen, a screen comes, it goes.
+    pub blip: Clip,
+    pub slam: Clip,
+    pub back: Clip,
     step: Clip,
     // What it was a frame ago.
     tally: [u32; play::COUNTS],
@@ -108,7 +131,9 @@ impl Chime {
             snap: panes(&[(note(-5), 0.0, 1.0), (note(0), 0.03, 0.6)], 0.5, 0.0),
             good: panes(&[(note(0), 0.0, 0.8), (note(2), 0.07, 0.8), (note(5), 0.14, 0.9), (note(7), 0.21, 1.0)], 1.6, 0.0),
             flat: panes(&[(note(0), 0.0, 1.0), (note(-3), 0.12, 0.9)], 1.2, 0.0),
-            tick: panes(&[(note(10), 0.0, 1.0)], 0.25, 0.0),
+            blip: beeps(&[(1760.0, 0.0, 0.028), (2640.0, 0.030, 0.022)], 0.0, 0.07),
+            slam: beeps(&[(880.0, 0.0, 0.030), (1320.0, 0.066, 0.026), (2640.0, 0.132, 0.040)], 1.0, 0.34),
+            back: beeps(&[(1760.0, 0.0, 0.030), (1174.0, 0.040, 0.040)], 0.45, 0.20),
             step: breath(260.0, 70.0, 0.10, 0.02),
             tally: [0; play::COUNTS],
             phase: play::FRESH,
@@ -186,7 +211,7 @@ mod tests {
     #[test]
     fn every_sound_is_heard_and_ends_in_silence() {
         let c = Chime::new();
-        for v in c.traits.iter().chain([&c.knock, &c.shed, &c.torn, &c.touch, &c.catch_, &c.whoosh, &c.snap, &c.good, &c.flat, &c.tick, &c.step]) {
+        for v in c.traits.iter().chain([&c.knock, &c.shed, &c.torn, &c.touch, &c.catch_, &c.whoosh, &c.snap, &c.good, &c.flat, &c.blip, &c.slam, &c.back, &c.step]) {
             let top = v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
             assert!((0.3..=0.71).contains(&top) && v.iter().all(|x| x.is_finite()), "{top}");
             assert!(v.last().unwrap().abs() < 0.01);
