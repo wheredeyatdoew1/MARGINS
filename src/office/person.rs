@@ -8,7 +8,7 @@ use margins::forge::{FIGURES, PATTERNS, SLOTS, Spec};
 use margins::league::notebook;
 use margins::league::people::{GROWTH, Line, MOODS, Person, TIERS, WIRED, rating, sure, tier};
 use margins::league::{FREE, League, STEP};
-use margins::mannequin::{self, BLUSH, BUILDS, EYE, FACES, FRECKLES, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, Suit, TINT, WEAR};
+use margins::mannequin::{BLUSH, BUILDS, EYE, FACES, FRECKLES, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
 use margins::traits::{self, *};
 use margins::wear;
 
@@ -736,6 +736,3 @@ impl Office {
         Some((margins::league::fixture::Dressed::of(l, u), l.p(u).club))
     }
 }
-
-const _: Suit = Suit([[0; 3]; 3]);
-const _: usize = mannequin::BUILDS.len();

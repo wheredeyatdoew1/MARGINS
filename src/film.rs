@@ -305,7 +305,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let (mut eye, mut ui) = (Eye::new(), Ui::new(scenes.join("crew")));
-    let mut n = crate::night::Night::new(f.clone(), None);
+    let mut n = crate::night::Night::new(f.clone());
     ui.crew.seat(f.who.iter().flatten().map(crate::pilot::Sitter::of).collect());
     ui.crew.names = n.names();
     ui.crew.take(&mut r, true);

@@ -7,12 +7,15 @@
 //! through the component [`Pad`] on the entity `game`, so tapes and replays know it, and the
 //! same inputs give the same game, bit for bit.
 
+#![allow(clippy::type_complexity, clippy::needless_range_loop)]
+
 pub mod body;
 pub mod cast;
 pub mod canvas;
 pub mod catch;
 pub mod cover;
 pub mod craft;
+#[allow(clippy::approx_constant)]
 pub mod faces;
 pub mod fingers;
 pub mod fight;
@@ -25,6 +28,7 @@ pub mod league;
 pub mod lines;
 pub mod logos;
 pub mod low;
+#[allow(clippy::approx_constant)]
 pub mod mannequin;
 pub mod mind;
 pub mod moves;

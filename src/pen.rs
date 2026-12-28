@@ -13,7 +13,6 @@ pub struct Pen<'a, D> {
     pub places: &'a mut Vec<([f32; 4], D)>,
     /// What is chosen just now.
     pub on: Option<D>,
-    pub clock: f32,
     pub since: f32,
 }
 
@@ -22,17 +21,9 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
         let k = self.k;
         kit::rect(self.out, x * k, y * k, w * k, h * k, see(c, a));
     }
-    pub fn plate(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        let k = self.k;
-        kit::plate(self.out, x * k, y * k, w * k, h * k, k, 1.0);
-    }
     pub fn frame(&mut self, x: f32, y: f32, w: f32, h: f32, t: f32, c: C) {
         let k = self.k;
         kit::frame(self.out, x * k, y * k, w * k, h * k, t * k, see(c, 1.0));
-    }
-    pub fn corners(&mut self, x: f32, y: f32, w: f32, h: f32, c: C) {
-        let k = self.k;
-        kit::corners(self.out, x * k, y * k, w * k, h * k, 18.0 * k, 3.0 * k, see(c, 1.0));
     }
     pub fn plus(&mut self, x: f32, y: f32) {
         let k = self.k;
@@ -156,6 +147,7 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
         self.rect(x, y, w, h, ROW, 1.0);
         self.rect(x, y, w * u.clamp(0.0, 1.0), h, c, 1.0);
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn cells(&mut self, x: f32, y: f32, w: f32, h: f32, n: usize, u: f32, c: C) {
         let k = self.k;
         kit::cells(self.out, x * k, y * k, w * k, h * k, n, u, c, 1.0);

@@ -54,7 +54,7 @@ impl Canvas {
     fn bounds(&self, lo: Vec2, hi: Vec2) -> Option<([i32; 2], [usize; 2])> {
         let a = lo.floor().max(Vec2::ZERO);
         let b = hi.ceil().min(Vec2::new(self.wide as f32, self.high as f32));
-        (b.x > a.x && b.y > a.y).then(|| ([a.x as i32, a.y as i32], [(b.x - a.x) as usize, (b.y - a.y) as usize]))
+        (b.x > a.x && b.y > a.y).then_some(([a.x as i32, a.y as i32], [(b.x - a.x) as usize, (b.y - a.y) as usize]))
     }
 
     /// What is inside these outlines.

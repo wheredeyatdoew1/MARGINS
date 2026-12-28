@@ -269,7 +269,7 @@ fn makeup(c: &mut Canvas, p: &Face, look: &Look, s: &Paints) {
         }
         _ => {}
     }
-    if look.freckles % 3 != 0 {
+    if !look.freckles.is_multiple_of(3) {
         // A darker shade of the skin.
         c.alpha = 0.9;
         let hue = color(std::array::from_fn(|k| (s.skin[k] as f32 * [0.72, 0.58, 0.54][k]).round() as u8));
@@ -346,7 +346,7 @@ fn mouth(c: &mut Canvas, p: &Face, look: &Look) {
     }
     if open {
         let all = between(edge(false, &|_| 0.0), edge(true, &|_| 0.0));
-        c.fill(&[all.clone()], INK);
+        c.fill(std::slice::from_ref(&all), INK);
         stroke(c, &all, 0.030, 0.0, INK);
     } else {
         stroke(c, &edge(false, &|_| 0.0), if hue.is_some() { 0.034 } else { 0.046 }, 0.35, INK);
@@ -412,9 +412,9 @@ mod tests {
                 let ours = c.rgba();
                 let theirs = russet_render::read_png(&dir.join(format!("scenes/crew/{}_{number}.png", club.id))).unwrap();
                 // (Every edge comes out a little otherwise; nothing else does.)
-                let far = ours.chunks_exact(4).zip(theirs.2.chunks_exact(4)).filter(|(a, b)| {
+                let far = ours.as_chunks::<4>().0.iter().zip(theirs.2.as_chunks::<4>().0).filter(|(a, b)| {
                     let k = |p: &[u8], i: usize| p[i] as i32 * p[3] as i32 / 255;
-                    (0..3).any(|i| (k(a, i) - k(b, i)).abs() > 70) || (a[3] as i32 - b[3] as i32).abs() > 70
+                    (0..3).any(|i| (k(&a[..], i) - k(&b[..], i)).abs() > 70) || (a[3] as i32 - b[3] as i32).abs() > 70
                 }).count();
                 assert!(far < 2000, "{} {number}: {far} dots", club.id);
             }

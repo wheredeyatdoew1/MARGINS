@@ -455,7 +455,7 @@ impl Game {
             return;
         };
         logbook::note(format!("a game of the league: {game}, {}", if plays.is_some() { "played" } else { "watched" }));
-        let night = Night::new(f.clone(), plays);
+        let night = Night::new(f.clone());
         self.ui.crew.seat(f.who.iter().flatten().map(Sitter::of).collect());
         self.ui.crew.names = night.names();
         self.ui.watches = plays.is_none();

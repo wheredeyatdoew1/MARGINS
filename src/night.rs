@@ -79,8 +79,6 @@ impl Phones {
 
 pub struct Night {
     pub f: Fixture,
-    /// Whom the person plays for (0 home, 1 away); nobody, if they only watch.
-    pub plays: Option<u32>,
     pub book: Book,
     pub phones: Phones,
     /// Where it stood when somebody left it; nothing, if it was over.
@@ -90,8 +88,8 @@ pub struct Night {
 }
 
 impl Night {
-    pub fn new(f: Fixture, plays: Option<u32>) -> Night {
-        Night { who: f.uids(), f, plays, book: Book::new(), phones: Phones::default(), rest: None, paused: 0 }
+    pub fn new(f: Fixture) -> Night {
+        Night { who: f.uids(), f, book: Book::new(), phones: Phones::default(), rest: None, paused: 0 }
     }
 
     /// The names on the cards, by robot.
@@ -141,7 +139,7 @@ mod tests {
         let mut l = League::found(9);
         let id = l.games[0].id;
         l.lines_up(id);
-        let mut n = Night::new(Fixture::new(&l, id).unwrap(), None);
+        let mut n = Night::new(Fixture::new(&l, id).unwrap());
         let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &n.f.text(&scenes).unwrap()).unwrap();
         scene.seed = 3;
         let mut app = App::from_scene(scene).unwrap();

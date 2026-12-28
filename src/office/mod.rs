@@ -211,9 +211,6 @@ impl Office {
         }
     }
 
-    pub fn page(&self) -> Page {
-        self.at
-    }
     fn go(&mut self, to: Page) {
         if to == self.at {
             return;
@@ -775,7 +772,7 @@ impl Office {
         self.faces.clear();
         self.more = 0;
         let l = self.l.take();
-        let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, clock: self.clock, since: self.since };
+        let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
         self.whole(&mut p, l.as_ref(), keys);
         self.l = l;
         self.places = places;
@@ -911,7 +908,7 @@ mod tests {
             let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_))).collect();
             // (Time goes by often enough to get through a year.)
             let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, Page::Draft | Page::Person(_));
-            let d = if drafts && rng.f32() < 0.6 { Do::Open(Page::Draft) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 { Do::Back } else if list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            let d = if drafts && rng.f32() < 0.6 { Do::Open(Page::Draft) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 || list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
             let _ = o.leads(d);
             match o.act(d) {
                 Event::Match { game, plays } => {

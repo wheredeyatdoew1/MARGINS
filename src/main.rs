@@ -1,6 +1,8 @@
 //! `margins`: opens the game. `margins trials`: plays it by itself without a window and says how
 //! it went.
 
+#![allow(clippy::type_complexity, clippy::needless_range_loop)]
+
 mod bench;
 mod chime;
 mod eye;
@@ -787,7 +789,7 @@ fn main() -> ExitCode {
             "monkey" => (0..a.plays as u64).try_for_each(|k| monkey::plays(a.seed + k, 4.0).map(|v| println!("{v:#}"))),
             "trace" => trace(&a),
             "film" => filmed(&a),
-            "pages" => film::pages(a.plays as u32, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),

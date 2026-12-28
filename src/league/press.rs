@@ -593,11 +593,10 @@ pub fn about(l: &League, g: &Game, after: bool) -> Vec<Story> {
     }
     for (k, h) in LOUD.iter().enumerate() {
         let mut rng = Rng::stream(l.seed ^ ((g.id as u64) << 8) ^ ((k as u64) << 1) ^ after as u64, "viral");
-        if rng.f32() < 0.45 {
-            if let Some(t) = viral(&c, k) {
+        if rng.f32() < 0.45
+            && let Some(t) = viral(&c, k) {
                 out.push(Story { outlet: h, beat: "ONLINE", tone: Tone::Viral, head: String::new(), body: t, game: g.id, after });
             }
-        }
     }
     out
 }

@@ -154,7 +154,7 @@ fn close(n: &mut Net, r: &[usize], turn: bool, top: Option<P>) {
         }
         faces.push(f);
     };
-    if count % 4 != 0 {
+    if !count.is_multiple_of(4) {
         if let Some(t) = top {
             n.pts.push(t);
             let t = n.pts.len() - 1;
@@ -694,7 +694,7 @@ pub fn build(look: &Look, suit: &Suit, way: Way) -> Body {
     if style == 6 {
         put(c, tube(&[[-0.168, 1.405, 0.0], [-0.170, 1.406, 0.0], [-0.196, 1.418, 0.0], [-0.198, 1.419, 0.0]], &even([0.030, 0.042, 0.042, 0.030]), 8, up), true, 1, Plain);
     }
-    if look.wear % 3 != 0 {
+    if !look.wear.is_multiple_of(3) {
         // Thin black frames, bent a little round the face.
         let sq = |x: f64| x * x;
         let at = |y: f64, z: f64| -> P { [0.013 + (HX * (1.0 - sq(z / 0.208) - sq((y - CY) / HY)).max(0.0).sqrt()).max(0.55 * HX * (1.0 - sq(z / 0.208)).max(0.0).sqrt() + 0.078), y, z] };
@@ -749,7 +749,7 @@ mod tests {
                 let head: serde_json::Value = serde_json::from_slice(&all[4..4 + size]).unwrap();
                 let list = head["pieces"].as_array().unwrap();
                 assert_eq!(list.len(), body.pieces.len(), "{} {number}", club.id);
-                let mut rest = all[4 + size..].chunks_exact(1).map(|b| b[0]);
+                let mut rest = all[4 + size..].iter().copied();
                 for (i, (a, b)) in list.iter().zip(&body.pieces).enumerate() {
                     let at = format!("{} {number}, piece {i}", club.id);
                     assert_eq!((a["points"].as_u64().unwrap() as usize, a["faces"].as_u64().unwrap() as usize), (b.net.pts.len(), b.net.faces.len()), "{at}");

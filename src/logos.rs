@@ -85,7 +85,7 @@ pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     for (hue, m) in layers(&mut c, club, Vec2::ZERO, n as f32) {
         let mut one = Canvas::new(n, n);
         one.paint(&m, [1.0; 3]);
-        let a: Vec<u8> = one.rgba().chunks_exact(4).map(|p| p[3]).collect();
+        let a: Vec<u8> = one.rgba().as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         match out.last_mut() {
             Some((h, b)) if *h == hue => b.iter_mut().zip(a).for_each(|(b, a)| *b = 255 - ((255 - *b as u32) * (255 - a as u32) / 255) as u8),
             _ => out.push((hue, a)),
@@ -105,7 +105,7 @@ mod tests {
             let mut c = Canvas::new(n, n);
             draw(&mut c, club, Vec2::ZERO, n as f32);
             let whole = c.rgba();
-            let covered = whole.chunks_exact(4).filter(|p| p[3] > 128).count();
+            let covered = whole.as_chunks::<4>().0.iter().filter(|p| p[3] > 128).count();
             assert!((n * n / 5..n * n).contains(&covered), "{club}: {covered}");
             let mut d = Canvas::new(n, n);
             for (hue, a) in flat(club, n) {
@@ -114,7 +114,7 @@ mod tests {
                     d.over(i % n, i / n, [h[0], h[1], h[2], *a as f32 / 255.0]);
                 }
             }
-            let far = whole.chunks_exact(4).zip(d.rgba().chunks_exact(4)).filter(|(a, b)| a[3] > 200 && (0..3).any(|k| (a[k] as i32 - b[k] as i32).abs() > 24)).count();
+            let far = whole.as_chunks::<4>().0.iter().zip(d.rgba().as_chunks::<4>().0.iter()).filter(|(a, b)| a[3] > 200 && (0..3).any(|k| (a[k] as i32 - b[k] as i32).abs() > 24)).count();
             assert!(far < 40, "{club}: {far}");
         }
     }

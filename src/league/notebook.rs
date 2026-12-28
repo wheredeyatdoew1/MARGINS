@@ -156,12 +156,11 @@ pub fn page(p: &Person, k: usize) -> Option<Page> {
     } else if rng.f32() < 0.2 {
         text.push(put(pick(&mut rng, FINE)));
     }
-    if let Some(o) = p.days[..k].iter().rev().find(|o| o.foe == d.foe) {
-        if rng.f32() < 0.6 {
+    if let Some(o) = p.days[..k].iter().rev().find(|o| o.foe == d.foe)
+        && rng.f32() < 0.6 {
             let then = format!("{}-{}, {}", o.score[0], o.score[1], if o.score[0] > o.score[1] { "us" } else if o.score[0] < o.score[1] { "them" } else { "nobody" });
             text.push(put(&pick(&mut rng, FACED).replace("{then}", &then)));
         }
-    }
     // (Whatever is furthest from ordinary gets a line.)
     let m = [MOT, CNF, SOC].into_iter().max_by(|a, b| (d.mood[*a] - 50.0).abs().total_cmp(&(d.mood[*b] - 50.0).abs())).unwrap_or(0);
     if (d.mood[m] - 50.0).abs() > 9.0 {
