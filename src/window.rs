@@ -2,11 +2,12 @@
 
 use crate::bench::{Bench, Does};
 use crate::chime::Chime;
+use crate::aura::Aura;
 use crate::duel::Duel;
 use crate::menu::{Act, Menu, Screen, Set};
 use crate::night::Night;
 use crate::office::{Do, Event, Office};
-use crate::pilot::{Mood, Sitter};
+use crate::pilot::Sitter;
 use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::eye::Eye;
@@ -73,8 +74,8 @@ struct Game {
     office: Office,
     /// The game of a league that is on the field.
     night: Option<Night>,
-    /// Whose portrait is on the first screen, and since when.
-    star: (String, Mood, f32, usize),
+    /// What is behind the menu.
+    aura: Aura,
     bench: Bench,
     /// The way from one screen to the next, and what is on the other side of it.
     wipe: Wipe,
@@ -201,7 +202,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         standing: 0.0,
         office: Office::new(),
         night: None,
-        star: Default::default(),
+        aura: Aura::new(chance() as usize % 100_003),
         next: Some(next),
         load: Some(Load::new(None, 0.9, chance() as usize)),
         loads: chance() as usize,
@@ -491,7 +492,7 @@ impl Game {
         };
         let size = (size.width as f32, size.height as f32);
         if let Some(r) = &mut self.renderer {
-            self.office.stage(r, &self.scenes, false);
+            self.office.stage(r, false);
         }
         let mut shapes = self.office.draw(size, self.ui.keys);
         self.ui.insets = self.office.portraits(&mut shapes, &mut self.ui.crew, size, dt);
@@ -724,10 +725,6 @@ impl Game {
         }
         self.menu.step(dt);
         self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch)];
-        if let Some(p) = self.app.world.get::<Play>(self.seat) {
-            let left = p.left.ceil() as u32;
-            self.menu.feed = format!("LIVE / {} {} - {} {} / Q{} {}:{:02}", crate::ui::club_of(p, 0).0, p.score[0], crate::ui::club_of(p, 1).0, p.score[1], p.quarter, left / 60, left % 60);
-        }
         self.duel.ask(self.menu.clubs());
         // (Not before those who stand there are.)
         if self.load.as_ref().is_none_or(|l| l.over()) && self.menu.at == Screen::Versus && self.menu.new_here() && !self.duel.there(self.menu.clubs()) {
@@ -741,13 +738,9 @@ impl Game {
             return;
         };
         let hot = self.menu.under(self.ui.mouse);
-        self.shines(dt);
         let mut shapes = self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys);
         self.lift(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.ui.insets.clear();
-        if let Some(r) = self.menu.star {
-            self.ui.insets.extend(self.star.1.picture(&self.ui.crew, &self.star.0, [r[2], r[3]]));
-        }
         match self.menu.at {
             Screen::Versus => {
                 self.standing += dt;
@@ -757,35 +750,14 @@ impl Game {
                 self.draw(&SKY, shapes);
             }
             Screen::Hub => {
-                self.run(gone);
-                let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
-                self.eye.about(&self.app.world, &p, dt);
-                let v = self.eye.view;
-                let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));
-                let from = b.from;
-                b.cmds.extend(self.chime.hear(&self.app.world, &p, dt).into_iter().map(|c| (from, c)));
-                self.player.play(b);
-                self.steps.look(&mut self.app.world);
-                self.draw(&v, shapes);
+                self.aura.step(dt);
+                let mut all = Vec::new();
+                self.aura.draw((size.width as f32, size.height as f32), &mut all, &mut self.ui.insets);
+                all.append(&mut shapes);
+                self.draw(&SKY, all);
             }
             _ => {}
         }
-    }
-
-    /// Whose portrait is on the first screen: every few seconds somebody else of the clubs that play behind it.
-    fn shines(&mut self, dt: f32) {
-        const EACH: f32 = 9.0;
-        let Some(p) = self.app.world.get::<Play>(self.seat).filter(|_| self.menu.at == Screen::Hub) else { return };
-        self.star.2 += dt;
-        if self.star.0.is_empty() || self.star.2 > EACH {
-            let Some(id) = self.ui.crew.someone(p.clubs, self.star.3) else { return };
-            // (As a robot on the field is called.)
-            self.star = (format!("home_{id}"), Mood::default(), 0.0, self.star.3 + 1);
-        }
-        let slot = [crate::pilot::LOCKED, crate::pilot::GOOD, 0][(self.star.2 / EACH * 3.0) as usize % 3];
-        self.star.1.feel(&self.ui.crew, &self.star.0, slot, dt);
-        let (club, number) = margins::stage::who(&self.star.0).split_once('_').unwrap_or(("", ""));
-        self.menu.who = (margins::stage::CLUBS.iter().find(|c| c.id == club).map_or(String::new(), |c| c.name.to_string()), number.to_string());
     }
 
     /// The hands' ways are the picture's; the game's are the field's.
@@ -907,6 +879,7 @@ impl Game {
         logbook::at(At::Draw);
         self.ui.crew.take(r, false);
         self.duel.take(r, false);
+        self.aura.take(r, false);
         let on = (size.width as f32, size.height as f32);
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
         kit::hand_over(r, false);

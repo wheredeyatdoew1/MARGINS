@@ -739,6 +739,8 @@ struct Pose {
     chest: [f32; 3],
     head: [f32; 3],
     feet: [(Vec3, f32); 2],
+    /// How far a knee goes out sideways as it bends (below 0: in).
+    knees: [f32; 2],
     hands: [(Vec3, Vec3, Vec3, Vec3, Grip); 2],
 }
 
@@ -755,29 +757,42 @@ fn pose(s: Stance) -> Pose {
         Stance::Stands(0) => Pose {
             hip: v(0.0, 0.795, -0.030), pelvis: [7.0, 0.0, 0.0], chest: [-6.0, 4.0, 2.0], head: [4.0, 6.0, 0.0],
             feet: [(v(0.045, 0.085, 0.185), 26.0), (v(-0.02, 0.085, -0.090), 14.0)],
+            knees: [0.25; 2],
             hands: [(v(0.045, 0.760, 0.245), v(-0.4, 0.0, 1.0), v(0.15, -1.0, 0.18), v(0.1, 0.1, 1.0), LOOSE), (v(0.050, 0.862, -0.150), v(-0.35, 0.0, -1.0), v(0.55, -0.55, 0.62), v(0.45, 0.3, -0.8), HOLD)],
         },
         // Wide and square, fists on the hips.
         Stance::Stands(1) => Pose {
             hip: v(0.0, 0.775, 0.0), pelvis: [0.0, 0.0, 0.0], chest: [0.0, 0.0, 3.0], head: [0.0, 0.0, -4.0],
             feet: [(v(0.0, 0.085, 0.205), 22.0), (v(0.0, 0.085, -0.205), 22.0)],
+            knees: [0.25; 2],
             hands: [(v(0.045, 0.845, 0.165), v(-0.25, 0.0, 1.0), v(0.5, -0.3, -0.75), v(0.55, 0.45, 0.70), FIST), (v(0.045, 0.845, -0.165), v(-0.25, 0.0, -1.0), v(0.5, -0.3, 0.75), v(0.55, 0.45, -0.70), FIST)],
         },
         // Two fingers up, the hip out.
         Stance::Stands(2) => Pose {
             hip: v(0.0, 0.795, 0.035), pelvis: [-9.0, 6.0, 0.0], chest: [8.0, 6.0, 2.0], head: [-9.0, 6.0, 3.0],
             feet: [(v(-0.02, 0.085, 0.085), 14.0), (v(0.070, 0.085, -0.200), 30.0)],
+            knees: [0.25; 2],
             hands: [(v(0.170, 1.275, 0.300), v(-0.2, -0.5, 1.0), v(0.10, 1.0, 0.16), v(-1.0, 0.1, 0.15), PEACE), (v(0.045, 0.868, -0.140), v(-0.35, 0.0, -1.0), v(0.55, -0.55, 0.62), v(0.45, 0.3, -0.8), HOLD)],
+        },
+        // Straight at whoever looks: the weight on the right leg, the other one set aside from the knee down, fists low at
+        // both sides.
+        Stance::Stands(4) => Pose {
+            hip: v(0.0, 0.778, 0.030), pelvis: [-7.0, 0.0, 0.0], chest: [5.0, 0.0, 2.0], head: [0.0, 0.0, 0.0],
+            feet: [(v(-0.02, 0.085, 0.082), 12.0), (v(0.040, 0.085, -0.205), 34.0)],
+            knees: [0.10, -0.75],
+            hands: [(v(0.050, 0.800, 0.225), v(-0.8, 0.0, 0.35), v(0.12, -1.0, -0.20), v(0.35, -0.1, 1.0), FIST), (v(0.040, 0.795, -0.232), v(-0.5, 0.0, -1.0), v(0.10, -1.0, 0.15), v(0.25, 0.0, -1.0), FIST)],
         },
         // Leaning in, a finger at whoever looks.
         Stance::Stands(_) => Pose {
             hip: v(-0.03, 0.770, 0.0), pelvis: [0.0, -10.0, -4.0], chest: [0.0, -14.0, -10.0], head: [3.0, 8.0, 8.0],
             feet: [(v(0.095, 0.085, 0.135), 12.0), (v(-0.095, 0.085, -0.165), 34.0)],
+            knees: [0.25; 2],
             hands: [(v(0.370, 1.020, 0.170), v(-0.1, -0.7, 1.0), v(0.80, 0.22, 0.52), v(-0.1, 0.8, -0.35), POINT), (v(-0.030, 0.800, -0.265), v(-0.7, 0.2, -1.0), v(0.30, -0.95, 0.05), v(-0.2, 0.1, -1.0), FIST)],
         },
         Stance::Sits => Pose {
             hip: v(0.0, 0.795, 0.0), pelvis: [0.0; 3], chest: [0.0, 0.0, 0.0], head: [0.0; 3],
             feet: [(v(0.0, 0.085, 0.12), 0.0), (v(0.0, 0.085, -0.12), 0.0)],
+            knees: [0.25; 2],
             hands: [(v(0.255, 0.930, 0.170), v(-0.1, -1.0, 0.7), v(0.8, 0.35, -0.3), v(0.1, 0.8, 0.5), HOLD), (v(0.255, 0.930, -0.170), v(-0.1, -1.0, -0.7), v(0.8, 0.35, 0.3), v(0.1, 0.8, -0.5), HOLD)],
         },
     }
@@ -968,7 +983,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         let s = if i == 0 { 1.0 } else { -1.0 };
         let hip = pelvis.to(v(0.0, -0.010, s * 0.052 * g.powf(0.6)));
         let (foot, turn) = p.feet[i];
-        let knee = joint(hip, foot, 0.355, 0.360, v(1.0, 0.0, s * 0.25));
+        let knee = joint(hip, foot, 0.355, 0.360, v(1.0, 0.0, s * p.knees[i]));
         // (Bowed a little back below the knee.)
         let cap = knee + v(0.006, 0.0, 0.0);
         (Way(vec![hip, hip.lerp(cap, 0.5) + v(0.006, 0.0, s * 0.008), cap, cap.lerp(foot, 0.5) + v(-0.010, 0.0, s * 0.006), foot]), turn)

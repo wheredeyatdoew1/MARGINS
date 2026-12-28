@@ -131,9 +131,14 @@ pub struct Man {
 /// A pilot who stands as their temper has them, with the face for each of these slots (eight at most), and the same with
 /// their eyes shut.
 pub fn man(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize]) -> (Model, Man) {
+    posed(look, suit, temper, club, slots, temper as usize % 4)
+}
+
+/// The same, standing in another way.
+pub fn posed(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize], stance: usize) -> (Model, Man) {
     let own = faces::set(temper);
     let list: Vec<(Face, bool)> = slots.iter().flat_map(|s| [(own[*s % own.len()], false), (own[*s % own.len()], true)]).collect();
-    let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(temper as usize % 4)), || crew::picture(look, &list, club, 320));
+    let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(stance)), || crew::picture(look, &list, club, 320));
     let m = std::mem::take(&mut f.clay).model(Some(image));
     (m, Man { f })
 }
@@ -142,10 +147,14 @@ impl Man {
     /// Standing at `at`, turned by `yaw` (radians), alive: they breathe, look about a little and blink. `face`: which of
     /// those they were made with.
     pub fn pieces(&self, model: u32, at: Vec3, yaw: f32, face: usize, clock: f32) -> [Piece; 3] {
+        self.held(model, at, yaw, face, clock, Vec3::ZERO)
+    }
+    /// The same, the head turned further by so much (degrees: leans, turns, tips back).
+    pub fn held(&self, model: u32, at: Vec3, yaw: f32, face: usize, clock: f32, more: Vec3) -> [Piece; 3] {
         let (f, t) = (&self.f, clock);
         let q = Quat::from_rotation_y(yaw);
         let base = Piece { model, at, turn: q, ..Default::default() };
-        let h = f.held;
+        let h = f.held + more;
         let sin = f32::sin;
         let head = Quat::from_rotation_y((h.y + 2.4 * sin(t * 0.47) + 1.2 * sin(t * 1.13)).to_radians()) * Quat::from_rotation_z((h.z + 1.0 * sin(t * 1.5)).to_radians()) * Quat::from_rotation_x((h.x + 0.9 * sin(t * 0.73)).to_radians());
         let on = Piece { at: at + q * (f.neck - head * f.neck), turn: q * head, ..base };

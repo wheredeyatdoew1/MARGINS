@@ -615,14 +615,22 @@ pub struct Pose {
     pub chest: P,
     pub head: P,
     pub feet: [(P, f64, f64); 2],
+    /// How far a knee is turned out beyond its toes (degrees, to its left).
+    pub knees: [f64; 2],
     pub hands: [P; 2],
 }
 
-pub const STAND: Pose = Pose { name: "stand", breath: 4.0, drop: 0.02, body: [0.0; 3], chest: [0.0; 3], head: [0.0; 3], feet: [([0.05, 0.0, 0.09], 0.0, -14.0), ([-0.05, 0.0, 0.09], 0.0, 16.0)], hands: [[0.10, -0.90, 0.22], [0.06, -0.92, 0.22]] };
-pub const PROUD: Pose = Pose { name: "proud", breath: 3.4, drop: 0.03, body: [2.0, 8.0, 0.0], chest: [-2.0, 14.0, 3.0], head: [0.0, 16.0, -4.0], feet: [([-0.06, 0.0, 0.14], 0.0, -22.0), ([0.10, 0.0, 0.10], 0.0, 8.0)], hands: [[0.16, -0.66, 0.34], [0.02, -0.92, 0.26]] };
-pub const HIP: Pose = Pose { name: "hip", breath: 4.6, drop: 0.02, body: [5.0, 10.0, 0.0], chest: [-5.0, 6.0, 2.0], head: [3.0, 14.0, 2.0], feet: [([0.02, 0.0, 0.04], 0.0, -8.0), ([0.06, 0.0, 0.22], 0.0, 26.0)], hands: [[0.02, -0.92, 0.22], [0.08, -0.56, 0.22]] };
+pub const STAND: Pose = Pose { name: "stand", breath: 4.0, drop: 0.02, body: [0.0; 3], chest: [0.0; 3], head: [0.0; 3], feet: [([0.05, 0.0, 0.09], 0.0, -14.0), ([-0.05, 0.0, 0.09], 0.0, 16.0)], knees: [0.0; 2], hands: [[0.10, -0.90, 0.22], [0.06, -0.92, 0.22]] };
+pub const PROUD: Pose = Pose { name: "proud", breath: 3.4, drop: 0.03, body: [2.0, 8.0, 0.0], chest: [-2.0, 14.0, 3.0], head: [0.0, 16.0, -4.0], feet: [([-0.06, 0.0, 0.14], 0.0, -22.0), ([0.10, 0.0, 0.10], 0.0, 8.0)], knees: [0.0; 2], hands: [[0.16, -0.66, 0.34], [0.02, -0.92, 0.26]] };
+pub const HIP: Pose = Pose { name: "hip", breath: 4.6, drop: 0.02, body: [5.0, 10.0, 0.0], chest: [-5.0, 6.0, 2.0], head: [3.0, 14.0, 2.0], feet: [([0.02, 0.0, 0.04], 0.0, -8.0), ([0.06, 0.0, 0.22], 0.0, 26.0)], knees: [0.0; 2], hands: [[0.02, -0.92, 0.22], [0.08, -0.56, 0.22]] };
 /// Arms a little off the body, straight ahead: to be looked at from all sides.
-pub const SHOWN: Pose = Pose { name: "shown", breath: 4.4, drop: 0.015, body: [0.0; 3], chest: [0.0, 0.0, 1.0], head: [0.0; 3], feet: [([0.0, 0.0, 0.12], 0.0, -10.0), ([0.0, 0.0, 0.12], 0.0, 10.0)], hands: [[0.06, -0.86, 0.38], [0.06, -0.86, 0.38]] };
+pub const SHOWN: Pose = Pose { name: "shown", breath: 4.4, drop: 0.015, body: [0.0; 3], chest: [0.0, 0.0, 1.0], head: [0.0; 3], feet: [([0.0, 0.0, 0.12], 0.0, -10.0), ([0.0, 0.0, 0.12], 0.0, 10.0)], knees: [0.0; 2], hands: [[0.06, -0.86, 0.38], [0.06, -0.86, 0.38]] };
+
+/// The pilot's stance on the uniform page, the other way round: the weight on the left leg, the right one set aside.
+pub const POISE: Pose = Pose { name: "poise", breath: 4.2, drop: 0.045, body: [5.0, 0.0, 0.0], chest: [-3.0, 0.0, 2.0], head: [0.0; 3], feet: [([0.06, 0.0, 0.56], 0.0, -34.0), ([-0.02, 0.0, 0.10], 0.0, 10.0)], knees: [62.0, 0.0], hands: [[0.08, -0.84, 0.26], [0.16, -0.74, 0.36]] };
+
+/// Still, wide, the head low: somebody one would rather not meet.
+pub const LOOM: Pose = Pose { name: "loom", breath: 5.2, drop: 0.03, body: [0.0; 3], chest: [0.0, 0.0, -5.0], head: [0.0, 0.0, -9.0], feet: [([0.04, 0.0, 0.26], 0.0, -16.0), ([-0.04, 0.0, 0.26], 0.0, 16.0)], knees: [0.0; 2], hands: [[0.10, -0.80, 0.42], [0.10, -0.80, 0.42]] };
 
 fn rot(axis: DVec3, deg: f64) -> DMat3 {
     DMat3::from_axis_angle(axis.normalize(), deg.to_radians())
@@ -676,7 +684,7 @@ pub(crate) fn posed(k: &Kit, p: &Pose) -> (Vec<(String, P)>, DVec3) {
         let (f, tip, toe) = p.feet[i];
         let end = DVec3::new(f[0] * leg, j.ankle + f[1] * leg, s * (j.hip_z + f[2] * leg * 0.6));
         let aim = turned([0.0, toe, 0.0]);
-        let [a, b] = chain([0, 1, 2].map(|x| at(&names[x])), start, end, aim * DVec3::new(1.0, 0.12, 0.0), DVec3::NEG_Z);
+        let [a, b] = chain([0, 1, 2].map(|x| at(&names[x])), start, end, turned([0.0, p.knees[i], 0.0]) * aim * DVec3::new(1.0, 0.12, 0.0), DVec3::NEG_Z);
         let c = turned([0.0, toe, tip]);
         turns.extend([(names[0].clone(), degrees(pelvis.transpose() * a)), (names[1].clone(), degrees(a.transpose() * b)), (names[2].clone(), degrees(b.transpose() * c))]);
         // (The elbow points back and out.)
@@ -781,7 +789,7 @@ mod tests {
             let (w, h, px) = m.image.as_ref().unwrap();
             assert!(px.len() == (w * h * 4) as usize && m.idx.iter().all(|i| (*i as usize) < m.points.len()));
             assert_eq!(shape.unit.part.iter().map(|p| p[1]).sum::<u32>() as usize, m.idx.len());
-            for p in [STAND, PROUD, HIP, SHOWN] {
+            for p in [STAND, PROUD, HIP, SHOWN, POISE, LOOM] {
                 for t in [0.0, 1.0, 2.3] {
                     let places = shape.unit.places(&crate::unit::Bent::posed(&k, &p, t), glam::Vec3::ZERO, glam::Quat::IDENTITY);
                     let low = (0..15).flat_map(|i| {

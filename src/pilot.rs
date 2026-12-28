@@ -144,13 +144,6 @@ impl Crew {
         self.coming = Some(coming);
     }
 
-    /// Somebody who is there already, of one of these clubs: the `k`th of them, all round.
-    pub fn someone(&self, clubs: [u32; 2], k: usize) -> Option<String> {
-        let mut all: Vec<&String> = clubs.iter().filter_map(|c| CLUBS.get(*c as usize)).flat_map(|c| self.ready.keys().filter(move |n| n.strip_prefix(c.id.as_str()).is_some_and(|n| n.starts_with('_')))).collect();
-        all.sort();
-        (!all.is_empty()).then(|| all[k * 7 % all.len()].clone())
-    }
-
     fn of(&self, robot: &str) -> Option<&Pilot> {
         let robot = who(robot);
         self.ready.get(self.seats.get(robot).map_or(robot, |s| s.as_str()))

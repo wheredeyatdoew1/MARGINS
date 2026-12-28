@@ -1,6 +1,6 @@
 //! The pages of franchise mode but for a person's own ([`super::person`]).
 
-use super::{Do, Office, PACES, Page, SLOTS, TABS, chart};
+use super::{AGENCY, CLASS, Do, FRANCHISES, HISTORY, HOME, Office, PACES, Page, SLOTS, chart};
 use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, mix, on};
 use crate::pen::Pen;
 use margins::league::fixture::Dressed;
@@ -15,9 +15,9 @@ use margins::wear;
 
 pub type P<'a> = Pen<'a, Do>;
 
-/// Where a page begins below the tabs and the ticker, and where it ends above the keys.
-const TOP: f32 = 136.0;
-const EDGE: f32 = 28.0;
+/// Where a page begins below its name.
+pub const TOP: f32 = 104.0;
+pub const EDGE: f32 = 28.0;
 
 pub fn color(c: u8) -> C {
     CLUBS[c as usize % CLUBS.len()].color
@@ -60,22 +60,30 @@ impl Office {
         match self.at {
             Page::Person(u) => return self.person(p, l, u, keys),
             Page::Kit(c) => return self.uniform(p, l, c, keys),
-            Page::Tab(0) => self.home(p, l),
-            Page::Tab(1) => self.rankings(p, l),
-            Page::Tab(2) => self.schedule(p, l),
-            Page::Tab(3) => self.teams(p, l),
-            Page::Tab(4) => self.stats(p, l),
-            Page::Tab(5) => self.standings(p, l),
-            Page::Tab(6) => self.people(p, l, false),
-            Page::Tab(7) => self.people(p, l, true),
-            Page::Tab(8) => self.media(p, l),
-            Page::Tab(_) => self.rooms(p, l),
-            Page::Game(id) => self.game(p, l, id),
-            Page::Team(c) => self.team(p, l, c),
-            Page::Draft => self.draft(p, l),
-            Page::Start => {}
+            _ if self.quick.is_some() => return self.quickly(p, l, keys),
+            HOME => self.home(p, l),
+            _ => self.beside(p, |o, p| {
+                o.header(p, l);
+                match o.at {
+                    Page::Tab(1) => o.rooms(p, l),
+                    Page::Tab(2) => o.schedule(p, l),
+                    Page::Tab(3) => o.standings(p, l),
+                    Page::Tab(4) => o.whole_league(p, l),
+                    Page::Tab(5) => o.history(p, l),
+                    Page::Tab(6) => o.rosters(p, l),
+                    Page::Tab(7) => o.teams(p, l),
+                    Page::Tab(8) => o.staffs(p, l),
+                    Page::Tab(9) => o.draft(p, l),
+                    Page::Tab(10) => o.people(p, l),
+                    Page::Tab(11) => o.chances(p, l),
+                    Page::Tab(_) => o.media(p, l),
+                    Page::Game(id) => o.game(p, l, id),
+                    Page::Team(c) => o.team(p, l, c),
+                    _ => {}
+                }
+            }),
         }
-        self.top(p, l, keys);
+        self.list_of_pages(p, l);
         self.foot(p, keys, &[]);
     }
 
@@ -134,79 +142,6 @@ impl Office {
         p.t(Face::Mono, 11.0, "MARGINS / GARAGE", tx, y + h - 34.0, DIM);
     }
 
-    fn top(&self, p: &mut P, l: &League, keys: bool) {
-        p.rect(0.0, 0.0, p.w, 62.0, PANEL, 1.0);
-        p.rule(0.0, 62.0, p.w);
-        // When it is, on a block of its own.
-        let when = if l.week <= REGULAR { format!("WEEK {}", l.week) } else { week_name(l.week) };
-        let w = p.wide(Face::Big, 26.0, &when).max(110.0) + 142.0;
-        p.rect(0.0, 0.0, w, 62.0, LIME, 1.0);
-        p.t(Face::Bold, 11.0, &format!("SEASON {}", l.year), EDGE, 20.0, INK);
-        p.t(Face::Bold, 11.0, DAYS[l.day as usize % 7], EDGE, 42.0, INK);
-        p.t(Face::Big, 26.0, &when, 126.0, 31.0, INK);
-        let own = if let Page::Tab(t) = self.at { t as usize } else { 99 };
-        let list: Vec<(&str, Do)> = TABS.iter().enumerate().map(|(i, t)| (*t, Do::Open(Page::Tab(i as u8)))).collect();
-        // (As large as there is room for.)
-        let room = p.w - w - 260.0;
-        let need: f32 = TABS.iter().map(|t| p.wide(Face::Bold, 13.0, t) + 30.0).sum();
-        let size = (13.0 * room / need).clamp(9.0, 13.0).floor();
-        p.tabs(&list, own, w + 18.0, 0.0, 62.0, size);
-        let _ = keys;
-        match l.you {
-            Some(c) => {
-                let lit = p.place(Do::Open(Page::Team(c)), p.w - 226.0, 6.0, 210.0, 50.0);
-                if lit {
-                    p.rect(p.w - 226.0, 6.0, 210.0, 50.0, ROW, 1.0);
-                }
-                p.logo(c, p.w - 48.0, 31.0, 44.0);
-                p.right(Face::Bold, 12.0, short(c), p.w - 82.0, 22.0, BONE);
-                p.right(Face::Mono, 10.0, "YOU RUN THEM", p.w - 82.0, 42.0, DIM);
-            }
-            None => {
-                p.right(Face::Bold, 12.0, "WATCHING", p.w - EDGE, 22.0, BONE);
-                p.right(Face::Mono, 10.0, "NO CLUB OF YOUR OWN", p.w - EDGE, 42.0, DIM);
-            }
-        }
-        // The ticker: this week's games, then the last one's.
-        p.rect(0.0, 63.0, p.w, 53.0, INK, 1.0);
-        let mut x = EDGE;
-        let one = 186.0;
-        for back in 0..3u32 {
-            let Some(week) = l.week.min(FINAL).checked_sub(back).filter(|w| *w > 0) else { break };
-            if x + 60.0 > p.w {
-                break;
-            }
-            p.t(Face::Bold, 10.0, &if back == 0 { "NOW".to_string() } else { format!("WK {week}") }, x, 90.0, if back == 0 { LIME } else { DIM });
-            x += 54.0;
-            for g in l.games.iter().filter(|g| g.week == week) {
-                if x + one > p.w - 8.0 {
-                    x = p.w;
-                    break;
-                }
-                self.cell(p, g, x, 68.0, one - 8.0, 43.0);
-                x += one;
-            }
-        }
-        p.rule(0.0, 116.0, p.w);
-    }
-
-    /// A game in two lines.
-    fn cell(&self, p: &mut P, g: &Game, x: f32, y: f32, w: f32, h: f32) {
-        let lit = p.place(Do::Open(Page::Game(g.id)), x, y, w, h);
-        p.rect(x, y, w, h, if lit { LIME } else { PANEL }, 1.0);
-        for (i, c) in g.clubs().into_iter().enumerate() {
-            let cy = y + h * (0.28 + 0.44 * i as f32);
-            p.rect(x, y + h * 0.5 * i as f32, 4.0, h * 0.5, color(c), 1.0);
-            let won = g.winner() == Some(c);
-            let ink = if lit { INK } else if g.played.is_none() || won { BONE } else { DIM };
-            p.t(Face::Bold, 11.0, short(c), x + 14.0, cy, ink);
-            if let Some(r) = &g.played {
-                p.right(Face::Bold, 12.0, &r.score[i].to_string(), x + w - 58.0, cy, ink);
-            }
-        }
-        p.right(Face::Mono, 10.0, if g.played.is_some() { "FINAL" } else { day_of(g) }, x + w - 7.0, y + h * 0.5, if lit { INK } else { DIM });
-    }
-
     // ---- Which league ----
     fn start(&mut self, p: &mut P, keys: bool) {
         let k = p.k;
@@ -258,46 +193,6 @@ impl Office {
         self.foot(p, keys, &[]);
     }
 
-    // ---- Home ----
-    fn home(&mut self, p: &mut P, l: &League) {
-        let bottom = p.h - 72.0;
-        let side = (p.w * 0.205).clamp(300.0, 420.0);
-        // The halves, one on each side.
-        for h in 0..2 {
-            let x = if h == 0 { EDGE } else { p.w - EDGE - side };
-            let from = p.out.len();
-            self.hunt(p, l, h, x, TOP, side, bottom - TOP);
-            p.comes(from, x, TOP, side, bottom - TOP, 0.05 + 0.05 * h as f32, LIME);
-        }
-        let (x, w) = (EDGE + side + 24.0, p.w - 2.0 * (EDGE + side + 24.0));
-        let from = p.out.len();
-        self.big(p, l, x, TOP, w, 286.0);
-        p.comes(from, x, TOP, w, 286.0, 0.0, BONE);
-        // What goes on from here.
-        let y = TOP + 300.0;
-        self.clock_row(p, l, x, y, w);
-        // The papers and the people.
-        let y = y + 66.0;
-        let left = (w * 0.60).round();
-        let (sub, side_) = (self.sub() as usize, self.side() as usize);
-        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("TRANSACTIONS", Do::Sub(2))], sub, x, y, 38.0, 12.0);
-        p.rule(x, y + 38.0, left);
-        let room = bottom - y - 50.0;
-        match sub {
-            0 => self.stories(p, false, x, y + 50.0, left, room),
-            1 => self.stories(p, true, x, y + 50.0, left, room),
-            _ => self.wire(p, l, x, y + 50.0, left, room),
-        }
-        let (rx, rw) = (x + left + 24.0, w - left - 24.0);
-        p.tabs(&[("PLAYERS OF THE WEEK", Do::Side(0)), ("INJURIES", Do::Side(1))], side_, rx, y, 38.0, 12.0);
-        p.rule(rx, y + 38.0, rw);
-        if side_ == 0 {
-            self.best(p, l, rx, y + 50.0, rw, room);
-        } else {
-            self.hurt(p, l, None, rx, y + 50.0, rw, room);
-        }
-    }
-
     fn clock_row(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32) {
         let next = if l.you.is_some() { "TO YOUR NEXT GAME" } else { "TO THE NEXT GAMES" };
         let run = if self.runs { "STOP" } else { "RUN BY ITSELF" };
@@ -321,7 +216,7 @@ impl Office {
 
     /// Who is still in it: a club each, with how it stands and whom it plays next.
     #[allow(clippy::too_many_arguments)]
-    fn hunt(&mut self, p: &mut P, l: &League, h: usize, x: f32, y: f32, w: f32, high: f32) {
+    pub(super) fn hunt(&mut self, p: &mut P, l: &League, h: usize, x: f32, y: f32, w: f32, high: f32) {
         p.head(HALVES[h], x, y + 10.0, w);
         let rows: Vec<Row> = self.known.table.iter().filter(|r| half(r.club) == h).copied().collect();
         let gap = 10.0;
@@ -359,81 +254,18 @@ impl Office {
         }
     }
 
-    /// The game everybody looks at, or what the week is about if there is none.
-    fn big(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
-        let Some(g) = self.known.big.and_then(|id| l.game(id)).filter(|_| l.week <= FINAL) else { return self.quiet(p, l, x, y, w, h) };
-        let (a, b) = (g.home, g.away);
-        let mid = x + w * 0.5;
-        for (i, c) in [a, b].into_iter().enumerate() {
-            let cx = if i == 0 { x } else { mid };
-            p.rect(cx, y, w * 0.5, h, mix(color(c), INK, 0.12), 1.0);
-            // (Its logo, very large, behind it all.)
-            let k = p.k;
-            let from = p.out.len();
-            crate::kit::logo(p.out, c, (if i == 0 { x + w * 0.17 } else { x + w * 0.83 }) * k, (y + h * 0.46) * k, 250.0 * k, 1.0);
-            crate::kit::clip(p.out, from, [cx * k, y * k, (cx + w * 0.5) * k, (y + h) * k]);
-            let ink = on(color(c));
-            let tx = if i == 0 { mid - 60.0 } else { mid + 60.0 };
-            let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
-            let score = g.played.as_ref().map(|q| q.score[i].to_string());
-            if i == 0 {
-                p.right(Face::Mono, 12.0, &CLUBS[c as usize].town, tx, y + 76.0, ink);
-                p.right(Face::Big, 46.0, name(c), tx, y + 116.0, ink);
-                p.right(Face::Bold, 14.0, &r.text(), tx, y + 164.0, ink);
-                if let Some(t) = score {
-                    p.right(Face::Big, 58.0, &t, tx, y + 216.0, ink);
-                }
-            } else {
-                p.t(Face::Mono, 12.0, &CLUBS[c as usize].town, tx, y + 76.0, ink);
-                p.t(Face::Big, 46.0, name(c), tx, y + 116.0, ink);
-                p.t(Face::Bold, 14.0, &r.text(), tx, y + 164.0, ink);
-                if let Some(t) = score {
-                    p.t(Face::Big, 58.0, &t, tx, y + 216.0, ink);
-                }
-            }
-        }
-        p.rect(mid - 34.0, y + 74.0, 68.0, 104.0, INK, 1.0);
-        p.center(Face::Big, 34.0, if g.played.is_some() { "END" } else { "VS" }, mid, y + 126.0, LIME);
-        let what = if g.week == FINAL { "THE FINAL" } else if g.week > REGULAR { "HALF FINAL" } else if l.you.is_some_and(|c| g.has(c)) { "YOUR GAME THIS WEEK" } else { "GAME OF THE WEEK" };
-        let bw = p.wide(Face::Wide, 14.0, what) + 60.0;
-        p.rect(mid - bw * 0.5, y, bw, 40.0, LIME, 1.0);
-        p.center(Face::Wide, 14.0, what, mid, y + 20.0, INK);
-        // What can be done about it.
-        let by = y + h - 58.0;
-        p.rect(x, by, w, 58.0, INK, 0.86);
-        if g.played.is_some() {
-            p.button(Do::Open(Page::Game(g.id)), "HOW IT WENT", x + w * 0.5 - 130.0, by + 8.0, 260.0, 42.0, true);
-        } else {
-            let yours = l.you.is_some_and(|c| g.has(c));
-            let mut bx = x + 12.0;
-            if yours {
-                p.button(Do::Play(g.id), "PLAY IT", bx, by + 8.0, 190.0, 42.0, true);
-                bx += 200.0;
-            }
-            p.button(Do::Watch(g.id), "WATCH IT", bx, by + 8.0, 190.0, 42.0, !yours);
-            p.button(Do::Open(Page::Game(g.id)), "PREVIEW", bx + 200.0, by + 8.0, 160.0, 42.0, false);
-            let o = l.odds(a, b);
-            let u = o.home;
-            let ox = x + w - 300.0;
-            p.t(Face::Mono, 11.0, &format!("{} {}%", short(a), (u * 100.0).round()), ox, by + 18.0, BONE);
-            p.right(Face::Mono, 11.0, &format!("{}% {}", (100.0 - u * 100.0).round(), short(b)), x + w - 16.0, by + 18.0, BONE);
-            p.rect(ox, by + 34.0, 284.0 * u, 10.0, color(a), 1.0);
-            p.rect(ox + 284.0 * u + 3.0, by + 34.0, 284.0 * (1.0 - u) - 3.0, 10.0, color(b), 1.0);
-        }
-    }
-
     /// The weeks without games.
-    fn quiet(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
+    pub(super) fn quiet(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
         p.panel(x, y, w, h);
         p.rect(x, y, 10.0, h, LIME, 1.0);
-        p.t(Face::Big, 64.0, &week_name(l.week), x + 40.0, y + 70.0, BONE);
+        p.t(Face::Big, 58.0, &week_name(l.week), x + 40.0, y + 62.0, BONE);
         let (text, button): (&str, Option<(Do, &str)>) = match l.week {
-            FREE => ("Contracts that ran out are over, and everybody without one listens to offers for a week. The best go first. Old clubs have a little ahead of everybody else.", Some((Do::Open(Page::Tab(7)), "WHO IS ON THE MARKET"))),
-            DRAFT => ("Everybody is in their rooms. The last of the season chooses first. Watch it pick by pick, or let it run.", Some((Do::Open(Page::Draft), "GO TO THE DRAFT"))),
-            CAMP => ("Rosters are cut down to the limit, then filled up from whoever is left over. After this it counts again.", Some((Do::Open(Page::Tab(3)), "THE CLUBS"))),
-            _ => ("The season is over. A year comes off every contract, managers go through their coaches, some stop playing, and the owners vote on the rules.", Some((Do::Open(Page::Tab(9)), "THE BOOKS"))),
+            FREE => ("Contracts that ran out are over, and everybody without one listens to offers for a week. The best go first. Old clubs have a little ahead of everybody else.", Some((Do::Open(AGENCY), "WHO IS ON THE MARKET"))),
+            DRAFT => ("Everybody is in their rooms. The last of the season chooses first. Watch it pick by pick, or let it run.", Some((Do::Open(CLASS), "GO TO THE DRAFT"))),
+            CAMP => ("Rosters are cut down to the limit, then filled up from whoever is left over. After this it counts again.", Some((Do::Open(FRANCHISES), "THE FRANCHISES"))),
+            _ => ("The season is over. A year comes off every contract, managers go through their coaches, some stop playing, and the owners vote on the rules.", Some((Do::Open(HISTORY), "EVERY SEASON"))),
         };
-        p.para(Face::Mono, 14.0, text, x + 40.0, y + 130.0, w * 0.62, 5, DIM);
+        p.para(Face::Mono, 14.0, text, x + 40.0, y + 122.0, w * 0.62, 5, DIM);
         if let Some((d, word)) = button {
             p.button(d, word, x + 40.0, y + h - 62.0, 300.0, 44.0, true);
         }
@@ -571,10 +403,8 @@ impl Office {
     }
 
     // ---- Rankings ----
-    fn rankings(&mut self, p: &mut P, l: &League) {
+    fn rankings(&mut self, p: &mut P, l: &League, y0: f32) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        p.head("POWER RANKINGS: HOW GOOD THEY LOOK, NOT WHAT THEY HAVE WON", x, TOP + 10.0, w);
-        let y0 = TOP + 34.0;
         let one = ((p.h - 72.0 - y0) / 8.0).min(110.0);
         let best = self.known.ranks.first().map_or(80.0, |r| r.1);
         for (i, (c, s)) in self.known.ranks.clone().into_iter().enumerate() {
@@ -661,7 +491,7 @@ impl Office {
         match &g.played {
             Some(q) if room > 120.0 => {
                 let s = l.p(q.star);
-                p.t(Face::Mono, 11.0, if q.real { "PLAYED ON THE FIELD" } else { "WORKED OUT" }, tx, y + 48.0, DIM);
+                p.t(Face::Mono, 11.0, if q.real { "PLAYED ON THE FIELD" } else { "QUICK SIM" }, tx, y + 48.0, DIM);
                 p.para(Face::Mono, 12.0, &format!("{}: {}", s.brief(), q.lines.get(&q.star).map_or(String::new(), margins::league::press::did).to_uppercase()), tx, y + 76.0, room, ((h - 70.0) / 21.0) as usize, BONE);
             }
             None if room > 120.0 => {
@@ -677,7 +507,7 @@ impl Office {
             p.button(Do::Open(Page::Game(g.id)), "HOW IT WENT", bx, y + h * 0.5 - 22.0, 210.0, 44.0, false);
         } else {
             let yours = l.you.is_some_and(|c| g.has(c));
-            let list: Vec<(Do, &str)> = [(Do::Play(g.id), "PLAY IT")].into_iter().filter(|_| yours).chain([(Do::Watch(g.id), "WATCH IT"), (Do::Sim(g.id), "WORK IT OUT")]).collect();
+            let list: Vec<(Do, &str)> = [(Do::Play(g.id), "PLAY IT")].into_iter().filter(|_| yours).chain([(Do::Watch(g.id), "SPECTATE"), (Do::Sim(g.id), "QUICK SIM")]).collect();
             let one = ((h - 12.0) / list.len() as f32 - 6.0).min(48.0);
             for (i, (d, word)) in list.iter().enumerate() {
                 p.button(*d, word, bx, y + 9.0 + i as f32 * (one + 6.0), 210.0, one, i == 0);
@@ -868,7 +698,7 @@ impl Office {
             p.rect(cx, y, cw, 6.0, color(c), 1.0);
             p.fit(Face::Mono, 11.0, r.name(), cx + 18.0, y + 30.0, cw - 36.0, DIM);
             p.fit(Face::Wide, 15.0, &s.name(), cx + 18.0, y + 56.0, cw - 36.0, BONE);
-            p.t(Face::Mono, 11.0, &format!("{} / {} / {} YEARS IN IT", s.age, s.town.to_uppercase(), s.years), cx + 18.0, y + 80.0, DIM);
+            p.fit(Face::Mono, 11.0, &format!("{} / {} / {} YEARS", s.age, s.town.to_uppercase(), s.years), cx + 18.0, y + 80.0, cw - 36.0, DIM);
             p.t(Face::Mono, 11.0, &s.before, cx + 18.0, y + 100.0, DIM);
             p.rect(cx + 18.0, y + 118.0, cw - 36.0, 34.0, ROW, 1.0);
             let t = s.belief().name;
@@ -910,25 +740,65 @@ impl Office {
     }
 
     // ---- People ----
-    fn people(&mut self, p: &mut P, l: &League, free: bool) {
+    /// The clubs side by side, one of them chosen (`all`: or none, at the front).
+    fn clubs(&self, p: &mut P, own: usize, all: bool, x: f32, y: f32, w: f32) {
+        let n = 8 + all as usize;
+        let one = ((w + 8.0) / n as f32 - 8.0).min(170.0);
+        for i in 0..n {
+            let cx = x + i as f32 * (one + 8.0);
+            let lit = p.place(Do::Sub(i as u8), cx, y, one, 56.0);
+            p.rect(cx, y, one, 56.0, if i == own { BONE } else if lit { LIME } else { PANEL }, 1.0);
+            let ink = if i == own || lit { INK } else { BONE };
+            if all && i == 0 {
+                p.center(Face::Bold, 13.0, "EVERYBODY", cx + one * 0.5, y + 28.0, ink);
+                continue;
+            }
+            let c = (i - all as usize) as u8;
+            p.logo(c, cx + 34.0, y + 28.0, 40.0);
+            p.fit(Face::Bold, 12.0, name(c), cx + 62.0, y + 28.0, one - 70.0, ink);
+        }
+    }
+
+    /// Whoever is under contract: of every club, or of one.
+    fn rosters(&mut self, p: &mut P, l: &League) {
+        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
+        let (sub, side) = (self.sub() as usize, self.side() as usize);
+        self.clubs(p, sub, true, x, TOP, w);
+        let y = TOP + 68.0;
+        let mut list = vec![("EVERY POSITION", Do::Side(0))];
+        list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.name(), Do::Side(i as u8 + 1))));
+        p.tabs(&list, side, x, y, 38.0, 13.0);
+        p.rule(x, y + 38.0, w);
+        let mut men: Vec<&Person> = l.people.iter().filter(|q| q.club.is_some_and(|c| sub == 0 || c as usize == sub - 1)).filter(|q| side == 0 || q.pos == people::ALL[(side - 1).min(4)]).collect();
+        men.sort_by_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
+        self.list(p, l, &men, false, x, y + 52.0, w, p.h - 72.0 - y - 52.0);
+    }
+
+    /// Who coaches where.
+    fn staffs(&mut self, p: &mut P, l: &League) {
+        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
+        let own = self.sub.get(&self.at).copied().unwrap_or(l.you.unwrap_or(0)).min(7);
+        self.clubs(p, own as usize, false, x, TOP, w);
+        self.staff(p, l, own, x, TOP + 72.0, w, (p.h - 72.0 - TOP - 72.0).min(800.0));
+    }
+
+    fn people(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
         let mut list = vec![("EVERYBODY", Do::Sub(0))];
         list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.name(), Do::Sub(i as u8 + 1))));
         p.tabs(&list, sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
-        if free {
-            let t = match (l.you, l.week) {
-                (Some(c), FREE) => format!("DAY {} OF 7 / {:.1}M OF ROOM / {} OFFERS OUT", l.day + 1, l.space(c), l.bids.len()),
-                (Some(c), _) => format!("{:.1}M OF ROOM / {} OF {} PLACES TAKEN", l.space(c), l.club(c).men.len(), l.rules.roster),
-                _ => "RUN A CLUB TO SIGN SOMEBODY".into(),
-            };
-            p.right(Face::Mono, 12.0, &t, x + w, TOP + 18.0, BONE);
-        }
+        let t = match (l.you, l.week) {
+            (Some(c), FREE) => format!("DAY {} OF 7 / {:.1}M OF ROOM / {} OFFERS OUT", l.day + 1, l.space(c), l.bids.len()),
+            (Some(c), _) => format!("{:.1}M OF ROOM / {} OF {} PLACES TAKEN", l.space(c), l.club(c).men.len(), l.rules.roster),
+            _ => "RUN A CLUB TO SIGN SOMEBODY".into(),
+        };
+        p.right(Face::Mono, 12.0, &t, x + w, TOP + 18.0, BONE);
         let fits = |q: &&Person| sub == 0 || q.pos == people::ALL[(sub - 1).min(4)];
-        let mut men: Vec<&Person> = if free { l.pool().filter(fits).collect() } else { l.people.iter().filter(|q| q.club.is_some()).filter(fits).collect() };
+        let mut men: Vec<&Person> = l.pool().filter(fits).collect();
         men.sort_by_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
-        self.list(p, l, &men, free, x, TOP + 52.0, w, p.h - 72.0 - TOP - 52.0);
+        self.list(p, l, &men, true, x, TOP + 52.0, w, p.h - 72.0 - TOP - 52.0);
     }
 
     /// People, one a row.
@@ -980,11 +850,25 @@ impl Office {
     }
 
     // ---- Stats ----
-    fn stats(&mut self, p: &mut P, l: &League) {
+    /// Everybody in it, by what they have done.
+    fn whole_league(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        let (sub, side) = (self.sub() as usize, self.side() as usize);
-        p.tabs(&[("PASSING", Do::Sub(0)), ("RUNNING", Do::Sub(1)), ("CATCHING", Do::Sub(2)), ("DEFENSE", Do::Sub(3)), ("CLUBS", Do::Sub(4))], sub, x, TOP, 38.0, 13.0);
+        let sub = self.sub() as usize;
+        let list = ["RANKINGS", "PASSING", "RUNNING", "CATCHING", "DEFENSE", "CLUBS", "BEST OF THE WEEK", "INJURIES"];
+        p.tabs(&list.iter().enumerate().map(|(i, t)| (*t, Do::Sub(i as u8))).collect::<Vec<_>>(), sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
+        let (y, h) = (TOP + 56.0, p.h - 72.0 - TOP - 56.0);
+        match sub {
+            0 => self.rankings(p, l, y),
+            1..=5 => self.stats(p, l, sub - 1),
+            6 => self.best(p, l, x, y, w * 0.6, h.min(640.0)),
+            _ => self.hurt(p, l, None, x, y, w * 0.6, h),
+        }
+    }
+
+    fn stats(&mut self, p: &mut P, l: &League, sub: usize) {
+        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
+        let side = self.side() as usize;
         if sub < 4 {
             p.tabs(&[("THIS SEASON", Do::Side(0)), ("ALL TIME", Do::Side(1))], side, x + w - 300.0, TOP, 34.0, 12.0);
         }
@@ -1088,7 +972,7 @@ impl Office {
         for h in 0..2 {
             let x = EDGE + h as f32 * (w + gap);
             p.head(HALVES[h], x, TOP + 10.0, w);
-            let at = [0.44, 0.52, 0.60, 0.68, 0.76, 0.84, 0.93].map(|u| x + u * w);
+            let at = [0.44, 0.51, 0.58, 0.635, 0.745, 0.835, 0.93].map(|u| x + u * w);
             for (i, word) in ["W", "L", "T", "PCT", "FOR", "AGST", "RUN"].into_iter().enumerate() {
                 p.t(Face::Mono, 11.0, word, at[i], TOP + 44.0, DIM);
             }
@@ -1142,7 +1026,7 @@ impl Office {
     fn media(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("CHANNELS", Do::Sub(4))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("CHANNELS", Do::Sub(4)), ("TRANSACTIONS", Do::Sub(5))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let (y, h) = (TOP + 54.0, p.h - 72.0 - TOP - 54.0);
         match sub {
@@ -1160,6 +1044,7 @@ impl Office {
                     yy = p.para(Face::Mono, 12.0, &t.text, rx, yy + 20.0, rw, 3, BONE) + 12.0;
                 }
             }
+            5 => self.wire(p, l, x, y, w, h),
             2 => self.talks(p, l, x, y, w, h),
             3 => {
                 let list: Vec<_> = margins::league::press::outlets().collect();
@@ -1246,12 +1131,12 @@ impl Office {
     fn rooms(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("THE LEAGUE", Do::Sub(0)), ("THE BOOKS", Do::Sub(1)), ("RULES", Do::Sub(2))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("RUN IT", Do::Sub(0)), ("RULES", Do::Sub(1))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let y = TOP + 64.0;
         match sub {
             0 => {
-                let cw = (w - 28.0) * 0.5;
+                let cw = (w * 0.76).min(1080.0);
                 p.head("LET IT RUN", x, y, cw);
                 p.para(Face::Mono, 13.0, "Day by day, every club looks after itself: games, signings, trades, coaches, contracts, the draft. It stops when there is something for you to decide, or when you say so.", x, y + 34.0, cw, 4, DIM);
                 self.clock_row(p, l, x, y + 130.0, cw);
@@ -1270,47 +1155,6 @@ impl Office {
                     let d = Do::Leave;
                     p.button(d, if self.sure == Some(d) { "SURE?" } else { "ONLY WATCH AGAIN" }, x, y + 584.0, 300.0, 44.0, false);
                 }
-                let rx = x + cw + 28.0;
-                p.head("WHAT HAPPENED LATELY", rx, y, cw);
-                let mut yy = y + 32.0;
-                for t in l.wire.iter().rev().filter(|t| t.kind != Kind::Result).take(60) {
-                    if yy + 26.0 > p.h - 80.0 {
-                        break;
-                    }
-                    p.t(Face::Mono, 10.0, &format!("S{} W{}", t.year, t.week), rx, yy, DIM);
-                    p.fit(Face::Mono, 12.0, &t.text, rx + 74.0, yy, cw - 80.0, BONE);
-                    yy += 26.0;
-                }
-            }
-            1 => {
-                p.head("EVERY SEASON", x, y, w);
-                let one = 74.0;
-                let shown = ((p.h - 72.0 - y - 26.0) / one) as usize;
-                let first = self.from(l.past.len(), shown);
-                for (i, s) in l.past.iter().rev().skip(first).take(shown).enumerate() {
-                    let y = y + 26.0 + i as f32 * one;
-                    p.rect(x, y, w, one - 6.0, PANEL, 1.0);
-                    p.rect(x, y, 8.0, one - 6.0, color(s.champion), 1.0);
-                    let m = y + (one - 6.0) * 0.5;
-                    p.t(Face::Big, 26.0, &format!("SEASON {}", s.year), x + 28.0, m, BONE);
-                    p.logo(s.champion, x + 240.0, m, 56.0);
-                    p.t(Face::Bold, 14.0, name(s.champion), x + 280.0, m - 10.0, LIME);
-                    p.t(Face::Mono, 11.0, &format!("OVER THE {}", name(s.second)), x + 280.0, m + 12.0, DIM);
-                    let cw = (w - 540.0) / 4.0;
-                    for (j, (what, u)) in s.honors.iter().enumerate().take(4).filter(|h| h.1.1 != 0) {
-                        let cx = x + 530.0 + j as f32 * cw;
-                        let lit = p.place(Do::Open(Page::Person(*u)), cx, y + 6.0, cw - 10.0, one - 18.0);
-                        if lit {
-                            p.rect(cx, y + 6.0, cw - 10.0, one - 18.0, LIME, 1.0);
-                        }
-                        p.fit(Face::Mono, 10.0, what, cx + 10.0, m - 11.0, cw - 26.0, if lit { INK } else { DIM });
-                        p.fit(Face::Bold, 14.0, &l.p(*u).name(), cx + 10.0, m + 11.0, cw - 26.0, if lit { INK } else { BONE });
-                    }
-                }
-                if l.past.is_empty() {
-                    p.t(Face::Mono, 13.0, "THE FIRST ONE IS STILL BEING PLAYED.", x, y + 44.0, DIM);
-                }
-                self.more_(p, l.past.len(), first, shown, x + w, y + 26.0, p.h - 72.0 - y - 26.0);
             }
             _ => {
                 p.head("AS THE OWNERS HAVE VOTED", x, y, w);
@@ -1331,6 +1175,74 @@ impl Office {
                 }
             }
         }
+    }
+
+    // ---- What has been ----
+    fn history(&mut self, p: &mut P, l: &League) {
+        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
+        let sub = self.sub() as usize;
+        p.tabs(&[("GAMES", Do::Sub(0)), ("SEASONS", Do::Sub(1))], sub, x, TOP, 38.0, 13.0);
+        p.rule(x, TOP + 38.0, w);
+        let y = TOP + 64.0;
+        if sub == 0 {
+            // The last one first.
+            let mut all: Vec<&Game> = l.games.iter().filter(|g| g.played.is_some()).collect();
+            all.sort_by_key(|g| std::cmp::Reverse((g.week, g.day, g.id)));
+            let one = 84.0;
+            let shown = ((p.h - 72.0 - y) / one) as usize;
+            let first = self.from(all.len(), shown);
+            for (i, g) in all.iter().skip(first).take(shown).enumerate() {
+                let y = y + i as f32 * one;
+                let Some(q) = &g.played else { continue };
+                let lit = p.place(Do::Open(Page::Game(g.id)), x, y, w - 14.0, one - 10.0);
+                p.rect(x, y, w - 14.0, one - 10.0, if lit { LIME } else { PANEL }, 1.0);
+                let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+                let m = y + (one - 10.0) * 0.5;
+                p.t(Face::Mono, 12.0, &format!("SEASON {} / {}", l.year, week_name(g.week)), x + 24.0, m, dim);
+                let mid = x + w * 0.5;
+                p.logo(g.home, mid - 400.0, m, 52.0);
+                p.t(Face::Wide, 17.0, name(g.home), mid - 362.0, m, ink);
+                p.right(Face::Big, 34.0, &q.score[0].to_string(), mid - 26.0, m, ink);
+                p.center(Face::Big, 26.0, "-", mid, m, dim);
+                p.t(Face::Big, 34.0, &q.score[1].to_string(), mid + 26.0, m, ink);
+                p.right(Face::Wide, 17.0, name(g.away), mid + 362.0, m, ink);
+                p.logo(g.away, mid + 400.0, m, 52.0);
+                p.right(Face::Mono, 12.0, if q.real { "PLAYED ON THE FIELD" } else { "QUICK SIM" }, x + w - 40.0, m, dim);
+            }
+            if all.is_empty() {
+                p.t(Face::Mono, 13.0, "NOBODY HAS PLAYED THIS SEASON.", x, y + 20.0, DIM);
+            }
+            self.more_(p, all.len(), first, shown, x + w, y, p.h - 72.0 - y);
+            return;
+        }
+            p.head("EVERY SEASON", x, y, w);
+            let one = 74.0;
+            let shown = ((p.h - 72.0 - y - 26.0) / one) as usize;
+            let first = self.from(l.past.len(), shown);
+            for (i, s) in l.past.iter().rev().skip(first).take(shown).enumerate() {
+                let y = y + 26.0 + i as f32 * one;
+                p.rect(x, y, w, one - 6.0, PANEL, 1.0);
+                p.rect(x, y, 8.0, one - 6.0, color(s.champion), 1.0);
+                let m = y + (one - 6.0) * 0.5;
+                p.t(Face::Big, 26.0, &format!("SEASON {}", s.year), x + 28.0, m, BONE);
+                p.logo(s.champion, x + 240.0, m, 56.0);
+                p.t(Face::Bold, 14.0, name(s.champion), x + 280.0, m - 10.0, LIME);
+                p.t(Face::Mono, 11.0, &format!("OVER THE {}", name(s.second)), x + 280.0, m + 12.0, DIM);
+                let cw = (w - 540.0) / 4.0;
+                for (j, (what, u)) in s.honors.iter().enumerate().take(4).filter(|h| h.1.1 != 0) {
+                    let cx = x + 530.0 + j as f32 * cw;
+                    let lit = p.place(Do::Open(Page::Person(*u)), cx, y + 6.0, cw - 10.0, one - 18.0);
+                    if lit {
+                        p.rect(cx, y + 6.0, cw - 10.0, one - 18.0, LIME, 1.0);
+                    }
+                    p.fit(Face::Mono, 10.0, what, cx + 10.0, m - 11.0, cw - 26.0, if lit { INK } else { DIM });
+                    p.fit(Face::Bold, 14.0, &l.p(*u).name(), cx + 10.0, m + 11.0, cw - 26.0, if lit { INK } else { BONE });
+                }
+            }
+            if l.past.is_empty() {
+                p.t(Face::Mono, 13.0, "THE FIRST ONE IS STILL BEING PLAYED.", x, y + 44.0, DIM);
+            }
+            self.more_(p, l.past.len(), first, shown, x + w, y + 26.0, p.h - 72.0 - y - 26.0);
     }
 
     // ---- One game ----
@@ -1375,8 +1287,8 @@ impl Office {
                 p.button(Do::Play(g.id), "PLAY IT", bx, y, 230.0, 48.0, true);
                 bx += 242.0;
             }
-            p.button(Do::Watch(g.id), "WATCH IT", bx, y, 230.0, 48.0, !yours);
-            p.button(Do::Sim(g.id), "WORK IT OUT", bx + 242.0, y, 230.0, 48.0, false);
+            p.button(Do::Watch(g.id), "SPECTATE", bx, y, 230.0, 48.0, !yours);
+            p.button(Do::Sim(g.id), "QUICK SIM", bx + 242.0, y, 230.0, 48.0, false);
             let o = l.odds(g.home, g.away);
             let (ox, ow) = (bx + 510.0, x + w - bx - 510.0);
             p.t(Face::Mono, 11.0, &format!("{} {}%", name(g.home), (o.home * 100.0).round()), ox, y + 12.0, BONE);
@@ -1414,7 +1326,7 @@ impl Office {
         };
         let sub = self.sub() as usize;
         p.tabs(&[("BOX SCORE", Do::Sub(0)), ("PLAY BY PLAY", Do::Sub(1)), ("THE PAPERS", Do::Sub(2)), ("INTERVIEWS", Do::Sub(3))], sub, x, y, 38.0, 13.0);
-        p.right(Face::Mono, 11.0, if q.real { "PLAYED ON THE FIELD" } else { "WORKED OUT" }, x + w, y + 20.0, DIM);
+        p.right(Face::Mono, 11.0, if q.real { "PLAYED ON THE FIELD" } else { "QUICK SIM" }, x + w, y + 20.0, DIM);
         p.rule(x, y + 38.0, w);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
@@ -1639,7 +1551,7 @@ impl Office {
 }
 
 /// A play in a line.
-fn tells(l: &League, s: &margins::league::record::Snap) -> String {
+pub fn tells(l: &League, s: &margins::league::record::Snap) -> String {
     use margins::league::record::End;
     let n = |u: u32| if u == 0 { "SOMEBODY".to_string() } else { l.p(u).last.to_uppercase() };
     let by = if s.stop != 0 { format!(", STOPPED BY {}", n(s.stop)) } else { String::new() };

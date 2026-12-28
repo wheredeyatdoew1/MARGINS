@@ -41,7 +41,6 @@ pub mod rise;
 pub mod runner;
 pub mod seven;
 pub mod stage;
-pub mod tape;
 pub mod temper;
 pub mod traits;
 pub mod wear;

@@ -68,6 +68,9 @@ impl League {
 
     /// Somebody joins a club: out of the pool (or from another one) and on to its roster, both or neither.
     pub fn joins(&mut self, u: Uid, c: u8, deal: Deal) {
+        let was = self.p(u);
+        let (kind, from) = (if was.prospect { Kind::Drafted } else if was.club.is_some_and(|k| k != c) { Kind::Trade } else { Kind::Signed }, was.club.or(was.last_club));
+        self.went(kind, u, from, Some(c));
         for k in &mut self.clubs {
             k.men.retain(|x| *x != u);
             k.fifteen.retain(|x| *x != u);
@@ -92,6 +95,7 @@ impl League {
         (p.club, p.deal, p.captain, p.block) = (None, Deal::default(), false, false);
         p.mood[people::CNF] = (p.mood[people::CNF] - 14.0).max(5.0);
         p.note(y, w, format!("RELEASED BY THE {nick}"));
+        self.went(Kind::Cut, u, Some(c), None);
         self.tell(Kind::Cut, Some(c), u, format!("THE {nick} RELEASE {name}. {why}"));
         self.set_fifteen(c);
     }
