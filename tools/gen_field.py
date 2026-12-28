@@ -191,6 +191,9 @@ if __name__ == "__main__":
     # What a match between two other clubs has in place of it (src/stage.rs).
     folder = HERE / "scenes" / "clubs"
     folder.mkdir(exist_ok=True)
+    # (Who they are, for the game itself: src/forge.rs builds the same robots.)
+    who = {c: [dict(number=n, **m) for g in (SQUAD, MORE, BENCH) for n, m in g[c]] for c in SQUAD}
+    (HERE / "robots/squads.json").write_text("{\n" + ",\n".join('  "%s": [\n%s\n  ]' % (c, ",\n".join("    " + json.dumps(m) for m in v)) for c, v in who.items()) + "\n}\n")
     for club in SQUAD:
         men = team(club, "SIDE")
         text = ["== turf " + CLUB[club]["turf"]["endzone"], "== materials", materials(men), "== parts", parts(men)]
