@@ -303,11 +303,11 @@ impl Office {
             p.t(Face::Bold, 12.0, traits::NAMES[k], x + 14.0, m, ink);
             p.t(Face::Mono, 11.0, TIERS[tier(v)], x + w * 0.25, m, dim);
             // The floor they never fall through, up to where they can get.
-            let (bx, bw) = (x + w * 0.44, w * 0.21);
+            let (bx, bw) = (x + w * 0.44, w * 0.18);
             let at = |v: f32| bx + bw * ((v - 20.0) / 79.0).clamp(0.0, 1.0);
             p.rect(bx, m - 3.0, bw, 6.0, if lit { INK } else { LINE }, 0.6);
             p.rect(at(top - g), m - 5.0, (at(top) - at(top - g)).max(3.0), 10.0, if lit { INK } else { tint(v) }, 1.0);
-            p.fit(Face::Mono, 10.0, sure(g), x + w * 0.67, m, w * 0.25, dim);
+            p.fit(Face::Mono, 10.0, sure(g), x + w * 0.64, m, w * 0.27, dim);
             p.right(Face::Big, (one * 0.52).min(20.0), &format!("{v:.0}"), x + w - 10.0, m, ink);
         }
     }
