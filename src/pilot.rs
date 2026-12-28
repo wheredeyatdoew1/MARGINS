@@ -2,7 +2,12 @@
 //! (robots/minds.json): the game calls a slot, never a face, and each pilot has a face of their own for it. Only looks:
 //! nothing here gets back into the game.
 
-use glam::{Quat, Vec3};
+use glam::{Affine2, Quat, Vec2, Vec3};
+use margins::canvas::Canvas;
+use margins::faces::{self, Face};
+use margins::league::fixture::Dressed;
+use margins::mannequin::{self, Look, Print, Suit, Way};
+use margins::logos;
 use margins::stage::{CLUBS, who};
 use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, Play, SET, TACKLED, passes};
 use margins::traits::COUNT;
@@ -10,7 +15,7 @@ use margins::{Athlete, DOWN, FALL, NOBODY, temper};
 use russet_render::inset::{Inset, Model, Piece, Point};
 use russet_render::{Renderer, View, read_png};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
@@ -21,7 +26,7 @@ pub const STRAINING: usize = 2;
 const DANGER: usize = 3;
 const HIT: usize = 4;
 pub const GOOD: usize = 5;
-const BAD: usize = 6;
+pub const BAD: usize = 6;
 const RILED: usize = 7;
 
 /// How long a face takes to turn into another (s).
@@ -84,16 +89,29 @@ pub struct Crew {
     dir: PathBuf,
     /// Whose have been asked for.
     asked: Vec<u32>,
+    drawn: HashSet<String>,
+    /// In a match of a league: who sits in which robot (`kites_72`), and what they are called ("B. MARLOWE").
+    seats: HashMap<String, String>,
+    pub names: HashMap<String, String>,
+    /// Those drawn here have a place each, which goes to somebody else once nobody has looked at them for longest: their
+    /// numbers for the renderer, who has them, and when they were last seen.
+    places: Vec<(u32, String, u64)>,
+    now: u64,
 }
+
+/// How many of those drawn here are kept at once.
+const KEPT: usize = 110;
 
 impl Crew {
     /// Nobody yet; they lie in `dir` (scenes/crew).
     pub fn new(dir: PathBuf) -> Crew {
-        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new() }
+        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new(), drawn: HashSet::new(), seats: HashMap::new(), names: HashMap::new(), places: Vec::new(), now: 0 }
     }
 
     /// Begins to read the pilots of these clubs.
     pub fn bring(&mut self, clubs: [u32; 2]) {
+        self.seats.clear();
+        self.names.clear();
         let new: Vec<u32> = clubs.into_iter().filter(|c| !self.asked.contains(c)).collect();
         if new.is_empty() {
             return;
@@ -127,19 +145,98 @@ impl Crew {
         self.coming = Some(coming);
     }
 
+    /// Begins to draw these, and has them sit where they belong from now on.
+    pub fn seat(&mut self, all: Vec<Sitter>) {
+        self.seats = all.iter().map(|s| (s.robot.clone(), s.id.clone())).collect();
+        self.draws(all);
+    }
+
+    /// Somebody who is only looked at: what to call them here. They are drawn if they weren't yet.
+    pub fn guest(&mut self, d: &Dressed) -> String {
+        let s = Sitter::of(d);
+        let id = s.id.clone();
+        if let Some(p) = self.places.iter_mut().find(|p| p.1 == id) {
+            p.2 = self.now;
+        }
+        if !self.drawn.contains(&id) {
+            self.draws(vec![s]);
+        }
+        id
+    }
+
+    fn draws(&mut self, all: Vec<Sitter>) {
+        let new: Vec<Sitter> = all.into_iter().filter(|s| self.drawn.insert(s.id.clone())).collect();
+        if new.is_empty() {
+            return;
+        }
+        let before = self.coming.take();
+        let (to, coming) = channel();
+        std::thread::spawn(move || {
+            for x in before.into_iter().flatten() {
+                if to.send(x).is_err() {
+                    return;
+                }
+            }
+            for s in &new {
+                if to.send((s.id.clone(), drawn(s))).is_err() {
+                    return;
+                }
+            }
+        });
+        self.coming = Some(coming);
+    }
+
+    /// Somebody who is there already, of one of these clubs: the `k`th of them, all round.
+    pub fn someone(&self, clubs: [u32; 2], k: usize) -> Option<String> {
+        let mut all: Vec<&String> = clubs.iter().filter_map(|c| CLUBS.get(*c as usize)).flat_map(|c| self.ready.keys().filter(move |n| n.strip_prefix(c.id.as_str()).is_some_and(|n| n.starts_with('_')))).collect();
+        all.sort();
+        (!all.is_empty()).then(|| all[k * 7 % all.len()].clone())
+    }
+
+    fn of(&self, robot: &str) -> Option<&Pilot> {
+        let robot = who(robot);
+        self.ready.get(self.seats.get(robot).map_or(robot, |s| s.as_str()))
+    }
+
     /// Whether some are still on their way.
     pub fn waits(&self) -> bool {
         self.coming.is_some()
     }
 
+    /// Where somebody new goes: a place of their own, or that of whoever wasn't looked at for longest.
+    fn place(&mut self, r: &mut Renderer, name: &str, m: &Model) -> Option<u32> {
+        if !name.starts_with('p') || name.contains('_') {
+            return r.add_model(m);
+        }
+        if self.places.len() < KEPT {
+            let model = r.add_model(m)?;
+            self.places.push((model, name.into(), self.now));
+            return Some(model);
+        }
+        let sits = |id: &str| self.seats.values().any(|v| v == id);
+        let k = (0..self.places.len()).filter(|k| !sits(&self.places[*k].1)).min_by_key(|k| self.places[*k].2)?;
+        if !r.swap_model(self.places[k].0, m) {
+            return None;
+        }
+        let new = (self.places[k].0, name.into(), self.now);
+        let old = std::mem::replace(&mut self.places[k], new);
+        self.ready.remove(&old.1);
+        self.drawn.remove(&old.1);
+        Some(old.0)
+    }
+
     /// Hands those that are there to the graphics card: one a frame, or `all` of them, waited for.
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
+        self.now += 1;
         while let Some(c) = &self.coming {
             let next = if all { c.recv().map_err(|_| true) } else { c.try_recv().map_err(|e| e == std::sync::mpsc::TryRecvError::Disconnected) };
             match next {
                 Ok((name, x)) => {
-                    if let Some(model) = r.add_model(&x.model) {
+                    if let Some(model) = self.place(r, &name, &x.model) {
                         self.ready.insert(name, Pilot { model, head: x.head, parts: x.parts });
+                    } else {
+                        // (Another time.)
+                        self.drawn.remove(&name);
                     }
                     if !all {
                         return;
@@ -239,8 +336,6 @@ fn read(path: &Path) -> Result<Ready, String> {
         return Err("not eight slots".into());
     }
     let mut rest = all[4 + size..].iter().copied();
-    let mut m = Model { image: Some(read_png(&path.with_extension("png"))?), ..Default::default() };
-    let mut parts = Parts::default();
     let mut nets = Vec::new();
     for c in &head.pieces {
         let mut byte = || rest.next().ok_or("cut short");
@@ -257,6 +352,83 @@ fn read(path: &Path) -> Result<Ready, String> {
         }
         nets.push(Net { points, faces });
     }
+    Ok(assemble(head, nets, read_png(&path.with_extension("png"))?))
+}
+
+/// Somebody who isn't in a file: who they are and what they wear.
+#[derive(Clone)]
+pub struct Sitter {
+    /// Which robot they sit in (`kites_72`), and what tells them from everybody else.
+    pub robot: String,
+    pub id: String,
+    pub look: Look,
+    pub suit: Suit,
+    pub temper: u32,
+    pub club: usize,
+}
+
+impl Sitter {
+    pub fn of(d: &Dressed) -> Sitter {
+        // (Whoever is made to look otherwise is somebody else here.)
+        let key = format!("{:?}{:?}{}{}", d.look, d.suit, d.temper, d.club).bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        Sitter { robot: d.robot(), id: format!("p{}#{key:x}", d.uid), look: d.look, suit: d.suit, temper: d.temper, club: d.club as usize }
+    }
+}
+
+/// How large a face is in the picture of somebody who is drawn here (the files have 256).
+const FINE: usize = 192;
+
+/// A pilot drawn on the spot, as `tools/gen_crew.js` draws those in the files.
+fn drawn(s: &Sitter) -> Ready {
+    let body = mannequin::build(&s.look, &s.suit, Way::Sits);
+    let faces = faces::set(s.temper);
+    let vec = |p: &[f64; 3]| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+    let head = Head {
+        slots: faces::SLOTS.iter().map(|x| [x.rank, x.hold]).collect(),
+        neck: mannequin::NECK.map(|x| x as f32),
+        a: s.suit.0[0],
+        c: s.suit.0[2],
+        half: mannequin::HALF as f32,
+        mid: mannequin::MID as f32,
+        faces: faces.iter().map(|f| [f.nod, f.turn, f.roll, f.shake]).collect(),
+        pieces: body.pieces.iter().map(|p| Cage { head: p.head, color: p.color, paint: match p.print { Print::Plain => 0, Print::Face => 1, Print::Suit => 2 }, steps: p.steps, points: p.net.pts.len(), faces: p.net.faces.len() }).collect(),
+    };
+    let nets = body.pieces.iter().map(|p| Net { points: p.net.pts.iter().map(vec).collect(), faces: p.net.faces.iter().map(|f| f.iter().map(|i| *i as u32).collect()).collect() }).collect();
+    let n = FINE;
+    let mut c = Canvas::new(4 * n, 6 * n);
+    let list: Vec<(Face, bool)> = [false, true].iter().flat_map(|shut| faces.map(|f| (f, *shut))).collect();
+    faces::sheet(&mut c, &s.look, &list, n);
+    chest(&mut c, [0, 4 * n], 2 * n, &s.suit, body.wide as f32, s.club);
+    assemble(head, nets, ((4 * n) as u32, (6 * n) as u32, c.rgba()))
+}
+
+/// The front of a suit, half a metre each way: white sides, a seam, and the logo on the left of the chest.
+pub fn chest(c: &mut Canvas, at: [usize; 2], m: usize, suit: &Suit, wide: f32, club: usize) {
+    let to = |c: [f32; 3]| [c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, 1.0];
+    for y in 0..m {
+        for x in 0..m {
+            let z = ((x as f32 + 0.5) / m as f32 * 0.5 - 0.25).abs();
+            let h = 1.06 - (y as f32 + 0.5) / m as f32 * 0.5;
+            if (z > wide || h < 0.74) && z > wide * 0.56 + 0.55 * (h - 0.70).max(0.0) && h < 0.84 {
+                c.set(at[0] + x, at[1] + y, to([246.0, 242.0, 234.0]));
+            } else if z < 0.0028 {
+                let a = suit.0[0];
+                c.set(at[0] + x, at[1] + y, to([a[0] as f32 * 0.80, a[1] as f32 * 0.78, a[2] as f32 * 0.86]));
+            }
+        }
+    }
+    // (Seen from in front, +z is on the left.)
+    let mid = Vec2::new(at[0] as f32 + (-0.066 + 0.25) / 0.5 * m as f32, at[1] as f32 + (1.06 - 0.880) / 0.5 * m as f32);
+    let was = c.to;
+    c.to = Affine2::from_translation(mid) * Affine2::from_scale(Vec2::new(-1.0, 1.0));
+    logos::draw(c, club, Vec2::ZERO, 0.084 / 0.5 * m as f32);
+    c.to = was;
+}
+
+/// The figure and the picture of somebody, ready for the graphics card.
+fn assemble(head: Head, nets: Vec<Net>, image: (u32, u32, Vec<u8>)) -> Ready {
+    let mut m = Model { image: Some(image), ..Default::default() };
+    let mut parts = Parts::default();
     // The body, then the head without its face, then the face.
     for (which, part) in [&mut parts.body, &mut parts.skull, &mut parts.face].into_iter().enumerate() {
         part[0] = m.idx.len() as u32;
@@ -314,7 +486,7 @@ fn read(path: &Path) -> Result<Ready, String> {
             parts.lamps.push([first, m.idx.len() as u32 - first]);
         }
     }
-    Ok(Ready { head, model: m, parts })
+    Ready { head, model: m, parts }
 }
 
 /// How somebody feels: the slot that shows, since when, and how long it stays without another call.
@@ -379,7 +551,7 @@ impl Mood {
     }
 
     fn go(&mut self, crew: &Crew, name: &str, dt: f32, asks: impl FnOnce(&mut Mood, &mut Vec<usize>)) {
-        let Some(who) = crew.ready.get(who(name)) else { return };
+        let Some(who) = crew.of(name) else { return };
         if dt <= 0.0 {
             return;
         }
@@ -415,7 +587,7 @@ impl Mood {
 
     /// The window's picture, `size` pixels.
     pub fn picture(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
-        let who = crew.ready.get(who(name))?;
+        let who = crew.of(name)?;
         let (t, jolt) = (self.clock, self.shaken);
         let [nod, turn, roll, shake] = self.held;
         let tremble = shake * 0.8;
@@ -479,6 +651,30 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 120);
+    }
+
+    #[test]
+    fn whoever_is_drawn_here_looks_like_the_files() {
+        let crew: serde_json::Value = serde_json::from_str(include_str!("../robots/crew.json")).unwrap();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes/crew");
+        for (c, club) in CLUBS.iter().enumerate().take(4) {
+            let (number, m) = crew[&club.id]["men"].as_object().unwrap().iter().find(|(_, m)| m["faces"].is_null()).unwrap();
+            let temper = temper::NAMES.iter().position(|t| m["temper"] == **t).unwrap() as u32;
+            let paint = margins::forge::Paint::club(c, false);
+            let t = std::time::Instant::now();
+            let own = drawn(&Sitter { robot: String::new(), id: String::new(), look: Look::read(&m["look"]), suit: Suit([paint.base, paint.second, paint.third]), temper, club: c });
+            assert!(t.elapsed().as_secs() < 3);
+            let file = read(&dir.join(format!("{}_{number}.bin", club.id))).unwrap();
+            assert_eq!(own.model.idx, file.model.idx);
+            assert_eq!(own.head.faces, file.head.faces);
+            let far = own.model.points.iter().zip(&file.model.points).filter(|(a, b)| a.rgba != b.rgba || Vec3::from(a.pos).distance(Vec3::from(b.pos)) > 2e-4 || (a.uv[0] - b.uv[0]).abs() > 1e-3).count();
+            assert_eq!(far, 0, "{} {number}", club.id);
+            // (The suit's front, dot by dot, on the coarser one's grid.)
+            let (a, b) = (own.model.image.unwrap(), file.model.image.unwrap());
+            let at = |i: &(u32, u32, Vec<u8>), u: f32, v: f32| { let k = ((v * i.1 as f32) as usize * i.0 as usize + (u * i.0 as f32) as usize) * 4; [i.2[k], i.2[k + 1], i.2[k + 2], i.2[k + 3]] };
+            let off = (0..4000).filter(|k| { let (u, v) = (((k % 50) as f32 + 0.5) / 100.0, 2.0 / 3.0 + ((k / 50) as f32 + 0.5) / 240.0); at(&a, u, v).iter().zip(at(&b, u, v)).any(|(x, y)| x.abs_diff(y) > 60) }).count();
+            assert!(off < 160, "{off}");
+        }
     }
 
     #[test]

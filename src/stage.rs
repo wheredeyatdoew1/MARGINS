@@ -41,6 +41,17 @@ pub fn who(part: &str) -> &str {
     part.split_once('_').map_or(part, |x| x.1)
 }
 
+/// The field with other robots on it than those the clubs began with: the materials and the parts of each side, everything
+/// called `home_..` or `away_..` already.
+pub fn field_of(scenes: &Path, clubs: [u32; 2], mats: &str, parts: &str) -> Result<String, String> {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
+    let text = read(scenes.join("field.ron"))?;
+    let home = CLUBS.get(clubs[0] as usize).ok_or("no such club")?;
+    let own = read(scenes.join("clubs").join(format!("{}.ron", home.id)))?;
+    let turf = own.lines().next().unwrap_or("").trim_start_matches("== turf ").trim().to_string();
+    put(&text, mats, parts, &turf).ok_or("field.ron: no place for other clubs".into())
+}
+
 /// The text of the field with these two clubs on it, eleven of each or seven, and four more on the bench; `scenes`: the folder it is in.
 pub fn field(scenes: &Path, clubs: [u32; 2], eleven: bool) -> Result<String, String> {
     let read = |p: std::path::PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));

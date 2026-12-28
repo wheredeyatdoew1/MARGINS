@@ -62,17 +62,18 @@ const SITS: [&str; 4] = ["LINE", "BACK", "QB", "WR"];
 fn all(w: &World, p: &Play) -> Vec<One> {
     let Some(shop) = w.query_ref::<&Shop>().next().copied() else { return Vec::new() };
     let Some(parts) = w.try_resource::<Parts>().map(|p| p.0.clone()) else { return Vec::new() };
+    let cast = margins::cast::of(w);
     let (club, places) = (p.mine as usize & 1, if p.eleven != 0 { 11 } else { 7 });
     let bench = play::squad(&parts, club as u32).count().saturating_sub(places);
     let mut out: Vec<One> = wear::there(places, bench).filter_map(|k| {
-        let part = play::robot(&parts, club as u32, k, places)?;
+        let part = play::robot(&parts, cast.is_some(), club as u32, k, places)?;
         let mut now = Athlete::default();
         shop.send(&mut now, club, k);
         // (Whoever is out there is as they are there.)
         if let Some(a) = w.query_ref::<&Athlete>().find(|a| wear::club(p, a) == club && a.which as usize == k) {
             now = *a;
         }
-        let (_, top, gap) = seven::drawn(p, club as u32, k);
+        let (_, top, gap) = seven::drawn(p, cast.as_ref(), club as u32, k);
         let mut s = shop;
         (s.worn[club][k], s.wind[club][k]) = (now.worn, now.wind);
         Some(One {

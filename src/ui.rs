@@ -53,9 +53,14 @@ fn corners_on(aim: Vec3, half: f32, turn: f32) -> [[Vec3; 3]; 4] {
 const TEMPER: usize = traits::COUNT;
 
 /// A tag is this wide and high.
-const PANE: [f32; 2] = [232.0, 96.0];
-/// The pilot's window, and how far apart it and the tag hang.
-const PORT: [f32; 2] = [152.0, 192.0];
+const PANE: [f32; 2] = [184.0, 104.0];
+/// The pilot's window below it. The cards stand side by side in the lower right corner, so far from its edges and from
+/// each other.
+const PORT: [f32; 2] = [184.0, 192.0];
+const EDGE: f32 = 28.0;
+const GAP: f32 = 10.0;
+/// How wide the picture of what is worn is, which stands beside the person's own card.
+const WORN: f32 = 168.0;
 /// Its lower edge has their club and number.
 const STRIP: f32 = 30.0;
 const APART: f32 = 6.0;
@@ -65,8 +70,6 @@ const REACH: f32 = 26.0;
 /// The floating tag: it swings after its place like something on a thread.
 #[derive(Default)]
 struct Tag {
-    at: [f32; 2],
-    goes: [f32; 2],
     /// 0 to 1: there.
     show: f32,
     trait_: usize,
@@ -78,9 +81,8 @@ struct Tag {
     /// How long its dots have been on their way.
     drift: f32,
     seen: bool,
-    /// Whose it is (it fades out before it goes to somebody else, or over to the other side).
+    /// Whose it is (it fades out before it goes to somebody else).
     whose: Id,
-    left: bool,
     /// The window: where it hangs, how fast it goes, whether it is there, and what its pilot feels.
     port: [f32; 2],
     port_goes: [f32; 2],
@@ -93,14 +95,14 @@ struct Tag {
 
 pub struct Ui {
     pub crew: Crew,
+    /// Nobody plays: it is a game somebody only watches.
+    pub watches: bool,
     /// The pictures in the windows, for the renderer.
     pub insets: Vec<Inset>,
     /// Whoever the person plays, whoever has the ball, and the nearest of the others to that one.
     tags: [Tag; 3],
-    /// Of the last two the one with the ball hangs to the left of them, the other to the right.
-    left: bool,
-    /// How long it has been the wrong way round.
-    wrong: f32,
+    /// How far in from the right the cards reach (pixels).
+    reach: f32,
     /// The mouse, if it is over the window (pixels).
     pub mouse: Option<[f32; 2]>,
     /// Where the AI button is just now: x, y, wide, high.
@@ -120,7 +122,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(crew: PathBuf) -> Ui {
-        Ui { crew: Crew::new(crew), insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], left: false, wrong: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+        Ui { crew: Crew::new(crew), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -131,7 +133,7 @@ impl Ui {
         let places = if p.eleven != 0 { 11 } else { 7 };
         let number = |club: u32, k: u32| {
             let parts = &w.resource::<russet_core::grunge::Parts>().0;
-            play::robot(parts, club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).unwrap_or("").to_string()
+            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).map_or(String::new(), |n| last(&self.crew.names, &format!("{}_{n}", margins::stage::CLUBS[p.clubs[club as usize & 1] as usize].id)).unwrap_or(n).to_string())
         };
         if s.broke != was.1 && s.broke[0] != 0 {
             let [club, k, z] = s.broke;
@@ -180,7 +182,7 @@ impl Ui {
             self.cards(&mut out, w, p, eye, size, k, dt);
         }
         self.button = [0.0; 4];
-        if !paused {
+        if !paused && !self.watches {
             self.switch(&mut out, p, size, k);
         }
         if p.drill == MATCH && !paused {
@@ -200,7 +202,9 @@ impl Ui {
         if paused {
             self.pause(&mut out, size, k, since);
             // (The mouse is free while it stands still.)
-            self.switch(&mut out, p, size, k);
+            if !self.watches {
+                self.switch(&mut out, p, size, k);
+            }
         }
         self.saying(&mut out, size, k, dt.max(1.0 / 240.0));
         out
@@ -236,11 +240,10 @@ impl Ui {
         rect(&mut out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIME, 1.0));
         let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "GO ON")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "GO ON")] };
         let (y, high) = (size.1 - bar * 0.5 + 2.0 * k, 30.0 * k);
-        let mut x = size.0 - 34.0 * k;
-        for (key, does) in list.into_iter().rev() {
-            x -= crate::kit::does_wide(key, does, high);
+        let mut x = 34.0 * k;
+        for (key, does) in list {
             crate::kit::does(&mut out, key, does, x, y, high, 1.0);
-            x -= 30.0 * k;
+            x += crate::kit::does_wide(key, does, high) + 30.0 * k;
         }
         let who = Entity { index: r.who[0], generation: r.who[1] };
         let (Some(a), Some(name)) = (w.get::<Athlete>(who), w.get::<Name>(who).map(|n| n.0.clone())) else { return out };
@@ -255,7 +258,7 @@ impl Ui {
         };
         self.caught.1.feel(&self.crew, &name, slot, dt);
         let [ww, wh] = [170.0 * k, 186.0 * k];
-        let (x, y) = (34.0 * k, size.1 - 18.0 * k - wh);
+        let (x, y) = (size.0 - 34.0 * k - ww, size.1 - 18.0 * k - wh);
         rect(&mut out, x, y, ww, wh, see(INK, 1.0));
         let b = 5.0 * k;
         if let Some(i) = self.caught.1.picture(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
@@ -268,14 +271,15 @@ impl Ui {
         // (The one trait that counted: hands for whoever caught it, strength for whoever only ran.)
         let trait_ = if r.since().is_some() { traits::HANDS } else { traits::STRENGTH };
         let (word, worth) = (traits::NAMES[trait_], format!("{:.0}", a.live[trait_]));
-        let (x, h) = (x + ww + 8.0 * k, 50.0 * k);
+        let h = 50.0 * k;
         let y = size.1 - bar - 14.0 * k - h;
         let since = r.clock - 0.35;
         let from = out.len();
-        let who = format!("{} {}", club.0, number);
+        let who = self.crew.names.get(margins::stage::who(&name)).cloned().unwrap_or_else(|| format!("{} {}", club.0, number));
         let (t, s, n) = (Face::Wide.at(16.0 * k), Face::Mono.at(12.0 * k), Face::Big.at(30.0 * k));
         let one = wide(t, &who) + 44.0 * k;
         let two = wide(s, word) + wide(n, &worth) + 52.0 * k;
+        let x = x - 8.0 * k - one - two;
         rect(&mut out, x, y, one, h, see(BONE, 1.0));
         rect(&mut out, x, y, 8.0 * k, h, see(club.1, 1.0));
         mid(&mut out, t, &who, x + 26.0 * k, y + h * 0.5, see(INK, 1.0));
@@ -306,20 +310,10 @@ impl Ui {
         let foe = foe.map_or(NOBODY, |f| f.0);
         let own = |i: Id| if i == mine { NOBODY } else { i };
         let wants = [mine, own(has), own(foe)];
-        // (They hang on the far sides, out of each other's way; side by side they stay where they are, however often one
-        // passes in front of the other.)
-        let on = |i: Id| limb(w, i, body::CHEST).and_then(|c| eye.on_screen(c.0, size)).map_or(0.0, |c| c[0]);
-        let pair = if foe != NOBODY { Some((has, foe)) } else if has != NOBODY && mine != NOBODY && has != mine { Some((has, mine)) } else { None };
-        if let Some((a, b)) = pair {
-            let apart = on(b) - on(a);
-            let to = if apart.abs() > 70.0 * k { apart > 0.0 } else { self.left };
-            self.wrong = if to == self.left { 0.0 } else { self.wrong + dt };
-            if self.wrong > 0.45 {
-                (self.left, self.wrong) = (to, 0.0);
-            }
-        }
         let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
-        let mut hang: Vec<([f32; 2], bool)> = Vec::with_capacity(3);
+        // Side by side from the corner on: the person's own (beside what is worn), whoever has the ball, the other one.
+        let mut x = size.0 - EDGE * k - if p.drill == MATCH && mine != NOBODY { (WORN + GAP) * k } else { 0.0 };
+        self.reach = size.0 - x;
         for (i, t) in self.tags.iter_mut().enumerate() {
             if t.whose != wants[i] && t.show.max(t.open) < 0.05 {
                 *t = Tag { whose: wants[i], ..Default::default() };
@@ -328,11 +322,10 @@ impl Ui {
                 *t = Tag { whose: NOBODY, ..Default::default() };
                 continue;
             };
-            let left = if t.whose == has { self.left } else if t.whose == foe || has == NOBODY { !self.left } else { on(t.whose) < on(has) };
-            card(t, out, &mut self.insets, &scene, &a, left, &hang, t.whose == wants[i]);
-            if t.open > 0.02 {
-                hang.push((t.port, t.left));
-            }
+            x -= PORT[0] * k;
+            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i]);
+            self.reach = size.0 - x;
+            x -= GAP * k;
         }
     }
 
@@ -579,8 +572,8 @@ impl Ui {
         // (Dots of whole pixels: as many as go into the height there is.)
         let one = (2.6 * k).round().max(1.0);
         let f = figure::of(part, &hulls.0, (164.0 * k / one) as usize);
-        let (w_, h) = (168.0 * k, if throws { 270.0 } else { 238.0 } * k);
-        let (x, y) = (28.0 * k, size.1 - h - 28.0 * k);
+        let (w_, h) = (WORN * k, if throws { 270.0 } else { 238.0 } * k);
+        let (x, y) = (size.0 - w_ - EDGE * k, size.1 - h - EDGE * k);
         let since = self.watch.since("who", me.to_bits());
         let from = out.len();
         plate(out, x, y, w_, h, k, 1.0);
@@ -702,7 +695,11 @@ impl Ui {
             return;
         }
         let list: Vec<(&str, &str)> = list.iter().map(|l| (if self.keys { l.1 } else { l.0 }, l.2)).collect();
-        keys(out, &list, size.0 * 0.5, size.1 - 52.0 * k, 30.0 * k, k, 1.0);
+        // (From the left on, as far as the cards leave room.)
+        let long = |high: f32| list.iter().map(|l| crate::kit::does_wide(l.0, l.1, high) + 0.9 * high).sum::<f32>() + 0.3 * high;
+        let room = size.0 - 2.0 * EDGE * k - self.reach;
+        let high = 30.0 * k * (room / long(30.0 * k)).clamp(0.6, 1.0);
+        keys(out, &list, EDGE * k + long(high) * 0.5, size.1 - 52.0 * k, high, k, 1.0);
     }
 
     fn pause(&self, out: &mut Out, size: (f32, f32), k: f32, since: f32) {
@@ -719,7 +716,7 @@ impl Ui {
             ("", "[ ]", "MOUSE SLOWER OR FASTER"),
             ("", "M", "SOUND ON OR OFF"),
             ("", "F8", "A REPORT OF WHAT WENT WRONG"),
-            ("", "BACKSPACE", "QUIT TO THE MENU"),
+            ("", "BACKSPACE", if self.crew.names.is_empty() { "QUIT TO THE MENU" } else { "LEAVE: THE REST IS WORKED OUT" }),
         ];
         let rows: Vec<_> = rows.iter().filter(|r| self.keys || !r.0.is_empty()).collect();
         let band = 172.0 * k;
@@ -788,10 +785,9 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
     }
 }
 
-/// One player's pilot and trait, hung to the left of them or to the right. `others`: where windows hang
-/// already, which it keeps clear of; `wanted`: whether it stays or fades out.
-#[allow(clippy::too_many_arguments)]
-fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, left: bool, others: &[([f32; 2], bool)], wanted: bool) {
+/// One player's card: their pilot, and above that the trait that is asked for. `x`: where it stands; `wanted`: whether
+/// it stays or fades out.
+fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, x: f32, wanted: bool) {
     let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
@@ -802,8 +798,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     let far = w.query_ref::<(Entity, &Athlete)>().filter(|(_, x)| x.team != a.team).filter_map(|(e, _)| limb(w, [e.index, e.generation], body::CHEST)).map(|c| c.0.distance(chest)).fold(99.0, f32::min);
     let name = w.get::<Name>(Entity { index: t.whose[0], generation: t.whose[1] }).map_or(String::new(), |n| n.0.clone());
     t.mood.step(crew, &name, a, p, far, dt);
-    // (To the other side of its player it doesn't fly past them: it goes, and comes back there.)
-    let stays = wanted && (t.left == left || !t.seen);
+    let stays = wanted;
     t.born += dt;
     t.came += dt;
     let was = t.show;
@@ -814,78 +809,50 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     }
     let open = stays;
     t.open += ((open as u32 as f32) - t.open) * (1.0 - (-dt * if open { 16.0 } else { 20.0 }).exp());
-    if t.left != left && t.open < 0.05 {
-        (t.left, t.seen, t.show) = (left, false, 0.0);
-    }
-    let left = t.left;
     if now != t.trait_ {
         (t.trait_, t.turned) = (now, 1.0);
     }
     t.turned *= (-5.0 * dt).exp();
-    let aside = (eye.view.target - eye.view.eye).cross(Vec3::Y).normalize_or(Vec3::Z) * if left { -1.0 } else { 1.0 };
-    let (Some(from), Some(top)) = (eye.on_screen(chest + aside * 0.24 + Vec3::Y * 0.12, size), eye.on_screen(head + aside * 0.30, size)) else { return };
-    let ([pw, ph], [ww, wh]) = (PANE.map(|x| x * k), PORT.map(|x| x * k));
-    let (edge, apart) = (20.0 * k, APART * k);
-    // The window next to the player, the tag on its far side; both of them stay in the picture.
-    let over = if p.phase == play::OVER { 180.0 } else { 134.0 } * k;
-    let out_ = 84.0 * k;
-    let mut goal = if left { [(top[0] - out_ - ww).max(edge + pw + apart), 0.0] } else { [(top[0] + out_).min(size.0 - edge - pw - apart - ww), 0.0] };
-    // (Below the switch in the corner.)
-    goal[1] = (top[1] - over).max(90.0 * k).min(size.1 - wh - 90.0 * k);
-    // (A passer in a match looks over it, not through it.)
-    if p.drill == MATCH && p.phase != play::OVER && a.job == Job::Passer as u32 && a.carries != 0 {
-        goal[1] = (top[1] + 46.0 * k).min(size.1 - wh - 90.0 * k);
-    }
-    for (f, side) in others {
-        // (The whole of each: from the window's outer edge to the tag's.)
-        let long = ww + apart + pw;
-        let start = |x: f32, left: bool| if left { x - apart - pw } else { x };
-        if (start(goal[0], left) - start(f[0], *side)).abs() < long + 14.0 * k && (goal[1] - f[1]).abs() < wh + 14.0 * k {
-            // Above it, or below where there is no room.
-            goal[1] = if f[1] - wh - 16.0 * k > 90.0 * k { f[1] - wh - 16.0 * k } else { f[1] + wh + 16.0 * k };
-        }
-    }
-    let beside = |port: [f32; 2]| [if left { port[0] - apart - pw } else { port[0] + ww + apart }, port[1] + wh - ph];
+    let from = eye.on_screen(chest + Vec3::Y * 0.12, size).filter(|_| eye.on_screen(head, size).is_some());
+    let ([pw, ph], [_, wh]) = (PANE.map(|x| x * k), PORT.map(|x| x * k));
+    let goal = [x, size.1 - EDGE * k - wh];
     if !t.seen || t.open < 0.02 {
-        (t.port, t.port_goes, t.at, t.goes, t.seen, t.born) = (goal, [0.0; 2], beside(goal), [0.0; 2], true, 0.0);
+        (t.port, t.port_goes, t.seen, t.born) = (goal, [0.0; 2], true, 0.0);
     }
-    swing(&mut t.port, &mut t.port_goes, goal, 95.0, 16.0, dt);
-    // (The tag hangs on the window, looser.)
-    let place = beside(t.port);
-    swing(&mut t.at, &mut t.goes, place, 260.0, 20.0, dt);
-    // (Never over the face.)
-    t.at[0] = if left { t.at[0].min(place[0] + 0.6 * apart) } else { t.at[0].max(place[0] - 0.6 * apart) };
+    // (They close up when one of them goes.)
+    swing(&mut t.port, &mut t.port_goes, goal, 160.0, 24.0, dt);
     // How far up its gap it is, and how wide that gap is: the wider, the further it tips.
     let (up, wide_, goes) = if after { (1.0 - a.heat, 0.4 + a.heat, 0.0) } else { (1.0 - a.at[now].clamp(0.0, 1.0), (a.gap[now] * traits::widen(a.form) / 36.0).clamp(0.15, 1.2), a.goes[now]) };
-    let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide_) - t.goes[0] * 0.00035;
+    let lean = ((0.5 - up) * 0.55 - goes * 0.05) * (0.35 + wide_) - t.port_goes[0] * 0.00035;
     for _ in 0..4 {
         let h = dt.min(0.05) / 4.0;
         t.beam_goes += ((lean - t.beam) * 160.0 - t.beam_goes * 9.0) * h;
         t.beam += t.beam_goes * h;
     }
     let team = club_of(p, if a.team == 0 { p.club } else { 1 - p.club.min(1) });
-    if t.open > 0.02 {
-        window(t, out, insets, crew, &name, team, from, k);
-    }
     let s = (t.show * 2.2).min(1.0) * t.open;
+    let tall = if s < 0.02 { 0.0 } else { ph + APART * k };
+    if t.open > 0.02 {
+        window(t, out, insets, crew, &name, team, from, tall, k);
+    }
     if s < 0.02 {
         return;
     }
-    let (x, y) = (t.at[0].round(), t.at[1].round());
+    let (x, y) = (t.port[0].round(), (t.port[1] - tall).round());
     let first = out.len();
     plate(out, x, y, pw, ph, k, 1.0);
     let c = if after { mix(LIME, RED, a.heat) } else { level(up) };
     let name = if after { "TEMPER" } else { traits::NAMES[now] };
     let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), Face::Wide.at(17.0 * k)) } else { (format!("{:.0}", a.live[now]), Face::Big.at(40.0 * k)) };
     let edge = 14.0 * k;
-    let room = pw - 2.0 * edge - wide(big, &word) - 10.0 * k;
+    let room = pw - 2.0 * edge;
     // (A long name is written smaller.)
     mid(out, fit(Face::Bold.at(12.0 * k), name, room), &decode(name, (1.0 - t.turned) * 0.5), x + edge, y + 22.0 * k, see(BONE, 1.0));
     // The wider the gap, the further down it is and the more it sways, the less its number holds together.
     let shaky = if after { 0.4 } else { 0.0 } + if after { 0.9 } else { 5.0 } * wide_ * wide_.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 3.0 } else { 14.0 };
     t.drift += dt * (0.7 + 0.8 * wide_);
     let n = out.len();
-    let ty = if after { y + 22.0 * k } else { y + 34.0 * k };
+    let ty = if after { y + 50.0 * k } else { y + 48.0 * k };
     right(out, big, &word, x + pw - edge, ty, see(c, 1.0));
     slips(out, n, [x, ty - big.high * 0.5, pw, big.high], (shaky - 1.6).clamp(0.0, 6.0) * 0.9 * k, (t.drift * 11.0) as u32);
     // The range: a mark for every so many points up to the ceiling, full ones as far as it is now.
@@ -903,21 +870,29 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     comes(out, first, [x, y, pw, ph], t.came, if asked && t.open > 0.9 { 9.0 } else { ((t.show - 0.30) * 0.8).min(if t.open > 0.9 { 9.0 } else { t.open * crate::kit::GOES }) }, k, LIME);
 }
 
-/// The pilot's window, and the line from their robot to it.
+/// The last name of whoever sits in that robot.
+fn last<'a>(names: &'a std::collections::HashMap<String, String>, robot: &str) -> Option<&'a str> {
+    names.get(robot).map(|n| n.split_once(". ").map_or(n.as_str(), |x| x.1))
+}
+
+/// The pilot's window, and the line from their robot to it (to the tag, if there is one: `tall`, how much that adds).
 #[allow(clippy::too_many_arguments)]
-fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), from: [f32; 2], k: f32) {
+fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), from: Option<[f32; 2]>, tall: f32, k: f32) {
     let [ww, wh] = PORT.map(|x| x * k);
     let (x, y) = (t.port[0].round(), t.port[1].round());
-    let way = if x + 0.5 * ww < from[0] { 1.0 } else { -1.0 };
-    let end = [if way > 0.0 { x + ww } else { x }, y + wh * 0.72];
-    let hook = [end[0] + way * 26.0 * k, end[1]];
-    let line = |a, b, w: f32, c, out: &mut Out| out.push(UiShape { round: 0.0, ..UiShape::line(a, b, w, c) });
-    line(from, hook, 5.0 * k, see(INK, 0.35 * t.open), out);
-    line(from, hook, 2.0 * k, see(BONE, t.open), out);
-    line(hook, end, 2.0 * k, see(BONE, t.open), out);
-    let d = 10.0 * k;
-    rect(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, see(INK, t.open));
-    frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.0 * k, see(BONE, t.open));
+    if let Some(from) = from {
+        let top = y - tall;
+        let end = [(x + ww * 0.5).round(), top];
+        // (Down into the card from above; to somebody behind the cards it only goes up.)
+        let hook = [end[0], top - 26.0 * k];
+        let line = |a, b, w: f32, c, out: &mut Out| out.push(UiShape { round: 0.0, ..UiShape::line(a, b, w, c) });
+        line(from, hook, 5.0 * k, see(INK, 0.35 * t.open), out);
+        line(from, hook, 2.0 * k, see(BONE, t.open), out);
+        line(hook, end, 2.0 * k, see(BONE, t.open), out);
+        let d = 10.0 * k;
+        rect(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, see(INK, t.open));
+        frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.0 * k, see(BONE, t.open));
+    }
     // (It comes as a block, and out of dashes; it goes the same way.)
     let first = out.len();
     let stays = if t.open > 0.98 || t.born < 0.4 { 9.0 } else { t.open * crate::kit::GOES };
@@ -937,7 +912,8 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     rect(out, x, y + wh - strip, ww, strip, see(team.1, 1.0));
     let ink = on(team.1);
     let ty = y + wh - strip * 0.5;
-    mid(out, Face::Bold.at(12.0 * k), team.0, x + 10.0 * k, ty, see(ink, 1.0));
+    let own = last(&crew.names, margins::stage::who(name)).unwrap_or(team.0);
+    mid(out, fit(Face::Bold.at(12.0 * k), own, ww - 48.0 * k), own, x + 10.0 * k, ty, see(ink, 1.0));
     right(out, Face::Big.at(18.0 * k), name.rsplit('_').next().unwrap_or(""), x + ww - 10.0 * k, ty, see(ink, 1.0));
     frame(out, x, y, ww, wh, fine(k), see(LINE, 1.0));
     corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(BONE, 1.0));

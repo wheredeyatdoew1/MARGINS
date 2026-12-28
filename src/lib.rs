@@ -7,17 +7,29 @@
 //! through the component [`Pad`] on the entity `game`, so tapes and replays know it, and the
 //! same inputs give the same game, bit for bit.
 
+#![allow(clippy::type_complexity, clippy::needless_range_loop)]
+
 pub mod body;
+pub mod cast;
+pub mod canvas;
 pub mod catch;
 pub mod cover;
 pub mod craft;
+#[allow(clippy::approx_constant)]
+pub mod faces;
 pub mod fingers;
 pub mod fight;
 pub mod flight;
+pub mod forge;
+pub mod garage;
 pub mod grip;
 pub mod eleven;
+pub mod league;
 pub mod lines;
+pub mod logos;
 pub mod low;
+#[allow(clippy::approx_constant)]
+pub mod mannequin;
 pub mod mind;
 pub mod moves;
 pub mod play;
@@ -289,6 +301,7 @@ pub fn register(w: &mut World) {
     w.register_pod::<Pad>();
     w.register_pod::<play::Play>();
     w.register_pod::<wear::Shop>();
+    w.register_pod::<cast::Cast>();
     w.register_pod::<grip::Grip>();
     w.register_pod::<flight::Ball>();
     w.register_pod::<fingers::Fingers>();

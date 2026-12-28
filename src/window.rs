@@ -2,7 +2,10 @@
 
 use crate::bench::{Bench, Does};
 use crate::chime::Chime;
-use crate::menu::{Act, Menu, Screen};
+use crate::menu::{Act, Menu, Screen, Set};
+use crate::night::Night;
+use crate::office::{Do, Event, Office};
+use crate::pilot::{Mood, Sitter};
 use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::eye::Eye;
@@ -29,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -49,7 +52,17 @@ type Coming = Receiver<Result<App, String>>;
 #[derive(Clone, Copy)]
 enum Then {
     Does(Act),
+    /// Something in the franchise.
+    Office(Do),
     Leaves,
+}
+
+/// Whose world is drawn: the match's, the versus screen's or the garage's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Match,
+    Versus,
+    Garage,
 }
 
 struct Game {
@@ -61,6 +74,11 @@ struct Game {
     eye: Eye,
     ui: Ui,
     menu: Menu,
+    office: Office,
+    /// The game of a league that is on the field.
+    night: Option<Night>,
+    /// Whose portrait is on the first screen, and since when.
+    star: (String, Mood, f32, usize),
     bench: Bench,
     /// The way from one screen to the next, and what is on the other side of it.
     wipe: Wipe,
@@ -70,9 +88,9 @@ struct Game {
     coming: Coming,
     /// The next match, on its way.
     next: Option<Coming>,
-    /// What waits until everything is there, and whether it is the versus screen's world that is drawn.
+    /// What waits until everything is there, and whose world is drawn.
     load: Option<Load>,
-    stands: bool,
+    seen: Seen,
     loads: usize,
     /// The match before (what the graphics card was given stays until the next one's is there).
     old: Option<App>,
@@ -129,7 +147,12 @@ fn notes() -> Option<PathBuf> {
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
 fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &margins::stage::field(scenes, clubs, eleven)?)?;
+    stage_of(scenes, &margins::stage::field(scenes, clubs, eleven)?, clubs, eleven, seed, set)
+}
+
+/// The same with whoever stands in this text.
+fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
+    let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), text)?;
     scene.seed = seed;
     eprintln!("[margins] seed {seed}");
     let mut app = App::from_scene(scene)?;
@@ -180,10 +203,13 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         then: None,
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
         front: None,
+        office: Office::new(),
+        night: None,
+        star: Default::default(),
         coming,
         next: Some(next),
         load: Some(Load::new(None, 0.9, chance() as usize)),
-        stands: false,
+        seen: Seen::Match,
         loads: chance() as usize,
         old: None,
         scenes,
@@ -224,6 +250,8 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     if let Some(e) = &g.error {
         logbook::note(format!("stopped: {e}"));
     }
+    g.office.save();
+    g.office.done();
     logbook::close();
     g.error.take().map_or(Ok(()), Err)
 }
@@ -259,6 +287,7 @@ impl Game {
                 self.wipe = Wipe::opens();
                 self.click(0.25);
             }
+            Ask::Pause if self.menu.at == Screen::Office => self.officed(Do::Back),
             Ask::Pause if self.menu.at != Screen::Field => self.does(Act::Back),
             Ask::Pause | Ask::Bench if self.bench.open => {
                 self.bench.shut();
@@ -313,10 +342,7 @@ impl Game {
             Ask::Look(by) => {
                 self.notch = (self.notch + by).clamp(-MOST, MOST);
                 self.ui.say(format!("MOUSE {:+}", self.notch));
-                if let Some(f) = notes() {
-                    let _ = f.parent().map(std::fs::create_dir_all);
-                    let _ = std::fs::write(f, self.notch.to_string());
-                }
+                self.notes_down();
             }
             Ask::Log => self.report(),
             Ask::Quit if self.menu.at == Screen::Hub => el.exit(),
@@ -354,6 +380,9 @@ impl Game {
         self.app.frame(ns);
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
             self.log.look(&self.app, &p);
+            if let Some(n) = &mut self.night {
+                n.look(&self.app.world, &p, self.office.l.as_ref());
+            }
         }
         logbook::at(At::Camera);
     }
@@ -368,8 +397,128 @@ impl Game {
             self.ring(|c| (&c.slam, 0.42));
             return;
         }
-        self.menu.act(a);
+        match self.menu.sets(a) {
+            Some(Set::Sound) => {
+                self.silent = !self.silent;
+                self.player.volume(if self.silent { 0.0 } else { LOUD });
+            }
+            Some(Set::Full) => {
+                if let Some(w) = &self.window {
+                    w.set_fullscreen(w.fullscreen().is_none().then_some(Fullscreen::Borderless(None)));
+                }
+            }
+            Some(Set::Mouse) => {
+                self.notch = if self.notch >= MOST { -MOST } else { self.notch + 1 };
+                self.notes_down();
+            }
+            None => {
+                self.menu.act(a);
+            }
+        }
         self.ring(|c| (&c.blip, 0.28));
+    }
+
+    fn notes_down(&self) {
+        if let Some(f) = notes() {
+            let _ = f.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(f, self.notch.to_string());
+        }
+    }
+
+    // ---- Franchise mode ----
+    /// Something chosen in the franchise. What leads to another screen waits until this one is covered.
+    fn officed(&mut self, d: Do) {
+        if self.then.is_some() {
+            return;
+        }
+        if let Some(word) = self.office.leads(d) {
+            (self.wipe, self.then) = (Wipe::over(word), Some(Then::Office(d)));
+            self.ring(|c| (&c.slam, 0.42));
+            return;
+        }
+        self.office_does(d);
+    }
+
+    fn office_does(&mut self, d: Do) {
+        match self.office.act(d) {
+            Event::Tick => self.ring(|c| (&c.blip, 0.28)),
+            Event::Loud => self.ring(|c| (&c.slam, 0.30)),
+            Event::Quit => self.menu.show(Screen::Hub),
+            Event::Match { game, plays } => self.league_night(game, plays),
+        }
+    }
+
+    /// A game of the league, on the field: with those who play for the clubs now, in their own units.
+    fn league_night(&mut self, game: u32, plays: Option<u32>) {
+        let Some(f) = self.office.l.as_ref().and_then(|l| margins::league::fixture::Fixture::new(l, game)) else {
+            self.office.say("ONE OF THE CLUBS DOESN'T HAVE ENOUGH PLAYERS");
+            return;
+        };
+        logbook::note(format!("a game of the league: {game}, {}", if plays.is_some() { "played" } else { "watched" }));
+        let night = Night::new(f.clone());
+        self.ui.crew.seat(f.who.iter().flatten().map(Sitter::of).collect());
+        self.ui.crew.names = night.names();
+        self.ui.watches = plays.is_none();
+        self.night = Some(night);
+        let clubs = f.clubs;
+        let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
+        let (to, coming) = channel();
+        std::thread::spawn(move || {
+            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, |p| (p.drill, p.auto, p.mine) = (MATCH, plays.is_none() as u32, plays.unwrap_or(0)))).map(|mut app| {
+                let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
+                if let Some(e) = seat {
+                    app.world.insert(e, f.cast);
+                }
+                app
+            });
+            drop(to.send(made));
+        });
+        self.next = Some(coming);
+        self.menu.show(Screen::Field);
+        self.wait(Some(clubs), 0.9);
+    }
+
+    /// A frame of the franchise; behind somebody's own page stands the garage.
+    fn show_office(&mut self, gone: Duration) {
+        let dt = gone.as_secs_f32();
+        let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+        self.keys.seen();
+        self.pad.seen();
+        for d in self.office.asks(hands, dt) {
+            self.officed(d);
+        }
+        if self.menu.at != Screen::Office {
+            return;
+        }
+        self.office.step(dt);
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
+            std::thread::sleep(Duration::from_millis(30));
+            return;
+        };
+        let size = (size.width as f32, size.height as f32);
+        let mut view = View { eye: Vec3::new(0.0, 30.0, 0.0), target: Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
+        if self.office.in_bay() {
+            if let Some((d, club)) = self.office.who() {
+                self.office.bay.shows(&d, club, &self.scenes);
+            }
+            if let Some(a) = &mut self.office.bay.app {
+                a.frame(gone.as_nanos() as u64);
+                self.seen = Seen::Garage;
+            }
+            self.office.bay.stand();
+            if self.seen == Seen::Garage {
+                view = self.office.bay.view(size.0 / size.1);
+            }
+        }
+        let mut shapes = self.office.draw(size, self.ui.keys);
+        self.ui.insets = self.office.portraits(&mut shapes, &mut self.ui.crew, dt);
+        self.lift(&mut shapes, size, dt);
+        if let Some(r) = &mut self.renderer {
+            r.whole = self.seen == Seen::Garage && !self.office.bay.settled();
+        }
+        self.draw(&view, shapes);
+        let left = self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize);
+        self.office.bay.settles(left == 0);
     }
 
     /// Nothing of the old screen is seen any longer: on to the next one.
@@ -379,7 +528,11 @@ impl Game {
                 if self.menu.act(a) {
                     self.kick_off();
                 }
+                if self.menu.at == Screen::Office {
+                    self.office.opens();
+                }
             }
+            Some(Then::Office(d)) => self.office_does(d),
             Some(Then::Leaves) => self.leave(),
             None => {}
         }
@@ -388,7 +541,9 @@ impl Game {
     /// Back to the menu, the way screens change.
     fn home(&mut self) {
         if self.then.is_none() {
-            (self.wipe, self.then) = (Wipe::over("MARGINS"), Some(Then::Leaves));
+            let over = self.app.world.get::<Play>(self.seat).is_some_and(|p| p.over != 0);
+            let word = if self.night.is_none() { "MARGINS" } else if over { "FINAL" } else { "ON WITH THE WEEK" };
+            (self.wipe, self.then) = (Wipe::over(word), Some(Then::Leaves));
             self.ring(|c| (&c.slam, 0.42));
         }
     }
@@ -407,6 +562,7 @@ impl Game {
     /// A match between the chosen clubs.
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
+        (self.night, self.ui.watches) = (None, false);
         self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0)));
         self.ui.crew.bring(clubs);
         self.wait(Some(clubs), 0.9);
@@ -442,6 +598,9 @@ impl Game {
                     self.old = Some(std::mem::replace(&mut self.app, app));
                     (self.seat, self.next) = (seat, None);
                     self.log.begins(&self.app, seat.to_bits(), &p);
+                    if let Some(n) = &self.night {
+                        self.log.tell(&serde_json::json!({"cmd": "set", "entity": seat.to_bits(), "component": "Cast", "value": n.f.cast}));
+                    }
                     self.begin();
                     self.eye.follow(&self.app.world, &p, 0.0);
                     l.got = true;
@@ -459,7 +618,7 @@ impl Game {
                 Err(_) => {}
             }
             if l.got {
-                self.stands = front;
+                self.seen = if front { Seen::Versus } else { Seen::Match };
             }
         }
         let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
@@ -559,17 +718,33 @@ impl Game {
             self.replay.end(&mut self.app.world);
         }
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+            if let Some(n) = &mut self.night {
+                n.ends(&p);
+            }
             let p = Play { drill: MATCH, auto: 1, phase: if p.drill == MATCH { p.phase } else { margins::play::FRESH }, ..p };
             self.app.world.insert(self.seat, p);
             self.log.tell(&serde_json::json!({"cmd": "set", "entity": self.seat.to_bits(), "component": "Play", "value": p}));
             logbook::note("back to the menu");
         }
         self.begin();
+        // (A game of a league: its result, or the rest of it worked out, and back to its page.)
+        if let Some(n) = self.night.take() {
+            let p = self.app.world.get::<Play>(self.seat).copied().unwrap_or_default();
+            let worn = self.app.world.get::<margins::wear::Shop>(self.seat).map_or(Default::default(), |s| s.worn);
+            self.office.over(&n.f, n.book.snaps, &worn, n.rest);
+            let _ = p;
+            self.ui.watches = false;
+            self.menu.show(Screen::Office);
+            return;
+        }
         self.menu.show(Screen::Hub);
     }
 
     /// A frame of the menu or of the versus screen.
     fn front(&mut self, gone: Duration) {
+        if self.menu.at == Screen::Office {
+            return self.show_office(gone);
+        }
         let dt = gone.as_secs_f32();
         let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
         self.keys.seen();
@@ -578,12 +753,13 @@ impl Game {
             self.does(a);
         }
         self.menu.step(dt);
-        if let Some(p) = self.app.world.get::<Play>(self.seat).filter(|_| !self.stands) {
+        self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch)];
+        if let Some(p) = self.app.world.get::<Play>(self.seat).filter(|_| self.seen == Seen::Match) {
             let left = p.left.ceil() as u32;
             self.menu.feed = format!("LIVE / {} {} - {} {} / Q{} {}:{:02}", crate::ui::club_of(p, 0).0, p.score[0], crate::ui::club_of(p, 1).0, p.score[1], p.quarter, left / 60, left % 60);
         }
         // (Another world on the screen: not before all of it is there.)
-        if self.load.as_ref().is_none_or(|l| l.over()) && (self.menu.at == Screen::Versus) != self.stands {
+        if self.load.as_ref().is_none_or(|l| l.over()) && self.seen != (if self.menu.at == Screen::Versus { Seen::Versus } else { Seen::Match }) {
             let least = if self.menu.at == Screen::Versus && self.front.is_none() { 0.8 } else { 0.25 };
             self.wait(None, least);
         }
@@ -595,9 +771,13 @@ impl Game {
             return;
         };
         let hot = self.menu.under(self.ui.mouse);
+        self.shines(dt);
         let mut shapes = self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys);
         self.lift(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.ui.insets.clear();
+        if let Some(r) = self.menu.star {
+            self.ui.insets.extend(self.star.1.picture(&self.ui.crew, &self.star.0, [r[2], r[3]]));
+        }
         match (self.menu.at, &mut self.front) {
             (Screen::Versus, Some(front)) => {
                 front.frame(gone.as_nanos() as u64);
@@ -619,6 +799,22 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    /// Whose portrait is on the first screen: every few seconds somebody else of the clubs that play behind it.
+    fn shines(&mut self, dt: f32) {
+        const EACH: f32 = 9.0;
+        let Some(p) = self.app.world.get::<Play>(self.seat).filter(|_| self.menu.at == Screen::Hub) else { return };
+        self.star.2 += dt;
+        if self.star.0.is_empty() || self.star.2 > EACH {
+            let Some(id) = self.ui.crew.someone(p.clubs, self.star.3) else { return };
+            // (As a robot on the field is called.)
+            self.star = (format!("home_{id}"), Mood::default(), 0.0, self.star.3 + 1);
+        }
+        let slot = [crate::pilot::LOCKED, crate::pilot::GOOD, 0][(self.star.2 / EACH * 3.0) as usize % 3];
+        self.star.1.feel(&self.ui.crew, &self.star.0, slot, dt);
+        let (club, number) = margins::stage::who(&self.star.0).split_once('_').unwrap_or(("", ""));
+        self.menu.who = (margins::stage::CLUBS.iter().find(|c| c.id == club).map_or(String::new(), |c| c.name.to_string()), number.to_string());
     }
 
     /// The hands' ways are the picture's; the game's are the field's.
@@ -680,7 +876,8 @@ impl Game {
         self.keys.seen();
         self.pad.seen();
         let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else { return true };
-        let shapes = self.ui.replay(&self.app.world, &p, &self.replay, (size.width as f32, size.height as f32), dt);
+        let mut shapes = self.ui.replay(&self.app.world, &p, &self.replay, (size.width as f32, size.height as f32), dt);
+        self.phones(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.draw(&view, shapes);
         true
     }
@@ -714,6 +911,14 @@ impl Game {
         }
     }
 
+    /// What people write while a game of a league goes on.
+    fn phones(&mut self, shapes: &mut Shapes, size: (f32, f32), dt: f32) {
+        if let Some(n) = &mut self.night {
+            n.phones.step(dt);
+            n.phones.draw(shapes, size.1 * 0.80, crate::ui::scale(size));
+        }
+    }
+
     /// What is left of the loading screen, on its way out.
     fn lift(&mut self, shapes: &mut Shapes, size: (f32, f32), dt: f32) {
         if let Some(l) = &mut self.load {
@@ -735,14 +940,18 @@ impl Game {
         kit::hand_over(r, false);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
-        let inside = if self.stands || self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
+        let inside = if self.seen != Seen::Match || self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
             None
         } else if self.replay.on() {
             self.replay.inside()
         } else {
             self.eye.inside()
         };
-        let world = if self.stands && let Some(f) = &mut self.front { &mut f.world } else { &mut self.app.world };
+        let world = match (self.seen, &mut self.front, &mut self.office.bay.app) {
+            (Seen::Versus, Some(f), _) => &mut f.world,
+            (Seen::Garage, _, Some(b)) => &mut b.world,
+            _ => &mut self.app.world,
+        };
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
@@ -832,6 +1041,10 @@ impl Game {
         if !self.paused {
             let mut hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
             hands.buttons |= self.clicked;
+            if self.ui.watches {
+                // (Nobody takes over in a game they only watch.)
+                hands.buttons &= !AUTO;
+            }
             let mouse = self.turned();
             self.eye.turn(mouse[0], mouse[1]);
             if !self.ui.keys && !hands.skill {
@@ -882,6 +1095,9 @@ impl Game {
         let size = (size.width as f32, size.height as f32);
         logbook::at(At::Signs);
         let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, still, self.paused);
+        if !self.paused {
+            self.phones(&mut shapes, size, dt);
+        }
         self.lift(&mut shapes, size, dt);
         let view = self.eye.view;
         self.draw(&view, shapes);
@@ -927,11 +1143,18 @@ impl ApplicationHandler for Game {
             WindowEvent::CursorMoved { position, .. } => {
                 self.ui.mouse = Some([position.x as f32, position.y as f32]);
                 if let Some(w) = &self.window {
-                    let on = if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else { self.menu.under(self.ui.mouse).is_some() };
+                    let on = if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
                     w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
                 }
             }
-            WindowEvent::CursorLeft { .. } => self.ui.mouse = None,
+            WindowEvent::CursorLeft { .. } => (self.ui.mouse, self.office.mouse) = (None, None),
+            WindowEvent::MouseWheel { delta, .. } if self.menu.at == Screen::Office => {
+                let by = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+                self.office.rolls(-(by * 2.0).round() as i32);
+            }
             WindowEvent::MouseInput { .. } if self.load.as_ref().is_some_and(|l| !l.over()) => {}
             WindowEvent::MouseInput { state, button, .. } if self.holds => {
                 let down = state == ElementState::Pressed;
@@ -952,6 +1175,15 @@ impl ApplicationHandler for Game {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } if self.replay.theater.is_some() => self.keys.mouse(button, state == ElementState::Pressed),
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if self.menu.at == Screen::Office => {
+                self.ui.keys = true;
+                match self.office.under(self.ui.mouse) {
+                    _ if state == ElementState::Released => self.office.bay.drags = None,
+                    Some(d) => self.officed(d),
+                    // (Beside everything: whoever stands there is turned round.)
+                    None => self.office.bay.drags = self.ui.mouse.map(|m| m[0]),
+                }
+            }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.menu.at != Screen::Field => {
                 if let Some(a) = self.menu.under(self.ui.mouse) {
                     self.does(a);

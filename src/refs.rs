@@ -473,6 +473,17 @@ mod tests {
         }
         assert!(n > 5, "{n} plays");
         assert!(worst < 24.0, "nobody nearer than {worst:.0} m to the ball");
+        // (How often is a matter of luck in one match: three more of them.)
+        for seed in 4..7 {
+            let mut app = game(MATCH, seed);
+            for _ in 0..60 * 100 {
+                app.frame(app.cfg.frame_ns);
+                let c = crew(&app);
+                for r in &c.refs[..REFS] {
+                    if r.torn > 0.0 { torn += 1 } else { whole += 1 }
+                }
+            }
+        }
         assert!(torn > 0 && whole > 20 * torn, "torn {torn}, whole {whole}");
         assert!(signs[0] > 5 && signs[2..].iter().sum::<i32>() > 4, "signs {signs:?}");
     }

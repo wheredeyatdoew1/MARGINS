@@ -1,0 +1,937 @@
+//! Franchise mode: a league that runs by itself, its pages, and what somebody who runs one of its clubs can do. Every page
+//! is drawn from the league as it is; whatever can be chosen on it is a [`Do`].
+
+mod bay;
+mod pages;
+mod person;
+
+use crate::kit::{self, LIME, Out, Watch, see};
+use crate::pads::Hands;
+use crate::pen::Pen;
+use margins::league::fixture::{Dressed, Fixture};
+use margins::league::people::{Deal, Uid};
+use margins::league::press::{self, Story, Tone};
+use margins::league::record::Snap;
+use margins::league::sim;
+use margins::league::talk::{self, Session};
+use margins::league::{CAMP, DRAFT, FINAL, FREE, League, Pick, Row};
+use std::collections::HashMap;
+
+pub use bay::Bay;
+
+/// The tabs along the top.
+pub const TABS: [&str; 10] = ["HOME", "RANKINGS", "SCHEDULE", "TEAMS", "STATS", "STANDINGS", "PLAYERS", "FREE AGENTS", "MEDIA", "OFFICE"];
+/// How many leagues can be kept.
+pub const SLOTS: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Page {
+    /// Which league.
+    Start,
+    Tab(u8),
+    Game(u32),
+    Team(u8),
+    Draft,
+    Person(Uid),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Do {
+    Open(Page),
+    /// Within a page: which of its tabs, and of the second row of them.
+    Sub(u8),
+    Side(u8),
+    Back,
+    // ---- The clock ----
+    Day,
+    Week,
+    /// Straight to the next game of the club that is run (or the next day there is any).
+    ToGame,
+    Run,
+    Pace(u8),
+    Watch(u32),
+    Play(u32),
+    Sim(u32),
+    // ---- Lists ----
+    WeekOf(u32),
+    Story(u16),
+    Old(u16),
+    // ---- Running a club ----
+    Take(u8),
+    Leave,
+    Captain(Uid),
+    Block(Uid),
+    Release(Uid),
+    Sign(Uid),
+    Longer(Uid, u8),
+    Shop(Uid),
+    Deal(u8),
+    Offer(u8, bool),
+    Place(u8),
+    Chart,
+    Fire(u8),
+    Focus(u8, i8),
+    // ---- The draft ----
+    One,
+    Mine,
+    All,
+    Choose(Uid),
+    // ---- Which league ----
+    New(u8),
+    Load(u8),
+    Erase(u8),
+    // ---- The garage ----
+    Shape,
+    Who(bool),
+    Part(u8, i8),
+    Slot(u8),
+    Tint(u8),
+    Reset,
+    Next(i8),
+}
+
+/// What the window has to do about it.
+pub enum Event {
+    /// Only a sound.
+    Tick,
+    Loud,
+    /// A game is to be played: which, and whether the person plays for a club or only watches.
+    Match { game: u32, plays: Option<u32> },
+    Quit,
+}
+
+/// An exchange somebody could make: with whom, what they give, and a pick on top.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Swap {
+    with: u8,
+    gives: Vec<Uid>,
+    gets: Vec<Uid>,
+    picks: Vec<Pick>,
+}
+
+/// What is worked out from the league once and stays until something has changed.
+#[derive(Default)]
+struct Known {
+    stamp: u64,
+    table: Vec<Row>,
+    ranks: Vec<(u8, f32)>,
+    news: Vec<Story>,
+    loud: Vec<Story>,
+    said: Vec<Session>,
+    /// The game everybody looks at.
+    big: Option<u32>,
+}
+
+pub struct Office {
+    pub l: Option<League>,
+    slot: usize,
+    at: Page,
+    before: Vec<Page>,
+    sub: HashMap<Page, u8>,
+    side: HashMap<Page, u8>,
+    pub places: Vec<([f32; 4], Do)>,
+    pub on: Option<Do>,
+    /// Which way the choice was to go when there was nothing there yet (a list has moved on instead).
+    seeks: Option<([f32; 2], [f32; 4])>,
+    scroll: HashMap<(Page, u8), usize>,
+    /// How far the list on this page goes on.
+    more: usize,
+    known: Known,
+    changed: u64,
+    watch: Watch,
+    clock: f32,
+    since: f32,
+    /// The league runs by itself: how many days a second, and what is left of this one.
+    pub runs: bool,
+    pace: u8,
+    left: f32,
+    /// Asked once already.
+    sure: Option<Do>,
+    /// Who is to be exchanged, and what there is for them.
+    pub swaps: Vec<Swap>,
+    shopped: Uid,
+    /// Whose place on the chart is to be given to somebody else.
+    placing: Option<u8>,
+    week: u32,
+    story: Option<u16>,
+    old: usize,
+    said: (f32, String),
+    was: Hands,
+    held: f32,
+    slots: Vec<Option<(u32, u32, Option<u8>, Vec<String>)>>,
+    saving: Option<std::thread::JoinHandle<()>>,
+    /// The garage.
+    pub bay: Bay,
+    pub mouse: Option<[f32; 2]>,
+    /// Portraits on this page: where (pixels), and whose.
+    pub faces: Vec<([f32; 4], Dressed, usize)>,
+    moods: HashMap<String, crate::pilot::Mood>,
+}
+
+const PACES: [(&str, f32); 4] = [("SLOW", 0.8), ("STEADY", 2.5), ("FAST", 8.0), ("FLAT OUT", 40.0)];
+
+impl Office {
+    pub fn new() -> Office {
+        Office {
+            l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
+            runs: false, pace: 1, left: 0.0, sure: None, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), saving: None, bay: Bay::default(), mouse: None, faces: Vec::new(), moods: HashMap::new(),
+        }
+    }
+
+    /// Where it begins: with the leagues there are, or where it was left.
+    pub fn opens(&mut self) {
+        if self.l.is_none() {
+            self.slots = (0..SLOTS).map(|k| League::load(k).map(|l| (l.year, l.week, l.you, l.past.iter().rev().take(3).map(|y| format!("SEASON {}: {}", y.year, margins::stage::CLUBS[y.champion as usize].name)).collect()))).collect();
+            self.at = Page::Start;
+        }
+        self.since = 0.0;
+    }
+
+    fn touched(&mut self) {
+        self.changed += 1;
+    }
+
+    /// Keeps the league, beside everything else.
+    pub fn save(&mut self) {
+        let Some(l) = self.l.clone().filter(|_| self.slot < SLOTS) else { return };
+        let slot = self.slot;
+        let before = self.saving.take();
+        self.saving = Some(std::thread::spawn(move || {
+            // (One after the other.)
+            before.map(|b| b.join());
+            if let Err(e) = l.save(slot) {
+                eprintln!("[margins] the league can't be kept: {e}");
+            }
+        }));
+    }
+    /// Waits until it is.
+    pub fn done(&mut self) {
+        if let Some(s) = self.saving.take() {
+            let _ = s.join();
+        }
+    }
+
+    fn go(&mut self, to: Page) {
+        if to == self.at {
+            return;
+        }
+        // (The tabs lie side by side: nothing is behind them.)
+        if let Page::Tab(_) = to {
+            self.before.clear();
+        } else {
+            self.before.push(self.at);
+        }
+        self.show(to);
+    }
+    fn show(&mut self, to: Page) {
+        (self.at, self.since, self.on, self.sure, self.story, self.placing) = (to, 0.0, None, None, None, None);
+        if let Page::Person(u) = to {
+            self.old = usize::MAX;
+            self.bay.shapes = false;
+            if self.shopped != u {
+                self.swaps.clear();
+            }
+        }
+        if to == Page::Tab(2) {
+            self.week = self.l.as_ref().map_or(1, |l| l.week.min(FINAL));
+        }
+    }
+    /// One page back. False: there is none.
+    fn back(&mut self) -> bool {
+        if self.bay.shapes {
+            self.bay.shapes = false;
+            self.on = None;
+            return true;
+        }
+        if let Some(p) = self.before.pop() {
+            self.show(p);
+            return true;
+        }
+        if self.at != Page::Tab(0) && self.at != Page::Start {
+            self.show(Page::Tab(0));
+            return true;
+        }
+        false
+    }
+
+    pub fn say(&mut self, t: impl Into<String>) {
+        self.said = (0.0, t.into());
+    }
+
+    fn sub(&self) -> u8 {
+        self.sub.get(&self.kind()).copied().unwrap_or(0)
+    }
+    fn side(&self) -> u8 {
+        self.side.get(&self.kind()).copied().unwrap_or(0)
+    }
+    /// (Every person's page keeps the tab that was last looked at on any of them.)
+    fn kind(&self) -> Page {
+        match self.at {
+            Page::Person(_) => Page::Person(0),
+            Page::Team(_) => Page::Team(0),
+            Page::Game(_) => Page::Game(0),
+            p => p,
+        }
+    }
+    fn from(&mut self, n: usize, shown: usize) -> usize {
+        self.more = n.saturating_sub(shown);
+        let key = (self.at, self.sub());
+        let s = self.scroll.entry(key).or_insert(0);
+        *s = (*s).min(self.more);
+        *s
+    }
+
+    // ---- The hands ----
+    pub fn under(&self, m: Option<[f32; 2]>) -> Option<Do> {
+        let m = m?;
+        self.places.iter().rev().find(|(r, _)| (r[0]..r[0] + r[2]).contains(&m[0]) && (r[1]..r[1] + r[3]).contains(&m[1])).map(|x| x.1)
+    }
+
+    /// The nearest thing that way.
+    fn toward(&self, way: [f32; 2], from: [f32; 4]) -> Option<Do> {
+        let mid = |r: &[f32; 4]| [r[0] + r[2] * 0.5, r[1] + r[3] * 0.5];
+        let m = mid(&from);
+        let across = way[0].abs() > way[1].abs();
+        self.places.iter().filter(|(r, _)| *r != from).filter_map(|(r, d)| {
+            let q = mid(r);
+            // (From edge to edge that way, and how far they are out of line.)
+            let (ahead, off) = if across {
+                let a = if way[0] > 0.0 { r[0] - (from[0] + from[2]) } else { from[0] - (r[0] + r[2]) };
+                (a, (r[1] - (from[1] + from[3])).max(from[1] - (r[1] + r[3])).max(0.0) * 3.0 + (q[1] - m[1]).abs() * 0.3)
+            } else {
+                let a = if way[1] > 0.0 { r[1] - (from[1] + from[3]) } else { from[1] - (r[1] + r[3]) };
+                (a, (r[0] - (from[0] + from[2])).max(from[0] - (r[0] + r[2])).max(0.0) * 2.0 + (q[0] - m[0]).abs() * 0.15)
+            };
+            (ahead > -4.0).then_some((ahead.max(0.0) + off, *d))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+    }
+
+    /// A list goes on by `by` rows.
+    pub fn rolls(&mut self, by: i32) -> bool {
+        let key = (self.at, self.sub());
+        let more = self.more as i32;
+        let s = self.scroll.entry(key).or_insert(0);
+        let was = *s;
+        *s = (*s as i32 + by).clamp(0, more) as usize;
+        *s != was
+    }
+
+    /// What is new in the hands.
+    pub fn asks(&mut self, h: Hands, dt: f32) -> Vec<Do> {
+        use margins::{A, AGAIN, B, JUKE_LEFT, JUKE_RIGHT, LB, RB, SNAP, X, Y};
+        let was = std::mem::replace(&mut self.was, h);
+        let fresh = h.buttons & !was.buttons;
+        let mut out = Vec::new();
+        let way = |h: &Hands| {
+            let (x, y) = (h.left[0] + h.right[0], h.left[1] + h.right[1]);
+            if x.abs().max(y.abs()) < 0.5 { [0.0; 2] } else if x.abs() > y.abs() { [x.signum(), 0.0] } else { [0.0, -y.signum()] }
+        };
+        let (now, then) = (way(&h), way(&was));
+        self.held = if now == then && now != [0.0; 2] { self.held + dt } else { 0.0 };
+        let again = self.held > 0.36 && (self.held / 0.075) as u32 != ((self.held - dt) / 0.075) as u32;
+        if now != [0.0; 2] && (now != then || again) {
+            let from = self.on.and_then(|d| self.places.iter().find(|p| p.1 == d)).map(|p| p.0);
+            match from {
+                None => self.on = self.first(),
+                Some(from) => match self.toward(now, from) {
+                    Some(d) => self.on = Some(d),
+                    None if now[1] != 0.0 && self.rolls(now[1] as i32) => self.seeks = Some((now, from)),
+                    None => {}
+                },
+            }
+            self.mouse = None;
+        }
+        // (Q and E, or the shoulders, for the tabs.)
+        let by = ((fresh & (JUKE_RIGHT | RB) != 0) as i32) - ((fresh & (JUKE_LEFT | LB) != 0) as i32);
+        if by != 0 {
+            out.extend(self.turns(by));
+        }
+        let _ = (X, Y);
+        if fresh & (SNAP | A | AGAIN) != 0 {
+            // (Nothing is done that nobody has seen chosen.)
+            match self.on {
+                Some(d) => out.push(d),
+                None => (self.on, self.mouse) = (self.first(), None),
+            }
+        }
+        if fresh & B != 0 {
+            out.push(Do::Back);
+        }
+        out
+    }
+
+    /// Where one begins on a page: with a game if there is one to see, else below its tabs; never with what can't be
+    /// taken back.
+    fn first(&self) -> Option<Do> {
+        let find = |f: &dyn Fn(&Do) -> bool| self.places.iter().map(|p| p.1).find(|d| f(d));
+        find(&|d| matches!(d, Do::Play(_))).or_else(|| find(&|d| matches!(d, Do::Watch(_)))).or_else(|| find(&|d| !matches!(d, Do::Open(Page::Tab(_) | Page::Game(_)) | Do::Sub(_) | Do::Side(_) | Do::Back | Do::Take(_) | Do::Leave | Do::Release(_) | Do::Erase(_)))).or(self.places.first().map(|p| p.1))
+    }
+
+    /// The next tab: of the page if it is one with tabs of its own, else along the top.
+    fn turns(&self, by: i32) -> Option<Do> {
+        let n = |d: fn(u8) -> Do| (0..20).filter(|i| self.places.iter().any(|p| p.1 == d(*i))).count() as i32;
+        match self.at {
+            Page::Tab(t) => Some(Do::Open(Page::Tab((t as i32 + by).rem_euclid(TABS.len() as i32) as u8))),
+            Page::Start => None,
+            _ => {
+                let all = n(Do::Sub);
+                (all > 1).then(|| Do::Sub((self.sub() as i32 + by).rem_euclid(all) as u8))
+            }
+        }
+    }
+
+    // ---- Doing it ----
+    fn asked(&mut self, d: Do) -> bool {
+        if self.sure == Some(d) {
+            self.sure = None;
+            return true;
+        }
+        self.sure = Some(d);
+        false
+    }
+
+    pub fn act(&mut self, d: Do) -> Event {
+        if self.sure.is_some_and(|s| s != d) {
+            self.sure = None;
+        }
+        match d {
+            Do::Open(p) => {
+                self.go(p);
+                return Event::Loud;
+            }
+            Do::Sub(k) => {
+                let kind = self.kind();
+                self.sub.insert(kind, k);
+                (self.since, self.story, self.sure) = (0.0, None, None);
+                self.bay.slot = 0;
+            }
+            Do::Side(k) => {
+                let kind = self.kind();
+                self.side.insert(kind, k);
+            }
+            Do::Back => {
+                if !self.back() {
+                    self.runs = false;
+                    self.save();
+                    return Event::Quit;
+                }
+            }
+            Do::Run => {
+                self.runs = !self.runs;
+                if !self.runs {
+                    self.save();
+                }
+                return Event::Loud;
+            }
+            Do::Pace(k) => self.pace = k,
+            Do::WeekOf(w) => self.week = w,
+            Do::Story(k) => self.story = if self.story == Some(k) { None } else { Some(k) },
+            Do::Old(k) => self.old = k as usize,
+            Do::New(k) => {
+                self.slot = k as usize;
+                let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+                self.l = Some(League::found(seed));
+                self.starts();
+                self.save();
+                return Event::Loud;
+            }
+            Do::Load(k) => {
+                self.slot = k as usize;
+                self.l = League::load(k as usize);
+                if self.l.is_some() {
+                    self.starts();
+                }
+                return Event::Loud;
+            }
+            Do::Erase(k) => {
+                if self.asked(d) {
+                    League::erase(k as usize);
+                    self.opens();
+                }
+            }
+            Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) => return self.shapes(d),
+            _ => return self.league(d),
+        }
+        Event::Tick
+    }
+
+    fn starts(&mut self) {
+        self.scroll.clear();
+        self.before.clear();
+        self.touched();
+        self.show(Page::Tab(0));
+    }
+
+    /// What changes the league.
+    fn league(&mut self, d: Do) -> Event {
+        let Some(mut l) = self.l.take() else { return Event::Tick };
+        let e = self.changes(&mut l, d);
+        self.l = Some(l);
+        self.touched();
+        e
+    }
+
+    fn changes(&mut self, l: &mut League, d: Do) -> Event {
+        let you = l.you;
+        match d {
+            Do::Day => self.days(l, 1),
+            Do::Week => {
+                let n = 7 - l.day;
+                self.days(l, n);
+            }
+            Do::ToGame => {
+                for _ in 0..40 {
+                    let there = l.today().iter().any(|id| you.is_none_or(|c| l.game(*id).is_some_and(|g| g.has(c))));
+                    if there {
+                        break;
+                    }
+                    self.days(l, 1);
+                    // (No games any longer: it stops where there is something to decide.)
+                    if l.week > FINAL && l.day == 0 {
+                        break;
+                    }
+                }
+            }
+            Do::Watch(id) | Do::Play(id) => {
+                let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Tick };
+                while (l.week, l.day) < (week, day) {
+                    self.days(l, 1);
+                }
+                l.lines_up(id);
+                self.runs = false;
+                let plays = if let (Do::Play(_), Some(c)) = (d, you) { l.game(id).map(|g| g.side(c) as u32) } else { None };
+                self.go(Page::Game(id));
+                return Event::Match { game: id, plays };
+            }
+            Do::Sim(id) => {
+                let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Tick };
+                while (l.week, l.day) < (week, day) {
+                    self.days(l, 1);
+                }
+                l.simulate(id, None);
+                self.go(Page::Game(id));
+            }
+            Do::Take(c) => {
+                l.you = Some(c);
+                self.say(format!("YOU RUN THE {} NOW", margins::stage::CLUBS[c as usize].name));
+                self.save_of(l);
+                return Event::Loud;
+            }
+            Do::Leave => {
+                if self.asked(d) {
+                    l.you = None;
+                    l.bids.clear();
+                    l.offers.clear();
+                    self.say("THE LEAGUE RUNS EVERY CLUB AGAIN");
+                    self.save_of(l);
+                }
+            }
+            Do::Captain(u) => {
+                l.captain(u);
+                self.say(format!("{} IS THE CAPTAIN", l.p(u).name()));
+            }
+            Do::Block(u) => {
+                let b = !l.p(u).block;
+                l.p_mut(u).block = b;
+                self.say(if b { "ON THE TRADE BLOCK" } else { "OFF THE TRADE BLOCK" });
+            }
+            Do::Release(u) => {
+                if l.week <= FINAL && l.p(u).club.is_some_and(|c| l.club(c).men.len() <= margins::league::DRESSED) {
+                    self.say("FIFTEEN HAVE TO BE LEFT: SIGN SOMEBODY FIRST");
+                } else if self.asked(d) {
+                    l.release(u, "NOT IN THE PLANS ANY LONGER.");
+                    self.say("RELEASED");
+                }
+            }
+            Do::Sign(u) => {
+                let Some(c) = you else { return Event::Tick };
+                let pay = l.asks(u, c);
+                if l.week == FREE {
+                    // (It is an offer: they answer when the day is over.)
+                    if let Some(k) = l.bids.iter().position(|b| b.0 == u) {
+                        l.bids.remove(k);
+                        self.say("THE OFFER IS OFF THE TABLE");
+                    } else {
+                        l.bids.push((u, Deal { pay: (pay * 11.0).round() / 10.0, years: if l.p(u).age < 29 { 3 } else { 1 } }));
+                        self.say("OFFERED: THEY ANSWER WHEN THE DAY IS OVER");
+                    }
+                } else if l.sign(u, c, Deal { pay, years: 1 }) {
+                    l.set_fifteen(c);
+                    self.say("SIGNED");
+                } else {
+                    self.say(if l.space(c) < pay { "NOT ENOUGH ROOM UNDER THE CAP" } else { "THE ROSTER IS FULL" });
+                }
+            }
+            Do::Longer(u, years) => {
+                let Some(c) = you else { return Event::Tick };
+                let pay = l.asks(u, c);
+                if pay - l.p(u).deal.pay > l.space(c) + 0.05 {
+                    self.say("NOT ENOUGH ROOM UNDER THE CAP");
+                } else {
+                    l.p_mut(u).deal = Deal { pay, years: years as u32 };
+                    let (y, w) = (l.year, l.week);
+                    l.p_mut(u).note(y, w, format!("NEW DEAL: {years} YEARS, {pay:.1}M A YEAR"));
+                    self.say(format!("{years} MORE YEARS AT {pay:.1}M"));
+                }
+            }
+            Do::Shop(u) => {
+                self.swaps = if you.is_none() { Vec::new() } else { shops(l, u) };
+                self.shopped = u;
+                if self.swaps.is_empty() {
+                    self.say(if l.week > l.rules.deadline && l.week <= FINAL { "TRADES ARE CLOSED UNTIL THE SEASON IS OVER" } else { "NOBODY HAS ANYTHING TO OFFER" });
+                }
+            }
+            Do::Deal(k) => {
+                let (Some(c), Some(s)) = (you, self.swaps.get(k as usize).cloned()) else { return Event::Tick };
+                l.trade(c, s.with, &s.gives, &s.gets, &[], &s.picks);
+                self.swaps.clear();
+                self.say("IT IS DONE");
+                return Event::Loud;
+            }
+            Do::Offer(k, yes) => {
+                let (Some(c), true) = (you, (k as usize) < l.offers.len()) else { return Event::Tick };
+                let o = l.offers.remove(k as usize);
+                let there = o.wants.iter().all(|u| l.p(*u).club == Some(c)) && o.gives.iter().all(|u| l.p(*u).club == Some(o.from));
+                if yes && there {
+                    l.trade(c, o.from, &o.wants, &o.gives, &[], &[]);
+                    self.say("IT IS DONE");
+                } else {
+                    self.say(if yes { "TOO LATE: SOMEBODY IS GONE ALREADY" } else { "TURNED DOWN" });
+                }
+            }
+            Do::Place(k) => {
+                let Some(c) = you else { return Event::Tick };
+                match self.placing.take() {
+                    Some(a) if a != k => {
+                        // (Beyond the fifteen come those who aren't dressed.)
+                        let men = chart(l, c);
+                        let (a, b) = (a.min(k), a.max(k));
+                        if let Some(u) = men.get(b as usize) {
+                            l.swap(c, a as usize, *u);
+                        }
+                    }
+                    Some(_) => {}
+                    None => self.placing = Some(k),
+                }
+            }
+            Do::Chart => {
+                if let Some(c) = you {
+                    l.clubs[c as usize].own = false;
+                    l.set_fifteen(c);
+                    self.say("THE COACHES SET THE CHART AGAIN");
+                }
+            }
+            Do::Fire(k) => {
+                if self.asked(d) && let Some(c) = you {
+                    let mut rng = l.dice("fires", k as u64);
+                    l.fires(c, k as usize, "A CHANGE WAS NEEDED", &mut rng);
+                }
+            }
+            Do::Focus(k, by) => {
+                if let Some(c) = you {
+                    let club = &mut l.clubs[c as usize];
+                    let gm = club.staff[0].clone();
+                    let n = margins::traits::COUNT as i32;
+                    let now = club.staff[k as usize].focus.map_or(if by > 0 { -1 } else { n }, |f| f as i32) + by as i32;
+                    if (0..n).contains(&now) {
+                        club.staff[k as usize].told(now as u8);
+                    } else {
+                        club.staff[k as usize].focus = None;
+                    }
+                    let _ = gm;
+                }
+            }
+            Do::One => drop(l.draft_pick(None)),
+            Do::Mine => {
+                while l.draft_goes_on() && l.on_the_clock().is_some_and(|p| Some(p.owner) != you) {
+                    l.draft_pick(None);
+                }
+            }
+            Do::All => while l.draft_goes_on() { l.draft_pick(None); },
+            Do::Choose(u) => {
+                if l.on_the_clock().is_some_and(|p| Some(p.owner) == you) {
+                    l.draft_pick(Some(u));
+                    return Event::Loud;
+                }
+                self.go(Page::Person(u));
+            }
+            _ => {}
+        }
+        Event::Tick
+    }
+
+    fn save_of(&mut self, l: &League) {
+        self.l = Some(l.clone());
+        self.save();
+        self.l = None;
+    }
+
+    fn days(&mut self, l: &mut League, n: u32) {
+        for _ in 0..n {
+            let r = l.advance();
+            if r.new_week {
+                self.save_of(l);
+            }
+        }
+    }
+
+    /// Time goes by.
+    pub fn step(&mut self, dt: f32) {
+        self.clock += dt;
+        self.since += dt;
+        self.said.0 += dt;
+        self.watch.step(dt);
+        self.bay.step(dt);
+        if self.runs && self.l.is_some() {
+            self.left += dt * PACES[self.pace as usize % 4].1;
+            // (No more than a few in a picture.)
+            let n = (self.left as u32).min(4);
+            self.left = (self.left - n as f32).min(1.0);
+            for _ in 0..n {
+                let Some(l) = &self.l else { break };
+                // (It stops for whoever runs a club when their game is on, or their pick.)
+                if l.you.is_some_and(|c| l.today().iter().any(|id| l.game(*id).is_some_and(|g| g.has(c)))) || l.you.is_some() && l.week >= FREE && l.day == 0 {
+                    self.runs = false;
+                    self.say("IT IS YOUR MOVE");
+                    break;
+                }
+                self.league(Do::Day);
+            }
+        }
+        if let Some(l) = self.l.take() {
+            self.knows(&l);
+            self.l = Some(l);
+        }
+    }
+
+    /// Works out what the pages show, if the league isn't what it was.
+    fn knows(&mut self, l: &League) {
+        if self.known.stamp == self.changed {
+            return;
+        }
+        let k = &mut self.known;
+        k.stamp = self.changed;
+        (k.table, k.ranks) = (l.table(), l.rankings());
+        // The papers: of this week's games before they are played, of the last ones after.
+        let fits = |g: &&margins::league::Game| g.week <= FINAL && (g.week == l.week || g.week + 1 == l.week && g.played.is_some());
+        let mut games: Vec<_> = l.games.iter().filter(fits).collect();
+        games.sort_by_key(|g| std::cmp::Reverse((g.played.is_some(), g.week, g.day)));
+        k.big = l.games.iter().filter(|g| g.week == l.week).max_by_key(|g| {
+            let r = |c: u8| (l.record(c).rate() * 20.0) as i32 + 8 - k.ranks.iter().position(|x| x.0 == c).unwrap_or(7) as i32;
+            (l.you.is_some_and(|c| g.has(c)), r(g.home) + r(g.away))
+        }).map(|g| g.id);
+        let each: Vec<Vec<Story>> = games.iter().map(|g| press::about(l, g, g.played.is_some())).collect();
+        let (mut news, mut loud) = (Vec::new(), Vec::new());
+        // (Taken in turns, so that no game has the page to itself.)
+        for i in 0..each.iter().map(|e| e.len()).max().unwrap_or(0) {
+            for (g, e) in each.iter().enumerate() {
+                let n = e.len();
+                if let Some(s) = e.get((i * 7 + g * 5) % n.max(1)).filter(|_| i < n) {
+                    if s.tone == Tone::Viral { loud.push(s.clone()) } else { news.push(s.clone()) }
+                }
+            }
+        }
+        (k.news, k.loud) = (news, loud);
+        k.said = games.iter().flat_map(|g| talk::heard(l, g)).collect();
+    }
+
+    /// The result of a game that was really played, or what there is of it if somebody left (`rest`: where it stood).
+    pub fn over(&mut self, f: &Fixture, snaps: Vec<Snap>, worn: &[[[f32; margins::wear::ZONES]; margins::wear::MOST]; 2], rest: Option<sim::From>) {
+        let Some(l) = &mut self.l else { return };
+        match rest {
+            Some(from) if !snaps.is_empty() => l.simulate(f.game, Some((from, snaps))),
+            Some(_) => {}
+            None => l.played(f.game, f.uids(), snaps, worn),
+        }
+        self.touched();
+        self.save();
+        self.show(Page::Game(f.game));
+    }
+
+    /// What takes one to another screen, and the word for the way there.
+    pub fn leads(&self, d: Do) -> Option<&'static str> {
+        match d {
+            Do::Watch(_) | Do::Play(_) => Some("KICK OFF"),
+            Do::Load(_) => Some("FRANCHISE"),
+            Do::New(_) => Some("SEASON 1"),
+            Do::Back if self.at == Page::Start || self.at == Page::Tab(0) && self.before.is_empty() => Some("MARGINS"),
+            Do::Open(Page::Draft) => Some("THE DRAFT"),
+            _ => None,
+        }
+    }
+
+    // ---- The picture ----
+    pub fn draw(&mut self, size: (f32, f32), keys: bool) -> Out {
+        let mut out = Vec::new();
+        // (All of a page always fits, however narrow the window is.)
+        let k = (size.1 / 1080.0).min(size.0 / 1740.0).max(0.1);
+        if let Some(d) = self.under(self.mouse) {
+            self.on = Some(d);
+        }
+        let mut places = Vec::new();
+        self.faces.clear();
+        self.more = 0;
+        let l = self.l.take();
+        let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
+        self.whole(&mut p, l.as_ref(), keys);
+        self.l = l;
+        self.places = places;
+        // (What was chosen isn't there any longer.)
+        if self.on.is_some_and(|d| !self.places.iter().any(|p| p.1 == d)) {
+            self.on = None;
+        }
+        if let Some((way, from)) = self.seeks.take() {
+            self.on = self.toward(way, [from[0], from[1] - way[1] * 8.0, from[2], from[3]]).or(self.on);
+        }
+        let stays = 2.0 - self.said.0;
+        if stays > 0.0 && !self.said.1.is_empty() {
+            let t = kit::Face::Bold.at(15.0 * k);
+            let (w, h) = (kit::wide(t, &self.said.1) + 74.0 * k, 46.0 * k);
+            let (x, y) = ((size.0 - w) * 0.5, size.1 - 122.0 * k);
+            let from = out.len();
+            kit::plate(&mut out, x, y, w, h, k, 1.0);
+            kit::rect(&mut out, x, y, 6.0 * k, h, see(LIME, 1.0));
+            kit::mid(&mut out, t, &self.said.1, x + 38.0 * k, y + h * 0.5, see(kit::BONE, 1.0));
+            kit::comes(&mut out, from, [x, y, w, h], self.said.0, stays, k, LIME);
+        }
+        out
+    }
+
+    /// The mouse holds whoever stands in the garage.
+    pub fn drags(&mut self, m: Option<[f32; 2]>) {
+        if let (Some(m), true) = (m, self.in_bay()) {
+            self.bay.dragged(m[0]);
+        }
+    }
+
+    /// The living portraits of the page that was drawn just now, for the renderer; those that aren't there yet are left out.
+    pub fn portraits(&mut self, out: &mut Out, crew: &mut crate::pilot::Crew, dt: f32) -> Vec<russet_render::Inset> {
+        if self.moods.len() > 60 {
+            self.moods.clear();
+        }
+        let mut insets = Vec::new();
+        let there: Vec<u32> = self.faces.iter().map(|(at, d, slot)| {
+            let id = crew.guest(d);
+            let m = self.moods.entry(id.clone()).or_default();
+            m.feel(crew, &id, *slot, dt);
+            m.picture(crew, &id, [at[2], at[3]]).map_or(0, |i| {
+                insets.push(i);
+                insets.len() as u32
+            })
+        }).collect();
+        out.retain_mut(|s| {
+            let was = s.picture as usize;
+            s.picture = there.get(was.wrapping_sub(1)).copied().unwrap_or(0);
+            was == 0 || s.picture != 0
+        });
+        insets
+    }
+
+    /// Whether this page has the garage behind it.
+    pub fn in_bay(&self) -> bool {
+        matches!(self.at, Page::Person(_))
+    }
+}
+
+/// Everybody of a club in the order of the chart: the fifteen, then whoever isn't dressed.
+pub fn chart(l: &League, c: u8) -> Vec<Uid> {
+    let club = l.club(c);
+    club.fifteen.iter().copied().chain(club.men.iter().copied().filter(|u| !club.fifteen.contains(u))).collect()
+}
+
+/// What the other clubs would do for somebody: for one's own, what they would give; for one of theirs, what they want.
+fn shops(l: &League, u: Uid) -> Vec<Swap> {
+    let (Some(you), Some(at)) = (l.you, l.p(u).club) else { return Vec::new() };
+    if l.week > l.rules.deadline && l.week <= FINAL || l.week == CAMP {
+        return Vec::new();
+    }
+    let room = |gives: Uid, gets: Uid| l.payroll(you) - l.p(gives).deal.pay + l.p(gets).deal.pay <= l.rules.cap;
+    let mut out: Vec<(f32, Swap)> = Vec::new();
+    if at == you {
+        for d in (0..l.clubs.len() as u8).filter(|d| *d != you) {
+            let best = l.men(d).filter(|t| l.agrees(d, &[t.uid], &[u], &[], &[]) && room(u, t.uid)).map(|t| (l.worth(you, t.uid), t.uid)).max_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((worth, t)) = best else { continue };
+            let mut s = Swap { with: d, gives: vec![u], gets: vec![t], picks: Vec::new() };
+            let mut worth = worth;
+            // (And a pick on top, if they would still do it.)
+            for p in l.picks.iter().filter(|p| p.owner == d && (p.year > l.year || l.week < DRAFT)).copied().collect::<Vec<_>>() {
+                if s.picks.is_empty() && l.agrees(d, &[t], &[u], &[p], &[]) {
+                    s.picks.push(p);
+                    worth += 3.0 / p.round as f32;
+                }
+            }
+            out.push((worth, s));
+        }
+    } else {
+        for o in l.men(you).filter(|o| l.agrees(at, &[u], &[o.uid], &[], &[]) && room(o.uid, u)) {
+            out.push((-l.worth(you, o.uid), Swap { with: at, gives: vec![o.uid], gets: vec![u], picks: Vec::new() }));
+        }
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|x| x.1).take(6).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use russet_core::components::Rng;
+
+    /// Somebody who presses whatever there is, on every page, for a few seasons: nothing breaks, nobody is lost, and
+    /// everything on a page is on the screen.
+    #[test]
+    fn whatever_is_pressed_the_league_goes_on() {
+        margins::plug_in();
+        std::thread::scope(|s| {
+            for seed in 0..4u64 {
+                s.spawn(move || presses(seed));
+            }
+        });
+    }
+
+    fn presses(seed: u64) {
+        let mut rng = Rng::stream(seed, "presses");
+        let mut o = Office::new();
+        // (Nothing of it is kept.)
+        o.slot = usize::MAX;
+        o.l = Some(League::found(seed + 40));
+        o.show(Page::Tab(0));
+        let size = [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][seed as usize % 4];
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..1600u32 {
+            o.step(0.05);
+            let out = o.draw(size, i % 2 == 0);
+            assert!(!out.is_empty());
+            seen.insert(std::mem::discriminant(&o.at));
+            for (r, d) in &o.places {
+                assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
+            }
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_))).collect();
+            // (Time goes by often enough to get through a year.)
+            let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, Page::Draft | Page::Person(_));
+            let d = if drafts && rng.f32() < 0.6 { Do::Open(Page::Draft) } else if i % 9 == 0 { Do::Week } else if i % 13 == 0 || list.is_empty() { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            let _ = o.leads(d);
+            match o.act(d) {
+                Event::Match { game, plays } => {
+                    let l = o.l.as_mut().unwrap();
+                    assert!(plays.is_none_or(|k| l.game(game).unwrap().clubs()[k as usize] == l.you.unwrap()));
+                    let f = Fixture::new(l, game).expect("both clubs have enough players");
+                    if rng.f32() < 0.5 {
+                        l.simulate(game, None);
+                    }
+                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(&mut rng)));
+                }
+                Event::Quit => o.show(Page::Tab(0)),
+                _ => {}
+            }
+            if i % 50 == 0 {
+                let l = o.l.as_ref().unwrap();
+                // (Between two seasons they may be short of some.)
+                for c in l.clubs.iter().filter(|_| l.week <= FINAL) {
+                    assert!(c.fifteen.len() == margins::league::DRESSED && c.fifteen.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.fifteen);
+                }
+            }
+        }
+        let l = o.l.as_ref().unwrap();
+        assert!(l.year > 6 && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
+    }
+}
