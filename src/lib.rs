@@ -8,9 +8,11 @@
 //! same inputs give the same game, bit for bit.
 
 pub mod body;
+pub mod canvas;
 pub mod catch;
 pub mod cover;
 pub mod craft;
+pub mod faces;
 pub mod fingers;
 pub mod fight;
 pub mod flight;
@@ -18,7 +20,9 @@ pub mod forge;
 pub mod grip;
 pub mod eleven;
 pub mod lines;
+pub mod logos;
 pub mod low;
+pub mod mannequin;
 pub mod mind;
 pub mod moves;
 pub mod play;
