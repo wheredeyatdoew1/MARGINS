@@ -150,5 +150,30 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
             shoot(&mut r, format!("crew{page}.png"), shapes, insets)?;
         }
     }
+    // The heads by themselves: four shapes from three sides, and with their hair.
+    if picked(6) {
+        let mut shapes = vec![panel([0x24, 0x22, 0x30], 0.0, 0.0, w, h)];
+        let mut insets = Vec::new();
+        for face in 0..4u8 {
+            let look = Look { made: 1, woman: face % 2 == 0, face, hair: 255, gear: 3, skin: [1, 3, 0, 5][face as usize], eyes: [0, 4, 3, 1][face as usize], eye: face, lash: [1, 0, 2, 0][face as usize], brow: 1, shadow: [1, 0, 2, 0][face as usize], bare: true, cut: 3, ..Look::default() };
+            let mut f = crew::build(&look, &Suit([[210, 210, 216]; 3]), Stance::Stands(0));
+            let k = r.add_model(&std::mem::take(&mut f.clay).model(Some(crew::picture(&look, &[(LIBRARY[0], false)], 0, 384)))).ok_or("no room")?;
+            let still = Figure { held: Vec3::ZERO, ..f };
+            for (j, yaw) in [0.0f32, -38.0, -90.0].into_iter().enumerate() {
+                let (cw, ch) = (w / 4.0, h / 3.0);
+                let i = j * 4 + face as usize;
+                let (x, y) = ((i % 4) as f32 * cw, (i / 4) as f32 * ch);
+                shapes.push(panel(if (i % 4 + i / 4) % 2 == 0 { [0x34, 0x32, 0x46] } else { [0x44, 0x40, 0x5c] }, x, y, cw, ch));
+                shapes.push(UiShape { picture: i as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
+                let mid = still.neck + Vec3::new(0.02, 0.17, 0.0);
+                let q = Quat::from_rotation_y(yaw.to_radians());
+                let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, 0.0, 0.0), target: mid, fov_y_deg: 7.2, near: 0.5, far: 20.0 });
+                v.ink_wide = 0.0085;
+                v.pieces = pieces(&still, k, Vec3::ZERO, 0.0, 0).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
+                insets.push(v);
+            }
+        }
+        shoot(&mut r, "crew6.png".into(), shapes, insets)?;
+    }
     Ok(written)
 }

@@ -98,50 +98,69 @@ pub struct Figure {
 }
 
 /// The middle of the head over the neck, and half as high as the face's picture is.
-pub const UP: f32 = 0.196;
+pub const UP: f32 = 0.186;
 pub const HALF: f32 = 0.21;
 /// The image: the faces' cells above, and the club's sign below them (shares of it).
 pub const SIGN: [f32; 4] = [0.0, 0.8, 0.25, 0.2];
 
 // ---- The head ----
-const HIGH: [f32; 12] = [-0.182, -0.174, -0.152, -0.120, -0.080, -0.035, 0.020, 0.070, 0.115, 0.150, 0.174, 0.186];
-const FRONT: [f32; 12] = [0.128, 0.138, 0.150, 0.157, 0.161, 0.161, 0.157, 0.149, 0.129, 0.098, 0.055, 0.0];
-const BACK: [f32; 12] = [0.112, 0.085, 0.030, -0.030, -0.085, -0.125, -0.158, -0.168, -0.158, -0.124, -0.070, -0.012];
-const WIDE: [[f32; 12]; 4] = [
-    [0.006, 0.020, 0.054, 0.098, 0.148, 0.181, 0.193, 0.188, 0.164, 0.122, 0.068, 0.008],
-    [0.012, 0.036, 0.074, 0.118, 0.155, 0.177, 0.187, 0.184, 0.162, 0.121, 0.068, 0.008],
-    [0.016, 0.046, 0.092, 0.139, 0.177, 0.194, 0.198, 0.190, 0.165, 0.122, 0.068, 0.008],
-    [0.008, 0.026, 0.062, 0.102, 0.140, 0.166, 0.178, 0.177, 0.158, 0.120, 0.068, 0.008],
+// Wide and low: broad cheeks right down to a jaw that is nearly flat below, the face a plane with a small muzzle under
+// it that comes forward, all of it well ahead of a thin neck. By height: how far it goes ahead, back and out.
+const N: usize = 17;
+const TOP: f32 = 0.207;
+const LOW: f32 = -0.155;
+const HIGH: [f32; N] = [LOW, -0.1525, -0.146, -0.132, -0.112, -0.088, -0.064, -0.042, -0.018, 0.030, 0.080, 0.120, 0.156, 0.183, 0.198, 0.205, TOP];
+const FRONT: [f32; N] = [0.100, 0.128, 0.146, 0.158, 0.165, 0.168, 0.167, 0.165, 0.163, 0.160, 0.150, 0.131, 0.099, 0.058, 0.022, -0.008, -0.036];
+const BACK: [f32; N] = [0.020, -0.022, -0.052, -0.080, -0.100, -0.114, -0.125, -0.134, -0.142, -0.155, -0.161, -0.155, -0.134, -0.106, -0.078, -0.054, -0.036];
+/// The muzzle: how far ahead of the cheeks the middle is.
+const SNOUT: [f32; N] = [-0.012, -0.006, 0.004, 0.020, 0.037, 0.043, 0.033, 0.014, 0.003, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const WIDE: [[f32; N]; 4] = [
+    // A little narrower towards the chin.
+    [0.012, 0.036, 0.066, 0.108, 0.150, 0.178, 0.190, 0.192, 0.191, 0.187, 0.176, 0.157, 0.124, 0.086, 0.053, 0.026, 0.001],
+    // Square.
+    [0.044, 0.084, 0.120, 0.154, 0.177, 0.188, 0.190, 0.189, 0.187, 0.183, 0.173, 0.155, 0.123, 0.086, 0.053, 0.026, 0.001],
+    // Full cheeks.
+    [0.022, 0.056, 0.094, 0.140, 0.177, 0.196, 0.202, 0.201, 0.198, 0.191, 0.178, 0.158, 0.125, 0.086, 0.053, 0.026, 0.001],
+    // Narrower all over.
+    [0.016, 0.044, 0.076, 0.116, 0.150, 0.170, 0.179, 0.180, 0.179, 0.176, 0.167, 0.150, 0.120, 0.084, 0.052, 0.026, 0.001],
 ];
 
 #[derive(Clone, Copy)]
 struct Head(u8, bool);
 
 impl Head {
-    fn row(self, list: &[f32; 12], y: f32) -> f32 {
-        let keys: [(f32, f32); 12] = std::array::from_fn(|i| (HIGH[i], list[i]));
+    fn row(self, list: &[f32; N], y: f32) -> f32 {
+        let keys: [(f32, f32); N] = std::array::from_fn(|i| (HIGH[i], list[i]));
         soft(&keys, y)
+    }
+    /// A long face has its chin lower, a round one higher.
+    fn tall(self) -> f32 {
+        [1.0, 1.0, 0.95, 1.10][self.0 as usize % 4]
     }
     /// On the skin at a height, so many degrees round from the front (90: its right).
     fn at(self, y: f32, az: f32) -> Vec3 {
-        // (A long face has its chin lower.)
-        let low = if self.0 == 3 { 1.10 } else { 1.0 };
-        let q = if y < 0.0 { y / low } else { y };
+        let q = if y < 0.0 { y / self.tall() } else { y };
         let (f, b, w) = (self.row(&FRONT, q), self.row(&BACK, q), self.row(&WIDE[self.0 as usize % 4], q));
         // (A man's jaw is broader.)
-        let w = if self.1 { w } else { w + 0.017 * (-((q + 0.125) / 0.045).powi(2)).exp() };
+        let w = if self.1 { w } else { w + 0.010 * (-((q + 0.125) / 0.035).powi(2)).exp() };
         let (s, c) = az.to_radians().sin_cos();
         let pw = |x: f32, e: f32| x.signum() * x.abs().powf(e);
-        Vec3::new((f + b) * 0.5 + (f - b) * 0.5 * pw(c, 0.86), y, w * pw(s, 0.86))
+        // (Flat in front, round behind.)
+        let e = if c > 0.0 { 0.66 } else { 0.92 };
+        let side = az.to_radians().sin().abs();
+        let snout = self.row(&SNOUT, q) * (1.0 - (side / 0.92).powi(2)).max(0.0).powi(2) * if c > 0.0 { 1.0 } else { 0.0 };
+        Vec3::new((f + b) * 0.5 + (f - b) * 0.5 * pw(c, e) + snout, y, w * pw(s, if c > 0.0 { 0.80 } else { 0.92 }))
     }
     /// So many degrees round and up, `out` times as far from its middle as the skin.
     fn on(self, az: f32, el: f32, out: f32) -> Vec3 {
-        let p = self.at(0.186 * el.to_radians().sin(), az);
+        let s = el.to_radians().sin();
+        let p = self.at(s * if s > 0.0 { TOP } else { -LOW }, az);
         let m = Vec3::new(-0.006, 0.0, 0.0);
         m + (p - m) * out
     }
     fn raw(self, c: Rgb) -> Raw {
-        let ys: Vec<f32> = (0..=30).map(|i| { let k = i as f32 / 30.0; -0.182 + 0.368 * (0.5 - 0.5 * (k * TAU * 0.5).cos()) }).map(|y| if self.0 == 3 && y < 0.0 { y * 1.10 } else { y }).collect();
+        // (Closer together where it curves most.)
+        let ys: Vec<f32> = (0..=44).map(|i| { let k = i as f32 / 44.0; LOW + (TOP - LOW) * (0.5 - 0.5 * (k * TAU * 0.5).cos()) }).map(|y| if y < 0.0 { y * self.tall() } else { y }).collect();
         let rows: Vec<Vec<Vec3>> = ys.iter().map(|y| (0..60).map(|j| self.at(*y, j as f32 * 6.0)).collect()).collect();
         skin(&rows, true, [End::Flat; 2], false, &|_, _| c)
     }
@@ -216,7 +235,7 @@ impl Hair<'_> {
 
     fn put(&mut self, l: &Lock) {
         let mid = Vec3::new(-0.02, -0.02, 0.0);
-        let way = Way(l.way.clone());
+        let way = Way(l.way.iter().map(|p| v(p.x, if p.y > 0.0 { p.y * 1.11 } else { p.y }, p.z)).collect());
         let up = |t: f32| l.up.unwrap_or_else(|| (way.at(t) - mid).normalize());
         let wide = |t: f32| soft(&l.wide, t).max(0.0004);
         let thick = |t: f32| l.thick * (0.55 + 0.45 * (t * TAU * 0.5).sin().max(0.0)) * (1.0 - 0.9 * t.powi(4));
@@ -291,6 +310,9 @@ fn hair(o: &mut Hair, style: u8) -> Vec<(u32, Vec3)> {
     let mut swings: Vec<(u32, Vec3)> = Vec::new();
     let sides = mix(c, INK, 0.35);
     let streak = o.streak;
+    if style == 255 {
+        return swings;
+    }
     match style as usize % HAIR.len() {
         // Short and chopped, thrown forward.
         0 => {
@@ -779,7 +801,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     let rl = if w { 1.0 } else { 0.97 } * g.powf(0.75);
     let neck_at = trunk.line.at(1.0);
     // ---- Skin ----
-    let nk = if w { 0.032 } else { 0.041 };
+    let nk = if w { 0.025 } else { 0.033 };
     let neck_size = |_: f32| [nk; 2];
     let head_at = neck_at + v(0.004, 0.0, 0.0);
     to.add(&Limb { way: Way(vec![trunk.line.at(0.90), head_at + v(0.004, 0.075, 0.0)]), up: Vec3::X, size: &neck_size, square: 1.0, rows: 4, cols: 16, ends: [End::Flat; 2] }.raw(false, &|_, _| skin_c), PLAIN);
@@ -791,7 +813,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         to.add(&l.cut(&ts, hard, &|t, _| paint(t)), PLAIN);
     };
     // An arm by itself: thin, a little wider at the wrist.
-    let bare = |t: f32| ra * along(&[(0.0, 1.18), (0.25, 1.05), (0.5, 0.90), (0.8, 0.94), (1.0, 0.86)], t);
+    let bare = |t: f32| ra * along(&[(0.0, 1.10), (0.25, 0.98), (0.5, 0.92), (0.8, 1.06), (1.0, 1.10)], t);
     let leg = |to: &mut Clay, i: usize, from: f32, till: f32, size: &dyn Fn(f32) -> f32, ends: [End; 2], paint: &dyn Fn(f32, f32) -> Rgb, rows: usize| {
         let s = |t: f32| [size(t) * 0.94, size(t)];
         let l = Limb { way: legs[i].0.clone(), up: Vec3::X, size: &s, square: 0.94, rows: 0, cols: 24, ends };
@@ -988,7 +1010,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     // ---- The head: at rest, straight ahead; whoever draws it turns it about the neck ----
     out.neck = head_at + v(0.0, 0.030, 0.0);
     out.held = Vec3::from(p.head);
-    let base = head_at + v(0.006, UP, 0.0);
+    let base = head_at + v(0.040, UP, 0.0);
     let from = to.points.len();
     let first = to.len();
     let head = Head(look.face % 4, w);
@@ -996,12 +1018,12 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     let dip = TINT[look.second as usize % TINT.len()];
     // Ears, long and pointed.
     for s in [1.0f32, -1.0] {
-        let r = head.at(-0.035, 96.0 * s);
-        let way = Way(vec![r + v(0.012, -0.030, -0.014 * s), r + v(-0.004, 0.004, 0.016 * s), r + v(-0.030, 0.050, 0.030 * s)]);
-        let up = |_: f32| v(0.35, 0.0, s);
-        let wide = |t: f32| along(&[(0.0, 0.012), (0.3, 0.026), (0.6, 0.024), (1.0, 0.002)], t);
-        let th = |_: f32| 0.012;
-        let bl = Blade { way, up: &up, wide: &wide, thick: &th, ridge: 0.0, rows: 10 };
+        let r = head.at(-0.040, 98.0 * s);
+        let way = Way(vec![r + v(0.010, -0.032, -0.012 * s), r + v(0.0, -0.004, 0.010 * s), r + v(-0.012, 0.026, 0.017 * s), r + v(-0.020, 0.042, 0.016 * s)]);
+        let up = |_: f32| v(0.45, 0.0, s);
+        let wide = |t: f32| along(&[(0.0, 0.010), (0.3, 0.021), (0.7, 0.024), (0.9, 0.017), (1.0, 0.005)], t);
+        let th = |_: f32| 0.011;
+        let bl = Blade { way, up: &up, wide: &wide, thick: &th, ridge: 0.0, rows: 12 };
         to.add(&bl.raw(&|_, _| skin_c, None), PLAIN);
         let lobe = r + v(0.012, -0.034, 0.002 * s);
         match look.ears % 4 {
@@ -1031,23 +1053,23 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
                     let (sn, q) = (i as f32 / 24.0 * TAU).sin_cos();
                     let e = if k == 1 { 1.0 } else { 0.45 };
                     let p = |x: f32| x.signum() * x.abs().powf(e);
-                    let (y, z) = (-0.030 + if k == 1 { 0.076 } else { 0.060 } * p(sn), s * (0.090 + 0.076 * p(q)));
-                    v(0.180 - 0.9 * z * z, y, z)
+                    let (y, z) = (-0.016 + if k == 1 { 0.074 } else { 0.060 } * p(sn), s * (0.099 + 0.078 * p(q)));
+                    v(0.186 - 0.9 * z * z, y, z)
                 }).collect();
                 to.add(&hoop(&rim, 0.0042, INK), How { ink: INK, wide: 0.4, ..PLAIN });
-                let e = v(0.180 - 0.9 * 0.166 * 0.166, -0.020, s * 0.166);
+                let e = v(0.186 - 0.9 * 0.177 * 0.177, -0.008, s * 0.177);
                 to.add(&stick(&[e, v(0.09, -0.004, s * 0.196), v(-0.005, 0.0, s * 0.196)], 0.004, INK), How { wide: 0.4, ..PLAIN });
             }
-            to.add(&stick(&[v(0.180, -0.022, -0.014), v(0.183, -0.016, 0.0), v(0.180, -0.022, 0.014)], 0.004, INK), How { wide: 0.4, ..PLAIN });
+            to.add(&stick(&[v(0.186, -0.010, -0.021), v(0.189, -0.004, 0.0), v(0.186, -0.010, 0.021)], 0.004, INK), How { wide: 0.4, ..PLAIN });
         }
         3 => {
             // Shades with corners.
             for s in [1.0f32, -1.0] {
                 let q = |z: f32, y: f32, d: f32| v(0.186 - 0.9 * z * z + d, y, s * z);
-                let o = [(0.014, 0.022), (0.158, 0.046), (0.156, -0.030), (0.122, -0.078), (0.040, -0.070)];
+                let o = [(0.016, 0.034), (0.172, 0.054), (0.170, -0.020), (0.136, -0.066), (0.050, -0.058)];
                 let ring = |d: f32| o.iter().map(|(z, y)| q(*z, *y - 0.008, d)).collect::<Vec<_>>();
                 to.add(&prism(&ring(-0.010), &ring(0.004), h(0x241c36)), PLAIN);
-                let g = [(0.044, 0.016), (0.078, 0.022), (0.058, -0.056), (0.040, -0.044)];
+                let g = [(0.054, 0.028), (0.088, 0.034), (0.070, -0.044), (0.052, -0.034)];
                 let mut r = skin(&[vec![q(g[0].0, g[0].1, 0.006), q(g[1].0, g[1].1, 0.006)], vec![q(g[3].0, g[3].1, 0.006), q(g[2].0, g[2].1, 0.006)]], false, [End::Open; 2], false, &|_, _| h(0x8f86c8));
                 turn_to(&mut r, Vec3::X);
                 to.add(&r, FLAT);
@@ -1058,8 +1080,8 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
         4 => {
             // One pane across both eyes, in the club's colour.
             let n = 16;
-            let at = |j: usize, y: f32, d: f32| { let az = -74.0 + 148.0 * j as f32 / n as f32; let p = head.at(-0.02, az); let o = v(p.x, 0.0, p.z).normalize(); v(p.x, y + 0.012 * (az / 74.0).abs(), p.z) + o * (0.026 + d) };
-            let rows: Vec<Vec<Vec3>> = [(0.034, -0.008), (0.040, 0.0), (0.016, 0.004), (-0.040, 0.002), (-0.052, -0.002), (-0.048, -0.010)].iter().map(|(y, d)| (0..=n).map(|j| at(j, *y, *d)).collect()).collect();
+            let at = |j: usize, y: f32, d: f32| { let az = -74.0 + 148.0 * j as f32 / n as f32; let p = head.at(-0.005, az); let o = v(p.x, 0.0, p.z).normalize(); v(p.x, y + 0.012 * (az / 74.0).abs(), p.z) + o * (0.020 + d) };
+            let rows: Vec<Vec<Vec3>> = [(0.050, -0.008), (0.056, 0.0), (0.030, 0.004), (-0.036, 0.002), (-0.050, -0.002), (-0.046, -0.010)].iter().map(|(y, d)| (0..=n).map(|j| at(j, *y, *d)).collect()).collect();
             let mut r = skin(&rows, false, [End::Open; 2], true, &|t, q| if t < 0.28 { DARK } else if (0.16..0.24).contains(&(q + 0.10 * t)) || (0.27..0.30).contains(&(q + 0.10 * t)) { mix(c, [255; 3], 0.7) } else { mix(c, [255; 3], 0.12) });
             turn_to(&mut r, Vec3::X);
             to.add(&r, How { ink: INK, ..PLAIN });
@@ -1068,7 +1090,7 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
     }
     let band = |to: &mut Clay, c: Rgb, r: f32| {
         // Over the crown from ear to ear.
-        let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(0.186 * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, 0.186 * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.004)); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
+        let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(TOP * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, TOP * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.004)); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
         let up = |t: f32| { let p = way.at(t); v(0.0, p.y + 0.02, p.z).normalize() };
         let one = |_: f32| r;
         let th = |_: f32| 0.012;
@@ -1088,8 +1110,8 @@ pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
                 let ring = |z: f32| f.iter().map(|(x, y)| o(*x, *y, z)).collect::<Vec<_>>();
                 to.add(&prism(&ring(z0 + 0.004), &ring(z0 + 0.018), c), PLAIN);
                 if s < 0.0 {
-                    to.add(&stick(&[o(0.030, -0.030, z0 + 0.008), v(0.105, -0.098, -0.186), v(0.152, -0.128, -0.112)], 0.0052, DARK), How { wide: 0.7, ..PLAIN });
-                    to.add(&ball(v(0.156, -0.130, -0.104), v(0.012, 0.011, 0.016), c, 8), PLAIN);
+                    to.add(&stick(&[o(0.030, -0.030, z0 + 0.008), v(0.120, -0.108, -0.196), v(0.182, -0.128, -0.112)], 0.0052, DARK), How { wide: 0.7, ..PLAIN });
+                    to.add(&ball(v(0.188, -0.130, -0.100), v(0.012, 0.011, 0.016), c, 8), PLAIN);
                 }
             }
         }

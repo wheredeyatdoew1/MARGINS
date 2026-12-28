@@ -68,13 +68,13 @@ struct Kind {
     lid: f32,
 }
 const KINDS: [Kind; 5] = [
-    Kind { wide: 0.52, high: 0.56, out: 0.86, lift: 0.10, lid: 1.0 },
-    Kind { wide: 0.56, high: 0.46, out: 0.87, lift: 0.24, lid: 1.0 },
-    Kind { wide: 0.54, high: 0.52, out: 0.87, lift: -0.02, lid: 0.66 },
-    Kind { wide: 0.50, high: 0.62, out: 0.85, lift: 0.02, lid: 1.0 },
-    Kind { wide: 0.53, high: 0.38, out: 0.86, lift: 0.10, lid: 0.92 },
+    Kind { wide: 0.56, high: 0.50, out: 0.98, lift: 0.08, lid: 1.0 },
+    Kind { wide: 0.60, high: 0.43, out: 0.99, lift: 0.20, lid: 1.0 },
+    Kind { wide: 0.58, high: 0.47, out: 0.99, lift: -0.02, lid: 0.66 },
+    Kind { wide: 0.54, high: 0.55, out: 0.97, lift: 0.02, lid: 1.0 },
+    Kind { wide: 0.57, high: 0.36, out: 0.98, lift: 0.08, lid: 0.92 },
 ];
-const LEVEL: f32 = -0.30;
+const LEVEL: f32 = -0.15;
 
 /// One face, closed or not. The canvas is at its middle, 1 is 0.1 m.
 pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
@@ -86,7 +86,7 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
     let deep = mix(skin, [0x9c, 0x2f, 0x4e], 0.36);
     // Freckles, marks.
     if !look.freckles.is_multiple_of(3) {
-        let spots = [(0.62, -0.88), (0.80, -0.96), (0.98, -0.86), (0.72, -1.06), (0.92, -1.08), (1.12, -0.97), (0.50, -0.99)];
+        let spots = [(0.72, -0.82), (0.90, -0.90), (1.08, -0.80), (0.82, -1.00), (1.02, -1.02), (1.22, -0.91), (0.60, -0.93)];
         for (x, y) in spots.iter().take(if look.freckles % 3 == 1 { 3 } else { 7 }) {
             for s in [1.0f32, -1.0] {
                 let d = v(x * s, *y);
@@ -95,21 +95,21 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
         }
     }
     match look.mark % 6 {
-        1 => c.fill(&[oval(-0.92, -0.98, 0.05, 0.05)], color(INK)),
+        1 => c.fill(&[oval(-1.02, -0.88, 0.05, 0.05)], color(INK)),
         2 => {
-            let at = v(-0.95, -0.98);
+            let at = v(-1.08, -0.92);
             c.fill(&[(0..8).map(|i| at + Vec2::from_angle(std::f32::consts::FRAC_PI_4 * i as f32 + std::f32::consts::FRAC_PI_2) * if i % 2 == 1 { 0.055 } else { 0.21 }).collect()], color([0xff, 0xd8, 0x3d]));
         }
         3 => {
-            brush(c, &[(1.16, 0.42, 0.0), (1.00, -0.25, 0.07), (0.80, -1.02, 0.0)], deep);
-            brush(c, &[(0.86, 0.10, 0.0), (0.98, 0.06, 0.05), (1.14, 0.06, 0.0)], deep);
+            brush(c, &[(1.28, 0.58, 0.0), (1.12, -0.10, 0.07), (0.92, -0.92, 0.0)], deep);
+            brush(c, &[(0.98, 0.26, 0.0), (1.10, 0.22, 0.05), (1.26, 0.22, 0.0)], deep);
         }
-        4 => for (i, y) in [-0.86f32, -1.02].into_iter().enumerate() {
+        4 => for (i, y) in [-0.78f32, -0.94].into_iter().enumerate() {
             for s in [1.0f32, -1.0] {
-                c.fill(&[vec![v(s * (0.62 + 0.05 * i as f32), y), v(s * 1.18, y + 0.10), v(s * 1.18, y + 0.01), v(s * (0.62 + 0.05 * i as f32), y - 0.09)]], color(INK));
+                c.fill(&[vec![v(s * (0.72 + 0.05 * i as f32), y), v(s * 1.30, y + 0.10), v(s * 1.30, y + 0.01), v(s * (0.72 + 0.05 * i as f32), y - 0.09)]], color(INK));
             }
         },
-        5 => c.fill(&[vec![v(-0.18, -0.52), v(0.18, -0.48), v(0.20, -0.62), v(-0.16, -0.66)]], color([0xff, 0xf2, 0xd8])),
+        5 => c.fill(&[vec![v(-0.18, -0.62), v(0.18, -0.58), v(0.20, -0.72), v(-0.16, -0.76)]], color([0xff, 0xf2, 0xd8])),
         _ => {}
     }
     // Blush: slanted strokes.
@@ -117,14 +117,14 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
         c.alpha = f.blush().min(1.0);
         for s in [1.0f32, -1.0] {
             for i in 0..3 {
-                let x = 0.78 + 0.17 * i as f32;
-                c.fill(&[vec![v(s * x, -0.98), v(s * (x + 0.10), -0.82), v(s * (x + 0.155), -0.82), v(s * (x + 0.055), -0.98)]], color([0xf0, 0x5a, 0x72]));
+                let x = 0.92 + 0.17 * i as f32;
+                c.fill(&[vec![v(s * x, -0.90), v(s * (x + 0.10), -0.74), v(s * (x + 0.155), -0.74), v(s * (x + 0.055), -0.90)]], color([0xf0, 0x5a, 0x72]));
             }
         }
         c.alpha = 1.0;
     }
     // The nose: a cut of red.
-    c.fill(&[vec![v(0.02, -0.66), v(0.135, -0.715), v(0.045, -0.765)]], color(deep));
+    c.fill(&[vec![v(0.0, -0.76), v(0.10, -0.80), v(0.02, -0.845)]], color(deep));
     mouth(c, f, look);
     let woman = look.woman;
     for s in [1.0f32, -1.0] {
@@ -145,8 +145,8 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
         drop(-1.52, 0.22, 0.8 + 0.4 * f.sweat());
     }
     if f.tear() > 0.05 {
-        drop(1.12, -1.02, 0.9);
-        drop(-1.02, -0.98, 0.7);
+        drop(1.22, -0.86, 0.9);
+        drop(-1.12, -0.82, 0.7);
     }
 }
 
@@ -265,7 +265,7 @@ fn brow(c: &mut Canvas, f: &Face, look: &Look, k: &Kind, side: f32, hair: Rgb) {
 fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
     let base = c.to;
     // (Never quite in the middle.)
-    c.to = base * Affine2::from_translation(v(0.10, -1.14));
+    c.to = base * Affine2::from_translation(v(0.06, -1.10));
     let lip: Option<Rgb> = [None, Some([0xf4, 0x7c, 0x78]), Some([0xd8, 0x26, 0x3c]), Some([0x8c, 0x35, 0x74]), Some([0x2a, 0x1c, 0x34])][look.lips as usize % 5];
     let red = [0xc8, 0x2a, 0x48];
     let tongue = [0xff, 0x7d, 0x86];
