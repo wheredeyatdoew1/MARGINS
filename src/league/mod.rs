@@ -578,13 +578,19 @@ impl League {
         sim::Side::new(club.fifteen.iter().map(|u| self.p(*u)).collect(), &club.staff)
     }
 
+    /// Both clubs of a game have fifteen who can go out.
+    pub fn lines_up(&mut self, id: u32) {
+        for c in self.game(id).map(|g| g.clubs()).into_iter().flatten() {
+            self.enough(c);
+            self.set_fifteen(c);
+        }
+    }
+
     /// Works a game out without anybody watching. `from`: the rest of one that was left in the middle, and what there
     /// is of it.
     pub fn simulate(&mut self, id: u32, from: Option<(sim::From, Vec<Snap>)>) {
         let Some(g) = self.game(id).filter(|g| g.played.is_none()).cloned() else { return };
-        for c in g.clubs() {
-            self.set_fifteen(c);
-        }
+        self.lines_up(id);
         let mut rng = self.dice("game", id as u64);
         let who = g.clubs().map(|c| self.club(c).fifteen.clone());
         let (f, before) = from.unwrap_or_else(|| (sim::kick_off(&mut rng), Vec::new()));

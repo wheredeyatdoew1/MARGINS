@@ -13,7 +13,9 @@ mod load;
 mod logbook;
 mod menu;
 mod monkey;
+mod office;
 mod pads;
+mod pen;
 mod pilot;
 mod replay;
 mod steps;
@@ -784,6 +786,7 @@ fn main() -> ExitCode {
             "monkey" => (0..a.plays as u64).try_for_each(|k| monkey::plays(a.seed + k, 4.0).map(|v| println!("{v:#}"))),
             "trace" => trace(&a),
             "film" => filmed(&a),
+            "pages" => film::pages(a.plays as u32, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),

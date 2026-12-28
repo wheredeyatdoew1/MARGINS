@@ -96,6 +96,8 @@ struct Sheet {
     at: [usize; 2],
     row: usize,
     letters: HashMap<(Face, char, u32), Letter>,
+    /// The clubs' logos by size: a cut for each of their colours.
+    logos: HashMap<(usize, u32), Vec<(C, Letter)>>,
     /// The renderer hasn't seen it as it is now.
     fresh: bool,
 }
@@ -111,7 +113,7 @@ impl Sheet {
             (f, cap)
         };
         let fonts = [font(include_bytes!("../fonts/Anton-Regular.ttf")), font(include_bytes!("../fonts/KronaOne-Regular.ttf")), font(include_bytes!("../fonts/IBMPlexMono-Medium.ttf")), font(include_bytes!("../fonts/IBMPlexMono-Bold.ttf"))];
-        Sheet { fonts, dots: vec![0; WIDE * 256], at: [0, 0], row: 0, letters: HashMap::new(), fresh: true }
+        Sheet { fonts, dots: vec![0; WIDE * 256], at: [0, 0], row: 0, letters: HashMap::new(), logos: HashMap::new(), fresh: true }
     }
 
     fn get(&mut self, face: Face, c: char, high: f32) -> Letter {
@@ -136,33 +138,52 @@ impl Sheet {
             if face == Face::Hollow {
                 dots = rim(&dots, w, h, (high / 60.0).round().max(1.0) as i32);
             }
-            if self.at[0] + w > WIDE {
-                self.at = [0, self.at[1] + self.row];
-                self.row = 0;
-            }
-            if self.at[1] + h > HIGH {
-                // (Full, of sizes nobody asks for any longer: from the start.)
-                self.letters.clear();
-                (self.at, self.row) = ([0, 0], 0);
-            }
-            if w <= WIDE && h <= HIGH {
-                let need = WIDE * (self.at[1] + h);
-                if need > self.dots.len() {
-                    self.dots.resize(need.next_multiple_of(WIDE * 256), 0);
-                }
-                for (y, r) in dots.chunks(w).enumerate() {
-                    let i = (self.at[1] + y) * WIDE + self.at[0];
-                    self.dots[i..i + w].copy_from_slice(r);
-                }
-                l.cut = [self.at[0], self.at[1], w, h].map(|x| x as u16);
+            if let Some(cut) = self.put(&dots, w, h) {
+                l.cut = cut;
                 l.off = [b.min.x, b.min.y];
-                self.at[0] += w;
-                self.row = self.row.max(h);
-                self.fresh = true;
             }
         }
         self.letters.insert(key, l);
         l
+    }
+
+    /// Finds room for a picture of `w` by `h` dots: where it is now.
+    fn put(&mut self, dots: &[u8], w: usize, h: usize) -> Option<[u16; 4]> {
+        if self.at[0] + w > WIDE {
+            self.at = [0, self.at[1] + self.row];
+            self.row = 0;
+        }
+        if self.at[1] + h > HIGH {
+            // (Full, of sizes nobody asks for any longer: from the start.)
+            self.letters.clear();
+            self.logos.clear();
+            (self.at, self.row) = ([0, 0], 0);
+        }
+        if w > WIDE || h > HIGH || w == 0 {
+            return None;
+        }
+        let need = WIDE * (self.at[1] + h);
+        if need > self.dots.len() {
+            self.dots.resize(need.next_multiple_of(WIDE * 256), 0);
+        }
+        for (y, r) in dots.chunks(w).enumerate() {
+            let i = (self.at[1] + y) * WIDE + self.at[0];
+            self.dots[i..i + w].copy_from_slice(r);
+        }
+        let cut = [self.at[0], self.at[1], w, h].map(|x| x as u16);
+        self.at[0] += w;
+        self.row = self.row.max(h);
+        self.fresh = true;
+        Some(cut)
+    }
+
+    fn logo(&mut self, club: usize, n: u32) -> Vec<(C, Letter)> {
+        if let Some(l) = self.logos.get(&(club, n)) {
+            return l.clone();
+        }
+        let all: Vec<(C, Letter)> = margins::logos::flat(club, n as usize).into_iter().filter_map(|(c, dots)| Some((c, Letter { cut: self.put(&dots, n as usize, n as usize)?, off: [0.0; 2], step: n as f32 }))).collect();
+        self.logos.insert((club, n), all.clone());
+        all
     }
 }
 
@@ -201,6 +222,38 @@ pub fn write(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) 
         }
         (at - x - t.track).max(0.0)
     })
+}
+
+/// A club's logo, its middle at (x, y).
+pub fn logo(out: &mut Out, club: u8, x: f32, y: f32, size: f32, show: f32) {
+    let n = (size.round() as u32).clamp(8, 512);
+    for (c, l) in SHEET.with_borrow_mut(|s| s.logo(club as usize, n)) {
+        out.push(UiShape { letter: l.cut, ..UiShape::panel((x - n as f32 * 0.5).round(), (y - n as f32 * 0.5).round(), n as f32, n as f32, 0.0, see(c, show)) });
+    }
+}
+
+/// `text` in lines no longer than `room`.
+pub fn wrap(t: Type, text: &str, room: f32) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let (mut line, mut long) = (String::new(), 0.0);
+    let gap = wide(t, "n n") - wide(t, "nn");
+    for word in text.split(' ') {
+        let w = wide(t, word);
+        if !line.is_empty() && long + gap + w > room {
+            out.push(std::mem::take(&mut line));
+            long = 0.0;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+            long += gap;
+        }
+        line += word;
+        long += w;
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
 }
 
 /// The same with the middle of its capitals at `y`.

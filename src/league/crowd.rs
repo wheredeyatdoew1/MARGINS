@@ -2,7 +2,10 @@
 //! bitter, devoted or heartbroken, and every one of them is about the play that has just happened. How many there are
 //! says as much as what they say: most plays get nothing, and a touchdown sets all of them off.
 
-use super::record::{End, Snap};
+use super::League;
+use super::people::Uid;
+use super::record::{End, NONE, Snap};
+use crate::stage::CLUBS;
 use russet_core::components::Rng;
 
 /// Seconds between one and the next, when there are many at once.
@@ -54,7 +57,7 @@ const KEPT: &[&str] = &["{b} fumbled and got it back and took nine years off my 
 const SACK: &[&str] = &[
     "{o} just folded {p} like laundry", "SACK. {o}. good night", "{p} had about half a second there", "whoever is blocking {o}: you aren't", "{p} went down under {o} and i heard it through the tv", "o line is a revolving door today", "{o} is living back there rent free", "{p} get rid of the BALL",
 ];
-const BIG_CATCH: &[&str] = &["{b} for {y}. okay. OKAY.", "{y} yards to {b} who is covering this man", "{p} dropped that in a bucket", "how did {b} hang on to that", "{b} just took that off somebody's head", "that's the best ball {p} has thrown all day", "{y} yds. {t} corners need a hug", "stood up on the couch for {b}. still standing"];
+const BIG_CATCH: &[&str] = &["{b} for {y}. okay. OKAY.", "{y} yards to {b} who is covering them", "{p} dropped that in a bucket", "how did {b} hang on to that", "{b} just took that off somebody's head", "that's the best ball {p} has thrown all day", "{y} yds. {t} corners need a hug", "stood up on the couch for {b}. still standing"];
 const BIG_RUN: &[&str] = &["{b} gone for {y}", "{y} yards on the ground. in this economy", "{b} hit the edge and {t} just waved", "someone tackle {b}. anyone. a fan", "that cut by {b} should need a permit", "{b} ran like the rent was due", "{y} for {b} and looked back twice"];
 const DROP: &[&str] = &["{b} had it in both hands. in. both. hands.", "drop. {b}. that was the easiest one all day", "{p} should be allowed to sue {b}", "butter gloves {b} strikes again", "{b} was already thinking about the touchdown dance", "that's a catch in every park in the world {b}"];
 const STOPPED: &[&str] = &["STOPPED ON FOURTH. {t} HELD.", "4th and {n} and you get {y}?? that's the call??", "turnover on downs. fire everybody", "{t} defense just stood up. all of it", "went for it. didn't get it. story of {u}", "one yard short of what they needed and miles short of a plan"];
@@ -119,6 +122,28 @@ pub fn about(s: &Snap, c: &Cast, rng: &mut Rng) -> Vec<Post> {
         _ => &[SMALL],
     };
     draw(rng, lists, n, c, s, "")
+}
+
+/// What everybody writes about play `k` of a game, the same whenever it is asked for; `name`: somebody's last name.
+/// With what comes after it, if it was the last one of the half (`next`: the play after it) or of the game.
+pub fn heard(l: &League, game: u32, clubs: [u8; 2], k: usize, s: &Snap, next: Option<Option<&Snap>>) -> Vec<Post> {
+    let mut rng = Rng::stream(((game as u64) << 12) | k as u64, "crowd");
+    let name = |u: Uid| if u == NONE || u as usize >= l.people.len() { "" } else { l.p(u).last.as_str() };
+    let own = s.side as usize & 1;
+    let [us, them] = [clubs[own], clubs[1 - own]].map(|c| title(&CLUBS[c as usize].name));
+    let c = Cast { ball: name(s.ball), passer: name(s.passer), other: name(if s.other != NONE { s.other } else { s.stop }), us: &us, them: &them };
+    let mut out = about(s, &c, &mut rng);
+    let score = format!("{} {} {} {}", title(&CLUBS[clubs[0] as usize].name), s.score[0], title(&CLUBS[clubs[1] as usize].name), s.score[1]);
+    match next {
+        Some(None) => out.extend(pause(&score, true, &c, &mut rng)),
+        Some(Some(n)) if s.quarter < 3 && n.quarter >= 3 => out.extend(pause(&score, false, &c, &mut rng)),
+        _ => {}
+    }
+    out
+}
+
+fn title(s: &str) -> String {
+    s.chars().enumerate().map(|(i, c)| if i == 0 { c } else { c.to_ascii_lowercase() }).collect()
 }
 
 /// At the half, and when it is over; `score`: "KITES 14 YAKS 10".

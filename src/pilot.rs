@@ -5,6 +5,7 @@
 use glam::{Affine2, Quat, Vec2, Vec3};
 use margins::canvas::Canvas;
 use margins::faces::{self, Face};
+use margins::league::fixture::Dressed;
 use margins::mannequin::{self, Look, Print, Suit, Way};
 use margins::logos;
 use margins::stage::{CLUBS, who};
@@ -25,7 +26,7 @@ pub const STRAINING: usize = 2;
 const DANGER: usize = 3;
 const HIT: usize = 4;
 pub const GOOD: usize = 5;
-const BAD: usize = 6;
+pub const BAD: usize = 6;
 const RILED: usize = 7;
 
 /// How long a face takes to turn into another (s).
@@ -91,12 +92,19 @@ pub struct Crew {
     drawn: HashSet<String>,
     /// In a match of a league: who sits in which robot.
     seats: HashMap<String, String>,
+    /// Those drawn here have a place each, which goes to somebody else once nobody has looked at them for longest: their
+    /// numbers for the renderer, who has them, and when they were last seen.
+    places: Vec<(u32, String, u64)>,
+    now: u64,
 }
+
+/// How many of those drawn here are kept at once.
+const KEPT: usize = 110;
 
 impl Crew {
     /// Nobody yet; they lie in `dir` (scenes/crew).
     pub fn new(dir: PathBuf) -> Crew {
-        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new(), drawn: HashSet::new(), seats: HashMap::new() }
+        Crew { ready: HashMap::new(), coming: None, dir, asked: Vec::new(), drawn: HashSet::new(), seats: HashMap::new(), places: Vec::new(), now: 0 }
     }
 
     /// Begins to read the pilots of these clubs.
@@ -138,6 +146,23 @@ impl Crew {
     /// Begins to draw these, and has them sit where they belong from now on.
     pub fn seat(&mut self, all: Vec<Sitter>) {
         self.seats = all.iter().map(|s| (s.robot.clone(), s.id.clone())).collect();
+        self.draws(all);
+    }
+
+    /// Somebody who is only looked at: what to call them here. They are drawn if they weren't yet.
+    pub fn guest(&mut self, d: &Dressed) -> String {
+        let s = Sitter::of(d);
+        let id = s.id.clone();
+        if let Some(p) = self.places.iter_mut().find(|p| p.1 == id) {
+            p.2 = self.now;
+        }
+        if !self.drawn.contains(&id) {
+            self.draws(vec![s]);
+        }
+        id
+    }
+
+    fn draws(&mut self, all: Vec<Sitter>) {
         let new: Vec<Sitter> = all.into_iter().filter(|s| self.drawn.insert(s.id.clone())).collect();
         if new.is_empty() {
             return;
@@ -169,14 +194,40 @@ impl Crew {
         self.coming.is_some()
     }
 
+    /// Where somebody new goes: a place of their own, or that of whoever wasn't looked at for longest.
+    fn place(&mut self, r: &mut Renderer, name: &str, m: &Model) -> Option<u32> {
+        if !name.starts_with('p') || name.contains('_') {
+            return r.add_model(m);
+        }
+        if self.places.len() < KEPT {
+            let model = r.add_model(m)?;
+            self.places.push((model, name.into(), self.now));
+            return Some(model);
+        }
+        let sits = |id: &str| self.seats.values().any(|v| v == id);
+        let k = (0..self.places.len()).filter(|k| !sits(&self.places[*k].1)).min_by_key(|k| self.places[*k].2)?;
+        if !r.swap_model(self.places[k].0, m) {
+            return None;
+        }
+        let new = (self.places[k].0, name.into(), self.now);
+        let old = std::mem::replace(&mut self.places[k], new);
+        self.ready.remove(&old.1);
+        self.drawn.remove(&old.1);
+        Some(old.0)
+    }
+
     /// Hands those that are there to the graphics card: one a frame, or `all` of them, waited for.
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
+        self.now += 1;
         while let Some(c) = &self.coming {
             let next = if all { c.recv().map_err(|_| true) } else { c.try_recv().map_err(|e| e == std::sync::mpsc::TryRecvError::Disconnected) };
             match next {
                 Ok((name, x)) => {
-                    if let Some(model) = r.add_model(&x.model) {
+                    if let Some(model) = self.place(r, &name, &x.model) {
                         self.ready.insert(name, Pilot { model, head: x.head, parts: x.parts });
+                    } else {
+                        // (Another time.)
+                        self.drawn.remove(&name);
                     }
                     if !all {
                         return;
@@ -305,6 +356,14 @@ pub struct Sitter {
     pub suit: Suit,
     pub temper: u32,
     pub club: usize,
+}
+
+impl Sitter {
+    pub fn of(d: &Dressed) -> Sitter {
+        // (Whoever is made to look otherwise is somebody else here.)
+        let key = format!("{:?}{:?}{}{}", d.look, d.suit, d.temper, d.club).bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        Sitter { robot: d.robot(), id: format!("p{}#{key:x}", d.uid), look: d.look, suit: d.suit, temper: d.temper, club: d.club as usize }
+    }
 }
 
 /// How large a face is in the picture of somebody who is drawn here (the files have 256).

@@ -1,0 +1,732 @@
+//! Somebody's own page: who they are, what they can do, how they feel, their notebook; and how they and their agon unit
+//! look. Behind it stands the garage ([`super::bay`]).
+
+use super::pages::{P, color, name, short, tint, worth};
+use super::{Do, Event, Office, Page};
+use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW};
+use margins::forge::{FIGURES, PATTERNS, SLOTS, Spec};
+use margins::league::notebook;
+use margins::league::people::{GROWTH, Line, MOODS, Person, TIERS, WIRED, rating, sure, tier};
+use margins::league::{FREE, League, STEP};
+use margins::mannequin::{self, BLUSH, BUILDS, EYE, FACES, FRECKLES, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, Suit, TINT, WEAR};
+use margins::traits::{self, *};
+use margins::wear;
+
+const TOP: f32 = 158.0;
+const EDGE: f32 = 28.0;
+const MENU: f32 = 252.0;
+const SUBS: [&str; 7] = ["OVERVIEW", "RATINGS", "HEALTH", "PROGRESSION", "MOTIVATIONS", "NOTEBOOK", "STATS & CONTRACT"];
+
+/// What of somebody is their robot's: these move the page over to it.
+const BODY: [usize; 11] = [STRENGTH, SPEED, AGILITY, POWER, BLOCKING, RUSH, TACKLING, STAMINA, ARM_STAMINA, TOUGHNESS, KICK_POWER];
+
+/// The colours there are to choose from.
+pub const INKS: [C; 48] = {
+    const fn h(x: u32) -> C {
+        [(x >> 16) as u8, (x >> 8) as u8, x as u8]
+    }
+    [
+        h(0xF4F1EA), h(0xC9CCD3), h(0x8D92A0), h(0x565B69), h(0x2E313C), h(0x15171E), h(0xE8DCC0), h(0xB79F74),
+        h(0xF7B2B0), h(0xF0635A), h(0xD8262E), h(0x9A1524), h(0x5E0D1B), h(0xFFB37A), h(0xFF7F32), h(0xC75316),
+        h(0xFFE58A), h(0xFFC629), h(0xD99A0B), h(0x8A5E0A), h(0xE4F59A), h(0xC8F236), h(0x8FBF1F), h(0x4F7313),
+        h(0xA9E8BC), h(0x3FC46E), h(0x158A4B), h(0x0B4E2E), h(0x9FF0E4), h(0x2CC9BC), h(0x12857F), h(0x0B4A4C),
+        h(0xAEDDF9), h(0x4FAEF0), h(0x1E73D2), h(0x153F8C), h(0xBCC4FA), h(0x6D74EE), h(0x3B34B8), h(0x221C66),
+        h(0xDDBDF7), h(0xA866EA), h(0x6E2CB4), h(0x3F1668), h(0xF9B8E0), h(0xF05CB4), h(0xC01F83), h(0x6D1050),
+    ]
+};
+
+/// The tabs for a robot's looks, and for a pilot's.
+const UNIT: [&str; 8] = ["STYLING", "HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET"];
+const PILOT: [&str; 6] = ["SUIT", "BODY", "FACE", "HAIR", "EYES", "MAKEUP"];
+/// The colours of a robot, and of a suit.
+const SLOT: [&str; 6] = ["BASE", "SECOND", "THIRD", "NUMBER", "ITS EDGE", "DARK PARTS"];
+const SUIT: [&str; 3] = ["BASE", "SECOND", "THIRD"];
+
+/// A choice about a pilot: what it is called, its names (or colours), and where it is kept.
+struct Choice {
+    what: &'static str,
+    names: &'static [&'static str],
+    inks: &'static [C],
+    get: fn(&Look) -> u8,
+    set: fn(&mut Look, u8),
+}
+const CHOICES: [Choice; 15] = [
+    Choice { what: "BODY", names: &["man", "woman"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
+    Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
+    Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
+    Choice { what: "GLOVES", names: &["on", "off"], inks: &[], get: |l| l.bare as u8, set: |l, v| l.bare = v == 1 },
+    Choice { what: "SHAPE", names: &FACES, inks: &[], get: |l| l.face, set: |l, v| l.face = v },
+    Choice { what: "FRECKLES", names: &FRECKLES, inks: &[], get: |l| l.freckles, set: |l, v| l.freckles = v },
+    Choice { what: "MARK", names: &MARKS, inks: &[], get: |l| l.mark, set: |l, v| l.mark = v },
+    Choice { what: "GLASSES", names: &WEAR, inks: &[], get: |l| l.wear, set: |l, v| l.wear = v },
+    Choice { what: "CUT", names: &HAIR, inks: &[], get: |l| l.hair, set: |l, v| l.hair = v },
+    Choice { what: "COLOR", names: &[], inks: &TINT, get: |l| l.tint, set: |l, v| l.tint = v },
+    Choice { what: "EYES", names: &[], inks: &EYE, get: |l| l.eye, set: |l, v| l.eye = v },
+    Choice { what: "LASHES", names: &LASHES, inks: &[], get: |l| l.lash, set: |l, v| l.lash = v },
+    Choice { what: "SHADOW", names: &SHADOW, inks: &[], get: |l| l.shadow, set: |l, v| l.shadow = v },
+    Choice { what: "BLUSH", names: &BLUSH, inks: &[], get: |l| l.blush, set: |l, v| l.blush = v },
+    Choice { what: "LIPS", names: &LIPS, inks: &[], get: |l| l.lips, set: |l, v| l.lips = v },
+];
+/// Which of them each of the pilot's tabs has.
+const ON: [&[usize]; 6] = [&[], &[0, 1, 2, 3], &[4, 5, 6, 7], &[8, 9], &[10, 11], &[12, 13, 14]];
+
+fn height(inches: u32) -> String {
+    format!("{}'{}\"", inches / 12, inches % 12)
+}
+
+/// What somebody is after this season: what, how far they are, and how far it is.
+fn goals(q: &Person) -> Vec<(String, f32, f32)> {
+    let s = &q.season;
+    let k = 0.75 + 0.5 * ((q.overall() - 66.0) / 24.0).clamp(0.0, 1.0);
+    let n = |x: f32| (x * k / 5.0).round().max(1.0) * 5.0;
+    use margins::league::people::Pos::*;
+    match q.pos {
+        Passer => vec![("PASSING YARDS".into(), s.pass as f32, n(2800.0)), ("THROWN FOR A SCORE".into(), s.pass_td as f32, n(30.0)), ("RATING OF 90 OR MORE".into(), rating(s), 90.0)],
+        Runner => vec![("RUSHING YARDS".into(), s.rush as f32, n(650.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, n(8.0)), ("TACKLES".into(), s.tackles as f32, n(40.0))],
+        Receiver => vec![("RECEIVING YARDS".into(), s.recv as f32, n(800.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, n(8.0)), ("TAKEN FROM THE OTHERS".into(), s.ints as f32, (2.0 * k).round())],
+        Tight => vec![("RECEIVING YARDS".into(), s.recv as f32, n(500.0)), ("CATCHES".into(), s.rec as f32, n(35.0)), ("TACKLES".into(), s.tackles as f32, n(35.0))],
+        Line => vec![("SACKS".into(), s.sacks as f32, n(10.0)), ("TACKLES".into(), s.tackles as f32, n(45.0)), ("GAMES FROM THE START".into(), q.days.iter().filter(|d| d.started && q.days.last().is_some_and(|l| l.year == d.year)).count() as f32, 10.0)],
+    }
+}
+
+impl Office {
+    pub(super) fn person(&mut self, p: &mut P, l: &League, u: u32, keys: bool) {
+        let q = l.p(u);
+        let club = q.club;
+        let c = club.map_or(LIME, color);
+        // The panels lie on the left: it is darker there.
+        let left = (p.w * 0.52).min(1040.0);
+        for i in 0..14 {
+            let x = i as f32 * 34.0;
+            p.rect(left + x, 0.0, 34.0, p.h, INK, 0.92 - 0.066 * i as f32);
+        }
+        p.rect(0.0, 0.0, left, p.h, INK, 0.92);
+        if !self.bay.there() {
+            // (On its way.)
+            let t = ["BUILDING", "BUILDING.", "BUILDING..", "BUILDING..."][(self.clock * 4.0) as usize % 4];
+            p.t(Face::Bold, 13.0, t, p.w - 200.0, 40.0, LIME);
+        }
+        // Who it is.
+        p.rect(0.0, 0.0, 10.0, 92.0, c, 1.0);
+        if let Some(k) = club {
+            p.logo(k, 68.0, 48.0, 84.0);
+        }
+        let tx = 128.0;
+        p.t(Face::Bold, 13.0, &format!("{} #{} / {}", q.pos.name(), q.number, club.map_or(if q.retired { "RETIRED" } else if q.prospect { "IN THE DRAFT" } else { "WITHOUT A CLUB" }, name)), tx, 22.0, DIM);
+        p.fit(Face::Big, 50.0, &q.name(), tx, 62.0, left - tx - 190.0, BONE);
+        // All in all, in a ring: how good they are taken for, and how far they are to the next step.
+        let o = worth(l, q);
+        let (rx, ry) = (left - 66.0, 64.0);
+        p.ring(rx, ry, 54.0, 9.0, 48, q.xp as f32 / STEP as f32, LIME);
+        p.center(Face::Big, 38.0, &o.to_string(), rx, ry, tint(o as f32));
+        if self.bay.shapes {
+            self.looks(p, l, q, left);
+        } else {
+            let sub = (self.sub() as usize).min(SUBS.len() - 1);
+            // Whom it is about just now.
+            self.bay.unit = match sub {
+                1 => matches!(self.on, Some(Do::Next(k)) if BODY.contains(&(k as usize))),
+                2 => true,
+                _ => false,
+            };
+            let list: Vec<(&str, Do)> = SUBS.iter().enumerate().map(|(i, s)| (*s, Do::Sub(i as u8))).collect();
+            let need: f32 = SUBS.iter().map(|s| p.wide(Face::Bold, 12.0, s) + 28.0).sum();
+            p.tabs(&list, sub, EDGE, 108.0, 36.0, (12.0 * (left - EDGE) / need).clamp(8.0, 12.0).floor());
+            p.rule(EDGE, 144.0, left - EDGE);
+            self.menu(p, l, q);
+            let (x, w) = (EDGE + MENU + 24.0, left - EDGE - MENU - 24.0);
+            let h = p.h - 72.0 - TOP;
+            match sub {
+                0 => self.overview(p, l, q, x, TOP, w, h),
+                1 => self.ratings(p, l, q, x, TOP, w, h),
+                2 => self.health(p, q, x, TOP, w, h),
+                3 => self.progress(p, l, q, x, TOP, w, h),
+                4 => self.minds(p, l, q, x, TOP, w, h),
+                5 => self.notes(p, l, q, x, TOP, w, h),
+                _ => self.numbers(p, l, q, x, TOP, w, h),
+            }
+        }
+        self.foot(p, keys, if self.bay.shapes { &[("MOUSE", "TURN THEM")] } else { &[] });
+    }
+
+    /// What can be done with somebody.
+    fn menu(&mut self, p: &mut P, l: &League, q: &Person) {
+        let u = q.uid;
+        let yours = q.club.is_some() && q.club == l.you;
+        let mut list: Vec<(Do, String)> = vec![(Do::Shape, "CUSTOMIZE".into())];
+        if let Some(c) = q.club {
+            list.push((Do::Open(Page::Team(c)), "VIEW THE CLUB".into()));
+        }
+        let sure = |d: Do, a: &str| if self.sure == Some(d) { "SURE?".to_string() } else { a.to_string() };
+        if yours {
+            list.push((Do::Captain(u), if q.captain { "IS THE CAPTAIN" } else { "SET AS CAPTAIN" }.into()));
+            list.push((Do::Block(u), if q.block { "OFF THE TRADE BLOCK" } else { "ON THE TRADE BLOCK" }.into()));
+            list.push((Do::Shop(u), "TRADE AWAY".into()));
+            if q.deal.years <= 1 {
+                list.push((Do::Longer(u, 1), format!("1 YEAR AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
+                list.push((Do::Longer(u, 3), format!("3 YEARS AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
+            }
+            list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
+        } else if q.club.is_some() && l.you.is_some() {
+            list.push((Do::Shop(u), "TRY TO GET THEM".into()));
+        } else if let (Some(c), false, false) = (l.you, q.prospect, q.retired) {
+            let out = l.bids.iter().any(|b| b.0 == u);
+            list.push((Do::Sign(u), if out { "TAKE THE OFFER BACK".into() } else { format!("{} {:.1}M", if l.week == FREE { "OFFER" } else { "SIGN FOR" }, l.asks(u, c)) }));
+        }
+        let mut y = TOP;
+        for (i, (d, word)) in list.iter().enumerate() {
+            let h = if i == 0 { 56.0 } else { 44.0 };
+            let lit = p.place(*d, EDGE, y, MENU, h);
+            p.rect(EDGE, y, MENU, h, if lit { LIME } else if i == 0 { BONE } else { PANEL }, 1.0);
+            let ink = if lit || i == 0 { INK } else { BONE };
+            p.fit(Face::Bold, if i == 0 { 16.0 } else { 13.0 }, word, EDGE + 20.0, y + h * 0.5, MENU - 32.0, ink);
+            y += h + 6.0;
+        }
+        // What somebody would give, or want.
+        if self.shopped == u && !self.swaps.is_empty() {
+            y += 18.0;
+            p.head(if yours { "THEY WOULD GIVE" } else { "THEY WOULD TAKE" }, EDGE, y, MENU);
+            y += 20.0;
+            for (i, s) in self.swaps.iter().enumerate() {
+                if y + 60.0 > p.h - 80.0 {
+                    break;
+                }
+                let lit = p.place(Do::Deal(i as u8), EDGE, y, MENU, 58.0);
+                p.rect(EDGE, y, MENU, 58.0, if lit { LIME } else { PANEL }, 1.0);
+                p.rect(EDGE, y, 5.0, 58.0, color(s.with), 1.0);
+                let r = l.p(if yours { s.gets[0] } else { s.gives[0] });
+                let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+                p.fit(Face::Bold, 13.0, &format!("{} {} / {}", r.pos.short(), r.brief(), worth(l, r)), EDGE + 16.0, y + 18.0, MENU - 28.0, ink);
+                let more = s.picks.first().map_or(String::new(), |k| format!(" + ROUND {} PICK", k.round));
+                p.fit(Face::Mono, 11.0, &format!("{}{more} / {:.1}M", short(s.with), r.deal.pay), EDGE + 16.0, y + 40.0, MENU - 28.0, dim);
+                y += 64.0;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn overview(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        // Who they are in figures.
+        let facts = [("HEIGHT", height(q.tall)), ("WEIGHT", format!("{} LB", q.heavy)), ("AGE", q.age.to_string()), ("YEARS IN", if q.exp == 0 { "ROOKIE".into() } else { q.exp.to_string() })];
+        let one = w / 4.0;
+        for (i, (word, v)) in facts.iter().enumerate() {
+            p.t(Face::Mono, 11.0, word, x + i as f32 * one, y + 6.0, DIM);
+            p.fit(Face::Big, 28.0, v, x + i as f32 * one, y + 36.0, one - 14.0, BONE);
+        }
+        p.t(Face::Mono, 12.0, &format!("FROM {} / {}", q.town.to_uppercase(), q.school.to_uppercase()), x, y + 74.0, DIM);
+        p.t(Face::Mono, 12.0, &if q.drafted[0] > 0 { format!("DRAFTED IN SEASON {}, ROUND {}, PICK {}", q.drafted[0], q.drafted[1], q.drafted[2]) } else { "HERE SINCE BEFORE THERE WAS A DRAFT".into() }, x, y + 96.0, DIM);
+        // The kinds they could be.
+        let mut yy = y + 136.0;
+        p.head("ARCHETYPES", x, yy, w);
+        yy += 22.0;
+        let own = q.kind();
+        for (i, (kind, v)) in q.kinds().into_iter().enumerate() {
+            let cx = x + i as f32 * (w + 10.0) / 3.0;
+            let cw = (w + 10.0) / 3.0 - 10.0;
+            let it = kind == own;
+            p.rect(cx, yy, cw, 84.0, if it { BONE } else { PANEL }, 1.0);
+            p.fit(Face::Bold, 12.0, kind, cx + 14.0, yy + 22.0, cw - 28.0, if it { INK } else { DIM });
+            p.t(Face::Big, 32.0, &format!("{v:.0}"), cx + 14.0, yy + 56.0, if it { INK } else { BONE });
+        }
+        yy += 116.0;
+        // How they grow and feel.
+        let half = w * 0.5 - 12.0;
+        p.head("DEVELOPMENT", x, yy, half);
+        p.head("MORALE", x + half + 24.0, yy, half);
+        p.t(Face::Big, 30.0, GROWTH[q.growth as usize % 4], x, yy + 38.0, if q.growth > 1 { LIME } else { BONE });
+        p.t(Face::Mono, 11.0, &format!("{} OF {STEP} TO THE NEXT STEP", q.xp.min(STEP)), x, yy + 70.0, DIM);
+        p.cells(x, yy + 82.0, half, 9.0, 26, q.xp as f32 / STEP as f32, LIME);
+        let mood = q.mood.iter().sum::<f32>() / 3.0;
+        p.t(Face::Big, 30.0, &format!("{mood:.0}"), x + half + 24.0, yy + 38.0, tint(40.0 + mood * 0.6));
+        for (i, word) in MOODS.iter().enumerate() {
+            let my = yy + 30.0 + i as f32 * 24.0;
+            p.t(Face::Mono, 10.0, word, x + half + 90.0, my, DIM);
+            p.cells(x + half + 90.0, my + 9.0, half - 66.0, 6.0, 18, q.mood[i] / 100.0, BONE);
+        }
+        yy += 126.0;
+        // What they are after.
+        p.head("GOALS THIS SEASON", x, yy, w);
+        yy += 24.0;
+        for (what, now, to) in goals(q) {
+            if yy + 40.0 > y + h {
+                return;
+            }
+            p.t(Face::Mono, 12.0, &what, x, yy + 6.0, BONE);
+            p.right(Face::Bold, 13.0, &format!("{now:.0} / {to:.0}"), x + w, yy + 6.0, if now >= to { LIME } else { BONE });
+            p.bar(x, yy + 20.0, w, 8.0, now / to, if now >= to { LIME } else { BONE });
+            yy += 44.0;
+        }
+        yy += 14.0;
+        if yy + 60.0 > y + h {
+            return;
+        }
+        p.head("LATELY", x, yy, w);
+        yy += 24.0;
+        for d in q.days.iter().rev().take(5) {
+            if yy + 24.0 > y + h {
+                break;
+            }
+            p.t(Face::Bold, 12.0, &notebook::result(d), x, yy, if d.score[0] > d.score[1] { LIME } else { BONE });
+            p.fit(Face::Mono, 11.0, &if d.line.games == 0 { "DIDN'T PLAY".into() } else { margins::league::press::did(&d.line).to_uppercase() }, x + 256.0, yy, w - 256.0, DIM);
+            yy += 24.0;
+        }
+        let _ = l;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        p.t(Face::Mono, 11.0, "WHAT SCOUTS SAY THEY CAN DO ON A GOOD DAY, AND HOW OFTEN YOU GET IT", x, y + 6.0, DIM);
+        let b = l.eyes();
+        let mut list: Vec<usize> = (0..COUNT).collect();
+        let weight = |k: usize| q.pos.weights().iter().find(|w| w.0 == k).map_or(0.0, |w| w.1);
+        list.sort_by(|a, b| weight(*b).total_cmp(&weight(*a)).then(a.cmp(b)));
+        let one = ((h - 26.0) / COUNT as f32).min(38.0);
+        for (i, k) in list.into_iter().enumerate() {
+            let yy = y + 26.0 + i as f32 * one;
+            // (Looked at, it shows whose it is: the pilot's or the unit's.)
+            let lit = p.place(Do::Next(k as i8), x, yy, w, one - 3.0);
+            p.rect(x, yy, w, one - 3.0, if lit { LIME } else if i % 2 == 0 { ROW } else { INK }, if lit { 1.0 } else { 0.45 });
+            let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+            let m = yy + (one - 3.0) * 0.5;
+            let (v, g) = (q.seen(k, b), q.seen_gap(k, b));
+            let top = (v + g * 0.42).min(99.0);
+            p.rect(x, yy, 4.0, one - 3.0, if weight(k) >= 2.5 { LIME } else { LINE }, 1.0);
+            p.t(Face::Bold, 12.0, traits::NAMES[k], x + 14.0, m, ink);
+            p.t(Face::Mono, 11.0, TIERS[tier(v)], x + w * 0.25, m, dim);
+            // The floor they never fall through, up to where they can get.
+            let (bx, bw) = (x + w * 0.44, w * 0.21);
+            let at = |v: f32| bx + bw * ((v - 20.0) / 79.0).clamp(0.0, 1.0);
+            p.rect(bx, m - 3.0, bw, 6.0, if lit { INK } else { LINE }, 0.6);
+            p.rect(at(top - g), m - 5.0, (at(top) - at(top - g)).max(3.0), 10.0, if lit { INK } else { tint(v) }, 1.0);
+            p.fit(Face::Mono, 10.0, sure(g), x + w * 0.67, m, w * 0.25, dim);
+            p.right(Face::Big, (one * 0.52).min(20.0), &format!("{v:.0}"), x + w - 10.0, m, ink);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn health(&mut self, p: &mut P, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        let days = q.days_out();
+        p.t(Face::Big, 40.0, &if days == 0 { "CAN PLAY".to_string() } else { format!("OUT FOR {days} DAY{}", if days == 1 { "" } else { "S" }) }, x, y + 30.0, if days == 0 { LIME } else { RED });
+        p.para(Face::Mono, 12.0, "What a game leaves on a unit stays there until it is mended, a little each day, faster for tough ones.", x, y + 74.0, w, 3, DIM);
+        let mut yy = y + 130.0;
+        for z in 0..wear::ZONES {
+            let v = q.worn[z];
+            p.rect(x, yy, w, 62.0, PANEL, 1.0);
+            p.rect(x, yy, 6.0, 62.0, crate::figure::color(v), 1.0);
+            p.t(Face::Bold, 14.0, &wear::SAID[z].to_uppercase(), x + 22.0, yy + 22.0, BONE);
+            p.right(Face::Bold, 12.0, crate::figure::word(v), x + w - 18.0, yy + 22.0, crate::figure::color(v));
+            p.cells(x + 22.0, yy + 40.0, w - 40.0, 10.0, 40, 1.0 - v, crate::figure::color(v));
+            yy += 70.0;
+        }
+        yy += 14.0;
+        if yy + 80.0 < y + h {
+            let k = q.usual(TOUGHNESS);
+            p.head("WHAT THEY TAKE", x, yy, w);
+            p.t(Face::Mono, 12.0, &format!("TOUGHNESS: {}. STAMINA: {}.", TIERS[tier(k)], TIERS[tier(q.usual(STAMINA))]), x, yy + 30.0, BONE);
+            let hurt: Vec<&margins::league::people::Note> = q.notes.iter().rev().filter(|n| n.text.starts_with("HURT")).take(6).collect();
+            for (i, n) in hurt.iter().enumerate() {
+                p.t(Face::Mono, 11.0, &format!("SEASON {}, WEEK {}: {}", n.year, n.week, n.text), x, yy + 62.0 + i as f32 * 24.0, DIM);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn progress(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        let gh = ((h - 260.0) / 2.0).clamp(120.0, 210.0);
+        let mut yy = y;
+        for (i, (word, lo, hi, about)) in [("HOW GOOD THEY ARE", 60.0, 95.0, "WEEK BY WEEK, THIS SEASON"), ("THE GAP", 5.0, 35.0, "HOW FAR A BAD DAY IS FROM A GOOD ONE: LOWER IS BETTER")].into_iter().enumerate() {
+            p.head(word, x, yy + 6.0, w);
+            p.t(Face::Mono, 11.0, about, x, yy + 30.0, DIM);
+            p.panel(x, yy + 44.0, w, gh);
+            let v: Vec<f32> = q.trace.iter().map(|t| t[i]).collect();
+            for j in 1..4 {
+                p.rect(x, yy + 44.0 + gh * j as f32 / 4.0, w, 1.0, LINE, 0.5);
+            }
+            if v.len() > 1 {
+                p.graph(&v, lo, hi, x + 14.0, yy + 56.0, w - 28.0, gh - 24.0, if i == 0 { LIME } else { BONE });
+                let by = v[v.len() - 1] - v[0];
+                p.right(Face::Big, 26.0, &format!("{by:+.1}"), x + w - 16.0, yy + 70.0, if (by > 0.0) == (i == 0) { LIME } else { RED });
+            } else {
+                p.t(Face::Mono, 12.0, "NOT ENOUGH WEEKS YET.", x + 20.0, yy + 80.0, DIM);
+            }
+            yy += gh + 66.0;
+        }
+        p.head("SEASON BY SEASON", x, yy + 6.0, w);
+        yy += 32.0;
+        for c in q.career.iter().rev() {
+            if yy + 24.0 > y + h {
+                break;
+            }
+            p.logo(c.club, x + 14.0, yy, 24.0);
+            p.t(Face::Bold, 12.0, &format!("SEASON {}", c.year), x + 38.0, yy, BONE);
+            p.t(Face::Big, 18.0, &format!("{:.0}", c.overall), x + 140.0, yy, tint(c.overall));
+            p.fit(Face::Mono, 11.0, &margins::league::press::did(&c.line).to_uppercase(), x + 184.0, yy, w - 184.0, DIM);
+            yy += 28.0;
+        }
+        if q.career.is_empty() {
+            p.t(Face::Mono, 12.0, "THIS IS THEIR FIRST.", x, yy, DIM);
+        }
+        let k = q.club.map(|c| l.club(c).worked.iter().filter(|w| w.uid == q.uid).map(|w| traits::NAMES[w.trait_ as usize]).collect::<Vec<_>>()).unwrap_or_default();
+        if !k.is_empty() && yy + 40.0 < y + h {
+            p.fit(Face::Mono, 12.0, &format!("LAST WEEK THE COACHES WORKED ON THEIR {}.", k.join(" AND ")), x, y + h - 8.0, w, LIME);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn minds(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        let n = q.nature();
+        p.t(Face::Big, 40.0, n.name, x, y + 28.0, BONE);
+        p.t(Face::Mono, 13.0, n.about, x, y + 66.0, DIM);
+        p.right(Face::Mono, 11.0, notebook::sounds(q.voice()), x + w, y + 66.0, DIM);
+        let mut yy = y + 108.0;
+        for (i, word) in MOODS.iter().enumerate() {
+            p.rect(x, yy, w, 78.0, PANEL, 1.0);
+            p.t(Face::Bold, 14.0, word, x + 20.0, yy + 22.0, BONE);
+            p.right(Face::Big, 30.0, &format!("{:.0}", q.mood[i]), x + w - 18.0, yy + 30.0, tint(40.0 + q.mood[i] * 0.6));
+            p.cells(x + 20.0, yy + 40.0, w - 110.0, 10.0, 40, q.mood[i] / 100.0, if q.mood[i] < 30.0 { RED } else { LIME });
+            // What hangs on it.
+            let good: Vec<&str> = (0..COUNT).filter(|k| WIRED[*k].0 == i).take(7).map(|k| traits::NAMES[k]).collect();
+            p.fit(Face::Mono, 10.0, &format!("STEADIES {}", good.join(", ")), x + 20.0, yy + 64.0, w - 40.0, DIM);
+            yy += 86.0;
+        }
+        // What moves it.
+        yy += 14.0;
+        p.head("WHAT MOVES THEM", x, yy, w);
+        yy += 28.0;
+        let on = q.club.is_some_and(|c| l.club(c).fifteen.iter().take(11).any(|u| *u == q.uid));
+        let fair = q.deal.pay / q.value().max(0.7);
+        let mut tags: Vec<(String, bool)> = Vec::new();
+        if let Some(c) = q.club {
+            tags.push((if on { "STARTS".into() } else { "ON THE BENCH".into() }, on));
+            tags.push((if fair > 1.15 { "PAID MORE THAN THEIR WORTH".into() } else if fair < 0.85 { "PAID LESS THAN THEIR WORTH".into() } else { "PAID FAIRLY".into() }, fair >= 0.85));
+            let r = l.record(c);
+            tags.push((format!("THE CLUB IS {}", r.text()), r.rate() >= 0.5));
+            if r.streak.abs() >= 2 {
+                tags.push((format!("{} {} IN A ROW", if r.streak > 0 { "WON" } else { "LOST" }, r.streak.abs()), r.streak > 0));
+            }
+        }
+        if q.captain {
+            tags.push(("WEARS THE C".into(), true));
+        }
+        if q.block {
+            tags.push(("ON THE TRADE BLOCK, AND KNOWS IT".into(), false));
+        }
+        tags.push((if q.form > 0.3 { "HOT".into() } else if q.form < -0.3 { "COLD".into() } else { "IN NORMAL FORM".into() }, q.form > -0.3));
+        let mut at = x;
+        for (t, good) in tags {
+            let tw = p.wide(Face::Bold, 12.0, &t) + 34.0;
+            if at + tw > x + w {
+                (at, yy) = (x, yy + 42.0);
+            }
+            p.rect(at, yy, tw, 34.0, ROW, 1.0);
+            p.rect(at, yy, 5.0, 34.0, if good { LIME } else { RED }, 1.0);
+            p.t(Face::Bold, 12.0, &t, at + 18.0, yy + 17.0, BONE);
+            at += tw + 8.0;
+        }
+        let v: Vec<f32> = q.trace.iter().map(|t| t[2]).collect();
+        yy += 66.0;
+        if v.len() > 1 && yy + 90.0 < y + h {
+            p.head("THE SEASON SO FAR", x, yy, w);
+            p.graph(&v, 20.0, 90.0, x, yy + 24.0, w, (y + h - yy - 40.0).min(170.0), BONE);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn notes(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        let side = self.side() as usize;
+        p.tabs(&[("WEEK BY WEEK", Do::Side(0)), ("HISTORY", Do::Side(1))], side, x, y, 32.0, 11.0);
+        let (y, h) = (y + 46.0, h - 46.0);
+        if side == 1 {
+            let list = notebook::history(q);
+            let one = 34.0;
+            let shown = (h / one) as usize;
+            let first = self.from(list.len(), shown);
+            for (i, (year, week, t)) in list.iter().enumerate().skip(first).take(shown) {
+                let yy = y + (i - first) as f32 * one;
+                p.rect(x, yy, 3.0, one, LINE, 1.0);
+                p.rect(x - 4.0, yy + 11.0, 11.0, 11.0, LIME, 1.0);
+                p.t(Face::Mono, 11.0, &if *week == 0 { "BEFORE".to_string() } else { format!("S{year} W{week}") }, x + 24.0, yy + 17.0, DIM);
+                p.fit(Face::Bold, 13.0, t, x + 110.0, yy + 17.0, w - 120.0, BONE);
+            }
+            self.more_(p, list.len(), first, shown, x + w, y, h);
+            return;
+        }
+        let n = q.days.len();
+        if n == 0 {
+            p.t(Face::Mono, 13.0, "NOTHING IS WRITTEN IN IT YET.", x, y + 20.0, DIM);
+            return;
+        }
+        self.old = self.old.min(n - 1);
+        // The pages along the side, the open one large.
+        let sw = 176.0;
+        let one = 34.0;
+        let shown = (h / one) as usize;
+        let first = self.from(n, shown);
+        for i in 0..shown.min(n - first.min(n)) {
+            let k = n - 1 - first - i;
+            let d = &q.days[k];
+            let yy = y + i as f32 * one;
+            let own = k == self.old;
+            let lit = p.place(Do::Old(k as u16), x, yy, sw, one - 4.0);
+            p.rect(x, yy, sw, one - 4.0, if lit { LIME } else if own { BONE } else { PANEL }, 1.0);
+            let ink = if lit || own { INK } else { BONE };
+            p.t(Face::Mono, 10.0, &format!("S{} W{}", d.year, d.week), x + 12.0, yy + 15.0, ink);
+            p.right(Face::Bold, 11.0, &format!("{}-{} {}", d.score[0], d.score[1], short(d.foe)), x + sw - 10.0, yy + 15.0, ink);
+        }
+        self.more_(p, n, first, shown, x + sw + 8.0, y, h);
+        let (px, pw) = (x + sw + 24.0, w - sw - 24.0);
+        p.rect(px, y, pw, h, [236, 232, 218], 0.97);
+        // (Paper: lines, a margin, holes.)
+        for i in 0..((h - 90.0) / 30.0) as i32 {
+            p.rect(px + 18.0, y + 98.0 + i as f32 * 30.0, pw - 36.0, 1.0, [120, 140, 170], 0.45);
+        }
+        p.rect(px + 46.0, y, 2.0, h, [214, 90, 80], 0.6);
+        for i in 0..3 {
+            p.rect(px + 14.0, y + h * (0.2 + 0.3 * i as f32), 14.0, 14.0, INK, 1.0);
+        }
+        if let Some(g) = notebook::page(q, self.old) {
+            p.t(Face::Bold, 13.0, &g.when, px + 62.0, y + 28.0, [40, 44, 58]);
+            p.t(Face::Big, 26.0, &g.what, px + 62.0, y + 60.0, INK);
+            let mut yy = y + 89.0;
+            for t in &g.text {
+                for line in crate::kit::wrap(Face::Mono.at(13.0 * p.k), t, (pw - 90.0) * p.k) {
+                    if yy + 14.0 > y + h {
+                        break;
+                    }
+                    p.t(Face::Mono, 13.0, &line, px + 62.0, yy, [38, 48, 92]);
+                    yy += 30.0;
+                }
+            }
+            p.right(Face::Mono, 11.0, &q.brief(), px + pw - 20.0, y + h - 18.0, [120, 116, 110]);
+        }
+        let _ = l;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn numbers(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+        p.head("CONTRACT", x, y + 6.0, w);
+        let pay = if q.club.is_some() { q.deal.pay } else { l.you.map_or(q.value(), |c| l.asks(q.uid, c)) };
+        for (i, (word, v)) in [(if q.club.is_some() { "A YEAR" } else { "WANTS A YEAR" }, format!("{pay:.1}M")), ("YEARS LEFT", if q.club.is_some() { q.deal.years.to_string() } else { "-".into() }), ("WORTH", format!("{:.1}M", q.value())), ("STATUS", if q.block { "ON THE BLOCK".into() } else if q.captain { "CAPTAIN".into() } else if q.club.is_none() { "FREE".into() } else { "UNDER CONTRACT".into() })].into_iter().enumerate() {
+            let cx = x + i as f32 * w / 4.0;
+            p.t(Face::Mono, 10.0, word, cx, y + 36.0, DIM);
+            p.fit(Face::Big, 26.0, &v, cx, y + 62.0, w / 4.0 - 12.0, BONE);
+        }
+        let mut all = Line::default();
+        q.career.iter().for_each(|c| all.add(&c.line));
+        if q.career.last().is_none_or(|c| c.year != l.year) {
+            all.add(&q.season);
+        }
+        let s = &q.season;
+        let rows: [(&str, fn(&Line) -> String); 14] = [
+            ("GAMES", |a| a.games.to_string()), ("PASSES", |a| format!("{}/{}", a.cmp, a.att)), ("PASSING YARDS", |a| a.pass.to_string()), ("THROWN FOR A SCORE", |a| a.pass_td.to_string()), ("THROWN AWAY", |a| a.picked.to_string()),
+            ("CARRIES", |a| a.car.to_string()), ("RUSHING YARDS", |a| a.rush.to_string()), ("CATCHES", |a| format!("{}/{}", a.rec, a.tgt)), ("RECEIVING YARDS", |a| a.recv.to_string()), ("TOUCHDOWNS", |a| a.touchdowns().to_string()),
+            ("TACKLES", |a| a.tackles.to_string()), ("SACKS", |a| a.sacks.to_string()), ("INTERCEPTIONS", |a| a.ints.to_string()), ("FUMBLES", |a| a.fum.to_string()),
+        ];
+        let y0 = y + 108.0;
+        p.head("STATS", x, y0, w);
+        p.right(Face::Mono, 11.0, "THIS SEASON", x + w * 0.66, y0 + 26.0, DIM);
+        p.right(Face::Mono, 11.0, "ALL TIME", x + w - 12.0, y0 + 26.0, DIM);
+        let one = 33.0;
+        for (i, (word, f)) in rows.iter().enumerate() {
+            let yy = y0 + 40.0 + i as f32 * one;
+            if yy + one > y + h {
+                break;
+            }
+            if i % 2 == 0 {
+                p.rect(x, yy, w, one - 3.0, ROW, 0.45);
+            }
+            p.t(Face::Mono, 12.0, word, x + 12.0, yy + 15.0, DIM);
+            p.right(Face::Bold, 15.0, &f(s), x + w * 0.66, yy + 15.0, BONE);
+            p.right(Face::Mono, 14.0, &f(&all), x + w - 12.0, yy + 15.0, BONE);
+        }
+        let yy = y0 + 40.0 + 14.0 * one + 26.0;
+        if yy + 60.0 < y + h && !q.honors.is_empty() {
+            p.head("HONORS", x, yy, w);
+            for (i, n) in q.honors.iter().rev().take(((y + h - yy - 20.0) / 24.0) as usize).enumerate() {
+                p.t(Face::Mono, 12.0, &format!("SEASON {}: {}", n.year, n.text), x, yy + 26.0 + i as f32 * 24.0, BONE);
+            }
+        }
+    }
+
+    // ---- How they look ----
+    fn looks(&mut self, p: &mut P, l: &League, q: &Person, left: f32) {
+        let unit = self.bay.unit;
+        // Whose turn it is.
+        let one = 210.0;
+        for (i, (word, d)) in [("PILOT", Do::Who(false)), ("AGON UNIT", Do::Who(true))].into_iter().enumerate() {
+            let own = unit == (i == 1);
+            let bx = EDGE + i as f32 * (one + 8.0);
+            let lit = p.place(d, bx, 104.0, one, 48.0);
+            p.rect(bx, 104.0, one, 48.0, if own { LIME } else if lit { BONE } else { ROW }, 1.0);
+            p.center(Face::Wide, 16.0, word, bx + one * 0.5, 128.0, if own || lit { INK } else { BONE });
+        }
+        p.button(Do::Reset, "AS THE CLUB HAS IT", EDGE + 2.0 * (one + 8.0) + 12.0, 104.0, 200.0, 48.0, false);
+        let tabs: &[&str] = if unit { &UNIT } else { &PILOT };
+        let sub = (self.sub() as usize).min(tabs.len() - 1);
+        let list: Vec<(&str, Do)> = tabs.iter().enumerate().map(|(i, s)| (*s, Do::Sub(i as u8))).collect();
+        p.tabs(&list, sub, EDGE, 168.0, 38.0, 12.0);
+        p.rule(EDGE, 206.0, left - EDGE);
+        let (x, w) = (EDGE, left - EDGE - 40.0);
+        let mut y = 232.0;
+        if sub == 0 {
+            let paint = q.paint(q.club);
+            let suit = q.suit(q.club);
+            let slots: Vec<(&str, C)> = if unit { SLOT.iter().copied().zip([paint.base, paint.second, paint.third, paint.number, paint.edge, paint.dark]).collect() } else { SUIT.iter().copied().zip(suit.0).collect() };
+            let own = (self.bay.slot as usize).min(slots.len() - 1);
+            p.head(if unit { "TEAM COLORS" } else { "THE SUIT" }, x, y, w);
+            y += 22.0;
+            let cw = (w + 10.0) / slots.len() as f32 - 10.0;
+            for (i, (word, c)) in slots.iter().enumerate() {
+                let cx = x + i as f32 * (cw + 10.0);
+                let lit = p.place(Do::Slot(i as u8), cx, y, cw, 88.0);
+                p.rect(cx, y, cw, 88.0, if lit || i == own { BONE } else { PANEL }, 1.0);
+                p.rect(cx + 6.0, y + 6.0, cw - 12.0, 50.0, *c, 1.0);
+                p.fit(Face::Bold, 11.0, word, cx + 8.0, y + 72.0, cw - 16.0, if lit || i == own { INK } else { DIM });
+                if i == own {
+                    p.frame(cx - 3.0, y - 3.0, cw + 6.0, 94.0, 3.0, LIME);
+                }
+            }
+            y += 118.0;
+            p.head(slots[own].0, x, y, w);
+            y += 22.0;
+            // Eight in a row, light to dark.
+            let cell = ((w + 6.0) / 12.0 - 6.0).min(62.0);
+            for (i, c) in INKS.iter().enumerate() {
+                let (cx, cy) = (x + (i % 12) as f32 * (cell + 6.0), y + (i / 12) as f32 * (cell * 0.8 + 6.0));
+                let lit = p.place(Do::Tint(i as u8), cx, cy, cell, cell * 0.8);
+                p.rect(cx, cy, cell, cell * 0.8, *c, 1.0);
+                if slots[own].1 == *c {
+                    p.rect(cx + cell * 0.5 - 6.0, cy + cell * 0.4 - 6.0, 12.0, 12.0, crate::kit::on(*c), 1.0);
+                }
+                if lit {
+                    p.frame(cx - 3.0, cy - 3.0, cell + 6.0, cell * 0.8 + 6.0, 3.0, LIME);
+                }
+            }
+            y += 4.0 * (cell * 0.8 + 6.0) + 24.0;
+            if unit {
+                p.head("PATTERN", x, y, w);
+                y = self.options(p, 32, &PATTERNS, paint.pattern, x, y + 20.0, w, 4) + 24.0;
+                p.head("NUMBERS", x, y, w);
+                self.options(p, 33, &FIGURES, paint.figures, x, y + 20.0, w, 4);
+            }
+        } else if unit {
+            let slot = sub - 1;
+            p.head(SLOTS[slot].to_uppercase().as_str(), x, y, w);
+            y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4) + 26.0;
+            let kit = margins::forge::build(q.spec);
+            let s = margins::forge::size(&kit);
+            p.head("WHAT IT COMES TO", x, y, w);
+            for (i, (word, v)) in [("TALL", format!("{:.2} M", s.tall)), ("WIDE", format!("{:.2} M", s.wide)), ("REACH", format!("{:.2} M", s.reach)), ("WEIGHT", format!("{:.0} KG", s.mass))].into_iter().enumerate() {
+                let cx = x + i as f32 * w / 4.0;
+                p.t(Face::Mono, 11.0, word, cx, y + 34.0, DIM);
+                p.t(Face::Big, 30.0, &v, cx, y + 64.0, BONE);
+            }
+            p.para(Face::Mono, 12.0, "Heavy parts push and stand their ground; light ones turn and get away. What is bolted on is what plays.", x, y + 110.0, w, 3, DIM);
+        } else {
+            for i in ON[sub] {
+                let c = &CHOICES[*i];
+                p.head(c.what, x, y, w);
+                y += 20.0;
+                let own = (c.get)(&q.look);
+                if c.inks.is_empty() {
+                    y = self.options(p, 16 + *i as u8, c.names, own, x, y, w, 5) + 28.0;
+                } else {
+                    let cell = 74.0;
+                    for (k, ink) in c.inks.iter().enumerate() {
+                        let cx = x + k as f32 * (cell + 8.0);
+                        let lit = p.place(Do::Part(16 + *i as u8, k as i8), cx, y, cell, 54.0);
+                        p.rect(cx, y, cell, 54.0, *ink, 1.0);
+                        if k == own as usize || lit {
+                            p.frame(cx - 4.0, y - 4.0, cell + 8.0, 62.0, 3.0, if lit { LIME } else { BONE });
+                        }
+                    }
+                    y += 82.0;
+                }
+            }
+        }
+        // Round and round.
+        for (i, (word, by)) in [("<", -1i8), ("FRONT", 0), (">", 1)].into_iter().enumerate() {
+            p.button(Do::Next(by), word, p.w - 300.0 + i as f32 * 92.0, p.h - 120.0, 84.0, 42.0, false);
+        }
+        let _ = l;
+    }
+
+    /// Names to choose from, side by side; where they end.
+    #[allow(clippy::too_many_arguments)]
+    fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize) -> f32 {
+        let cw = (w + 8.0) / cols as f32 - 8.0;
+        for (i, n) in names.iter().enumerate() {
+            let (cx, cy) = (x + (i % cols) as f32 * (cw + 8.0), y + (i / cols) as f32 * 54.0);
+            let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, 46.0);
+            let it = i == own as usize;
+            p.rect(cx, cy, cw, 46.0, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
+            p.fit(Face::Bold, 13.0, &if *n == "black" { "EYE BLACK".into() } else { n.to_uppercase() }, cx + 14.0, cy + 23.0, cw - 26.0, if lit || it { INK } else { BONE });
+        }
+        y + names.len().div_ceil(cols) as f32 * 54.0
+    }
+
+    /// What is chosen there.
+    pub(super) fn shapes(&mut self, d: Do) -> Event {
+        let Page::Person(u) = self.at else { return Event::Tick };
+        match d {
+            Do::Shape => {
+                self.bay.shapes = true;
+                self.bay.unit = false;
+                self.sub.insert(Page::Person(0), 0);
+                self.on = None;
+                return Event::Loud;
+            }
+            Do::Who(unit) => {
+                self.bay.unit = unit;
+                self.bay.slot = 0;
+                self.sub.insert(Page::Person(0), 0);
+                return Event::Tick;
+            }
+            Do::Slot(k) => self.bay.slot = k,
+            Do::Next(by) => {
+                if self.bay.shapes {
+                    if by == 0 { self.bay.faces_front() } else { self.bay.turns(by as f32 * std::f32::consts::FRAC_PI_4) }
+                }
+                return Event::Tick;
+            }
+            _ => {}
+        }
+        let (unit, slot) = (self.bay.unit, self.bay.slot as usize);
+        let Some(l) = &mut self.l else { return Event::Tick };
+        let club = l.p(u).club;
+        let mut paint = l.p(u).paint(club);
+        let mut suit = l.p(u).suit(club);
+        let q = l.p_mut(u);
+        match d {
+            Do::Tint(k) if unit => {
+                let c = INKS[k as usize % INKS.len()];
+                match slot { 0 => paint.base = c, 1 => paint.second = c, 2 => paint.third = c, 3 => paint.number = c, 4 => paint.edge = c, _ => paint.dark = c }
+                q.paint = Some(paint);
+            }
+            Do::Tint(k) => {
+                suit.0[slot.min(2)] = INKS[k as usize % INKS.len()];
+                q.suit = Some(suit);
+            }
+            Do::Part(32, k) => q.paint = Some(margins::forge::Paint { pattern: k as u8, ..paint }),
+            Do::Part(33, k) => q.paint = Some(margins::forge::Paint { figures: k as u8, ..paint }),
+            Do::Part(s, k) if s < 7 => q.spec.0[s as usize] = k as u8,
+            Do::Part(s, k) if (16..31).contains(&s) => (CHOICES[s as usize - 16].set)(&mut q.look, k as u8),
+            Do::Reset => {
+                if unit { q.paint = None } else { q.suit = None }
+            }
+            _ => return Event::Tick,
+        }
+        self.touched();
+        Event::Tick
+    }
+
+    /// Who is to stand in the garage.
+    pub fn who(&self) -> Option<(margins::league::fixture::Dressed, Option<u8>)> {
+        let Page::Person(u) = self.at else { return None };
+        let l = self.l.as_ref()?;
+        Some((margins::league::fixture::Dressed::of(l, u), l.p(u).club))
+    }
+}
+
+const _: Suit = Suit([[0; 3]; 3]);
+const _: usize = mannequin::BUILDS.len();

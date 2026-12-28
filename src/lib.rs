@@ -18,6 +18,7 @@ pub mod fingers;
 pub mod fight;
 pub mod flight;
 pub mod forge;
+pub mod garage;
 pub mod grip;
 pub mod eleven;
 pub mod league;

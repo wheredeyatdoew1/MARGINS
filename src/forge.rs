@@ -491,6 +491,24 @@ pub fn player(name: &str, k: &Kit) -> String {
     format!("        (name: \"{name}\", pieces: {}, {} clips: [{still}], faces: Some((looks: [(\"off\", 0, 0), (\"on\", 1, 0)]))),", pieces(name, k), body(k))
 }
 
+/// One of its parts by itself, as it lies in a workshop: what of it belongs to `slot`, turned about the middle of it.
+/// `right`: only the right one of what there are two of.
+pub fn loose(name: &str, material: &str, k: &Kit, slot: usize, right: bool, turns: f32) -> String {
+    let own = |b: &&Block| b.slot == slot && !(right && b.pts.iter().map(|p| p[2]).sum::<f64>() < 0.0);
+    let all: Vec<P> = k.blocks.iter().filter(own).flat_map(|b| b.pts.iter().copied()).collect();
+    let (lo, hi) = all.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, b), p| (std::array::from_fn(|i| a[i].min(p[i])), std::array::from_fn(|i| b[i].max(p[i]))));
+    let mid: P = std::array::from_fn(|i| if all.is_empty() { 0.0 } else { (lo[i] + hi[i]) * 0.5 });
+    let mut rows = String::new();
+    for (i, b) in k.blocks.iter().enumerate().filter(|b| own(&b.1)) {
+        let arm = matches!(&b.bone[..3], "arm" | "for" | "han");
+        let c = [(b.what as f64 + 0.5) / 10.0, (i % 58 + 1) as f64 / 60.0, arm as u32 as f64];
+        let r = if b.round > 0.0 { format!("round: {}, ", num(b.round)) } else { String::new() };
+        let pts: Vec<String> = b.pts.iter().map(|p| vec(&[p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]])).collect();
+        let _ = write!(rows, "(name: \"p_{i}\", points: [{}], {r}color: Some({}), material: \"{material}\", bone: \"all\", collide: false),\n            ", pts.join(", "), vec(&c));
+    }
+    format!("        (name: \"{name}\", pieces: [\n            {rows}(name: \"solid\", box: (0.1, 0.1, 0.1), render: false),\n        ], bones: [(name: \"all\", pivot: (0, 0, 0), parent: \"\")], clips: [(name: \"still\", length: 12, loop: true, tracks: [(bone: \"all\", ease: \"linear\", turn: [(0, (0, 0, 0)), (4, (0, {0}, 0)), (8, (0, {1}, 0)), (11.999, (0, {2}, 0))])])]),", turns / 3.0, turns * 2.0 / 3.0, turns)
+}
+
 /// A robot that only stands there, in these poses (a clip each).
 pub fn stands(name: &str, k: &Kit, poses: &[Pose]) -> String {
     let clips: Vec<String> = poses.iter().map(|p| clip(k, p)).collect();

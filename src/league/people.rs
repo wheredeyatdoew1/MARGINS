@@ -514,7 +514,7 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
         _ => 0,
     };
     let base = mannequin::BUILDS.len() as f32;
-    let heavy = ((tall as f32 - 60.0) * 4.6 + 102.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(98.0) as u32;
+    let heavy = ((tall as f32 - 60.0) * 4.6 + 118.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(112.0) as u32;
     Person {
         uid, first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
         number: 0, spec: body_for(pos, rng), paint: None, look: build, suit: None, character, temper: c.temper, growth, xp: 0, top, gap,
