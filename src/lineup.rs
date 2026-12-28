@@ -165,7 +165,7 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
                 let i = j * 4 + face as usize;
                 let (x, y) = ((i % 4) as f32 * cw, (i / 4) as f32 * ch);
                 shapes.push(panel(if (i % 4 + i / 4) % 2 == 0 { [0x34, 0x32, 0x46] } else { [0x44, 0x40, 0x5c] }, x, y, cw, ch));
-                shapes.push(UiShape { picture: i as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
+                shapes.push(UiShape { picture: face as u32 * 3 + j as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
                 let mid = still.neck + Vec3::new(0.02, 0.17, 0.0);
                 let q = Quat::from_rotation_y(yaw.to_radians());
                 let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, 0.0, 0.0), target: mid, fov_y_deg: 7.2, near: 0.5, far: 20.0 });
