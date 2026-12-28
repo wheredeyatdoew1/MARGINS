@@ -25,7 +25,7 @@ pub fn plays(seed: u64, minutes: f32) -> Result<Value, String> {
     app.world.insert(seat, Play { auto: 0, ..p });
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9) | 1);
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    let (mut eye, mut ui, mut replay, mut steps) = (Eye::new(), Ui::new(scenes.join("crew")), Replay::default(), Steps::new());
+    let (mut eye, mut ui, mut replay, mut steps) = (Eye::new(), Ui::new(), Replay::default(), Steps::new());
     let (mut scape, mut chime) = (Scape::new(&scenes), Chime::new());
     let (mut hands, mut until) = (Pad::default(), 0.0f32);
     let (mut clock, mut frames, mut told, mut worst, mut throws, mut plays) = (0.0f32, 0u64, Vec::new(), [0.0f32; 5], 0, 0);

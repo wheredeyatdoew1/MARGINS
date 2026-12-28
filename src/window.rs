@@ -2,6 +2,7 @@
 
 use crate::bench::{Bench, Does};
 use crate::chime::Chime;
+use crate::duel::Duel;
 use crate::menu::{Act, Menu, Screen, Set};
 use crate::night::Night;
 use crate::office::{Do, Event, Office};
@@ -57,13 +58,8 @@ enum Then {
     Leaves,
 }
 
-/// Whose world is drawn: the match's, the versus screen's or the garage's.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Seen {
-    Match,
-    Versus,
-    Garage,
-}
+/// From where there is only sky: quick to draw, for screens that hide the field.
+const SKY: View = View { eye: Vec3::new(0.0, 30.0, 0.0), target: Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
 
 struct Game {
     app: App,
@@ -84,13 +80,12 @@ struct Game {
     wipe: Wipe,
     then: Option<Then>,
     /// What stands on the versus screen: it is made while the menu shows already.
-    front: Option<App>,
-    coming: Coming,
+    duel: Duel,
+    standing: f32,
     /// The next match, on its way.
     next: Option<Coming>,
-    /// What waits until everything is there, and whose world is drawn.
+    /// What waits until everything is there.
     load: Option<Load>,
-    seen: Seen,
     loads: usize,
     /// The match before (what the graphics card was given stays until the next one's is there).
     old: Option<App>,
@@ -186,11 +181,11 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         // (Behind the menu a match plays by itself.)
         None => (p.drill, p.auto) = (MATCH, 1),
     });
-    let mut ui = Ui::new(scenes.join("crew"));
+    let mut ui = Ui::new();
     ui.crew.bring(margins::stage::FIRST);
-    let (to, coming) = channel();
-    let versus = scenes.join("versus.ron");
-    std::thread::spawn(move || drop(to.send(Scene::load(&versus.to_string_lossy()).and_then(App::from_scene))));
+    // (The figures on the units, once for all of them.)
+    let tex = scenes.clone();
+    std::thread::spawn(move || margins::unit::reads(&tex));
     let mut g = Game {
         app: App::new(LoopConfig::from_hz(120, 60, 8)),
         seat: Entity { index: 0, generation: u32::MAX },
@@ -202,14 +197,13 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         wipe: Wipe::default(),
         then: None,
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
-        front: None,
+        duel: Duel::default(),
+        standing: 0.0,
         office: Office::new(),
         night: None,
         star: Default::default(),
-        coming,
         next: Some(next),
         load: Some(Load::new(None, 0.9, chance() as usize)),
-        seen: Seen::Match,
         loads: chance() as usize,
         old: None,
         scenes,
@@ -496,29 +490,13 @@ impl Game {
             return;
         };
         let size = (size.width as f32, size.height as f32);
-        let mut view = View { eye: Vec3::new(0.0, 30.0, 0.0), target: Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
-        if self.office.in_bay() {
-            if let Some((d, club)) = self.office.who() {
-                self.office.bay.shows(&d, club, &self.scenes);
-            }
-            if let Some(a) = &mut self.office.bay.app {
-                a.frame(gone.as_nanos() as u64);
-                self.seen = Seen::Garage;
-            }
-            self.office.bay.stand();
-            if self.seen == Seen::Garage {
-                view = self.office.bay.view(size.0 / size.1);
-            }
+        if let Some(r) = &mut self.renderer {
+            self.office.stage(r, &self.scenes, false);
         }
         let mut shapes = self.office.draw(size, self.ui.keys);
-        self.ui.insets = self.office.portraits(&mut shapes, &mut self.ui.crew, dt);
+        self.ui.insets = self.office.portraits(&mut shapes, &mut self.ui.crew, size, dt);
         self.lift(&mut shapes, size, dt);
-        if let Some(r) = &mut self.renderer {
-            r.whole = self.seen == Seen::Garage && !self.office.bay.settled();
-        }
-        self.draw(&view, shapes);
-        let left = self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize);
-        self.office.bay.settles(left == 0);
+        self.draw(&SKY, shapes);
     }
 
     /// Nothing of the old screen is seen any longer: on to the next one.
@@ -582,17 +560,15 @@ impl Game {
         let front = self.menu.at == Screen::Versus;
         let Some(mut l) = self.load.take() else { return };
         if !l.got {
-            let come = if front && self.front.is_some() {
-                Ok(None)
-            } else if front {
-                self.coming.try_recv().map(Some)
+            let come = if front {
+                self.duel.ask(self.menu.clubs());
+                if self.duel.there(self.menu.clubs()) { Ok(None) } else { Err(std::sync::mpsc::TryRecvError::Empty) }
             } else if let Some(n) = &self.next {
                 n.try_recv().map(Some)
             } else {
                 Ok(None)
             };
             match come {
-                Ok(Some(Ok(app))) if front => (self.front, l.got) = (Some(app), true),
                 Ok(Some(Ok(app))) => {
                     let Some((seat, p)) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)) else { return };
                     self.old = Some(std::mem::replace(&mut self.app, app));
@@ -617,9 +593,6 @@ impl Game {
                 }
                 Err(_) => {}
             }
-            if l.got {
-                self.seen = if front { Seen::Versus } else { Seen::Match };
-            }
         }
         let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
             std::thread::sleep(Duration::from_millis(30));
@@ -634,18 +607,15 @@ impl Game {
             l.draw(&mut shapes, (size.width as f32, size.height as f32));
         }
         self.ui.insets.clear();
-        if let (true, true, Some(f)) = (l.got, front, &mut self.front) {
-            self.menu.stand(&mut f.world);
-        }
         // (Nobody sees what is behind it: the sky is quicker to draw, until there is nothing left to wait for.)
-        let sky = View { eye: Vec3::new(0.0, 30.0, 0.0), target: Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
-        let view = if !l.settles() { sky } else if front { self.menu.view() } else { self.eye.view };
+        let view = if front || !l.settles() { SKY } else { self.eye.view };
         if let Some(r) = &mut self.renderer {
             // (Sharp from the first moment on, also what isn't in the picture yet.)
-            r.whole = l.got;
+            r.whole = l.got && !front;
         }
         self.draw(&view, shapes);
-        let left = self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize;
+        // (The versus screen needs nothing of the field.)
+        let left = if front { !l.got as usize } else { self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize };
         if l.look(left, dt) {
             logbook::note("everything is loaded");
             // (What was slow until now isn't time that has gone by in the game.)
@@ -754,14 +724,14 @@ impl Game {
         }
         self.menu.step(dt);
         self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch)];
-        if let Some(p) = self.app.world.get::<Play>(self.seat).filter(|_| self.seen == Seen::Match) {
+        if let Some(p) = self.app.world.get::<Play>(self.seat) {
             let left = p.left.ceil() as u32;
             self.menu.feed = format!("LIVE / {} {} - {} {} / Q{} {}:{:02}", crate::ui::club_of(p, 0).0, p.score[0], crate::ui::club_of(p, 1).0, p.score[1], p.quarter, left / 60, left % 60);
         }
-        // (Another world on the screen: not before all of it is there.)
-        if self.load.as_ref().is_none_or(|l| l.over()) && self.seen != (if self.menu.at == Screen::Versus { Seen::Versus } else { Seen::Match }) {
-            let least = if self.menu.at == Screen::Versus && self.front.is_none() { 0.8 } else { 0.25 };
-            self.wait(None, least);
+        self.duel.ask(self.menu.clubs());
+        // (Not before those who stand there are.)
+        if self.load.as_ref().is_none_or(|l| l.over()) && self.menu.at == Screen::Versus && self.menu.new_here() && !self.duel.there(self.menu.clubs()) {
+            self.wait(None, 0.4);
         }
         if self.load.as_ref().is_some_and(|l| !l.over()) {
             return self.loading(dt);
@@ -778,14 +748,15 @@ impl Game {
         if let Some(r) = self.menu.star {
             self.ui.insets.extend(self.star.1.picture(&self.ui.crew, &self.star.0, [r[2], r[3]]));
         }
-        match (self.menu.at, &mut self.front) {
-            (Screen::Versus, Some(front)) => {
-                front.frame(gone.as_nanos() as u64);
-                self.menu.stand(&mut front.world);
-                let view = self.menu.view();
-                self.draw(&view, shapes);
+        match self.menu.at {
+            Screen::Versus => {
+                self.standing += dt;
+                if let Some(i) = self.duel.picture(&self.menu, (size.width as f32, size.height as f32), self.standing) {
+                    crate::stand::behind(&mut shapes, &mut self.ui.insets, i);
+                }
+                self.draw(&SKY, shapes);
             }
-            (Screen::Hub, _) => {
+            Screen::Hub => {
                 self.run(gone);
                 let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
                 self.eye.about(&self.app.world, &p, dt);
@@ -935,23 +906,20 @@ impl Game {
         let (Some(r), Some(size)) = (self.renderer.as_mut(), self.window.as_ref().map(|w| w.inner_size())) else { return };
         logbook::at(At::Draw);
         self.ui.crew.take(r, false);
+        self.duel.take(r, false);
         let on = (size.width as f32, size.height as f32);
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
         kit::hand_over(r, false);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
-        let inside = if self.seen != Seen::Match || self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
+        let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
             None
         } else if self.replay.on() {
             self.replay.inside()
         } else {
             self.eye.inside()
         };
-        let world = match (self.seen, &mut self.front, &mut self.office.bay.app) {
-            (Seen::Versus, Some(f), _) => &mut f.world,
-            (Seen::Garage, _, Some(b)) => &mut b.world,
-            _ => &mut self.app.world,
-        };
+        let world = &mut self.app.world;
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
@@ -1178,10 +1146,10 @@ impl ApplicationHandler for Game {
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if self.menu.at == Screen::Office => {
                 self.ui.keys = true;
                 match self.office.under(self.ui.mouse) {
-                    _ if state == ElementState::Released => self.office.bay.drags = None,
+                    _ if state == ElementState::Released => self.office.holds(None),
                     Some(d) => self.officed(d),
                     // (Beside everything: whoever stands there is turned round.)
-                    None => self.office.bay.drags = self.ui.mouse.map(|m| m[0]),
+                    None => self.office.holds(self.ui.mouse),
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.menu.at != Screen::Field => {

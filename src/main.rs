@@ -5,9 +5,11 @@
 
 mod bench;
 mod chime;
+mod duel;
 mod eye;
 mod figure;
 mod film;
+mod lineup;
 mod lane;
 mod lens;
 mod kit;
@@ -21,6 +23,7 @@ mod pads;
 mod pen;
 mod pilot;
 mod replay;
+mod stand;
 mod steps;
 mod theater;
 mod ui;
@@ -53,6 +56,8 @@ margins again TAPE                         plays a match again from what the log
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four seconds) and of the versus screen, where
                                            clubs are changed at 6 s and 8 s, and it begins at 11 s
+margins crew [--size 2400x1350] [--out D]  pictures of pilots side by side, from before and behind, and of their faces
+margins plays --out scenes/plays.bin       records plays to look at uniforms on (--plays N games, --seed S)
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot, 50 to 52 a referee;
@@ -265,6 +270,77 @@ fn books(a: &Args) -> Result<serde_json::Value, String> {
         out.insert(format!("worn_over_{w}"), json!(worn.iter().filter(|x| **x >= w).count() as f64 / worn.len() as f64));
     }
     Ok(serde_json::Value::Object(out))
+}
+
+/// Plays to look at uniforms on (`scenes/plays.bin`): good ones from games between clubs of a league, passes and runs.
+fn plays(a: &Args) -> Result<Vec<margins::tape::Tape>, String> {
+    use margins::league::{League, fixture::Fixture};
+    use margins::tape::{RATE, Tape};
+    use rayon::prelude::*;
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let all: Vec<Vec<(bool, Tape)>> = (0..a.plays as u64).collect::<Vec<_>>().par_iter().map(|r| -> Result<_, String> {
+        let mut l = League::found(a.seed + r);
+        (0..2).for_each(|_| drop(l.advance_week()));
+        let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
+        l.lines_up(id);
+        let f = Fixture::new(&l, id).ok_or("no such game")?;
+        let mut scene = russet_core::scene::Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &f.text(&scenes)?)?;
+        scene.seed = a.seed + r;
+        let mut app = App::from_scene(scene)?;
+        let (e, p) = game(&app);
+        app.world.insert(e, Play { auto: 1, drill: play::MATCH, clubs: f.clubs, eleven: 1, ..p });
+        app.world.insert(e, f.cast);
+        let every = (60.0 / RATE) as u64;
+        let (mut t, mut after, mut good) = (Tape::default(), 0.0f32, Vec::new());
+        // (A quarter of an hour of the game's own time.)
+        for n in 0..60 * 60 * 5u64 {
+            app.frame(app.cfg.frame_ns);
+            let (_, p) = game(&app);
+            match p.phase {
+                play::SET | play::LIVE => {
+                    if after > 0.0 {
+                        (t, after) = (Tape::default(), 0.0);
+                    }
+                    if n % every == 0 {
+                        t.adds(&app.world, &p);
+                        // (Only the last moment before the snap.)
+                        if p.phase == play::SET && t.ball.len() > (0.7 * RATE) as usize {
+                            t.ball.remove(0);
+                            t.men.iter_mut().for_each(|m| { m.at.remove(0); });
+                        }
+                    }
+                }
+                play::OVER if !t.ball.is_empty() => {
+                    after += 1.0 / 60.0;
+                    if n % every == 0 {
+                        t.adds(&app.world, &p);
+                    }
+                    if after > 1.1 {
+                        t.gain = p.gain;
+                        let whole = t.men.len() == 22 && t.men.iter().all(|m| m.at.len() == t.ball.len());
+                        if whole && p.gain > 7.0 && (4.5..11.0).contains(&t.long()) {
+                            good.push((p.given != 0, std::mem::take(&mut t)));
+                        }
+                        (t, after) = (Tape::default(), 0.0);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(good)
+    }).collect::<Result<_, _>>()?;
+    // (No more than two of a game, about half of them runs.)
+    let (mut runs, mut passes) = (Vec::new(), Vec::new());
+    for g in all {
+        let (r, p): (Vec<_>, Vec<_>) = g.into_iter().partition(|x| x.0);
+        runs.extend(r.into_iter().take(1).map(|x| x.1));
+        passes.extend(p.into_iter().take(2).map(|x| x.1));
+    }
+    eprintln!("{} runs, {} passes", runs.len(), passes.len());
+    runs.truncate(5);
+    passes.truncate(7);
+    Ok(passes.into_iter().chain(runs).collect())
 }
 
 /// What is wrong with a body: not a number, too fast, or a joint come apart.
@@ -718,7 +794,7 @@ fn filmed(a: &Args) -> Result<(), String> {
     let (e, mut p) = game(&app);
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, cam: a.cam as usize, theater: a.theater, crew: concat!(env!("CARGO_MANIFEST_DIR"), "/scenes/crew").into() };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, cam: a.cam as usize, theater: a.theater };
     let lane = a.drill == play::LANE;
     if a.moves > 9 && !lane {
         let (e, p) = game(&app);
@@ -769,6 +845,12 @@ fn main() -> ExitCode {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
             "league" => years(&a).map(|v| println!("{v:#}")),
             "books" => books(&a).map(|v| println!("{v:#}")),
+            "plays" => plays(&a).and_then(|all| {
+                all.iter().for_each(|t| println!("{:.1} m in {:.1} s, {} there", t.gain, t.long(), t.men.len()));
+                let b = margins::tape::write(&all);
+                println!("{} plays, {} KB", all.len(), b.len() / 1024);
+                std::fs::write(&a.out, b).map_err(|e| e.to_string())
+            }),
             "pile" => pile(&a).map(|v| println!("{v:#}")),
             "lane" => {
                 use rayon::prelude::*;
@@ -789,6 +871,7 @@ fn main() -> ExitCode {
             "monkey" => (0..a.plays as u64).try_for_each(|k| monkey::plays(a.seed + k, 4.0).map(|v| println!("{v:#}"))),
             "trace" => trace(&a),
             "film" => filmed(&a),
+            "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),

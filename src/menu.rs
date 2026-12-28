@@ -1,13 +1,12 @@
 //! What comes before a match: the menu, over a match that plays itself, and the versus screen, where two clubs stand
-//! against each other until both are chosen (`scenes/versus.ron`, from `tools/gen_versus.py`).
+//! against each other until both are chosen ([`crate::duel`]).
 
 use crate::kit::{self, BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, PLATE, ROW, Watch, barcode, center, chevron, comes, corners, decode, fit, frame, mid, plate, plus, rect, right, see, up, wide, write};
 use crate::pads::Hands;
 use crate::ui::{banner, heading};
-use glam::{Quat, Vec3};
+use crate::duel::What;
+use glam::Vec3;
 use margins::stage::{CLUBS, FIRST};
-use russet_core::components::{Name, Transform};
-use russet_ecs::World;
 use russet_render::{UiShape, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +64,7 @@ const MODES: [Mode; 11] = [
     Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PEOPLE", "One club each, on one screen or two.", Way::Soon)] },
     Mode { name: "DREAM TEAM", large: true, tiles: &[("ANYBODY, TOGETHER", "The best of every league you have run, in one line-up.", Way::Soon)] },
     Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Every move by itself, as often as you like. For now they are in a match: pause it and press P.", Way::Soon)] },
-    Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot and unit in a franchise can be made over.", Way::Soon)] },
+    Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
     Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
     Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
     Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse))] },
@@ -115,8 +114,8 @@ pub struct Menu {
 const COMES: f32 = 0.55;
 /// Half as wide as a wall, and where a robot and its pilot stand from the middle.
 const WALL: f32 = 2.2;
-const BOT: f32 = 1.28;
-const PILOT: f32 = 2.08;
+pub const BOT: f32 = 1.28;
+pub const PILOT: f32 = 2.08;
 
 fn ease(u: f32) -> f32 {
     let u = 1.0 - u.clamp(0.0, 1.0);
@@ -127,6 +126,11 @@ impl Menu {
     pub fn new(at: Screen) -> Menu {
         let side = |now| Side { now, before: now, since: 9.0 };
         Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), star: None, who: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, watch: Watch::default(), feed: String::new(), was: Hands::default() }
+    }
+
+    /// This screen has only just come up.
+    pub fn new_here(&self) -> bool {
+        self.since < 0.05
     }
 
     pub fn clubs(&self) -> [u32; 2] {
@@ -252,41 +256,33 @@ impl Menu {
         }
     }
 
-    /// Puts the chosen clubs in front of the camera, and those that go on their way out.
-    pub fn stand(&self, w: &mut World) {
+    /// Where the walls, units and pilots of the chosen clubs stand, and those that go on their way out: what, whose, x, z
+    /// and how it is turned.
+    pub fn stands(&self) -> Vec<(What, u32, f32, f32, f32)> {
         let first = ease((self.since - 0.05) / 0.7);
-        for (n, t) in w.query::<(&Name, &mut Transform)>() {
-            let Some(cut) = n.0.find(|c: char| c.is_ascii_digit()) else { continue };
-            let (what, club) = (&n.0[..cut], n.0[cut..].parse::<u32>().unwrap_or(99));
-            if !matches!(what, "wall" | "bot" | "pilot") {
-                continue;
-            }
-            // (Behind the camera.)
-            let (mut x, mut z, mut yaw) = (40.0, 6.0 * club as f32, 0.0);
-            for (k, s) in self.sides.iter().enumerate() {
-                // (Left on the screen is +z.)
-                let to = if k == 0 { 1.0 } else { -1.0 };
-                let u = s.since / COMES;
-                let come = ease(u) * first;
-                let old = s.before == club && s.now != club && u < 1.0;
-                if s.now != club && !old {
+        let mut out = Vec::new();
+        for (k, s) in self.sides.iter().enumerate() {
+            // (Left on the screen is +z.)
+            let to = if k == 0 { 1.0 } else { -1.0 };
+            let u = s.since / COMES;
+            let come = ease(u) * first;
+            for (club, old) in [(s.before, true), (s.now, false)] {
+                if old && (s.before == s.now || u >= 1.0) {
                     continue;
                 }
-                match what {
-                    // The new wall comes over the old one, from outside.
-                    "wall" => (x, z) = if old { (-1.96, to * WALL) } else { (-1.90, to * (WALL + 4.6 * (1.0 - come))) },
-                    _ => {
-                        let (at, near) = if what == "bot" { (BOT, -0.15) } else { (PILOT, 1.35) };
-                        // (The robot first, then its pilot.)
-                        let late = if what == "bot" { 0.0 } else { 0.18 };
-                        let far = if old { 3.4 * (u * 2.4).powi(2) } else { 3.4 * (1.0 - ease((s.since - 0.12 - late) / 0.45) * ease((self.since - 0.12 - late) / 0.55)) };
-                        (x, z) = if old && u > 0.6 { (40.0, 0.0) } else { (near, to * (at + far)) };
-                        yaw = to * if what == "bot" { 0.40 } else { 0.32 };
+                // The new wall comes over the old one, from outside.
+                let (x, z) = if old { (-1.96, to * WALL) } else { (-1.90, to * (WALL + 4.6 * (1.0 - come))) };
+                out.push((What::Wall, club, x, z, 0.0));
+                for (what, at, near, late, yaw) in [(What::Bot, BOT, -0.15, 0.0, 0.40), (What::Pilot, PILOT, 1.35, 0.18, 0.32)] {
+                    // (The robot first, then its pilot.)
+                    let far = if old { 3.4 * (u * 2.4).powi(2) } else { 3.4 * (1.0 - ease((s.since - 0.12 - late) / 0.45) * ease((self.since - 0.12 - late) / 0.55)) };
+                    if !(old && u > 0.6) {
+                        out.push((what, club, near, to * (at + far), to * yaw));
                     }
                 }
             }
-            (t.pos.x, t.pos.z, t.rot) = (x, z, Quat::from_rotation_y(yaw));
         }
+        out
     }
 
     /// Where the versus screen is seen from: it never quite stands still.

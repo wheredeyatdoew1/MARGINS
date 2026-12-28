@@ -1,0 +1,405 @@
+//! What stands behind people in small pictures: a garage in the colours of a club, with two arms at work on spare parts;
+//! the wall behind a club before a match; a stretch of the field. Models for [`russet_render::inset`], put together here.
+//! +x is towards whoever looks, y up, left on the screen +z.
+
+use crate::clay::{Clay, Look as How, PLAIN, Raw, Rgb, block, mix, outward, prism, turn_to};
+use crate::forge::{self, Paint, Spec};
+use crate::stage::CLUBS;
+use crate::unit::{self, rod};
+use glam::{EulerRot, Quat, Vec2, Vec3};
+use russet_render::inset::{Model, Piece};
+
+/// Where a unit stands in the garage, and where its pilot does (m).
+pub const UNIT: Vec3 = Vec3::new(0.0, 0.0, 0.0);
+pub const PILOT: Vec3 = Vec3::new(1.75, 0.0, 1.02);
+/// So high is the stand it is on.
+pub const STAND: f32 = 0.16;
+/// Nobody makes spares or tools with a heavy line.
+const FLAT: How = How { crease: 0.985, wide: 0.62, ..PLAIN };
+const THIN: How = How { crease: 0.6, wide: 0.5, ..PLAIN };
+const GLOW: How = How { crease: 0.985, wide: 0.0, shines: true, ..PLAIN };
+const LAID: How = How { crease: 0.985, wide: 0.0, ..PLAIN };
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+impl Clay {
+    fn block(&mut self, half: [f32; 3], at: [f32; 3], c: Rgb, how: How) {
+        self.add(&block(Vec3::from(half), Vec3::from(at), c), how);
+    }
+    /// Along x, y or z: how thick and how long (half).
+    fn rod(&mut self, r: f32, half: f32, axis: Vec3, at: [f32; 3], c: Rgb, how: How) {
+        let at = Vec3::from(at);
+        self.add(&rod(at - axis * half, at + axis * half, r, if r > 0.5 { 36 } else { 14 }, c), how);
+    }
+    /// Something flat on the ground: its corners, and how high above it.
+    fn laid(&mut self, pts: &[[f32; 2]], y: f32, c: Rgb, how: How) {
+        let at: Vec<Vec3> = pts.iter().map(|p| v(p[0], y, p[1])).collect();
+        let mut r = Raw { tri: (1..at.len() as u32 - 1).map(|k| ([0, k, k + 1], [c; 3])).collect(), at, uv: Vec::new() };
+        turn_to(&mut r, Vec3::Y);
+        self.add(&r, how);
+    }
+    /// A round shadow under somebody.
+    fn shadow(&mut self, x: f32, z: f32, wide: f32, y: f32, c: Rgb) {
+        let pts: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); [x - 0.10 * wide + q * wide * 0.8, z - 0.10 * wide + s * wide] }).collect();
+        self.laid(&pts, y, c, GLOW);
+    }
+    /// A picture on something upright: its middle, half as wide and high, and which of the model's image.
+    fn sign(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32) {
+        // (Seen from +x, +z is on the left.)
+        let q = |a: f32, b: f32| at + v(0.0, b * half[1], -a * half[0] + lean * b * half[1]);
+        let mut r = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], tri: vec![([0, 1, 2], [[0; 3]; 3]), ([0, 2, 3], [[0; 3]; 3])], uv: vec![] };
+        r.uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(a, b)| Vec2::new(uv[0] + a * uv[2], uv[1] + b * uv[3])).to_vec();
+        turn_to(&mut r, Vec3::X);
+        self.add(&r, LAID);
+    }
+}
+
+/// What a workshop looks like: light, dark, and what its lamps are.
+struct Tone {
+    main: Rgb,
+    second: Rgb,
+    wall: Rgb,
+    deep: Rgb,
+    steel: Rgb,
+}
+
+fn tone(club: Option<u8>) -> Tone {
+    let (main, second, dark) = match club {
+        Some(c) => {
+            let k = &CLUBS[c as usize % CLUBS.len()];
+            (k.color, k.second, k.dark)
+        }
+        None => ([200, 242, 54], [226, 231, 220], [40, 44, 48]),
+    };
+    let ink = [22, 23, 34];
+    Tone { main, second, wall: mix(mix(dark, ink, 0.55), [70, 74, 96], 0.22), deep: mix(dark, ink, 0.80), steel: mix([126, 131, 152], dark, 0.22) }
+}
+
+/// The garage, once made: which triangles are the room, what the arms work on, and each of an arm's joints.
+#[derive(Clone, Default)]
+pub struct Garage {
+    room: [u32; 2],
+    work: [u32; 2],
+    arm: [[u32; 2]; 5],
+}
+
+/// Where an arm's joints are, from its foot up (its foot, the turret, the upper arm, the forearm, the wrist).
+const JOINTS: [f32; 5] = [0.0, 0.30, 0.72, 1.62, 2.36];
+/// Where the arms stand, how they are turned, and how far one is behind the other (s).
+const ARMS: [(Vec3, f32, f32); 2] = [(Vec3::new(-0.98, 0.0, 1.30), 0.61, 0.0), (Vec3::new(-1.35, 0.0, -2.75), -1.34, 4.1)];
+const WORK: Vec3 = Vec3::new(-1.55, 1.42, -1.72);
+
+/// The garage of a club (or nobody's); `spec`: whose spares lie about.
+pub fn garage(club: Option<u8>, paint: &Paint, spec: Spec) -> (Garage, Model) {
+    let Tone { main, second, wall, deep, steel } = tone(club);
+    let dark = mix(deep, [0; 3], 0.35);
+    let mut r = Clay::default();
+    // The floor: plates with seams, and lines that lead to the stand.
+    let floor = mix(wall, deep, 0.55);
+    r.laid(&[[-3.2, -9.0], [9.0, -9.0], [9.0, 9.0], [-3.2, 9.0]], 0.0, floor, LAID);
+    let seam = mix(floor, [0; 3], 0.4);
+    for i in -7..8 {
+        let z = i as f32 * 1.2;
+        r.laid(&[[-3.2, z - 0.009], [9.0, z - 0.009], [9.0, z + 0.009], [-3.2, z + 0.009]], 0.002, seam, LAID);
+    }
+    for i in -2..8 {
+        let x = i as f32 * 1.2;
+        r.laid(&[[x - 0.009, -9.0], [x + 0.009, -9.0], [x + 0.009, 9.0], [x - 0.009, 9.0]], 0.002, seam, LAID);
+    }
+    let line = mix(main, floor, 0.15);
+    for z in [1.9f32, -1.9] {
+        r.laid(&[[-2.2, z - 0.035], [9.0, z - 0.035], [9.0, z + 0.035], [-2.2, z + 0.035]], 0.004, line, LAID);
+    }
+    for i in 0..48 {
+        let at = |a: usize, r: f32| { let (s, q) = (a as f32 / 48.0 * std::f32::consts::TAU).sin_cos(); [q * r, s * r] };
+        r.laid(&[at(i, 1.40), at(i, 1.44), at(i + 1, 1.44), at(i + 1, 1.40)], 0.004, line, LAID);
+    }
+    r.shadow(PILOT.x, PILOT.z, 0.34, 0.006, mix(floor, [0; 3], 0.55));
+    // The back wall in plates, with seams of light between some of them.
+    for i in 0..9 {
+        let z = -5.6 + i as f32 * 1.4;
+        for (j, (y, h)) in [(0.55, 0.50), (1.95, 0.82), (3.45, 0.60)].into_iter().enumerate() {
+            let c = mix(wall, deep, [0.35, 0.0, 0.5][j] + 0.08 * ((i * 7 + j * 3) % 4) as f32);
+            r.block([0.06, h, 0.665], [-3.2, y, z], c, FLAT);
+        }
+        r.block([0.10, 2.1, 0.045], [-3.12, 2.05, z + 0.70], dark, FLAT);
+        if i % 2 == 0 {
+            r.block([0.02, 0.80, 0.018], [-3.00, 1.95, z + 0.70], main, GLOW);
+        }
+    }
+    r.block([0.10, 0.05, 6.4], [-3.08, 1.09, 0.0], dark, FLAT);
+    r.block([0.10, 0.05, 6.4], [-3.08, 2.81, 0.0], dark, FLAT);
+    r.block([0.02, 0.020, 6.4], [-2.97, 2.81, 0.0], second, GLOW);
+    // Beams under the ceiling with long lamps between them.
+    for x in [-2.4, -0.4, 1.6, 3.6] {
+        r.block([0.10, 0.16, 6.6], [x, 4.15, 0.0], dark, FLAT);
+    }
+    for z in [-4.2, -1.4, 1.4, 4.2] {
+        r.block([3.4, 0.05, 0.10], [0.4, 3.92, z], steel, FLAT);
+        r.block([3.2, 0.02, 0.06], [0.4, 3.85, z], [255, 250, 236], GLOW);
+    }
+    // Pipes along the wall.
+    for (k, y) in [(0, 3.02), (1, 3.12), (2, 0.98)] {
+        r.rod(0.035, 6.4, Vec3::Z, [-2.98, y, 0.0], if k == 1 { main } else { steel }, THIN);
+    }
+    // The stand: two rounds of steel with a ring of light.
+    r.rod(1.06, 0.040, Vec3::Y, [UNIT.x, 0.040, UNIT.z], dark, THIN);
+    r.rod(1.00, 0.030, Vec3::Y, [UNIT.x, 0.085, UNIT.z], main, GLOW);
+    let plate = mix(steel, dark, 0.45);
+    r.rod(0.94, 0.045, Vec3::Y, [UNIT.x, STAND - 0.045, UNIT.z], plate, THIN);
+    r.shadow(UNIT.x, UNIT.z, 0.46, STAND + 0.003, mix(plate, [0; 3], 0.5));
+    // Left of it: a bench with drawers, a screen on it, and tools on the wall.
+    r.block([0.42, 0.04, 1.25], [-2.35, 0.92, 2.75], steel, FLAT);
+    r.block([0.38, 0.44, 0.50], [-2.35, 0.44, 2.05], mix(main, deep, 0.35), FLAT);
+    r.block([0.38, 0.44, 0.50], [-2.35, 0.44, 3.45], mix(main, deep, 0.35), FLAT);
+    for z in [2.05, 3.45] {
+        for y in [0.20, 0.46, 0.72] {
+            r.block([0.01, 0.10, 0.44], [-1.965, y, z], mix(main, deep, 0.15), FLAT);
+            r.block([0.02, 0.012, 0.16], [-1.94, y + 0.05, z], second, FLAT);
+        }
+    }
+    for (k, (z, w, h)) in [(2.35f32, 0.42f32, 0.26f32), (3.25, 0.34, 0.22)].into_iter().enumerate() {
+        r.block([0.03, h + 0.03, w + 0.03], [-2.62, 1.40, z], dark, FLAT);
+        r.block([0.01, h, w], [-2.585, 1.40, z], mix(main, [0; 3], 0.84), GLOW);
+        // (Rows of something, as on any screen in a workshop.)
+        for i in 0..8 {
+            let y = 1.40 + h * (0.82 - i as f32 * 0.23);
+            let long = w * [0.72, 0.45, 0.60, 0.30, 0.66, 0.52, 0.38, 0.58][(i + 3 * k) % 8];
+            r.block([0.004, h * 0.055, long], [-2.572, y, z + w * 0.86 - long], if i % 3 == 0 { second } else { main }, GLOW);
+        }
+        r.block([0.03, 0.10, 0.04], [-2.62, 1.04, z], dark, FLAT);
+    }
+    // Right of it: shelves for spares, crates below.
+    for y in [0.72, 1.46, 2.20] {
+        r.block([0.34, 0.03, 1.15], [-2.45, y, -3.45], steel, FLAT);
+        r.block([0.01, 0.012, 1.15], [-2.10, y, -3.45], main, GLOW);
+    }
+    for z in [-4.62, -2.28] {
+        for x in [-2.76, -2.14] {
+            r.block([0.03, 1.22, 0.03], [x, 1.22, z], dark, FLAT);
+        }
+    }
+    for (z, w, c) in [(-4.15, 0.34, main), (-3.40, 0.30, second), (-2.75, 0.26, main)] {
+        r.block([0.28, 0.24, w], [-2.45, 0.26, z], mix(c, deep, 0.40), FLAT);
+        r.block([0.29, 0.03, w + 0.01], [-2.45, 0.40, z], mix(c, deep, 0.10), FLAT);
+    }
+    // Far right and left: cabinets that close the picture.
+    for s in [1.0, -1.0] {
+        r.block([0.5, 1.15, 0.45], [-2.2, 1.15, s * 5.0], mix(wall, dark, 0.3), FLAT);
+        for k in 0..5 {
+            r.block([0.01, 0.018, 0.30], [-1.69, 0.5 + 0.36 * k as f32, s * 5.0], if k % 2 == 0 { main } else { second }, GLOW);
+        }
+    }
+    // Cables from the ceiling to the stand's back.
+    for z in [0.62, -0.62] {
+        r.rod(0.022, 1.30, Vec3::Y, [-1.05, 2.80, z], dark, THIN);
+        r.rod(0.055, 0.10, Vec3::Y, [-1.05, 1.52, z], main, THIN);
+    }
+    // The club's sign, in a frame.
+    r.block([0.03, 1.25, 1.25], [-3.02, 2.45, -0.80], mix(wall, deep, 0.1), FLAT);
+    if club.is_some() {
+        r.sign(v(-2.985, 2.45, -0.80), [1.12, 1.12], [0.0, 0.0, 1.0, 1.0], 0.0);
+    }
+    // Spares: heads on the shelf, a leg on the bench.
+    for (i, (make, head, y, z)) in [(0, 0u8, 1.66, -4.05), (1, 2, 1.66, -3.25), (2, 4, 1.66, -2.60), (3, 6, 2.42, -3.80), (1, 7, 2.42, -2.90)].into_iter().enumerate() {
+        unit::loose(&mut r, &forge::build(Spec::whole(make, head)), paint, 0, false, v(-2.42, y, z), Quat::from_rotation_y(0.25 - 0.1 * i as f32));
+    }
+    let own = forge::build(spec);
+    unit::loose(&mut r, &own, paint, 5, true, v(-2.30, 1.36, 3.95), Quat::from_rotation_y(0.4));
+    let mut g = Garage { room: [0, r.len()], ..Default::default() };
+    // (A core that turns while the arms work on it.)
+    unit::loose(&mut r, &own, paint, 1, false, Vec3::ZERO, Quat::IDENTITY);
+    g.work = [g.room[1], r.len() - g.room[1]];
+    let mut joint = |k: usize, make: &mut dyn FnMut(&mut Clay)| {
+        let first = r.len();
+        make(&mut r);
+        g.arm[k] = [first, r.len() - first];
+    };
+    let half = mix(main, deep, 0.35);
+    joint(0, &mut |r| r.rod(0.30, 0.05, Vec3::Y, [0.0, 0.05, 0.0], dark, THIN));
+    joint(1, &mut |r| {
+        r.rod(0.20, 0.22, Vec3::Y, [0.0, 0.30, 0.0], mix(steel, deep, 0.3), THIN);
+        r.block([0.16, 0.16, 0.20], [0.0, 0.62, 0.0], main, FLAT);
+        r.rod(0.13, 0.24, Vec3::Z, [0.0, 0.72, 0.0], dark, THIN);
+    });
+    joint(2, &mut |r| {
+        r.block([0.085, 0.42, 0.095], [0.0, 1.16, 0.0], main, FLAT);
+        r.block([0.05, 0.36, 0.115], [0.0, 1.16, 0.0], half, FLAT);
+        r.rod(0.035, 0.34, Vec3::Y, [-0.13, 1.14, 0.0], steel, THIN);
+        r.rod(0.12, 0.17, Vec3::Z, [0.0, 1.62, 0.0], dark, THIN);
+    });
+    joint(3, &mut |r| {
+        r.block([0.075, 0.34, 0.075], [0.0, 1.98, 0.0], main, FLAT);
+        r.block([0.080, 0.05, 0.080], [0.0, 1.82, 0.0], second, FLAT);
+        r.rod(0.075, 0.11, Vec3::Z, [0.0, 2.36, 0.0], dark, THIN);
+    });
+    joint(4, &mut |r| {
+        r.block([0.05, 0.10, 0.06], [0.0, 2.50, 0.0], steel, FLAT);
+        r.rod(0.025, 0.09, Vec3::Y, [0.0, 2.68, 0.0], dark, THIN);
+        r.block([0.028, 0.028, 0.028], [0.0, 2.79, 0.0], [255, 246, 214], GLOW);
+    });
+    // (The sign lies on its plate.)
+    let plate = mix(wall, deep, 0.1);
+    (g, r.model(club.map(|c| {
+        let (w, h, mut px) = unit::sign(c as usize, 512);
+        px.chunks_exact_mut(4).for_each(|p| {
+            let c = mix(plate, [p[0], p[1], p[2]], p[3] as f32 / 255.0);
+            p.copy_from_slice(&[c[0], c[1], c[2], 255]);
+        });
+        (w, h, px)
+    })))
+}
+
+/// How an arm is bent at `clock`: the turret about y, the rest about z (degrees). It swings, reaches down, holds still
+/// and goes again.
+fn bent(clock: f32) -> [f32; 4] {
+    const LONG: f32 = 8.6;
+    const KEYS: [(f32, [f32; 4]); 9] = [(0.0, [-14.0, -34.0, -72.0, -58.0]), (1.1, [-10.0, -40.0, -76.0, -50.0]), (1.6, [16.0, -30.0, -66.0, -62.0]), (3.2, [18.0, -36.0, -70.0, -56.0]), (3.9, [40.0, -16.0, -58.0, -40.0]), (4.8, [36.0, -20.0, -84.0, -60.0]), (6.4, [-30.0, -24.0, -62.0, -66.0]), (7.4, [-22.0, -38.0, -74.0, -46.0]), (LONG, [-14.0, -34.0, -72.0, -58.0])];
+    let t = clock.rem_euclid(LONG);
+    let i = KEYS.iter().rposition(|k| k.0 <= t).unwrap_or(0).min(KEYS.len() - 2);
+    let (a, b) = (KEYS[i], KEYS[i + 1]);
+    let u = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    let u = u * u * (3.0 - 2.0 * u);
+    std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * u)
+}
+
+impl Garage {
+    pub fn pieces(&self, model: u32, clock: f32) -> Vec<Piece> {
+        let base = Piece { model, ..Default::default() };
+        let mut out = vec![Piece { part: self.room, ..base }, Piece { part: self.work, at: WORK, turn: Quat::from_rotation_y(clock * 0.5), ..base }];
+        for (at, yaw, late) in ARMS {
+            let b = bent(clock + late);
+            let (mut p, mut q) = (at, Quat::from_rotation_y(yaw));
+            for k in 0..5 {
+                p += q * Vec3::Y * (JOINTS[k] - if k > 0 { JOINTS[k - 1] } else { 0.0 });
+                q *= match k { 0 => Quat::IDENTITY, 1 => Quat::from_rotation_y(b[0].to_radians()), _ => Quat::from_rotation_z(b[k - 1].to_radians()) };
+                out.push(Piece { part: self.arm[k], at: p - q * Vec3::Y * JOINTS[k], turn: q, ..base });
+            }
+        }
+        out
+    }
+}
+
+// ---- Before a match ----
+/// A wall's size and how far it leans over (m a metre), and how far below the ground it begins.
+pub const WALL: [f32; 2] = [4.4, 4.6];
+pub const LEAN: f32 = -0.2;
+const LOW: f32 = -0.6;
+
+/// The wall behind a club, its middle at the origin on the ground: stripes that lean with it, dots that grow towards the
+/// ground, and its sign.
+pub fn wall(club: usize) -> Model {
+    let c = &CLUBS[club % CLUBS.len()];
+    let (wide, high) = (WALL[0], WALL[1]);
+    let n = 960usize;
+    let (w, h) = (n, (n as f32 * high / wide) as usize);
+    let light = mix(c.color, [255; 3], 0.35);
+    let dark = mix(c.color, c.dark, 0.72);
+    let (sw, _, sign) = unit::sign(club, 820);
+    let f = |x: f32| x - x.floor();
+    use rayon::prelude::*;
+    let mut px = vec![255u8; w * h * 4];
+    px.par_chunks_exact_mut(w * 4).enumerate().for_each(|(y, row)| {
+        for x in 0..w {
+            let mut sum = [0.0f32; 3];
+            for (dx, dy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                // (Seen from in front, +z is on the left; along the wall `a` goes with the lean.)
+                let (a, b) = ((0.5 - (x as f32 + dx) / w as f32) * wide, (0.5 - (y as f32 + dy) / h as f32) * high);
+                let z = a + LEAN * b;
+                let row = (b / 0.115).floor();
+                let cell = Vec2::new(f(z / 0.115 + row * 0.5) - 0.5, f(b / 0.115) - 0.5);
+                let back = mix(c.color, light, if f(a / 0.55) >= 0.5 { 0.10 } else { 0.0 });
+                let back = if cell.length() <= 0.62 * ((0.35 - b) / 2.3).clamp(0.0, 1.0) { mix(back, dark, 0.85) } else { back };
+                let (u, t) = (0.5 - z / 3.05, 0.5 - (b - 0.30) / 3.05);
+                let l = if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&t) { let k = ((t * sw as f32) as usize * sw as usize + (u * sw as f32) as usize) * 4; [sign[k], sign[k + 1], sign[k + 2], sign[k + 3]] } else { [0; 4] };
+                let q = mix(back, [l[0], l[1], l[2]], l[3] as f32 / 255.0);
+                (0..3).for_each(|k| sum[k] += q[k] as f32);
+            }
+            (0..3).for_each(|k| row[x * 4 + k] = (sum[k] / 4.0) as u8);
+        }
+    });
+    let mut r = Clay::default();
+    let mid = LOW + high / 2.0;
+    let q = |a: f32, b: f32, x: f32| v(x, mid + b * high / 2.0, a * wide / 2.0 + LEAN * b * high / 2.0);
+    let ring = |x: f32| vec![q(-1.0, -1.0, x), q(1.0, -1.0, x), q(1.0, 1.0, x), q(-1.0, 1.0, x)];
+    r.add(&prism(&ring(-0.10), &ring(-0.004), dark), LAID);
+    r.sign(v(0.0, mid, 0.0), [wide / 2.0, high / 2.0], [0.0, 0.0, 1.0, 1.0], LEAN);
+    r.model(Some((w as u32, h as u32, px)))
+}
+
+/// The ground before the walls: broad stripes that lean as they do.
+pub fn ground() -> Model {
+    let mut r = Clay::default();
+    r.laid(&[[-2.4, -14.0], [12.0, -14.0], [12.0, 14.0], [-2.4, 14.0]], 0.0, [0x1b, 0x18, 0x26], GLOW);
+    for i in -12..13 {
+        let z = |x: f32, k: f32| (i as f32 + k) * 1.1 + 0.2 * x;
+        r.laid(&[[-2.4, z(-2.4, 0.0)], [12.0, z(12.0, 0.0)], [12.0, z(12.0, 0.5)], [-2.4, z(-2.4, 0.5)]], 0.002, [0x24, 0x1f, 0x33], GLOW);
+    }
+    r.model(None)
+}
+
+/// A round shadow by itself, 1 m wide.
+pub fn shade(c: Rgb) -> Model {
+    let mut r = Clay::default();
+    r.shadow(0.0, 0.0, 0.5, 0.0, c);
+    r.model(None)
+}
+
+// ---- The field ----
+/// So much of the field round a play: grass in bands, its lines and numbers of yards, +x the way the ball goes. `from`,
+/// `to`: x of it (m); `wide`: half of it across; `goal`: where the line is they go to.
+pub fn turf(from: f32, to: f32, wide: f32, ends: Rgb, goal: f32) -> Model {
+    const YARD: f32 = 0.9144;
+    let mut r = Clay::default();
+    let (a, b): (Rgb, Rgb) = ([0x2f, 0x7a, 0x4a], [0x35, 0x86, 0x51]);
+    let white: Rgb = [0xe9, 0xf1, 0xe4];
+    r.laid(&[[from - 30.0, -wide - 30.0], [to + 30.0, -wide - 30.0], [to + 30.0, wide + 30.0], [from - 30.0, wide + 30.0]], -0.01, [0x22, 0x3a, 0x35], GLOW);
+    let five = 5.0 * YARD;
+    let first = ((from - goal) / five).floor() as i32;
+    let last = ((to - goal) / five).ceil() as i32;
+    for i in first..last {
+        let x = goal + i as f32 * five;
+        let field = (-20..0).contains(&i);
+        let c = if !field { ends } else if i % 2 == 0 { a } else { b };
+        r.laid(&[[x, -wide], [x + five, -wide], [x + five, wide], [x, wide]], 0.0, c, GLOW);
+        if field {
+            // Every five yards a line, every yard a tick.
+            let w = if i == -20 { 0.10 } else { 0.05 };
+            r.laid(&[[x - w, -wide], [x + w, -wide], [x + w, wide], [x - w, wide]], 0.006, white, GLOW);
+            for k in 1..5 {
+                let x = x + k as f32 * YARD;
+                for z in [-wide + 0.5, -2.82, 2.82, wide - 0.5] {
+                    r.laid(&[[x - 0.045, z - 0.28], [x + 0.045, z - 0.28], [x + 0.045, z + 0.28], [x - 0.045, z + 0.28]], 0.006, white, GLOW);
+                }
+            }
+        }
+    }
+    if last > 0 {
+        r.laid(&[[goal - 0.10, -wide], [goal + 0.10, -wide], [goal + 0.10, wide], [goal - 0.10, wide]], 0.007, white, GLOW);
+    }
+    for s in [1.0f32, -1.0] {
+        let z = s * (wide + 0.45);
+        r.laid(&[[from - 30.0, z - 0.45], [to + 30.0, z - 0.45], [to + 30.0, z + 0.45], [from - 30.0, z + 0.45]], 0.006, white, GLOW);
+    }
+    r.model(None)
+}
+
+/// The ball: pointed at both ends (along x), with its laces.
+pub fn ball() -> Model {
+    let mut r = Clay::default();
+    let c = [0x8a, 0x45, 0x26];
+    let ring = |x: f32, k: f32| (0..14).map(|i| { let (s, q) = (i as f32 / 14.0 * std::f32::consts::TAU).sin_cos(); v(x, q * k, s * k) }).collect::<Vec<_>>();
+    let rows: Vec<Vec<Vec3>> = (0..=12).map(|i| { let u = -1.0 + i as f32 / 6.0; ring(0.142 * u, (0.086 * (1.0 - u * u).max(0.0).powf(0.8)).max(0.004)) }).collect();
+    let mut b = crate::clay::skin(&rows, true, [crate::clay::End::Flat; 2], false, &|t, _| if (0.17..0.23).contains(&t) || (0.77..0.83).contains(&t) { [0xf6, 0xf1, 0xe6] } else { c });
+    outward(&mut b);
+    r.add(&b, PLAIN);
+    r.block([0.045, 0.004, 0.006], [0.0, 0.086, 0.0], [0xf6, 0xf1, 0xe6], LAID);
+    r.model(None)
+}
+
+/// A turn from degrees about x, y and z (x first).
+pub fn turned(t: [f32; 3]) -> Quat {
+    Quat::from_euler(EulerRot::ZYX, t[2].to_radians(), t[1].to_radians(), t[0].to_radians())
+}

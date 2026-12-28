@@ -44,7 +44,7 @@ fn day_of(g: &Game) -> &'static str {
 
 impl Office {
     pub(super) fn whole(&mut self, p: &mut P, l: Option<&League>, keys: bool) {
-        if !self.in_bay() {
+        if !self.staged() {
             p.rect(0.0, 0.0, p.w, p.h, INK, 1.0);
             // (Fine marks all over it.)
             for x in 0..(p.w / 240.0) as i32 + 1 {
@@ -59,6 +59,7 @@ impl Office {
         };
         match self.at {
             Page::Person(u) => return self.person(p, l, u, keys),
+            Page::Kit(c) => return self.uniform(p, l, c, keys),
             Page::Tab(0) => self.home(p, l),
             Page::Tab(1) => self.rankings(p, l),
             Page::Tab(2) => self.schedule(p, l),
@@ -89,6 +90,48 @@ impl Office {
             let k = p.k;
             x += crate::kit::does(p.out, key, does, x * k, (y + h * 0.5) * k, 28.0 * k, 1.0) / k + if does.is_empty() { -4.0 } else { 26.0 };
         }
+    }
+
+    /// The card before somebody (or something) that is still being put together: whose it is, what of it is there.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn card(&self, p: &mut P, club: u8, who: &str, what: &str, parts: &[&str], done: f32, t: f32) {
+        // (Gone, it opens like a shutter: bars that draw back one after the other.)
+        let gone = ((t - super::bay::LEAST) / super::bay::GOES).clamp(0.0, 1.0);
+        if gone > 0.0 {
+            let n = 24;
+            for i in 0..n {
+                let h = p.h / n as f32;
+                let u = 1.0 - ((gone * 1.6 - 0.6 * ((i * 7) % n) as f32 / n as f32) * 1.2).clamp(0.0, 1.0);
+                p.rect(p.w * (1.0 - u), i as f32 * h, p.w * u, h + 1.0, INK, 1.0);
+            }
+            return;
+        }
+        // (Nothing below it can be pressed.)
+        p.places.clear();
+        p.rect(0.0, 0.0, p.w, p.h, INK, 1.0);
+        for x in 0..(p.w / 240.0) as i32 + 1 {
+            for y in 1..5 {
+                p.plus(120.0 + x as f32 * 240.0, y as f32 * 220.0);
+            }
+        }
+        let (w, h) = (860.0f32.min(p.w - 80.0), 300.0);
+        let (x, y) = ((p.w - w) * 0.5, (p.h - h) * 0.5 - 20.0);
+        let c = color(club);
+        p.rect(x, y, w, h, PANEL, 1.0);
+        p.rect(x, y, 236.0, h, c, 1.0);
+        p.logo(club, x + 118.0, y + h * 0.5, 180.0);
+        let (tx, tw) = (x + 268.0, w - 268.0 - 32.0);
+        p.t(Face::Bold, 13.0, what, tx, y + 42.0, DIM);
+        p.fit(Face::Big, 56.0, who, tx, y + 94.0, tw, BONE);
+        p.cells(tx, y + 146.0, tw, 20.0, 40, done, LIME);
+        p.right(Face::Big, 26.0, &format!("{:.0}%", done.min(1.0) * 100.0), tx + tw, y + 200.0, LIME);
+        let one = (tw - 90.0) / parts.len() as f32;
+        for (i, word) in parts.iter().enumerate() {
+            let there = done + 0.02 > 0.06 + 0.94 * (i + 1) as f32 / parts.len() as f32;
+            p.rect(tx + i as f32 * one, y + 194.0, 12.0, 12.0, if there { LIME } else { LINE }, 1.0);
+            p.fit(Face::Mono, 11.0, word, tx + i as f32 * one + 20.0, y + 200.0, one - 26.0, if there { BONE } else { DIM });
+        }
+        p.t(Face::Mono, 11.0, "MARGINS / GARAGE", tx, y + h - 34.0, DIM);
     }
 
     fn top(&self, p: &mut P, l: &League, keys: bool) {
@@ -710,6 +753,7 @@ impl Office {
         } else {
             p.button(Do::Take(c), if l.you.is_some() { "RUN THESE INSTEAD" } else { "TAKE THEM OVER" }, x + w - 290.0, y, 290.0, 34.0, true);
         }
+        p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 178.0, y, 170.0, 34.0, false);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
             0 => {

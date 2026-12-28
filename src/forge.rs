@@ -72,7 +72,7 @@ pub struct Paint {
 /// How a number can be written.
 pub const FIGURES: [&str; 3] = ["SOLID", "OUTLINE", "BARE"];
 
-fn hex(s: &str) -> Rgb {
+pub(crate) fn hex(s: &str) -> Rgb {
     let n = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0xffffff);
     [(n >> 16) as u8, (n >> 8) as u8, n as u8]
 }
@@ -153,12 +153,12 @@ fn disc(c: P, r: f64, half: f64, axis: u8, n: usize) -> Vec<P> {
     out
 }
 
-struct Block {
-    bone: String,
-    what: usize,
-    pts: Vec<P>,
+pub(crate) struct Block {
+    pub bone: String,
+    pub what: usize,
+    pub pts: Vec<P>,
     round: f64,
-    slot: usize,
+    pub slot: usize,
     /// Nothing touches it.
     free: bool,
 }
@@ -182,8 +182,8 @@ pub struct Joints {
 /// The blocks of one robot as they are put together.
 #[derive(Default)]
 pub struct Kit {
-    blocks: Vec<Block>,
-    bones: Vec<(String, P, String)>,
+    pub(crate) blocks: Vec<Block>,
+    pub(crate) bones: Vec<(String, P, String)>,
     slot: usize,
     pub j: Joints,
     digits: Vec<(String, P)>,
@@ -345,7 +345,7 @@ pub fn size(k: &Kit) -> Size {
 // ---- Paint ----
 // One material to a robot. A block's colour isn't a colour: red says what it is made of, green numbers it for the ink,
 // blue says which limb coordinates it has (0 body, 1 arm).
-fn mixed(c: Rgb, to: Rgb, k: f64) -> Rgb {
+pub(crate) fn mixed(c: Rgb, to: Rgb, k: f64) -> Rgb {
     std::array::from_fn(|i| (c[i] as f64 + (to[i] as f64 - c[i] as f64) * k).round_ties_even() as u8)
 }
 
@@ -489,30 +489,6 @@ pub fn player(name: &str, k: &Kit) -> String {
     // (Two of them, the same but for the lamps on its hands: `eyes` in its material.)
     let still = [("still", "off"), ("holds", "on")].map(|(n, l)| format!("(name: \"{n}\", length: 1, loop: true, face: [(0, \"{l}\")], tracks: [(bone: \"head\", turn: [(0, (0, 0, 0))])])")).join(", ");
     format!("        (name: \"{name}\", pieces: {}, {} clips: [{still}], faces: Some((looks: [(\"off\", 0, 0), (\"on\", 1, 0)]))),", pieces(name, k), body(k))
-}
-
-/// One of its parts by itself, as it lies in a workshop: what of it belongs to `slot`, turned about the middle of it.
-/// `right`: only the right one of what there are two of.
-pub fn loose(name: &str, material: &str, k: &Kit, slot: usize, right: bool, turns: f32) -> String {
-    let own = |b: &&Block| b.slot == slot && !(right && b.pts.iter().map(|p| p[2]).sum::<f64>() < 0.0);
-    let all: Vec<P> = k.blocks.iter().filter(own).flat_map(|b| b.pts.iter().copied()).collect();
-    let (lo, hi) = all.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, b), p| (std::array::from_fn(|i| a[i].min(p[i])), std::array::from_fn(|i| b[i].max(p[i]))));
-    let mid: P = std::array::from_fn(|i| if all.is_empty() { 0.0 } else { (lo[i] + hi[i]) * 0.5 });
-    let mut rows = String::new();
-    for (i, b) in k.blocks.iter().enumerate().filter(|b| own(&b.1)) {
-        let arm = matches!(&b.bone[..3], "arm" | "for" | "han");
-        let c = [(b.what as f64 + 0.5) / 10.0, (i % 58 + 1) as f64 / 60.0, arm as u32 as f64];
-        let r = if b.round > 0.0 { format!("round: {}, ", num(b.round)) } else { String::new() };
-        let pts: Vec<String> = b.pts.iter().map(|p| vec(&[p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]])).collect();
-        let _ = write!(rows, "(name: \"p_{i}\", points: [{}], {r}color: Some({}), material: \"{material}\", bone: \"all\", collide: false),\n            ", pts.join(", "), vec(&c));
-    }
-    format!("        (name: \"{name}\", pieces: [\n            {rows}(name: \"solid\", box: (0.1, 0.1, 0.1), render: false),\n        ], bones: [(name: \"all\", pivot: (0, 0, 0), parent: \"\")], clips: [(name: \"still\", length: 12, loop: true, tracks: [(bone: \"all\", ease: \"linear\", turn: [(0, (0, 0, 0)), (4, (0, {0}, 0)), (8, (0, {1}, 0)), (11.999, (0, {2}, 0))])])]),", turns / 3.0, turns * 2.0 / 3.0, turns)
-}
-
-/// A robot that only stands there, in these poses (a clip each).
-pub fn stands(name: &str, k: &Kit, poses: &[Pose]) -> String {
-    let clips: Vec<String> = poses.iter().map(|p| clip(k, p)).collect();
-    format!("        (name: \"{name}\", pieces: {}, clips: [{}]),", pieces(name, k), clips.join(", "))
 }
 
 // ---- The body ----
@@ -683,8 +659,8 @@ fn chain(rest: [DVec3; 3], start: DVec3, end: DVec3, pole: DVec3, side_rest: DVe
     [frame(mid, n) * frame(u, side_rest).transpose(), frame(w * far - mid, n) * frame(v, side_rest).transpose()]
 }
 
-/// A pose as a clip: every bone's turn, and the hips' way; it breathes.
-fn clip(k: &Kit, p: &Pose) -> String {
+/// Every bone's turn in a pose, on the one above it (degrees), and the hips' way.
+pub(crate) fn posed(k: &Kit, p: &Pose) -> (Vec<(String, P)>, DVec3) {
     let j = &k.j;
     let at = |n: &str| DVec3::from(k.at(n));
     let leg = j.hip - j.ankle;
@@ -711,25 +687,18 @@ fn clip(k: &Kit, p: &Pose) -> String {
         let [a, b] = chain([0, 1, 2].map(|x| at(&names[x])), start, end, yaw * DVec3::new(-0.75, -0.55, s * 0.55), DVec3::new(0.0, s * R, R));
         turns.extend([(names[0].clone(), degrees(chest.transpose() * a)), (names[1].clone(), degrees(a.transpose() * b)), (names[2].clone(), [0.0; 3])]);
     }
-    let long = if p.breath > 0.0 { p.breath } else { 1.0 };
-    let mv = hips - at("pelvis");
-    let tracks: Vec<String> = turns.iter().map(|(b, t)| {
-        let by = match b.as_str() {
-            "chest" => [0.6, 1.2, 1.4],
-            "head" => [0.8, 4.0, 1.6],
-            "arm_r" => [1.2, 0.0, 1.6],
-            "arm_l" => [-1.2, 0.0, 1.6],
-            _ => [0.0; 3],
-        };
-        let keys = if p.breath > 0.0 && by != [0.0; 3] {
-            [(0.0, 0.0), (0.25, 1.0), (0.5, 0.0), (0.75, -1.0), (0.999, 0.0)].map(|(u, q)| format!("({}, {})", num(u * long), vec(&[t[0] + by[0] * q, t[1] + by[1] * q, t[2] + by[2] * q]))).join(", ")
-        } else {
-            format!("(0, {})", vec(t))
-        };
-        let mv = if b == "pelvis" { format!(", move: [(0, {})]", vec(&mv.to_array())) } else { String::new() };
-        format!("(bone: \"{b}\", turn: [{keys}]{mv})")
-    }).collect();
-    format!("(name: \"{}\", length: {}, loop: true, tracks: [{}])", p.name, num(long), tracks.join(", "))
+    (turns, hips - at("pelvis"))
+}
+
+/// By how much a bone goes to and fro with a breath (degrees).
+pub(crate) fn breath(bone: &str) -> P {
+    match bone {
+        "chest" => [0.6, 1.2, 1.4],
+        "head" => [0.8, 4.0, 1.6],
+        "arm_r" => [1.2, 0.0, 1.6],
+        "arm_l" => [-1.2, 0.0, 1.6],
+        _ => [0.0; 3],
+    }
 }
 
 include!("forge_slots.rs");
@@ -806,8 +775,23 @@ mod tests {
             let k = build(s);
             let z = size(&k);
             assert!((75.0..230.0).contains(&z.mass) && (1.5..2.4).contains(&z.tall) && z.wide > 0.4, "{s:?} {z:?}");
-            let t = stands("x", &k, &[STAND, PROUD, HIP, SHOWN]);
-            assert!(!t.contains("NaN"));
+            // Shown somewhere it has all its corners, its feet on the ground and its paint.
+            let shape = crate::unit::shape(&k, 0.02);
+            let m = shape.painted(&Paint::club(2, false), 38);
+            let (w, h, px) = m.image.as_ref().unwrap();
+            assert!(px.len() == (w * h * 4) as usize && m.idx.iter().all(|i| (*i as usize) < m.points.len()));
+            assert_eq!(shape.unit.part.iter().map(|p| p[1]).sum::<u32>() as usize, m.idx.len());
+            for p in [STAND, PROUD, HIP, SHOWN] {
+                for t in [0.0, 1.0, 2.3] {
+                    let places = shape.unit.places(&crate::unit::Bent::posed(&k, &p, t), glam::Vec3::ZERO, glam::Quat::IDENTITY);
+                    let low = (0..15).flat_map(|i| {
+                        let [a, n] = shape.unit.part[i];
+                        let (m, at, (p, q)) = (&m, shape.unit.at[i], places[i]);
+                        (a..a + n).map(move |k| (p + q * (glam::Vec3::from(m.points[m.idx[k as usize] as usize].pos) - at)).y)
+                    }).fold(9.0f32, f32::min);
+                    assert!(low.abs() < 0.035, "{s:?}: its lowest point is at {low}");
+                }
+            }
         }
     }
 }

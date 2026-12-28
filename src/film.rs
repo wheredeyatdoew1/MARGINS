@@ -26,8 +26,6 @@ pub struct Film {
     /// Which camera the game and its replays are seen from; and the replay as a theater, flown by itself.
     pub cam: usize,
     pub theater: bool,
-    /// Where the pilots are.
-    pub crew: std::path::PathBuf,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -50,7 +48,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
-    let (mut eye, mut ui) = (Eye::new(), Ui::new(f.crew.clone()));
+    let (mut eye, mut ui) = (Eye::new(), Ui::new());
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
     ui.crew.take(&mut r, true);
     eye.swap(crate::eye::Cam::ALL[f.cam % 4]);
@@ -140,8 +138,10 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
     let load = |n: &str| russet_core::scene::Scene::load(&scenes.join(n).to_string_lossy()).and_then(App::from_scene);
     let t = std::time::Instant::now();
-    let (mut field, mut versus) = (load("field.ron")?, load("versus.ron")?);
-    eprintln!("[margins] both scenes: {:?}", t.elapsed());
+    let mut field = load("field.ron")?;
+    margins::unit::reads(&scenes);
+    let mut duel = crate::duel::Duel::default();
+    eprintln!("[margins] the scene: {:?}", t.elapsed());
     let (e, p) = field.world.query_ref::<(russet_ecs::Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("no Play")?;
     field.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, ..p });
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
@@ -151,7 +151,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     let (mut menu, mut eye, mut written) = (Menu::new(Screen::Hub), Eye::new(), Vec::new());
     menu.ready = true;
     let (mut wipe, mut load) = (Wipe::default(), None::<crate::load::Load>);
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false, crew: scenes.join("crew") };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
@@ -178,18 +178,28 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
         wipe.draw(&mut shapes, on, crate::ui::scale(on));
         menu.feed = "LIVE / HOME 7 - 3 AWAY / Q2 4:12".into();
         let hub = menu.at == Screen::Hub;
-        let app = if hub { &mut field } else { &mut versus };
-        app.frame(app.cfg.frame_ns);
+        let app = &mut field;
+        let mut insets = Vec::new();
         let view = if hub {
             let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
+            app.frame(app.cfg.frame_ns);
             eye.about(&app.world, &p, dt);
             eye.view
         } else {
-            menu.stand(&mut app.world);
-            menu.view()
+            let t = std::time::Instant::now();
+            duel.ask(menu.clubs());
+            let new = !duel.there(menu.clubs());
+            duel.take(&mut r, true);
+            if new {
+                eprintln!("[margins] two clubs for the versus screen: {:?}", t.elapsed());
+            }
+            if let Some(i) = duel.picture(&menu, on, n as f32 * dt) {
+                crate::stand::behind(&mut shapes, &mut insets, i);
+            }
+            View { eye: glam::Vec3::new(0.0, 30.0, 0.0), target: glam::Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 }
         };
         if shots.contains(&n) {
-            written.push(shot(&mut r, app, &f, n, &view, shapes, &[], None)?);
+            written.push(shot(&mut r, app, &f, n, &view, shapes, &insets, None)?);
         }
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
@@ -202,6 +212,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
     let load = |n: &str| russet_core::scene::Scene::load(&scenes.join(n).to_string_lossy()).and_then(App::from_scene);
     let mut field = load("field.ron")?;
+    margins::unit::reads(&scenes);
     let mut l = margins::league::League::found(seed);
     while (l.year - 1) * (margins::league::CAMP + 1) + l.week < weeks {
         l.advance();
@@ -231,11 +242,17 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.extend((1..3).map(|k| vec![Do::Sub(k)]));
     all.push(vec![Do::Who(false), Do::Sub(1)]);
     all.extend((2..6).map(|k| vec![Do::Sub(k)]));
+    all.push(vec![Do::Open(Page::Kit(1))]);
+    all.push(vec![Do::Slot(0), Do::Tint(33), Do::Part(32, 6), Do::Another]);
+    all.push(vec![Do::Who(false)]);
     all.push(vec![Do::Back, Do::Open(Page::Tab(8)), Do::Sub(1)]);
     all.extend((2..5).map(|k| on(Page::Tab(8), k)));
     all.push(vec![Do::Open(Page::Draft)]);
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false, crew: scenes.join("crew") };
-    let mut crew = crate::pilot::Crew::new(f.crew.clone());
+    // (At last the card before somebody who is still on their way.)
+    all.push(vec![Do::Open(Page::Person(star))]);
+    let end = all.len() - 1;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let mut crew = crate::pilot::Crew::new();
     let mut eye = Eye::new();
     let mut written = Vec::new();
     let px = (size.0 as f32, size.1 as f32);
@@ -253,34 +270,21 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         let mut insets = Vec::new();
         for i in 0..400 {
             o.step(1.0 / 60.0);
-            if o.in_bay() && let Some((d, club)) = o.who() {
-                o.bay.shows(&d, club, &scenes);
-                o.bay.settles(true);
-                if !o.bay.there() {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                    continue;
-                }
-                if let Some(a) = &mut o.bay.app {
-                    a.frame(a.cfg.frame_ns);
-                }
+            let t = std::time::Instant::now();
+            o.stage(&mut r, &scenes, true);
+            if i < 2 {
+                eprintln!("[margins] page {n}, picture {i}: {:?}", t.elapsed());
             }
             shapes = o.draw(px, true);
-            insets = o.portraits(&mut shapes, &mut crew, 1.0 / 60.0);
+            insets = o.portraits(&mut shapes, &mut crew, px, 1.0 / 60.0);
             crew.take(&mut r, true);
-            if i > 90 {
+            if i > if n == end { 5 } else { 90 } {
                 break;
             }
         }
-        if o.in_bay() {
-            o.bay.stand();
-            let view = o.bay.view(px.0 / px.1);
-            let Some(a) = &mut o.bay.app else { continue };
-            written.push(shot(&mut r, a, &f, n as u64, &view, shapes, &insets, None)?);
-        } else {
-            let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
-            eye.about(&field.world, &p, 1.0 / 60.0);
-            written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None)?);
-        }
+        let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
+        eye.about(&field.world, &p, 1.0 / 60.0);
+        written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None)?);
     }
     Ok(written)
 }
@@ -304,13 +308,13 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let (mut eye, mut ui) = (Eye::new(), Ui::new(scenes.join("crew")));
+    let (mut eye, mut ui) = (Eye::new(), Ui::new());
     let mut n = crate::night::Night::new(f.clone());
     ui.crew.seat(f.who.iter().flatten().map(crate::pilot::Sitter::of).collect());
     ui.crew.names = n.names();
     ui.crew.take(&mut r, true);
     ui.watches = true;
-    let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false, crew: scenes.join("crew") };
+    let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let px = (size.0 as f32, size.1 as f32);
     let mut written = Vec::new();
