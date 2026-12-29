@@ -92,8 +92,9 @@ impl Rivals {
         self.ground.ask(1, || whole(decor::ground()));
         self.shade.ask(1, || whole(decor::shade([0x06, 0x07, 0x07])));
         for ((s, c), set) in self.sides.iter_mut().zip(g.clubs()).zip(l.worn(g)) {
-            let home = l.kit(Some(c)).paint;
-            s.wall.ask(key((c, home, short(c))), move || whole(decor::wall_in(c as usize, home.base, home.second, home.dark)));
+            // (The colours their pages have, too.)
+            let (own, dark) = ([color(c), second(c)], l.kit(Some(c)).paint.dark);
+            s.wall.ask(key((c, own, dark, short(c), &l.club(c).brand.sign)), move || whole(decor::wall_in(c as usize, own[0], own[1], dark)));
             // Whoever leads them, or is their best.
             let Some(q) = l.men(c).max_by_key(|q| (q.captain, worth(l, q), q.uid)) else { continue };
             let kit = l.wears(c, set);
