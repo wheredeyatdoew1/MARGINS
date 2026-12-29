@@ -552,12 +552,14 @@ fn a_person_throws_to_any_of_four() {
 /// A match goes on by itself: every play ends, passes are caught, and knocked away, by hands.
 #[test]
 fn a_match_plays_on() {
-    let all: Vec<([u32; play::COUNTS], u32, f32)> = std::thread::scope(|s| {
+    // (Kicks have rules of their own: the plays that are left are counted, and what was caught in them.)
+    let all: Vec<([u32; 3], u32, f32)> = std::thread::scope(|s| {
         let runs: Vec<_> = (0..4u64)
             .map(|k| {
                 s.spawn(move || {
                     let mut app = field(70 + k, MATCH, 0, 1);
                     let mut longest = 0.0f32;
+                    let (mut sum, mut plays, mut was) = ([0; 3], 0, seat(&app).1);
                     while seat(&app).1.count < 16 {
                         frames(&mut app, 1);
                         // (Whatever happens to it, no arm whips about like a string.)
@@ -567,9 +569,15 @@ fn a_match_plays_on() {
                         if p.phase == play::LIVE {
                             longest = longest.max(p.clock);
                         }
+                        if p.kick == 0 && p.count == was.count {
+                            for (n, k) in [THROWS, CATCHES, SWATS].into_iter().enumerate() {
+                                sum[n] += p.tally[k].saturating_sub(was.tally[k]);
+                            }
+                            plays += (p.phase == play::OVER && was.phase == play::LIVE) as u32;
+                        }
+                        was = p;
                     }
-                    let p = seat(&app).1;
-                    (p.tally, p.count - 1, longest)
+                    (sum, plays, longest)
                 })
             })
             .collect();
@@ -578,7 +586,9 @@ fn a_match_plays_on() {
     let sum = |k: usize| all.iter().map(|x| x.0[k]).sum::<u32>();
     let plays: u32 = all.iter().map(|x| x.1).sum();
     assert!(all.iter().all(|x| x.2 < 20.5), "{all:?}");
-    assert!(sum(THROWS) * 10 > plays * 7 && sum(CATCHES) * 10 > sum(THROWS) * 4 && sum(CATCHES) < sum(THROWS) + 4 && sum(SWATS) > 0, "{plays} plays: {all:?}");
+    let (thrown, caught, away) = (sum(0), sum(1), sum(2));
+    println!("{plays} plays: {thrown} thrown, {caught} caught, {away} knocked away");
+    assert!(thrown * 10 > plays * 7 && caught * 10 > thrown * 4 && caught < thrown + 4 && away > 0, "{plays} plays: {all:?}");
 }
 
 /// The last whistle, and then another match.
@@ -1028,16 +1038,16 @@ fn they_go_down_for_a_low_one() {
 }
 
 /// Where a ball comes by decides how it is taken: in front of the face with both hands, low against the body, wide with
-/// one; and good hands hold on to more of all of them.
+/// both and the shoulders round to it, or with one if that is all that gets there; and good hands hold on to more of all of them.
 #[test]
 fn the_way_it_flies_decides_the_catch() {
-    use margins::catch::{BODY, ONE_HAND, TRIANGLE};
+    use margins::catch::{BODY, ONE_HAND, SIDE, TRIANGLE};
     for (what, up, right, how) in [("high", 0.42, 0.0, TRIANGLE), ("belt", -0.25, 0.0, BODY), ("right", 0.15, 0.72, ONE_HAND), ("left", 0.15, -0.72, ONE_HAND)] {
         let all: Vec<(u32, bool)> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..4).flat_map(|n| [92.0, 58.0].map(|g| thrown_at(4 * n + k, up, right, g))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
         let of = |good: usize| all.iter().skip(good).step_by(2).copied().collect::<Vec<_>>();
         let share = |v: &[(u32, bool)], f: &dyn Fn(&(u32, bool)) -> bool| v.iter().filter(|x| f(x)).count();
         let (good, bad) = (of(0), of(1));
-        let right_one = |x: &(u32, bool)| x.0 == how;
+        let right_one = |x: &(u32, bool)| x.0 == how || how == ONE_HAND && x.0 == SIDE;
         let has = |x: &(u32, bool)| x.1;
         println!("{what}: good hands {} of 16 the right way, {} caught; bad ones {} and {}", share(&good, &right_one), share(&good, &has), share(&bad, &right_one), share(&bad, &has));
         assert!(share(&good, &right_one) >= 13, "{what} {good:?}");

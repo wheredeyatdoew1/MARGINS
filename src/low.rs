@@ -72,7 +72,8 @@ pub fn down_to_it(m: &Man, pig: &Pig, o: &mut Order) {
     // Those who can bend further do without going down.
     let nimble = moves::nimble(&m.a);
     let bends = 0.62 - 0.24 * nimble;
-    if t < 0.46 {
+    // (Hips take longer than hands do.)
+    if t < 0.62 {
         o.dips = ((HANDY - q.y) / 0.62).clamp(0.0, 1.0);
     }
     if !big && flies && m.chest().distance(pig.t.pos) > 1.1 && q.y < bends && (0.12..0.34).contains(&t) && m.a.footing > 0.4 && o.dive == Vec3::ZERO {
