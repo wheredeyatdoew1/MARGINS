@@ -3,7 +3,7 @@
 
 use margins::play::{self, CATCHES, GRABS, Play, SHED, SWATS, THROWS, TORN, TOUCHES};
 use crate::steps::Step;
-use margins::{Athlete, Id, traits};
+use margins::{Athlete, Id, kicks, seven, traits};
 use russet_audio::RATE;
 use russet_audio::mixer::{Bus, Cmd, Place};
 use russet_audio::voice::Make;
@@ -112,6 +112,7 @@ pub struct Chime {
     step: Clip,
     // What it was a frame ago.
     tally: [u32; play::COUNTS],
+    struck: u32,
     phase: u32,
     shows: Option<u32>,
     /// Seconds since a trait last rang.
@@ -136,6 +137,7 @@ impl Chime {
             back: beeps(&[(1760.0, 0.0, 0.030), (1174.0, 0.040, 0.040)], 0.45, 0.20),
             step: breath(260.0, 70.0, 0.10, 0.02),
             tally: [0; play::COUNTS],
+            struck: 0,
             phase: play::FRESH,
             shows: None,
             since: 1.0,
@@ -175,13 +177,19 @@ impl Chime {
             }
         }
         self.tally = p.tally;
+        // A foot at the ball: harder the more of the leg is in it.
+        if p.struck != 0 && self.struck == 0 {
+            out.push(Chime::ring(&self.slam, 0.30 + 0.25 * p.load.min(1.0)));
+            out.push(Chime::ring(&self.knock, 0.45));
+        }
+        self.struck = p.struck;
         if p.phase != self.phase {
             match p.phase {
                 play::LIVE => out.push(Chime::ring(&self.snap, 0.30)),
                 play::OVER => {
                     let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] });
                     // (Well for one side is ill for the other.)
-                    let theirs = p.result == play::AWAY_CLEAN || p.result == play::TACKLED && p.gain > 4.5;
+                    let theirs = matches!(p.result, play::AWAY_CLEAN | seven::TOUCHDOWN | kicks::GOOD | kicks::KEPT) || p.result == play::TACKLED && p.gain > 4.5;
                     let good = me.is_some_and(|a| (a.team == 0) == theirs);
                     out.push(Chime::ring(if good { &self.good } else { &self.flat }, 0.36));
                 }
