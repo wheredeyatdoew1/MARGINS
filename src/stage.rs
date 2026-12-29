@@ -124,8 +124,9 @@ mod tests {
         let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
         assert_eq!(CLUBS.len(), 32);
         crate::plug_in();
-        for k in 0..8u32 {
-            let clubs = [k, (k + 3) % 8];
+        // (Those on file, one of each and those built on the spot.)
+        for clubs in (0..8).map(|k| [k, (k + 3) % 8]).chain([[8, 2], [5, 31], [14, 23], [27, 9]]) {
+            let k = clubs[0];
             let s = russet_core::scene::Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &field(&scenes, clubs, k % 2 == 1).unwrap()).unwrap();
             let app = russet_core::App::from_scene(s).unwrap();
             let parts = &app.world.resource::<russet_core::grunge::Parts>().0;

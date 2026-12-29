@@ -1,6 +1,9 @@
 # MARGINS clubs
 
-Eight clubs for the 7 on 7 test. `clubs.json` is the only source; everything else is drawn from it.
+32 clubs. `clubs.json` is the only source; everything else is drawn from it. The first eight have a drawn logo and kits of
+their own. The others (`../tools/gen_clubs.py` writes them) have a name, a town, five colours and the pattern their units
+wear (`livery`); a club without a `logo` gets a crest: its first two colours and its short name, big across the middle
+(`../src/logos.rs`, `crest`).
 
 - `colors`: the club's five colours. The logo's layers name them (`primary`, `secondary`, `trim`, `dark`, `light`).
 - `kits.home`, `kits.away`: a colour for every item a player wears. Each kit is complete, with nothing inherited.

@@ -515,6 +515,8 @@ pub fn rod(a: Vec3, b: Vec3, r: f32, n: usize, c: Rgb) -> Raw {
 /// A club's sign as an image, `n` dots each way.
 pub fn sign(club: usize, n: usize) -> (u32, u32, Vec<u8>) {
     let mut c = crate::canvas::Canvas::new(n, n);
-    logos::draw(&mut c, club, Vec2::ZERO, n as f32);
+    // (A crest fills more of its square than an animal does.)
+    let by = if club < crate::stage::FILED as usize { 1.0 } else { 0.88 };
+    logos::draw(&mut c, club, Vec2::splat((1.0 - by) * 0.5 * n as f32), by * n as f32);
     (n as u32, n as u32, c.rgba())
 }

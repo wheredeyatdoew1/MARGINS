@@ -114,7 +114,7 @@ fn args() -> Result<Args, String> {
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
             match x.as_str() {
                 "--robots" => a.robots = numbers(',').and_then(|n| if let [r, t] = n[..] { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
-                "--clubs" => a.clubs = numbers(',').and_then(|n| if let [r, t] = n[..] && r < 8 && t < 8 && r != t { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
+                "--clubs" => a.clubs = numbers(',').and_then(|n| if let [r, t] = n[..] && (r as usize) < margins::stage::CLUBS.len() && (t as usize) < margins::stage::CLUBS.len() && r != t { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--at" => a.at = numbers(',')?,
                 "--worn" => a.worn = numbers(',')?,
                 "--size" => a.size = numbers('x').and_then(|n| if let [w, h] = n[..] { Ok((w as u32, h as u32)) } else { Err(format!("{x}: {v}?")) })?,

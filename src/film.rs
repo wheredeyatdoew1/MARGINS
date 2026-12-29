@@ -154,6 +154,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     let stays = shots.iter().any(|n| *n > 1200);
+    let on = std::env::var("MARGINS_ON").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
             // (Many pictures: only the menu, for all its shots.)
@@ -161,8 +162,9 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             240 | 600 => wipe = Wipe::over(menu.leads(Act::Go).unwrap_or("")),
             120 => drop(menu.act(Act::Row(1))),
             150 => drop(menu.act(Act::Tile(0))),
-            360 => drop(menu.act(Act::Club(0, 1))),
-            480 => drop(menu.act(Act::Club(1, 1))),
+            // (MARGINS_ON: so many clubs further, on either side.)
+            360 => (0..on).for_each(|_| { menu.act(Act::Club(0, 1)); }),
+            480 => (0..on).for_each(|_| { menu.act(Act::Club(1, 1)); }),
             _ => {}
         }
         if wipe.step(dt) && menu.act(Act::Go) {

@@ -7,7 +7,7 @@ engine.
 The players are robots, seven or eleven to a side, each of parts that hit, weigh and reach as they are drawn, and in each sits a
 pilot.
 
-What there is so far: seven against seven and eleven against eleven between any two of eight clubs, by the rules (four downs, four quarters of five
+What there is so far: seven against seven and eleven against eleven between any two of 32 clubs, by the rules (four downs, four quarters of five
 minutes, two time outs each; no kicks yet), and two drills: a runner against a tackler, and a passer with two receivers
 against cover. Nothing is pulled into a hand. A hand that touches takes hold with the strength it has, and whatever pulls harder gets away.
 
@@ -110,8 +110,8 @@ theater, where the camera flies wherever you want it. Up close to a robot or the
 
 ## Franchise
 
-There are three slots, each with a name of its own. A NEW LEAGUE has three shapes to start from and fourteen settings: games,
-byes, tables, who goes on, how long a quarter is, squads, cap, rounds, deadline and more. Its page says which can still be changed
+There are three slots, each with a name of its own. A NEW LEAGUE has four shapes to start from and fifteen settings: how
+many clubs, halves and divisions, games, byes, who goes on, how long a quarter is, squads, cap, rounds, deadline and more. Its page says which can still be changed
 later (in SETTINGS) and which never. DEAL THE SQUADS begins in week one. BUILD IT YOURSELF puts every player and coach into one
 room, where anybody can be changed; then the jobs are handed out one after the other, and a first draft fills every squad.
 
@@ -120,7 +120,7 @@ they hear it (in the building, or at home with their bare unit, whoever came alo
 head in its new paint, and what they have to say. How they take it and how they talk comes from who they are. SPACE is the next
 shot; NEXT PICK, 1X to 4X and SIM THE REST are at the top.
 
-A league of eight clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. The first
+A league of 8 to 32 clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. The first
 page has the list of all the others on the left. In the middle is the game one looks at, with TODAY'S GAMES below it: choose
 one of them and it goes on top. SPECTATE shows it on the field, with the pilots and units who play for the clubs that week;
 QUICK SIM lets it go by in a few seconds, with the ball on its way up and down between the two. ADVANCE DAY and ADVANCE WEEK
@@ -130,7 +130,8 @@ day it is, and PLAYER MOVES.
 SETTINGS lets days go by on their own at one of four speeds. Whoever takes a club over (there, or on the club's own page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
 gets the rest worked out from there.
 
-A year has ten weeks, half finals and a final unless its league was set up otherwise, then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
+A year has ten weeks, half finals and a final unless its league was set up otherwise (all 32 clubs: eight divisions of four,
+seventeen games and a week off, 14 play on), then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
 staff and what a game leaves on a unit carry over from week to week; nobody is ever deleted. Three leagues are kept, in
 `.russet/margins-franchise/`, and saved every week.
 
