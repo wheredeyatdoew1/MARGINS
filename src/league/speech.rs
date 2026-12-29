@@ -54,6 +54,8 @@ pub struct Night {
     /// What they say, one after the other, and then what whoever was chosen says.
     pub calls: Vec<String>,
     pub says: Vec<String>,
+    /// Which of those is about their unit.
+    pub unit: usize,
     pub seed: u64,
 }
 
@@ -192,7 +194,7 @@ pub fn night(l: &League, uid: Uid, pick: Pick, n: u32) -> Night {
     let (who, whose) = friends.first().map_or(("everybody", "everybody's"), |f| (f.who, FAMILY.iter().find(|x| x.0 == f.who).map_or("", |x| x.1)));
     let fill = |t: String| t.replace("{who}", who).replace("{Who}", &capital(who)).replace("{whose}", whose).replace("{town}", &p.town).replace("{school}", &p.school).replace("{city}", &city).replace("{nick}", &nick).replace("{NICK}", &nick.to_uppercase()).replace("{n}", &(n - 1).to_string()).replace("{age}", &p.age.to_string());
     let says: Vec<String> = if short { vec![unit, last] } else { vec![thanks, middle, unit, last] }.into_iter().map(fill).collect();
-    Night { uid, club: pick.owner, pick, n, home, short, feel: feel(p), friends, voice: (speaker.name(), speaker.role.name(), look), calls, says, seed }
+    Night { uid, club: pick.owner, pick, n, home, short, feel: feel(p), friends, voice: (speaker.name(), speaker.role.name(), look), calls, unit: says.len() - 2, says, seed }
 }
 
 #[cfg(test)]
