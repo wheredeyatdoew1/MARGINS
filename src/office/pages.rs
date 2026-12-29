@@ -5,7 +5,7 @@ use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, mix, on};
 use crate::pen::Pen;
 use margins::league::fixture::Dressed;
 use margins::league::people::{self, Line, Person, Pos, rating};
-use margins::league::press::{Story, Tone, nick};
+use margins::league::press::{Story, Tone};
 use margins::league::record::{Kick, quarters, spot};
 use margins::league::staff::{MANAGER, ROLES, SPINE, dials};
 use margins::league::{CALLS, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, Row, SHEET, week_name};
@@ -71,8 +71,14 @@ impl Office {
             return;
         };
         match self.at {
-            Page::Person(u) => return self.person(p, l, u, keys),
-            Page::Kit(c) => return self.uniform(p, l, c, keys),
+            Page::Person(u) => {
+                self.person(p, l, u, keys);
+                return self.small_window(p, l);
+            }
+            Page::Kit(c) => {
+                self.uniform(p, l, c, keys);
+                return self.small_window(p, l);
+            }
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
@@ -101,6 +107,7 @@ impl Office {
         }
         self.list_of_pages(p, l);
         self.foot(p, keys, &[]);
+        self.small_window(p, l);
     }
 
     /// The bar along the lower edge.
@@ -283,7 +290,7 @@ impl Office {
     fn night_of(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
         let n = l.candidates().count();
         p.para(Face::Mono, 14.0, &format!("{n} prospects waiting on a phone call. Some of them are in the building, some of them are at home. The last of the season chooses first."), x + 40.0, y + 122.0, w * 0.60, 5, DIM);
-        let list = [(Do::See, "WATCH IT"), (Do::All, "SIM THE DRAFT"), (Do::Open(CLASS), "THE DRAFT ROOM")];
+        let list = [(Do::Open(CLASS), "THE DRAFT ROOM"), (Do::See, "FULL SCREEN"), (Do::All, "SIM THE DRAFT")];
         let one = ((w - 90.0) / 3.0).min(330.0);
         for (i, (d, word)) in list.into_iter().enumerate() {
             p.button(d, word, x + 40.0 + i as f32 * (one + 12.0), y + h - 82.0, one, 58.0, i == 0);
@@ -1633,110 +1640,6 @@ impl Office {
                 self.known.said = known;
             }
         }
-    }
-
-    // ---- The draft ----
-    fn draft(&mut self, p: &mut P, l: &League) {
-        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        let bottom = p.h - 72.0;
-        let r = &l.draft;
-        let left = w * 0.27;
-        // Who is on the clock.
-        let h = 210.0;
-        let now = l.on_the_clock().filter(|_| l.draft_goes_on());
-        match now {
-            Some(k) => {
-                let c = k.owner;
-                let ink = on(color(c));
-                p.rect(x, TOP, left, h, color(c), 1.0);
-                p.t(Face::Mono, 12.0, &format!("ROUND {}, PICK {}", k.round, r.taken.len() + 1), x + 22.0, TOP + 28.0, ink);
-                p.logo(c, x + 78.0, TOP + 100.0, 100.0);
-                p.fit(Face::Big, 38.0, name(c), x + 142.0, TOP + 90.0, left - 160.0, ink);
-                p.fit(Face::Bold, 13.0, if l.you == Some(c) { "YOUR PICK: CHOOSE SOMEBODY" } else { "ON THE CLOCK" }, x + 142.0, TOP + 128.0, left - 160.0, ink);
-                if k.from != c {
-                    p.t(Face::Mono, 11.0, &format!("CAME FROM THE {}", name(k.from)), x + 22.0, TOP + 184.0, ink);
-                }
-            }
-            None => {
-                p.panel(x, TOP, left, h);
-                p.t(Face::Big, 40.0, if l.founding.is_some() { "SOON" } else if l.week == DRAFT { "IT IS DONE" } else { "NOT YET" }, x + 24.0, TOP + 70.0, BONE);
-                p.para(Face::Mono, 13.0, if l.founding.is_some() { "First the jobs are handed out. Then every club chooses its whole squad." } else if l.week == DRAFT { "Whoever wasn't chosen goes into the pool when camp begins." } else { "The draft is held after free agency. Here are those who will be in it." }, x + 24.0, TOP + 124.0, left - 48.0, 3, DIM);
-            }
-        }
-        if now.is_some() {
-            let mut list = vec![(Do::See, "WATCH IT"), (Do::One, "ONE PICK")];
-            if l.you.is_some() {
-                list.push((Do::Mine, "MY PICK"));
-            }
-            list.push((Do::All, "SIM ALL"));
-            let one = (left - 8.0 * (list.len() - 1) as f32) / list.len() as f32;
-            for (i, (d, word)) in list.into_iter().enumerate() {
-                p.button(d, word, x + i as f32 * (one + 8.0), TOP + h + 12.0, one, 44.0, i == 0);
-            }
-        }
-        // What the rooms say.
-        let y = TOP + h + 84.0;
-        p.head("FROM THE ROOMS", x, y, left);
-        let mut yy = y + 30.0;
-        for (c, t) in r.talk.iter().rev() {
-            if yy + 40.0 > bottom {
-                break;
-            }
-            p.rect(x, yy - 10.0, 5.0, 34.0, color(*c), 1.0);
-            p.t(Face::Bold, 11.0, short(*c), x + 16.0, yy, DIM);
-            yy = p.para(Face::Mono, 12.0, t, x + 16.0, yy + 18.0, left - 30.0, 2, BONE) + 12.0;
-        }
-        // Everybody who can be chosen, as this club (or yours) sees them.
-        let bx = x + left + 28.0;
-        let bw = w * 0.44;
-        let eyes = l.you.or(now.map(|k| k.owner));
-        p.head("THE BOARD: WHAT THEY COULD BECOME", bx, TOP + 10.0, bw);
-        let board = l.board(eyes);
-        let one = 44.0;
-        let y0 = TOP + 32.0;
-        let shown = ((bottom - y0) / one) as usize;
-        let first = self.from(board.len(), shown);
-        for (i, (u, v)) in board.iter().enumerate().skip(first).take(shown) {
-            let yy = y0 + (i - first) as f32 * one;
-            let q = l.p(*u);
-            let lit = p.row(Do::Choose(*u), bx, yy, bw - 14.0, one - 4.0, i % 2 == 0);
-            let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
-            let m = yy + (one - 4.0) * 0.5;
-            p.right(Face::Mono, 12.0, &(i + 1).to_string(), bx + 32.0, m, dim);
-            p.t(Face::Bold, 12.0, q.pos.short(), bx + 46.0, m, dim);
-            p.fit(Face::Bold, 14.0, &q.name(), bx + 84.0, m, bw * 0.34, ink);
-            p.fit(Face::Mono, 11.0, &q.school.to_uppercase(), bx + 84.0 + bw * 0.36, m, bw * 0.24, dim);
-            p.t(Face::Mono, 12.0, &q.age.to_string(), bx + bw * 0.80, m, dim);
-            p.right(Face::Big, 22.0, &format!("{v:.0}"), bx + bw - 28.0, m, if lit { INK } else { tint(*v) });
-        }
-        self.more_(p, board.len(), first, shown, bx + bw, y0, bottom - y0);
-        if board.is_empty() {
-            p.t(Face::Mono, 13.0, "NOBODY IS LEFT.", bx, y0 + 20.0, DIM);
-        }
-        // What has been chosen, and what is to come.
-        let (cx, cw) = (bx + bw + 28.0, w - left - bw - 56.0);
-        p.head("PICKS", cx, TOP + 10.0, cw);
-        let n = r.order.len();
-        let one = 40.0;
-        let shown = ((bottom - y0) / one) as usize;
-        let first = r.taken.len().saturating_sub(shown / 2).min(n.saturating_sub(shown));
-        for (i, k) in r.order.iter().enumerate().skip(first).take(shown) {
-            let yy = y0 + (i - first) as f32 * one;
-            let m = yy + (one - 4.0) * 0.5;
-            p.rect(cx, yy, cw, one - 4.0, if i == r.taken.len() { ROW } else { PANEL }, 1.0);
-            p.rect(cx, yy, 5.0, one - 4.0, color(k.owner), 1.0);
-            p.t(Face::Mono, 11.0, &format!("{}.{}", k.round, i % l.clubs.len() + 1), cx + 14.0, m, DIM);
-            p.logo(k.owner, cx + 70.0, m, 28.0);
-            match r.taken.get(i) {
-                Some(u) => {
-                    let q = l.p(*u);
-                    let lit = p.place(Do::Open(Page::Person(*u)), cx, yy, cw, one - 4.0);
-                    p.fit(Face::Bold, 13.0, &format!("{} {}", q.pos.short(), q.brief()), cx + 96.0, m, cw - 106.0, if lit { LIME } else { BONE });
-                }
-                None => drop(p.t(Face::Mono, 12.0, if i == r.taken.len() { "ON THE CLOCK" } else { short(k.owner) }, cx + 96.0, m, if i == r.taken.len() { LIME } else { LINE })),
-            }
-        }
-        let _ = nick;
     }
 }
 

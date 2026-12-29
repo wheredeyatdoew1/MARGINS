@@ -262,9 +262,11 @@ impl Draft {
     }
     /// On to the next shot.
     pub fn cut(&mut self) {
-        if !self.ready {
-            return;
+        if self.ready {
+            self.on_with();
         }
+    }
+    fn on_with(&mut self) {
         (self.at, self.t) = (self.at + 1, 0.0);
         if self.at >= self.shots.len() {
             (self.at, self.over) = (self.shots.len().saturating_sub(1), true);
@@ -289,13 +291,21 @@ impl Draft {
         }
     }
 
-    pub fn step(&mut self, dt: f32) {
-        let dt = dt.min(0.1);
+    /// How long there is still something to see of this one (s).
+    pub fn left(&self) -> f32 {
+        if self.over { 0.0 } else { (self.shots.iter().skip(self.at).map(|s| s.1).sum::<f32>() - self.t).max(0.0) }
+    }
+
+    /// `seen`: somebody has a window with it on their page; else it goes by without anybody being made for it.
+    pub fn step(&mut self, dt: f32, seen: bool) {
         self.clock += dt;
-        if self.ready {
+        // (Nor does it stand still because somebody can't be made.)
+        if self.ready || !seen || self.waits > 15.0 {
             self.t += dt;
-            if self.shots.get(self.at).is_some_and(|s| self.t > s.1) {
-                self.cut();
+            while self.shots.get(self.at).is_some_and(|s| self.t > s.1) && !self.over {
+                let more = self.t - self.shots[self.at].1;
+                self.on_with();
+                self.t = more;
             }
         } else {
             self.waits += dt;
@@ -698,13 +708,7 @@ impl Draft {
         let ink = kit::on(c);
         rect(out, 0.0, 0.0, size.0, size.1, see(c, 1.0));
         // (Bands that run.)
-        for i in 0..12 {
-            let wide = size.0 / 6.0;
-            let x = (i as f32 * wide * 1.0 + self.clock * 60.0 * k) % (size.0 + wide * 2.0) - wide;
-            if i % 2 == 0 {
-                out.push(UiShape { round: 0.0, ..UiShape::line([x, size.1 + 40.0], [x + size.1 * 0.45, -40.0], wide * 0.42, see(mix(c, [255; 3], 0.10), 1.0)) });
-            }
-        }
+        kit::slants(out, size, c, 0.10, self.clock * 60.0 * k);
         let (mx, my) = (size.0 * 0.5, size.1 * 0.5);
         kit::logo(out, w.night.club, mx - 330.0 * k, my, 340.0 * k, 1.0);
         let x = mx - 120.0 * k;
@@ -748,7 +752,7 @@ fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
     let lines = kit::wrap(words, &s.text, inner);
     let step = 56.0 * k;
     let high = 122.0 * k + lines.len() as f32 * step;
-    let y = (hy - (120.0 + 22.0 * (lines.len() as f32 - 2.0).max(0.0)) * k).clamp(110.0 * k, h - 120.0 * k - high);
+    let y = (hy - (120.0 + 22.0 * (lines.len() as f32 - 2.0).max(0.0)) * k).min(h - (120.0 * k).min(h * 0.06) - high).max((110.0 * k).min(h * 0.10));
     let come = (s.since / 0.22).clamp(0.0, 1.0);
     let come = 1.0 - (1.0 - come).powi(3);
     // (Dark behind them, soft, so that they can be read before anything.)

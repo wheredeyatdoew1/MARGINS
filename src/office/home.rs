@@ -62,6 +62,11 @@ fn odds(u: f32) -> String {
     if (0.46..0.54).contains(&u) { "TOSS UP".into() } else { format!("{:.0}%", u * 100.0) }
 }
 
+/// What a page is called just now, if it isn't its usual name.
+fn title(tab: usize, l: &League) -> Option<&'static str> {
+    (Page::Tab(tab as u8) == CLASS && (l.week == DRAFT || l.draft_goes_on())).then_some("DRAFT ROOM")
+}
+
 impl Office {
     /// The list on the left.
     pub(super) fn list_of_pages(&self, p: &mut P, l: &League) {
@@ -77,6 +82,7 @@ impl Office {
             p.rect(x, by, w, one - 10.0, if lit { LIME } else if own { BONE } else { ROW }, 1.0);
             // (Free agency is only a week of its own; those left over can be signed all year.)
             let shut = Page::Tab(i as u8) == AGENCY && l.week != FREE && l.pool().next().is_none();
+            let word = &title(i, l).unwrap_or(word);
             p.center(Face::Bold, 16.0, word, x + w * 0.5, by + (one - 10.0) * 0.5, if lit || own { INK } else if shut { DIM } else { BONE });
             // Something waits there.
             let waits = l.draft_goes_on() && Page::Tab(i as u8) == CLASS || l.week == FREE && Page::Tab(i as u8) == AGENCY || l.week == DRAFT && Page::Tab(i as u8) == CLASS || l.you.is_some() && !l.offers.is_empty() && Page::Tab(i as u8) == FRANCHISES;
@@ -102,7 +108,7 @@ impl Office {
     pub(super) fn header(&self, p: &mut P, l: &League) {
         let what = match self.at {
             Page::Tab(t) if self.at == PICTURE => { let _ = t; if l.week > FINAL { "THE CHAMPION" } else { "PLAYOFF PICTURE" } }
-            Page::Tab(t) => TABS[t as usize % TABS.len()],
+            Page::Tab(t) => title(t as usize, l).unwrap_or(TABS[t as usize % TABS.len()]),
             Page::Team(_) => "FRANCHISE",
             Page::About(_) => "ABOUT",
             Page::Game(_) => "GAME",

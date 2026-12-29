@@ -495,6 +495,19 @@ pub fn keys(out: &mut Out, list: &[(&str, &str)], x: f32, y: f32, high: f32, k: 
     list.iter().map(|l| { let from = at; at += does(out, l.0, l.1, at, y, high, show) + gap; [from - gap * 0.4, y - ph * 0.5, at - from - gap * 0.2, ph] }).collect()
 }
 
+/// Broad bands that run across a ground of colour `c`, in steps, so that they can be cut like everything else.
+pub fn slants(out: &mut Out, size: (f32, f32), c: C, much: f32, run: f32) {
+    let (wide, n) = (size.0 / 6.0, 12);
+    let high = size.1 / n as f32;
+    for i in (0..12).step_by(2) {
+        let x = (i as f32 * wide + run) % (size.0 + wide * 2.0) - wide * 1.6;
+        for j in 0..n {
+            let y = (j as f32 * high).floor();
+            rect(out, x + (n - j) as f32 * size.1 * 0.45 / n as f32, y, wide * 0.46, ((j + 1) as f32 * high).floor() - y, see(mix(c, [255; 3], much), 1.0));
+        }
+    }
+}
+
 // ---- cutting ------------------------------------------------------------------------------------------------------
 
 /// Turns what was drawn from `from` on so that it reads upwards: what was at (0, 0) lies at (x, y).
