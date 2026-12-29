@@ -10,7 +10,8 @@ use glam::{Quat, Vec3};
 use margins::crew::Suit;
 use margins::decor::{self, PAIR};
 use margins::forge::{FIGURES, PATTERNS, POISE};
-use margins::league::{Kit, League};
+use margins::league::League;
+use margins::league::closet::WEARS;
 use russet_render::inset::{Inset, Piece};
 use russet_render::{Renderer, UiShape, View};
 
@@ -36,6 +37,8 @@ pub struct Wardrobe {
     /// Which colour is chosen, whether it is about the pilots, and where the two are on the screen.
     pub slot: u8,
     pub pilots: bool,
+    /// Which of its uniforms ([`WEARS`]).
+    pub set: u8,
     pub box_: Option<[f32; 4]>,
     pub loads: Option<f32>,
     pub done: f32,
@@ -57,9 +60,9 @@ impl Wardrobe {
     pub fn shows(&mut self, l: &League, club: u8) {
         if self.club != Some(club) {
             (self.club, self.loads, self.done) = (Some(club), Some(0.0), 0.0);
-            (self.turn, self.goal) = (0.0, 0.0);
+            (self.turn, self.goal, self.set) = (0.0, 0.0, 0);
         }
-        let kit = l.kit(Some(club));
+        let kit = l.wears(club, self.set);
         let (paint, suit) = (kit.paint, kit.suit());
         self.back.ask(key((club, paint.base)), move || decor::mark(club as usize, paint.base));
         let Some(q) = l.men(club).max_by_key(|q| (q.captain, worth(l, q), q.uid)) else { return };
@@ -152,7 +155,8 @@ impl Office {
 
     /// The page of a club's uniform.
     pub(super) fn uniform(&mut self, p: &mut P, l: &League, club: u8, keys: bool) {
-        let kit = l.kit(Some(club));
+        let set = self.wardrobe.set;
+        let kit = l.wears(club, set);
         let (paint, suit) = (kit.paint, kit.suit());
         // The right half: their colour, and the two of them.
         let left = (p.w * 0.497).round();
@@ -179,18 +183,27 @@ impl Office {
         let (x, w) = (EDGE, left - 2.0 * EDGE);
         p.logo(club, x + 44.0, 74.0, 96.0);
         p.fit(Face::Big, 60.0, name(club), x + 112.0, 78.0, w - 112.0 - 140.0, BONE);
+        // Which of its uniforms.
+        let cw = (w + 8.0) / WEARS.len() as f32 - 8.0;
+        for (i, word) in WEARS.iter().enumerate() {
+            let (cx, own) = (x + i as f32 * (cw + 8.0), set as usize == i);
+            let lit = p.place(Do::Side(i as u8), cx, 136.0, cw, 40.0);
+            p.rect(cx, 136.0, cw, 40.0, if own { BONE } else if lit { LIME } else { ROW }, 1.0);
+            p.rect(cx, 136.0, 10.0, 40.0, l.wears(club, i as u8).paint.base, 1.0);
+            p.center(Face::Bold, 13.0, word, cx + cw * 0.5 + 5.0, 156.0, if own || lit { INK } else { BONE });
+        }
         let pilots = self.wardrobe.pilots;
         let one = (w - 12.0) / 2.0;
         for (i, (word, d)) in [("AGON UNITS", Do::Who(true)), ("PILOTS", Do::Who(false))].into_iter().enumerate() {
             let own = pilots == (i == 1);
             let bx = x + i as f32 * (one + 12.0);
-            let lit = p.place(d, bx, 148.0, one, 56.0);
-            p.rect(bx, 148.0, one, 56.0, if own { LIME } else if lit { BONE } else { ROW }, 1.0);
-            p.center(Face::Wide, 17.0, word, bx + one * 0.5, 176.0, if own || lit { INK } else { BONE });
+            let lit = p.place(d, bx, 186.0, one, 46.0);
+            p.rect(bx, 186.0, one, 46.0, if own { LIME } else if lit { BONE } else { ROW }, 1.0);
+            p.center(Face::Wide, 17.0, word, bx + one * 0.5, 209.0, if own || lit { INK } else { BONE });
         }
         let slots: Vec<(&str, C)> = if pilots { SUIT.iter().copied().zip(suit.0).collect() } else { SLOT.iter().copied().zip([paint.base, paint.second, paint.third, paint.number, paint.edge, paint.dark]).collect() };
         let own = (self.wardrobe.slot as usize).min(slots.len() - 1);
-        let mut y = 240.0;
+        let mut y = 256.0;
         let cw = (w + 12.0) / slots.len() as f32 - 12.0;
         for (i, (word, c)) in slots.iter().enumerate() {
             let cx = x + i as f32 * (cw + 12.0);
@@ -215,7 +228,7 @@ impl Office {
             y = self.options(p, 32, &PATTERNS, paint.pattern, x, y, w, 4, one) + 20.0;
             self.options(p, 33, &FIGURES, paint.figures, x, y, w, 4, one);
         }
-        p.reset(Do::Reset, left - EDGE - 60.0, 44.0, 60.0, self.sure == Some(Do::Reset), if pilots { kit.suit.is_some() } else { paint != Kit::first(club).paint });
+        p.reset(Do::Reset, left - EDGE - 60.0, 44.0, 60.0, self.sure == Some(Do::Reset), if pilots { kit.suit.is_some() } else { paint != l.plain(club, set).paint });
         self.foot(p, keys, &[("MOUSE", "TURN THEM")]);
         if let Some(t) = self.wardrobe.loads {
             self.card(p, club, name(club), "UNIFORM", &["THE COLORS", "THE UNIT", "THE PILOT"], self.wardrobe.done, t);
@@ -229,6 +242,10 @@ impl Office {
         match d {
             Do::Who(unit) => {
                 (self.wardrobe.pilots, self.wardrobe.slot) = (!unit, 0);
+                return super::Event::Tick;
+            }
+            Do::Side(k) => {
+                self.wardrobe.set = k % WEARS.len() as u8;
                 return super::Event::Tick;
             }
             Do::Slot(k) => {
@@ -245,7 +262,8 @@ impl Office {
             return super::Event::Tick;
         }
         let Some(l) = &mut self.l else { return super::Event::Tick };
-        let mut kit = l.kit(Some(club));
+        let set = self.wardrobe.set;
+        let mut kit = l.wears(club, set);
         match d {
             Do::Tint(k) => {
                 let c = INKS[k as usize % INKS.len()];
@@ -261,10 +279,10 @@ impl Office {
             Do::Part(32, k) => kit.paint.pattern = k as u8,
             Do::Part(33, k) => kit.paint.figures = k as u8,
             Do::Reset if pilots => kit.suit = None,
-            Do::Reset => kit.paint = Kit::first(club).paint,
+            Do::Reset => kit.paint = l.plain(club, set).paint,
             _ => return super::Event::Tick,
         }
-        l.clubs[club as usize].kit = (kit != Kit::first(club)).then_some(kit);
+        l.sews(club, set, kit);
         self.touched();
         super::Event::Tick
     }

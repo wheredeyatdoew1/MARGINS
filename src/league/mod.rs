@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod book;
+pub mod closet;
 pub mod crowd;
 pub mod fixture;
 pub mod founding;
@@ -120,6 +121,9 @@ pub struct Club {
     /// What its uniform was changed to.
     #[serde(default)]
     pub kit: Option<Kit>,
+    /// And the others it has beside the one for home ([`closet::WEARS`]).
+    #[serde(default)]
+    pub more: Vec<Option<Kit>>,
     /// What it is called and shows, and what is told about it, as far as somebody has changed that.
     #[serde(default)]
     pub brand: Brand,
@@ -189,6 +193,9 @@ pub struct Game {
     pub stage: Stage,
     pub home: u8,
     pub away: u8,
+    /// What the two wear, if somebody has chosen that ([`closet`]).
+    #[serde(default)]
+    pub wears: [Option<u8>; 2],
     pub played: Option<Played>,
 }
 
@@ -356,6 +363,9 @@ pub struct League {
     /// What it is called, if anybody has said.
     #[serde(default)]
     pub name: String,
+    /// What was settled about the last game somebody watched or played.
+    #[serde(default)]
+    pub rule: closet::Rule,
     /// It is only being built.
     #[serde(default)]
     pub founding: Option<founding::Founding>,
@@ -449,7 +459,7 @@ impl League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
             rules,
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
-            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), founding: None, hall: Vec::new(), ballot: Vec::new(),
+            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), rule: Default::default(), founding: None, hall: Vec::new(), ballot: Vec::new(),
         };
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..l.rules.clubs as u8 {
@@ -497,7 +507,7 @@ impl League {
                 let least = l.rules.least;
                 l.p_mut(*u).deal = Deal { pay: least * TRAINS, years: 1 };
             }
-            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, brand: Default::default(), about: Default::default() });
+            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default() });
         }
         for k in 0..l.clubs.len() * 17 / 2 {
             let pos = people::ALL[k % people::ALL.len()];
@@ -582,7 +592,7 @@ impl League {
     fn new_game(&mut self, week: u32, day: u32, stage: Stage, clubs: [u8; 2]) {
         let id = self.next_game;
         self.next_game += 1;
-        self.games.push(Game { id, year: self.year, week, day, stage, home: clubs[0], away: clubs[1], played: None });
+        self.games.push(Game { id, year: self.year, week, day, stage, home: clubs[0], away: clubs[1], wears: [None; 2], played: None });
     }
 
     // ---- Who plays ----

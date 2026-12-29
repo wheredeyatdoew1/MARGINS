@@ -10,13 +10,14 @@ use crate::office::{Do, Event, Office};
 use crate::pilot::Sitter;
 use crate::replay::Replay;
 use crate::steps::Steps;
-use crate::eye::Eye;
+use crate::eye::{Cam, Eye};
 use crate::kit::{self, Out as Shapes, Wipe};
 use crate::load::Load;
 use crate::logbook::{self, At, Teller};
 use crate::pads::{Ask, Controller, Hands, Keys};
 use crate::theater::Theater;
 use crate::ui::Ui;
+use margins::league::closet;
 use margins::play::{MATCH, Play};
 use margins::{A, AGAIN, AUTO, Athlete, BOOM, LOW, Pad, SNAP, Y};
 use glam::Vec3;
@@ -111,6 +112,10 @@ struct Game {
     chime: Chime,
     steps: Steps,
     replay: Replay,
+    /// Which plays it shows, the camera of whoever plays and of whoever watches, and which of the two sits here now.
+    takes: u8,
+    cams: [Cam; 2],
+    seated: Option<bool>,
     /// What was pressed a frame ago.
     held: u32,
     /// How hard the person's player was hit, a frame ago.
@@ -226,6 +231,9 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         chime: Chime::new(),
         steps: Steps::new(),
         replay: Replay::default(),
+        takes: 0,
+        cams: [Cam::Behind, Cam::Broadcast],
+        seated: None,
         held: 0,
         jolt: 0.0,
         error: None,
@@ -328,6 +336,9 @@ impl Game {
                 } else {
                     let cam = self.eye.cam.next();
                     self.eye.swap(cam);
+                    if let Some(auto) = self.seated {
+                        self.cams[auto as usize] = cam;
+                    }
                     logbook::note(format!("camera: {}", cam.name()));
                     self.ui.say(cam.name());
                 }
@@ -449,8 +460,17 @@ impl Game {
             self.office.say("ONE OF THE CLUBS DOESN'T HAVE ENOUGH PLAYERS");
             return;
         };
-        logbook::note(format!("a game of the league: {game}, {}", if plays.is_some() { "played" } else { "watched" }));
+        // (By which rules: whether a person plays from the start, and what the coaches do for them.)
+        let rule = self.office.l.as_ref().map_or_else(Default::default, |l| l.rule);
+        let auto = plays.is_none() || rule.hands != closet::PLAYS;
+        let coached = if rule.subs == closet::COACHES { margins::play::SUBS } else { 0 } | if rule.outs == closet::COACHES { margins::play::TIMES } else { 0 };
+        logbook::note(format!("a game of the league: {game}, {}, {rule:?}", if plays.is_some() { "played" } else { "watched" }));
         let (night, long) = (Night::new(f.clone()), f.long);
+        self.takes = rule.replays;
+        self.cams = [Cam::Behind, Cam::Broadcast];
+        if let Some(c) = (rule.view as usize).checked_sub(1).and_then(|k| Cam::ALL.get(k)) {
+            self.cams[auto as usize] = *c;
+        }
         self.ui.crew.seat(f.who.iter().flatten().map(Sitter::of).collect());
         self.ui.crew.names = night.names();
         self.ui.watches = plays.is_none();
@@ -459,7 +479,7 @@ impl Game {
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
         let (to, coming) = channel();
         std::thread::spawn(move || {
-            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, |p| (p.drill, p.auto, p.mine, p.long) = (MATCH, plays.is_none() as u32, plays.unwrap_or(0), long))).map(|mut app| {
+            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, |p| (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached))).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
                 if let Some(e) = seat {
                     app.world.insert(e, f.cast);
@@ -541,7 +561,7 @@ impl Game {
     /// A match between the chosen clubs.
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
-        (self.night, self.ui.watches) = (None, false);
+        (self.night, self.ui.watches, self.takes) = (None, false, 0);
         self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0)));
         self.ui.crew.bring(clubs);
         self.wait(Some(clubs), 0.9);
@@ -670,12 +690,23 @@ impl Game {
         [x * k, -y * k]
     }
 
+    /// Whoever plays sees it from behind, whoever only watches as on television, until they choose otherwise; and again
+    /// when they take over, or leave it to the others.
+    fn sits(&mut self) {
+        let auto = self.app.world.get::<Play>(self.seat).is_some_and(|p| p.auto != 0);
+        if self.seated != Some(auto) {
+            self.seated = Some(auto);
+            self.eye.swap(self.cams[auto as usize]);
+        }
+    }
+
     /// Everything that remembers the match before starts over.
     fn begin(&mut self) {
-        // (The camera stays the one that was chosen.)
-        let cam = self.eye.cam;
+        // (The camera stays the one that was chosen: one for whoever plays, one for whoever watches.)
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
-        self.eye.swap(cam);
+        self.replay.takes = self.takes;
+        self.seated = None;
+        self.sits();
         (self.sent, self.clicked, self.tick, self.jolt, self.paused) = (Pad::default(), 0, 0, 0.0, false);
         self.keys.seen();
         self.pad.seen();
@@ -893,6 +924,7 @@ impl Game {
             self.eye.inside()
         };
         let world = &mut self.app.world;
+        crate::lens::sun(world);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
@@ -927,6 +959,12 @@ impl Game {
     /// Something chosen there; whoever changes places does so by an order, which the log writes down.
     fn benched(&mut self, d: Does) {
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+        // (Nobody changes players in a game they only watch.)
+        if self.ui.watches && d == Does::Take {
+            self.ui.say("THE COACHES DECIDE");
+            self.ring(|c| (&c.back, 0.30));
+            return;
+        }
         let shop = self.bench.act(d, &self.app.world, &p);
         if let Some(shop) = shop {
             let cmd = serde_json::json!({"cmd": "set", "entity": self.seat.to_bits(), "component": "Shop", "value": shop});
@@ -1009,6 +1047,7 @@ impl Game {
         if p.drill == MATCH && p.over != 0 && p.clock > margins::play::after(&p) - 0.3 && !self.paused {
             self.home();
         }
+        self.sits();
         let still = if self.paused { 0.0 } else { dt };
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {

@@ -97,6 +97,10 @@ pub const COUNTS: usize = MANNERS + 7;
 pub const AFTER: f32 = 6.4;
 pub const LONGER: f32 = 4.5;
 
+/// The coaches change players for the person's club, and call its time outs.
+pub const SUBS: u32 = 1;
+pub const TIMES: u32 = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
 #[repr(C)]
 #[serde(default)]
@@ -225,6 +229,9 @@ pub struct Play {
     /// coach (1), or the head coach over the coordinator's head (2).
     pub likes: [cast::Likes; 2],
     pub caller: u32,
+    /// What the coaches do for the person's club as well ([`SUBS`], [`TIMES`]).
+    pub coached: u32,
+    pub spare: u32,
 }
 
 impl Play {

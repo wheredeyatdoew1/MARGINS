@@ -6,8 +6,11 @@ use crate::eye::level;
 use crate::lens::{Lens, around, ball, behind, first, head, yaw_of};
 use crate::theater::Theater;
 use glam::{Quat, Vec3};
+use margins::league::closet::{LARGE, NONE};
 use margins::flight::{Ball, THROWN};
-use margins::play::{CATCHES, FUMBLES, HITS, LIVE, OVER, Play, SET, TACKLED};
+use margins::kicks::KEPT;
+use margins::play::{CATCHES, FUMBLE, FUMBLES, HITS, INTERCEPTED, LIVE, OVER, Play, SET, TACKLED};
+use margins::seven::{RETURNED, SAFETY, TOUCHDOWN};
 use margins::refs::Bit;
 use margins::{Athlete, Id, NOBODY, body};
 use russet_core::anim::{Animator, Turns};
@@ -116,6 +119,8 @@ pub struct Replay {
     pub from: f32,
     pub to: f32,
     shown: bool,
+    /// Which plays are shown again ([`margins::league::closet::EVERY`] and the others).
+    pub takes: u8,
     /// Where everything really is.
     real: Vec<(Entity, Transform)>,
     fingers: Vec<(Entity, Turns)>,
@@ -132,7 +137,7 @@ impl Default for Replay {
         let seen_from = View { eye: Vec3::new(0.0, 14.0, 40.0), target: Vec3::Y, fov_y_deg: 40.0, near: 0.12, far: 400.0 };
         Replay {
             tape: Vec::new(), marks: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
-            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, seen_from,
+            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, takes: 0, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, seen_from,
         }
     }
 }
@@ -189,12 +194,17 @@ pub fn faces(w: &World, who: Id) -> Option<(Vec3, f32)> {
     w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == who && l.limb == body::CHEST as u32).map(|(_, t)| (t.pos, yaw_of(t.rot * Vec3::X)))
 }
 
+/// A play worth another look where not all of them get one: points, a ball that changed hands, or many yards.
+fn large(p: &Play) -> bool {
+    matches!(p.result, FUMBLE | INTERCEPTED | TOUCHDOWN | SAFETY | RETURNED | KEPT) || p.gain > 15.0 * margins::seven::YARD || p.gain < -5.0 * margins::seven::YARD
+}
+
 impl Replay {
     /// The game has gone on.
     pub fn watch(&mut self, w: &World, p: &Play) {
         if p.count != self.play {
             // (The camera stays the one that was chosen.)
-            *self = Replay { play: p.count, seen: [p.tally[CATCHES], p.tally[HITS], p.tally[FUMBLES]], angle: self.angle, ..Default::default() };
+            *self = Replay { play: p.count, seen: [p.tally[CATCHES], p.tally[HITS], p.tally[FUMBLES]], angle: self.angle, takes: self.takes, ..Default::default() };
         }
         // (The game's own clock: a slow computer's pictures are further apart, but the play is as long as it was.)
         self.t = w.resource::<Time>().sim_seconds() as f32;
@@ -254,6 +264,9 @@ impl Replay {
 
     /// Whether it is time for one; from then on it is on.
     pub fn begins(&mut self, w: &World, p: &Play) -> bool {
+        if self.takes == NONE || self.takes == LARGE && !large(p) {
+            return false;
+        }
         if self.on() || self.shown || p.count != self.play || p.phase != OVER || p.clock < WAITS || w.query_ref::<&margins::Athlete>().any(margins::party::goes_on) && p.clock < margins::play::after(p) + 3.0 || self.tape.len() < 8 {
             return false;
         }

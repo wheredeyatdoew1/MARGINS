@@ -601,12 +601,14 @@ impl Ui {
         at += long;
         // From one goal line to the other: where it was snapped, where they have to get, and the ball.
         let (fw, fy) = (at - x, y + h + 8.0 * k);
-        let on = |v: f32| x + fw * ((v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
+        // (As from the stands: one club goes to the right, the other to the left.)
+        let way = if p.club == 1 { -1.0 } else { 1.0 };
+        let on = |v: f32| x + fw * ((way * v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
         rect(out, x, fy, fw, 20.0 * k, see(PANEL, PLATE));
         let (a, b) = (on(p.line), on(p.first));
         let goes = !kicks::off(p) && p.tries == 0;
         if goes {
-            rect(out, a, fy, (b - a).max(0.0), 20.0 * k, see(LIME, 0.26));
+            rect(out, a.min(b), fy, (b - a).abs(), 20.0 * k, see(LIME, 0.26));
         }
         ruler(out, x, fy + 4.0 * k, fw, 12.0 * k, 20, fine(k), see(BONE, 0.40));
         rect(out, if goes { b } else { a } - k, fy, 3.0 * k, 20.0 * k, see(LIME, 1.0));
