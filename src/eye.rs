@@ -2,7 +2,8 @@
 
 use glam::{Mat4, Vec3};
 use crate::lens::{FAR, Lens, around, behind, first, head, toward, yaw_of};
-use margins::flight::Ball;
+use margins::flight::{Ball, THROWN};
+use margins::kicks;
 use margins::play::{MATCH, OVER, Play, passes};
 use margins::traits::Job;
 use margins::{Athlete, Id, body};
@@ -113,10 +114,12 @@ impl Eye {
         self.idle += dt;
         let ease = |rate: f32| if fresh { 1.0 } else { 1.0 - (-rate * dt).exp() };
         let passer = passes(p) && a.job == Job::Passer as u32;
-        let pocket = passer && a.carries != 0;
+        // (Whoever is about to kick, or has just done it, needs the field too.)
+        let kicks = p.kick != 0 && passer && a.slot == 0 && p.fielded == 0 && p.blocked == 0;
+        let pocket = passer && a.carries != 0 || kicks;
         if fresh {
             // A new play: the way that matters to them.
-            (self.yaw, self.pitch) = (if a.team == 0 { 0.0 } else { std::f32::consts::PI }, if passer { PITCH - 0.06 } else { PITCH });
+            (self.yaw, self.pitch) = (if a.team == 0 { 0.0 } else { std::f32::consts::PI }, if kicks { PITCH + if p.kick == kicks::GOAL { 0.13 } else { 0.06 } } else if passer { PITCH - 0.06 } else { PITCH });
             self.lens.cut();
         }
         if p.auto != 0 && self.idle > RESTS {
@@ -124,9 +127,12 @@ impl Eye {
             let carrier = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.carries != 0 && x.team != a.team).map(|(e, _)| [e.index, e.generation]);
             let to = carrier.and_then(|c| limb(w, c, body::PELVIS)).map(|c| level(c.0 - hips)).filter(|d| d.length() > 1.5);
             let on = if a.team == 0 { Vec3::X } else { Vec3::NEG_X };
+            let up = w.query_ref::<(&Ball, &Transform)>().next().filter(|(b, _)| kicks::kicked(p) && b.state == THROWN && b.touched == 0).map(|(_, t)| t.pos - self.view.eye);
+            let to = up.map(level).or(to);
             let way = to.unwrap_or(if a.carries != 0 && !pocket && level(vel).length() > 2.0 { on * 2.2 + level(vel).normalize() } else { on });
             self.yaw += around(self.yaw, yaw_of(way)) * ease(2.4);
-            self.pitch += (PITCH - self.pitch) * ease(2.0);
+            let pitch = up.map_or(PITCH, |d| (d.y / level(d).length().max(1.0)).atan().clamp(PITCH, 0.55) * 0.8);
+            self.pitch += (pitch - self.pitch) * ease(2.0);
         }
         // A hit shakes it, once.
         if a.jolt > self.knock + 0.8 {

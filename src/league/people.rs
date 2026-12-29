@@ -182,6 +182,18 @@ pub struct Line {
     pub fell_on: u32,
     /// The longest one (yards): run, catch, throw.
     pub long: [i32; 3],
+    /// Kicks at the posts: made and tried, and the farthest; extra points the same; punts, and how far in all.
+    pub goals: [u32; 2],
+    pub far: i32,
+    pub points: [u32; 2],
+    pub punts: u32,
+    pub punted: i32,
+    /// Kicks brought back: how many, how far in all, and all the way; kicks blocked; and tries for two that worked.
+    pub backs: u32,
+    pub brought: i32,
+    pub back_td: u32,
+    pub blocks: u32,
+    pub twos: u32,
 }
 
 impl Line {
@@ -212,10 +224,22 @@ impl Line {
         for k in 0..3 {
             self.long[k] = self.long[k].max(o.long[k]);
         }
+        for k in 0..2 {
+            self.goals[k] += o.goals[k];
+            self.points[k] += o.points[k];
+        }
+        self.far = self.far.max(o.far);
+        self.punts += o.punts;
+        self.punted += o.punted;
+        self.backs += o.backs;
+        self.brought += o.brought;
+        self.back_td += o.back_td;
+        self.blocks += o.blocks;
+        self.twos += o.twos;
     }
 
     pub fn touchdowns(&self) -> u32 {
-        self.rush_td + self.recv_td
+        self.rush_td + self.recv_td + self.back_td
     }
 
     /// How good that was, all in all: about 10 is a good day, 20 a day to remember.
@@ -225,6 +249,8 @@ impl Line {
             + self.recv as f32 * 0.09 + self.rec as f32 * 0.4 + self.recv_td as f32 * 5.0 - self.drops as f32 * 1.0
             - self.fum as f32 * 3.0
             + self.tackles as f32 * 0.7 + self.sacks as f32 * 2.6 + self.ints as f32 * 4.5 + self.broke_up as f32 * 1.2 + self.forced as f32 * 2.5 + self.fell_on as f32 * 1.0
+            + self.goals[0] as f32 * 2.2 - (self.goals[1] - self.goals[0].min(self.goals[1])) as f32 * 1.6 + self.points[0] as f32 * 0.4 - (self.points[1] - self.points[0].min(self.points[1])) as f32 * 1.4
+            + self.brought as f32 * 0.03 + self.back_td as f32 * 5.0 + self.blocks as f32 * 3.0 + self.twos as f32 * 1.5
     }
 }
 

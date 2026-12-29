@@ -531,11 +531,16 @@ impl Office {
             all.add(&q.season);
         }
         let s = &q.season;
-        let rows: [(&str, fn(&Line) -> String); 14] = [
+        let mut rows: Vec<(&str, fn(&Line) -> String)> = vec![
             ("GAMES", |a| a.games.to_string()), ("PASSES", |a| format!("{}/{}", a.cmp, a.att)), ("PASSING YARDS", |a| a.pass.to_string()), ("THROWN FOR A SCORE", |a| a.pass_td.to_string()), ("THROWN AWAY", |a| a.picked.to_string()),
             ("CARRIES", |a| a.car.to_string()), ("RUSHING YARDS", |a| a.rush.to_string()), ("CATCHES", |a| format!("{}/{}", a.rec, a.tgt)), ("RECEIVING YARDS", |a| a.recv.to_string()), ("TOUCHDOWNS", |a| a.touchdowns().to_string()),
             ("TACKLES", |a| a.tackles.to_string()), ("SACKS", |a| a.sacks.to_string()), ("INTERCEPTIONS", |a| a.ints.to_string()), ("FUMBLES", |a| a.fum.to_string()),
         ];
+        // (Only for those who kick.)
+        if all.goals[1] + all.punts + all.points[1] > 0 {
+            rows.push(("FIELD GOALS", |a| format!("{}/{}", a.goals[0], a.goals[1])));
+            rows.push(("PUNTS", |a| if a.punts > 0 { format!("{} / {:.1} YD", a.punts, a.punted as f32 / a.punts as f32) } else { "0".into() }));
+        }
         let y0 = y + 108.0;
         p.head("STATS", x, y0, w);
         p.right(Face::Mono, 11.0, "THIS SEASON", x + w * 0.66, y0 + 26.0, DIM);

@@ -11,7 +11,7 @@ use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
 use crate::play::{FRESH, FUMBLE, OVER, SET, INCOMPLETE, INTERCEPTED, LIVE, Man, NO_TIME, OUT, Pig, Play, TACKLED, WIDE};
 use crate::traits::{self, BLOCKING, Job, RUSH, Row, VISION};
-use crate::{Athlete, DOWN, UP, cover, craft, fight};
+use crate::{Athlete, DOWN, UP, cover, craft, fight, kicks};
 use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::level;
@@ -21,15 +21,13 @@ pub const YARD: f32 = 0.9144;
 pub const GOAL: f32 = 50.0 * YARD;
 pub const END: f32 = 60.0 * YARD;
 /// Where a drive begins that nothing else decides.
-const FROM: f32 = -25.0 * YARD;
+pub(crate) const FROM: f32 = -25.0 * YARD;
 /// A quarter, in seconds.
 pub const QUARTER: f32 = 300.0;
 /// Time outs a team has in a match.
 pub const OUTS: u32 = 2;
 /// How long they may stand there before the ball is snapped for them (s).
 pub const SNAPS: f32 = 25.0;
-/// Until there are kicks, a touchdown counts with its extra point.
-const TOUCHDOWNS: u32 = 7;
 
 // More ways for a play to end (after those in `play`).
 pub const TOUCHDOWN: u32 = 8;
@@ -79,6 +77,7 @@ pub struct Place {
 pub(crate) fn series(p: &mut Play, club: u32, spot: f32) {
     let spot = spot.clamp(-GOAL + YARD, GOAL - YARD);
     (p.then_club, p.then_spot, p.then_down, p.then_first) = (club, spot, 1, (spot + 10.0 * YARD).min(GOAL));
+    (p.then_kick, p.then_try) = (0, 0);
 }
 
 /// A new match.
@@ -86,7 +85,8 @@ pub fn kick_off(p: &mut Play, rng: &mut Rng) {
     (p.score, p.quarter, p.left, p.over) = ([0; 2], 1, long(p), 0);
     p.seed = rng.next_u64() as u32;
     p.opened = (rng.next_u64() >> 63) as u32;
-    series(p, p.opened, FROM);
+    // (`opened`: who has it first. The others kick it to them.)
+    kicks::next(p, 1 - p.opened, kicks::KICKS_FROM);
     (p.outs, p.runs) = ([OUTS; 2], 0);
     p.matches += 1;
 }
@@ -100,15 +100,24 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     p.side = (p.club != p.mine) as u32;
     p.start = p.line;
     p.called = 0;
+    let asked = kicks::wanted(p);
+    kicks::decide(p, rng);
     p.call = (rng.next_u64() % PLAYS.len() as u64) as u32;
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
     p.cover = cover::pick(p, rng);
+    (p.keeps, p.given) = (0, 0);
+    if p.kick != 0 {
+        // (Nobody is to take it for a run.)
+        p.call = if p.eleven != 0 { crate::eleven::THROWS } else { 0 };
+        return kicks::line_up(p, rng);
+    }
     if p.eleven != 0 {
-        (p.keeps, p.given) = (0, 0);
         p.call = crate::eleven::choose(p, rng);
+        p.call = asked.unwrap_or(p.call);
         return crate::eleven::line_up(p);
     }
+    p.call = asked.unwrap_or(p.call);
     let x = p.line;
     let mut out = Vec::new();
     let mut add = |slot: u32, team: u32, job: Job, which: usize, at: [f32; 2], marks: Option<u32>| out.push(Place { slot, team, job, which, at: Vec3::new((x + at[0]).min(END - 1.5), 0.0, at[1]), path: Vec::new(), marks, duty: cover::MAN, zone: [0.0; 3] });
@@ -148,6 +157,9 @@ fn routes(p: &Play, out: &mut [Place]) {
 
 /// What the play that is called is called.
 pub fn name(p: &Play) -> &'static str {
+    if p.kick != 0 {
+        return kicks::name(p);
+    }
     if p.eleven != 0 { crate::eleven::called(p).name } else { PLAYS[p.call as usize % PLAYS.len()].0 }
 }
 
@@ -193,6 +205,9 @@ pub(crate) fn path(p: &Play, to: Route, from: Vec3, runner: bool) -> Vec<[f32; 2
 
 /// The next play or the one before, while they stand there.
 pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
+    if kicks::another(p, by) {
+        return;
+    }
     if p.eleven != 0 {
         return crate::eleven::call(men, p, by);
     }
@@ -221,7 +236,7 @@ pub fn drawn(p: &Play, cast: Option<&Cast>, club: u32, which: usize) -> (bool, R
 pub fn whistle(p: &mut Play, at: f32) {
     let (us, them) = (p.club, 1 - p.club.min(1));
     p.news = 0;
-    if p.flag != 0 && craft::settle(p, at) {
+    if p.flag != 0 && p.tries == 0 && craft::settle(p, at) {
         p.news = FLAGGED;
         p.runs = 0;
         if p.left <= 0.0 {
@@ -229,19 +244,15 @@ pub fn whistle(p: &mut Play, at: f32) {
         }
         return;
     }
+    if kicks::settle(p, at) {
+        p.runs = 0;
+        // (A try is still to come, whatever the clock says.)
+        if p.left <= 0.0 && p.then_try == 0 {
+            quarter(p);
+        }
+        return;
+    }
     match p.result {
-        TOUCHDOWN => {
-            p.score[us as usize] += TOUCHDOWNS;
-            series(p, them, FROM);
-        }
-        RETURNED => {
-            p.score[them as usize] += TOUCHDOWNS;
-            series(p, us, FROM);
-        }
-        SAFETY => {
-            p.score[them as usize] += 2;
-            series(p, them, FROM);
-        }
         INTERCEPTED => series(p, them, if at > GOAL { FROM } else { -at }),
         FUMBLE if p.got == 1 => series(p, them, -at),
         _ => {
@@ -275,8 +286,8 @@ fn quarter(p: &mut Play) {
     p.quarter += 1;
     p.left = long(p);
     if p.quarter == 3 {
-        // (Whoever didn't have it first.)
-        series(p, 1 - p.opened, FROM);
+        // (Whoever had it first kicks it to the others.)
+        kicks::next(p, p.opened, kicks::KICKS_FROM);
     } else if p.quarter > 4 {
         (p.quarter, p.left, p.over) = (4, 0.0, 1);
     }
@@ -290,7 +301,9 @@ pub const FLAGGED: u32 = 3;
 
 /// Whether the clock runs just now.
 pub fn ticks(p: &Play) -> bool {
-    p.over == 0 && (p.phase == LIVE || p.runs != 0)
+    // (Not for a try, and at a kick off only once somebody of theirs has it.)
+    let live = p.phase == LIVE && p.tries == 0 && (!kicks::off(p) || p.fielded != 0 || p.hands_on != 0);
+    p.over == 0 && (live || p.runs != 0)
 }
 
 /// The clock while the ball is dead: time outs, and quarters that end between two plays. `asks`: the person wants one.
@@ -632,7 +645,7 @@ fn protect(men: &[Man], i: usize, carrier: Option<usize>, p: &Play) -> Order {
 }
 
 /// Ahead of whoever has the ball: takes the one of theirs who is nearest to him and not taken yet.
-fn clears(men: &[Man], i: usize, c: usize) -> Order {
+pub(crate) fn clears(men: &[Man], i: usize, c: usize) -> Order {
     let m = &men[i];
     let at = level(men[c].com + men[c].vel * 0.4);
     let mut foes: Vec<usize> = (0..men.len()).filter(|k| men[*k].a.team != m.a.team && men[*k].a.mode != DOWN).collect();
@@ -718,12 +731,14 @@ mod tests {
 
     #[test]
     fn points_and_who_has_it_then() {
+        // Six, and the try; whoever scored has it.
         let p = after(TOUCHDOWN, 60.0, |_| ());
-        assert_eq!((p.score, next(&p)), ([0, 7], (0, -25, 1, 10)));
+        assert_eq!((p.score, p.then_club, p.then_try, p.then_kick), ([0, 6], 1, 1, 0));
         let p = after(RETURNED, -40.0, |_| ());
-        assert_eq!((p.score, next(&p)), ([7, 0], (1, -25, 1, 10)));
+        assert_eq!((p.score, p.then_club, p.then_try, p.then_kick), ([6, 0], 0, 1, 0));
+        // Two, and whoever was caught in there kicks it away from the twenty.
         let p = after(SAFETY, -40.0, |_| ());
-        assert_eq!((p.score, next(&p)), ([2, 0], (0, -25, 1, 10)));
+        assert_eq!((p.score, p.then_club, p.then_kick, next(&p).1), ([2, 0], 1, kicks::OFF, -30));
         assert_eq!(next(&after(INTERCEPTED, 30.0, |_| ())), (0, -20, 1, 10));
         assert_eq!(next(&after(FUMBLE, 0.0, |p| p.got = 1)), (0, 10, 1, 10));
         assert_eq!(next(&after(FUMBLE, 0.0, |p| p.got = 0)), (1, -10, 3, 6));
@@ -735,7 +750,7 @@ mod tests {
         assert_eq!((p.quarter, p.left, next(&p)), (2, QUARTER, (1, -8, 3, 4)));
         // After the half whoever didn't begin has it.
         let p = after(TACKLED, 2.0, |p| (p.left, p.quarter, p.opened) = (0.0, 2, 1));
-        assert_eq!((p.quarter, next(&p)), (3, (0, -25, 1, 10)));
+        assert_eq!((p.quarter, p.then_club, p.then_kick), (3, 1, kicks::OFF), "whoever began kicks off");
         let p = after(TACKLED, 2.0, |p| (p.left, p.quarter) = (0.0, 4));
         assert_eq!((p.quarter, p.over), (4, 1));
     }

@@ -13,6 +13,9 @@ pub const HELD: u32 = 0;
 pub const THROWN: u32 = 1;
 /// Dropped, tipped or knocked out.
 pub const LOOSE: u32 = 2;
+/// On its end on the ground for a foot, or on its way down from the hands to one ([`crate::kicks`]).
+pub const PLACED: u32 = 3;
+pub const DROPPED: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
 #[repr(C)]

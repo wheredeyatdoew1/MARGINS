@@ -48,9 +48,14 @@ fn men(app: &App) -> Vec<(Id, Athlete)> {
     app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| ([e.index, e.generation], *a)).collect()
 }
 
-/// Up to the line in that play, everybody in place, and the ball snapped. (A seed where the person's club begins.)
+/// Up to the line in that play, everybody in place, and the ball snapped: the person's club on its own 25.
 fn snapped(name: &str) -> App {
     let mut app = field(1, 0);
+    frames(&mut app, 1);
+    let (e, mut p) = seat(&app);
+    let yard = margins::seven::YARD;
+    (p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.wants, p.phase) = (p.then_club, 0, 1, -25.0 * yard, -15.0 * yard, 1, play::FRESH);
+    app.world.insert(e, p);
     frames(&mut app, 30);
     assert_eq!(seat(&app).1.side, 0);
     for _ in 0..eleven::PLAYS.len() {

@@ -103,15 +103,15 @@ pub struct Bot {
 }
 
 /// Those shapes that were made lately: another colour needs no new one.
-static SHAPES: Mutex<Vec<(Spec, u32, Arc<(Arc<Kit>, Shape)>)>> = Mutex::new(Vec::new());
+static SHAPES: Mutex<Vec<(Spec, [u32; 2], Arc<(Arc<Kit>, Shape)>)>> = Mutex::new(Vec::new());
 
-fn shape(spec: Spec, dot: f32) -> Arc<(Arc<Kit>, Shape)> {
-    let fine = (dot * 1e5) as u32;
+fn shape(spec: Spec, dots: [f32; 2]) -> Arc<(Arc<Kit>, Shape)> {
+    let fine = dots.map(|d| (d * 1e5) as u32);
     if let Some(x) = SHAPES.lock().unwrap().iter().find(|x| (x.0, x.1) == (spec, fine)) {
         return x.2.clone();
     }
     let kit = forge::build(spec);
-    let s = unit::shape(&kit, dot);
+    let s = unit::shape(&kit, dots);
     let new = Arc::new((Arc::new(kit), s));
     let mut all = SHAPES.lock().unwrap();
     if all.len() > 80 {
@@ -123,7 +123,11 @@ fn shape(spec: Spec, dot: f32) -> Arc<(Arc<Kit>, Shape)> {
 
 /// A robot in its paint. `dot`: how fine (m).
 pub fn bot(spec: Spec, paint: &Paint, number: u32, dot: f32) -> (Model, Bot) {
-    let s = shape(spec, dot);
+    bot_with(spec, paint, number, [dot; 2])
+}
+/// The same, its head as fine as the second.
+pub fn bot_with(spec: Spec, paint: &Paint, number: u32, dots: [f32; 2]) -> (Model, Bot) {
+    let s = shape(spec, dots);
     (s.1.painted(paint, number), Bot { unit: s.1.unit.clone(), kit: s.0.clone() })
 }
 

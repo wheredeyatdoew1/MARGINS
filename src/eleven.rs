@@ -97,6 +97,9 @@ pub const PLAYS: [Call; 18] = [
     Call { name: "ACTION CROSS", from: PISTOL, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[42.0, 0.0]], &[[14.0, 0.0], [12.0, 1.4]], &[[7.0, 2.0], [11.0, 20.0]], &[[1.5, -6.0]], &[[2.0, -2.0], [3.5, -9.0]]] },
 ];
 
+/// A play that is thrown, whatever else (for those that are none: [`crate::kicks`]).
+pub const THROWS: u32 = 9;
+
 pub fn called(p: &Play) -> &'static Call {
     &PLAYS[p.call as usize % PLAYS.len()]
 }
@@ -936,7 +939,7 @@ use crate::catch::Goes;
 
 /// Is anybody still on the way to their place?
 pub fn unready(men: &[Man], p: &Play) -> bool {
-    p.eleven != 0 && p.phase == SET && men.iter().any(|m| off(m) > 0.55 && m.a.mode == UP)
+    p.eleven != 0 && p.phase == SET && p.kick == 0 && men.iter().any(|m| off(m) > 0.55 && m.a.mode == UP)
 }
 
 /// Where whoever throws may look, a moment from now.

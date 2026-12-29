@@ -4,7 +4,7 @@
 use margins::play::{self, CATCHES, GRABS, MATCH, OPEN_FIELD, PASSING, Play, SWATS, THROWS};
 use margins::seven;
 use margins::traits::Job;
-use margins::{runner, traits};
+use margins::{kicks, runner, traits};
 use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
@@ -22,6 +22,18 @@ fn field(seed: u64, drill: u32, side: u32, auto: u32) -> App {
     (p.drill, p.side, p.auto) = (drill, side, auto);
     app.world.insert(e, p);
     app
+}
+
+/// Past the kick a match begins with: somebody's first down on their own 25, or a kick of this kind from this yard line.
+fn from(app: &mut App, kick: u32, at: f32) {
+    frames(app, 1);
+    let (e, mut p) = seat(app);
+    let plays = margins::seven::PLAYS.len() as u32;
+    p.then_spot = (at - 50.0) * margins::seven::YARD;
+    p.mine = p.then_club;
+    (p.then_down, p.then_first, p.then_try, p.phase) = (if kick == 0 { 1 } else { 4 }, p.then_spot + 10.0 * margins::seven::YARD, 0, play::FRESH);
+    (p.then_kick, p.wants) = match kick { 0 => (0, 1), 1 | 2 => (0, plays + kick), _ => (kicks::OFF, kick - 2) };
+    app.world.insert(e, p);
 }
 
 fn seat(app: &App) -> (Entity, Play) {
@@ -491,7 +503,11 @@ fn seven_against_seven_line_up() {
     let mut app = field(1, MATCH, 0, 0);
     frames(&mut app, 30);
     let (_, p) = seat(&app);
-    assert_eq!((p.phase, p.side, p.down, p.quarter), (play::SET, 0, 1, 1), "seed 1: the person's club begins");
+    assert_eq!((p.phase, p.kick, p.quarter), (play::SET, kicks::OFF, 1), "a match begins with a kick");
+    from(&mut app, 0, 25.0);
+    frames(&mut app, 30);
+    let (_, p) = seat(&app);
+    assert_eq!((p.phase, p.side, p.down, p.quarter, p.kick), (play::SET, 0, 1, 1, 0));
     let men: Vec<Athlete> = app.world.query_ref::<&Athlete>().copied().collect();
     assert_eq!([0, 1].map(|t| men.iter().filter(|a| a.team == t).count()), [7, 7]);
     for (e, a) in app.world.query_ref::<(Entity, &Athlete)>() {
@@ -517,6 +533,7 @@ fn seven_against_seven_line_up() {
 fn a_person_throws_to_any_of_four() {
     for (button, slot) in play::TO.into_iter().take(4) {
         let mut app = field(1, MATCH, 0, 0);
+        from(&mut app, 0, 25.0);
         frames(&mut app, 60);
         hold(&mut app, Pad { buttons: SNAP, ..Default::default() });
         frames(&mut app, 2);
@@ -627,9 +644,12 @@ fn a_person_switches_players() {
     let mut app = field(3, MATCH, 0, 0);
     let mut seed = 3;
     frames(&mut app, 20);
-    while seat(&app).1.side != 1 {
+    while seat(&app).1.side != 1 || seat(&app).1.kick != 0 {
         seed += 1;
         app = field(seed, MATCH, 0, 0);
+        from(&mut app, 0, 25.0);
+        let (e, p) = seat(&app);
+        app.world.insert(e, Play { mine: 1 - p.then_club, ..p });
         frames(&mut app, 20);
     }
     let slot = |app: &App| { let h = seat(app).1.human; app.world.get::<Athlete>(Entity { index: h[0], generation: h[1] }).map(|a| (a.team, a.slot)).unwrap() };
@@ -1314,4 +1334,63 @@ fn runners_differ() {
         runner::style(&a)
     };
     assert_eq!([kind(95.0, 92.0, 75.0, 80.0), kind(75.0, 70.0, 97.0, 80.0), kind(75.0, 70.0, 75.0, 96.0)], [runner::PATIENT, runner::DOWNHILL, runner::BOUNCER]);
+}
+
+/// Holds the button until the leg has all there is in it, lets go, and looks where the ball goes: how close the foot came
+/// to it, how fast that was, and how the play ended.
+fn kicked(seed: u64, kick: u32, at: f32) -> (f32, f32, Play) {
+    let mut app = field(seed, MATCH, 0, 0);
+    from(&mut app, kick, at);
+    frames(&mut app, 2);
+    let (e, mut p) = seat(&app);
+    p.side = 0;
+    p.mine = p.club;
+    app.world.insert(e, p);
+    let (mut near, mut fast) = (9.0f32, 0.0f32);
+    for _ in 0..60 * 24 {
+        let p = seat(&app).1;
+        if p.phase == play::OVER {
+            break;
+        }
+        let holds = p.struck == 0 && p.loaded == 0 && p.load < 0.95 && (p.phase == play::LIVE || p.clock > 1.2);
+        hold(&mut app, Pad { look: [1.0, 0.0], buttons: if holds { SNAP } else { 0 }, ..Default::default() });
+        if p.swing > 0.05 && p.struck == 0 {
+            let ball = app.world.query_ref::<(&margins::flight::Ball, &Transform)>().next().unwrap().1.pos;
+            let who = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.team == 0 && x.1.slot == 0).map(|x| [x.0.index, x.0.generation]).unwrap();
+            let foot = app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &Velocity)>().find(|x| x.0.of == who && x.0.limb == margins::body::foot(0) as u32).map(|x| (x.1.pos, x.2.lin)).unwrap();
+            (near, fast) = (near.min(foot.0.distance(ball)), fast.max(foot.1.length()));
+        }
+        frames(&mut app, 1);
+    }
+    (near, fast, seat(&app).1)
+}
+
+/// A person's foot really meets the ball, and a kick from near enough that is loaded right mostly goes between the posts.
+#[test]
+fn a_person_kicks_at_the_posts() {
+    let all: Vec<_> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || kicked(20 + k, kicks::GOAL, 82.0))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect());
+    let mut good = 0;
+    for (near, fast, p) in &all {
+        assert_eq!((p.struck, p.phase, p.kick), (1, play::OVER, kicks::GOAL));
+        assert!(*near < 0.34 && *fast > 7.0, "the foot is {near} m from it, at {fast} m/s");
+        assert!(matches!(p.result, kicks::GOOD | kicks::MISSED) || p.blocked != 0, "{}", p.result);
+        good += (p.result == kicks::GOOD) as u32;
+    }
+    assert!(good >= 2, "{good} of 4 good");
+}
+
+/// Kicked off and punted, it comes down far away, and the others have it from there.
+#[test]
+fn the_others_have_it_after_a_kick() {
+    let all: Vec<_> = std::thread::scope(|s| [(30u64, kicks::OFF, 35.0), (31, kicks::OFF, 35.0), (32, kicks::PUNT, 30.0), (33, kicks::PUNT, 30.0)].map(|(k, kind, at)| s.spawn(move || kicked(k, kind, at))).into_iter().map(|t| t.join().unwrap()).collect());
+    let mut far = 0;
+    for (_, _, p) in &all {
+        assert_eq!((p.struck, p.phase), (1, play::OVER));
+        // (Unless somebody let it slip, or ran it all the way back.)
+        if matches!(p.result, kicks::RETURN | kicks::TOUCHBACK) {
+            assert_eq!((p.then_club, p.then_down, p.then_kick), (1 - p.club, 1, 0));
+            far += (p.gain > 18.0) as u32;
+        }
+    }
+    assert!(far >= 3, "{far} of 4 went anywhere");
 }

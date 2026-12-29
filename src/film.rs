@@ -229,6 +229,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     (0..if l.week <= margins::league::FINAL { 5 } else { 3 }).for_each(|_| drop(l.advance()));
     l.you = Some(1);
     let star = l.people.iter().filter(|q| q.club.is_some()).max_by_key(|q| q.season.pass).map_or(1, |q| q.uid);
+    let foot = l.people.iter().max_by_key(|q| q.season.goals[0]).map_or(1, |q| q.uid);
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
@@ -256,10 +257,12 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Who(false)]);
     all.push(vec![Do::Back, Do::Open(Page::Tab(12)), Do::Sub(1)]);
     all.extend((2..6).map(|k| on(Page::Tab(12), k)));
-    all.extend((1..8).map(|k| on(Page::Tab(4), k)));
+    all.extend((1..9).map(|k| on(Page::Tab(4), k)));
     all.push(on(Page::Tab(5), 1));
     all.push(on(Page::Tab(1), 1));
     all.push(on(Page::Tab(6), 2));
+    // (Whoever has the best foot, and what they have done with it.)
+    (0..7).for_each(|k| all.push(on(Page::Person(foot), k)));
     // (A game that goes by, some of the way.)
     all.push(vec![Do::Open(Page::Tab(0)), Do::Sim(coming)]);
     all.push(vec![Do::Skip]);

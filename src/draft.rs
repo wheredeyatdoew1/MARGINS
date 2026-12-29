@@ -136,11 +136,12 @@ impl Cast {
             let k = &CLUBS[b.night.club as usize % CLUBS.len()];
             (sets::screen(Shows::Whom(b.night.club), c, &b.name, &format!("{} / {}", b.what, k.name)), ())
         });
-        self.unit.ask(id(4), move || stand::bot(a.spec, &a.paint, a.number, 0.0045));
+        // (Of the one in its paint only the head is seen, but from up close.)
+        self.unit.ask(id(4), move || stand::bot_with(a.spec, &a.paint, a.number, [0.03, 0.0010]));
         if n.home {
             let (seed, spec) = (n.seed, w.spec);
             self.home.ask(id(5), move || { let (s, m) = sets::home(seed); (m, s) });
-            self.bare.ask(id(6), move || stand::bot(spec, &Paint { number: BARE.base, edge: BARE.base, ..BARE }, 0, 0.0055));
+            self.bare.ask(id(6), move || stand::bot(spec, &Paint { number: BARE.base, edge: BARE.base, ..BARE }, 0, 0.0018));
         }
     }
     fn there(&self) -> bool {

@@ -122,8 +122,10 @@ fn bone_of(b: &str) -> usize {
     BONES.iter().position(|n| *n == b).unwrap_or(0)
 }
 
-/// One face with a place of its own in the image: where that is (dots), its corner and its two ways, and what it is on.
+/// One face with a place of its own in the image: where that is (dots), how fine, its corner and its two ways, and what
+/// it is on.
 struct Tile {
+    dot: f32,
     at: [u32; 2],
     size: [u32; 2],
     origin: Vec3,
@@ -140,8 +142,6 @@ pub struct Shape {
     clay: Clay,
     tiles: Vec<Tile>,
     image: [u32; 2],
-    /// A dot of the image (m).
-    dot: f32,
     /// Which corners are whose, and what that is of.
     plain: Vec<([u32; 2], usize)>,
     marks: Marks,
@@ -164,8 +164,8 @@ struct Marks {
 
 const EDGE: How = How { crease: 0.985, ..PLAIN };
 
-/// The blocks of `k` as one model; `dot`: how fine its image is (m).
-pub fn shape(k: &Kit, dot: f32) -> Shape {
+/// The blocks of `k` as one model; `fine`: how large a dot of its image is on the body and on the head (m).
+pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
     let spec = k.spec.unwrap_or(forge::Spec([0; 7]));
     let j = &k.j;
     let marks = Marks { shoulder: j.shoulder as f32, shoulder_z: j.shoulder_z as f32, waist: j.waist as f32, neck: j.neck as f32, knee: j.knee as f32, ankle: j.ankle as f32, shin: j.shin as f32, core: spec.0[1] as usize % 4, shoulders: spec.0[2] as usize % 4, head: spec.0[0] as usize % 8 };
@@ -179,7 +179,8 @@ pub fn shape(k: &Kit, dot: f32) -> Shape {
     let blocks: Vec<(usize, usize, bool, Vec<(Vec3, Vec<Vec3>)>)> = k.blocks.iter().map(|b| (bone_of(&b.bone), b.what, matches!(&b.bone[..3], "arm" | "for" | "han"), faces(&b.pts))).collect();
     let painted = |what: usize| matches!(what, 0 | 3 | 4);
     let mut order = Vec::new();
-    for (b, (_, what, arm, faces)) in blocks.iter().enumerate().filter(|b| painted(b.1.1)) {
+    for (b, (bone, what, arm, faces)) in blocks.iter().enumerate().filter(|b| painted(b.1.1)) {
+        let dot = fine[(*bone == 2) as usize];
         for (f, (n, pts)) in faces.iter().enumerate() {
             let v = (Vec3::Y - *n * n.y).normalize_or((Vec3::X - *n * n.x).normalize_or(Vec3::Z));
             let u = v.cross(*n);
@@ -187,7 +188,7 @@ pub fn shape(k: &Kit, dot: f32) -> Shape {
             let size = ((hi - lo) / dot).ceil().as_uvec2() + 3;
             let origin = u * (lo.x - 1.5 * dot) + v * (lo.y - 1.5 * dot) + *n * pts[0].dot(*n);
             order.push((b, f, tiles.len()));
-            tiles.push(Tile { at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm });
+            tiles.push(Tile { dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm });
         }
     }
     let wide = 1024u32;
@@ -219,7 +220,7 @@ pub fn shape(k: &Kit, dot: f32) -> Shape {
                 for p in pts {
                     r.at.push(*p);
                     r.uv.push(t.map_or(Vec2::NEG_ONE, |t| {
-                        let q = Vec2::new((*p - t.origin).dot(t.u), (*p - t.origin).dot(t.v)) / dot;
+                        let q = Vec2::new((*p - t.origin).dot(t.u), (*p - t.origin).dot(t.v)) / t.dot;
                         Vec2::new((t.at[0] as f32 + q.x) / image[0] as f32, (t.at[1] as f32 + q.y) / image[1] as f32)
                     }));
                 }
@@ -234,7 +235,7 @@ pub fn shape(k: &Kit, dot: f32) -> Shape {
         }
         *part = [first, clay.len() - first];
     }
-    Shape { unit, clay, tiles, image, dot, plain, marks }
+    Shape { unit, clay, tiles, image, plain, marks }
 }
 
 /// What looks up is a little lighter, what looks down darker (0, 1, 2).
@@ -279,9 +280,20 @@ fn cell(x: f32, y: f32, (sheet, n): (usize, usize)) -> [f32; 4] {
     if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
         return [0.0; 4];
     }
+    // (Between its dots too, so that a sign that is painted finer than the sheet has smooth edges.)
     let c = s.0 / 8;
-    let (px, py) = ((x * c as f32) as usize, ((1.0 - y) * c as f32) as usize);
-    s.1[(n / 8 * c + py.min(c - 1)) * s.0 + n % 8 * c + px.min(c - 1)]
+    let (px, py) = ((x * c as f32 - 0.5).max(0.0), ((1.0 - y) * c as f32 - 0.5).max(0.0));
+    let (fx, fy) = (px.fract(), py.fract());
+    let at = |dx: usize, dy: usize| s.1[(n / 8 * c + (py as usize + dy).min(c - 1)) * s.0 + n % 8 * c + (px as usize + dx).min(c - 1)];
+    let mut out = [0.0; 4];
+    for (d, by) in [(at(0, 0), (1.0 - fx) * (1.0 - fy)), (at(1, 0), fx * (1.0 - fy)), (at(0, 1), (1.0 - fx) * fy), (at(1, 1), fx * fy)] {
+        (0..3).for_each(|k| out[k] += d[k] * d[3] * by);
+        out[3] += d[3] * by;
+    }
+    if out[3] > 0.0 {
+        (0..3).for_each(|k| out[k] /= out[3]);
+    }
+    out
 }
 
 fn step(edge: f32, x: f32) -> f32 {
@@ -468,13 +480,13 @@ impl Shape {
     fn tile(&self, t: &Tile, coat: &Coat) -> Vec<u8> {
         const OFF: [(f32, f32); 4] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
         let up = {
-            let sg = if (t.origin + t.u * t.size[0] as f32 * 0.5 * self.dot).z > 0.0 { 1.0 } else { -1.0 };
+            let sg = if (t.origin + t.u * t.size[0] as f32 * 0.5 * t.dot).z > 0.0 { 1.0 } else { -1.0 };
             tone(if t.arm { std::f32::consts::FRAC_1_SQRT_2 * (t.n.y - t.n.z * sg) } else { t.n.y })
         };
         let mut out = Vec::with_capacity((t.size[0] * t.size[1] * 4) as usize);
         for y in 0..t.size[1] {
             for x in 0..t.size[0] {
-                let c = OFF.iter().map(|(a, b)| coat.at(t.origin + (t.u * (x as f32 + a) + t.v * (y as f32 + b)) * self.dot, t.n, t.what, t.arm)).sum::<Vec3>() * (255.0 / 4.0);
+                let c = OFF.iter().map(|(a, b)| coat.at(t.origin + (t.u * (x as f32 + a) + t.v * (y as f32 + b)) * t.dot, t.n, t.what, t.arm)).sum::<Vec3>() * (255.0 / 4.0);
                 let c = toned([c.x as u8, c.y as u8, c.z as u8], up);
                 out.extend([c[0], c[1], c[2], 255]);
             }

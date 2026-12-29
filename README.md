@@ -8,7 +8,7 @@ The players are robots, seven or eleven to a side, each of parts that hit, weigh
 pilot.
 
 What there is so far: seven against seven and eleven against eleven between any two of 32 clubs, by the rules (four downs, four quarters of five
-minutes, two time outs each; no kicks yet), and two drills: a runner against a tackler, and a passer with two receivers
+minutes, two time outs each, kickoffs, punts, field goals, extra points and tries for two), and two drills: a runner against a tackler, and a passer with two receivers
 against cover. Nothing is pulled into a hand. A hand that touches takes hold with the strength it has, and whatever pulls harder gets away.
 
 ## Build
@@ -64,6 +64,9 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 | Snap | A | Space |
 | Another play, before the snap | LB, RB | Q, E |
 | Throw (tap: a bullet, hold: a lob) | A, X, Y, B; RB to the fifth, eleven a side | 1, 2, 3, 4; 5 |
+| Kick: hold to load the leg, let go to kick (a tap alone snaps a punt) | A | Space |
+| Aim a kick | right stick | mouse |
+| Fair catch, while a kick is on its way to you | RB | F |
 | Keep the ball instead of handing it over, on a run | LB | Space |
 | Stiff arm (at the nearest tackler, with the free hand) | X | right click, R |
 | Tuck the ball with both hands; wrap up, or a hand on a pass | RB | F |
@@ -82,6 +85,13 @@ Eleven a side adds the ground game: four formations and eighteen plays, runs, pa
 the way (RPO, ZONE READ). On a run the passer hands the ball over by himself and you go with the runner; before that
 you can keep it, and on an RPO throw it. The line on the grass is the way the runner is meant to go; where the gap really
 is, is up to those who block and those who get off their blocks.
+
+A kick is a foot that hits a ball. The best leg on the field takes it, the bar fills while you load, and just below the top lies
+the margin where it is met clean: KICK POWER says how far that carries, KICK ACCURACY how wide the margin is and how much the
+aim sways. A mishit wobbles, a post is a post, and a hand in the way blocks it. On fourth down your club suggests the punt or the
+posts: Q and E call something else (punt and field goal come after the last play). After a touchdown you kick for one, or call a
+play and go for two from the two yard line. On a kickoff Q and E change between deep and onside, which has to go ten yards. Stand
+still in your own end zone with a kick for a touchback.
 
 Everybody gets tired. How much somebody has to run on is rolled at the start of each play, and how much an arm has for
 throwing once a half. Every hard knock wears at the part of the body it lands on, by their toughness: scratches, then
@@ -192,12 +202,13 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- trials --plays 200 --drill 1    # passes
     cargo run --profile quick -- trials --plays 60 --drill 4 --tell 1   # a match by itself, every play in a line
     cargo run --profile quick -- trials --plays 20 --drill 9 --tell 1   # the same with eleven a side
+    cargo run --profile quick -- kicks --side 2 --at 65 --plays 24 --tell 1   # kicks and nothing else (1 punts, 2 posts, 3 off, 4 onside) from this yard line
     cargo run --profile quick -- pile                            # fourteen in one heap: milliseconds a frame
     cargo run --profile quick -- lane                            # one robot alone: how fast it starts, stops and cuts, what its feet do
     cargo run --profile quick -- turns                           # what agility makes of turns and jukes
     cargo run --profile quick -- hurdles                         # and of hurdles: how high, and whether it lands on its feet
     cargo run --profile quick -- stick --plays 140               # a stick thrown about: nobody falls over by themselves
-    cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window (--clubs 2,5: who plays; --cam 1: broadcast, 2: sideline, 3: first person; --on 1: one player from near by; --theater 1)
+    cargo run --profile quick -- film --drill 1 --at 100,160     # pictures without a window (--clubs 2,5: who plays; --cam 1: broadcast, 2: sideline, 3: first person; --on 1: one player from near by; --kick 1,40: a punt from the 40; --theater 1)
     cargo run --profile quick -- front --at 150,330              # and of the menu and the versus screen
 
     cargo run --profile quick -- league --plays 15 --seed 5      # so many years of a league, in numbers
@@ -212,7 +223,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 ## Where things are
 
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
-  `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
+  `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/kicks.rs` everything about kicks: who lines up where, the leg, the rules, and what everybody does meanwhile; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
 - `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, what the uniforms are shown in front of; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.

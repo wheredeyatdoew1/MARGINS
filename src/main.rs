@@ -99,6 +99,8 @@ struct Args {
     worn: Vec<u64>,
     /// Every play of a match in a line.
     tell: bool,
+    /// A kick to film: which kind, and from which yard line.
+    kick: [u32; 2],
     /// What went into a match, from the log.
     tape: String,
     /// To see that the log tells of it: ten seconds in, 1 a panic, 2 a bad address, 3 a freeze.
@@ -106,15 +108,16 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, tape: String::new(), fault: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
-        if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" = x.as_str() {
+        if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" | "--kick" = x.as_str() {
             let v = it.next().ok_or(format!("{x}: something has to follow"))?;
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
             match x.as_str() {
                 "--robots" => a.robots = numbers(',').and_then(|n| if let [r, t] = n[..] { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--clubs" => a.clubs = numbers(',').and_then(|n| if let [r, t] = n[..] && (r as usize) < margins::stage::CLUBS.len() && (t as usize) < margins::stage::CLUBS.len() && r != t { Ok([r as u32, t as u32]) } else { Err(format!("{x}: {v}?")) })?,
+                "--kick" => a.kick = numbers(',').and_then(|n| if let [k @ 1..=4, at @ 1..=99] = n[..] { Ok([k as u32, at as u32]) } else { Err(format!("{x}: {v}?")) })?,
                 "--at" => a.at = numbers(',')?,
                 "--worn" => a.worn = numbers(',')?,
                 "--size" => a.size = numbers('x').and_then(|n| if let [w, h] = n[..] { Ok((w as u32, h as u32)) } else { Err(format!("{x}: {v}?")) })?,
@@ -160,6 +163,84 @@ fn game(app: &App) -> (Entity, Play) {
 /// What `--drill` says for eleven on eleven.
 const ELEVEN: u32 = 9;
 
+/// What a play can come to, by number.
+const ENDED: [&str; 17] = ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED", "GOOD", "missed", "return", "touchback", "KEPT", "astray"];
+
+/// The next play is a kick of this kind from their own `at` yard line, whatever there was before.
+fn asks(app: &mut App, kind: u32, at: u32) {
+    let (e, mut p) = game(app);
+    p.then_spot = (at as f32 - 50.0) * margins::seven::YARD;
+    (p.then_down, p.then_first, p.then_try, p.phase, p.left, p.quarter) = (4, p.then_spot + 9.0, 0, play::FRESH, 200.0, 1);
+    let plays = if p.eleven != 0 { margins::eleven::PLAYS.len() } else { margins::seven::PLAYS.len() } as u32;
+    (p.then_kick, p.wants) = if kind >= 3 { (margins::kicks::OFF, kind - 2) } else { (0, plays + kind) };
+    app.world.insert(e, p);
+}
+
+/// Kicks and nothing else: `--side` says which kind (1 punts, 2 at the posts, 3 off, 4 off and short), `--at` from which
+/// yard line (from their own goal), each `--plays` times.
+fn kicks(a: &Args) -> Result<serde_json::Value, String> {
+    use margins::kicks;
+    use rayon::prelude::*;
+    let runs: Vec<u64> = (0..a.plays.div_ceil(6) as u64).collect();
+    let all: Vec<Vec<serde_json::Value>> = runs.par_iter().map(|r| -> Result<Vec<_>, String> {
+        let mut app = alone(a.seed + r, if a.drill == play::MATCH { play::MATCH } else { ELEVEN }, [0; 2], a.clubs)?;
+        let mut out = Vec::new();
+        app.frame(app.cfg.frame_ns);
+        for _ in 0..6 {
+            asks(&mut app, a.side, if a.at == [120] { [0, 35, 65, 35, 35][a.side as usize % 5] } else { a.at[0] as u32 });
+            let (mut struck, mut top, mut landed, mut foot, mut near) = (0.0f32, 0.0f32, None, 0.0f32, 9.0f32);
+            let mut frames = 0;
+            let (mut was, mut bent) = (None::<glam::Vec3>, serde_json::Value::Null);
+            loop {
+                app.frame(app.cfg.frame_ns);
+                frames += 1;
+                let (_, p) = game(&app);
+                let ball = app.world.query_ref::<(&Ball, &Transform)>().next().map(|b| (*b.0, b.1.pos)).unwrap_or_default();
+                let limb = |slot: u32, k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &russet_core::components::Velocity)>().find(|(l, _, _)| l.limb == k as u32 && app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).is_some_and(|a| a.slot == slot)).map(|(_, t, v)| (t.pos, v.lin));
+                if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(0)) {
+                    foot = foot.max(v.length());
+                    near = near.min(x.distance(ball.1));
+                }
+                if p.struck != 0 && struck == 0.0 {
+                    struck = p.clock;
+                }
+                if p.struck != 0 && p.phase == play::LIVE && let Some(v) = app.world.query_ref::<(&Ball, &russet_core::components::Velocity)>().next().map(|b| b.1.lin) {
+                    // Where something first got in its way, and who.
+                    if let Some(o) = was && bent.is_null() && (v - o + glam::Vec3::Y * 9.81 / 60.0).length() > 1.0 {
+                        let who = app.world.query_ref::<(&russet_core::doll::Limb, &Transform)>().min_by(|a, b| a.1.pos.distance(ball.1).total_cmp(&b.1.pos.distance(ball.1))).map(|(l, t)| (app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).map(|a| (a.team, a.slot)), l.limb, t.pos.distance(ball.1)));
+                        bent = json!([format!("{:.1}", ball.1.x - p.spot[0]), format!("{:.1}", ball.1.y), format!("{who:?}")]);
+                    }
+                    was = Some(v);
+                }
+                if p.struck != 0 && p.phase == play::LIVE {
+                    top = top.max(ball.1.y);
+                    if landed.is_none() && (ball.1.y < 0.25 || p.fielded != 0) {
+                        landed = Some((p.clock - struck, (ball.1.x - p.line) / margins::seven::YARD, ball.1.z));
+                    }
+                }
+                if p.phase == play::OVER || frames > 60 * 40 {
+                    let (t, x, z) = landed.unwrap_or_default();
+                    let (end, how) = (ENDED[p.result.min(16) as usize], ["", "downed", "fair", "BLOCKED", "post", "short", "wide"][p.how.min(6) as usize]);
+                    let v = json!({ "end": end, "how": how, "struck_at": struck, "foot_speed": foot, "foot_gap": near, "clean": p.clean, "top": top, "hang": t, "landed": x, "z": z, "back": kicks::back(&p), "at": (p.start + p.gain) / margins::seven::YARD + 50.0, "power": p.legs[p.club as usize & 1], "hands": p.hands_on, "clock": p.clock, "spoilt": p.spoilt, "bent": bent });
+                    if a.tell {
+                        eprintln!("{r} {v}");
+                    }
+                    out.push(v);
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }).collect::<Result<Vec<_>, _>>()?;
+    let all: Vec<_> = all.into_iter().flatten().collect();
+    let mut ends = std::collections::BTreeMap::new();
+    for v in &all {
+        *ends.entry(format!("{} {}", v["end"].as_str().unwrap_or(""), v["how"].as_str().unwrap_or(""))).or_insert(0) += 1;
+    }
+    let mean = |k: &str| { let l: Vec<f64> = all.iter().filter_map(|v| v[k].as_f64()).collect(); l.iter().sum::<f64>() / l.len().max(1) as f64 };
+    Ok(json!({ "ends": ends, "struck_at": mean("struck_at"), "foot_speed": mean("foot_speed"), "foot_gap": mean("foot_gap"), "clean": mean("clean"), "hang": mean("hang"), "landed": mean("landed"), "back": mean("back"), "at": mean("at") }))
+}
+
 /// A field on which nobody but the players themselves plays.
 fn alone(seed: u64, drill: u32, robots: [u32; 2], clubs: [u32; 2]) -> Result<App, String> {
     margins::plug_in();
@@ -184,6 +265,8 @@ fn numbers(snaps: &[margins::league::record::Snap], n: f64) -> serde_json::Map<S
     let mut say = |k: &str, v: f64| drop(out.insert(k.into(), json!((v * 100.0).round() / 100.0)));
     let count = |f: &dyn Fn(&record::Snap) -> bool| snaps.iter().filter(|s| f(s)).count() as f64;
     let sum = |f: &dyn Fn(&record::Snap) -> bool| snaps.iter().filter(|s| f(s)).map(|s| s.yards as f64).sum::<f64>();
+    let kicks = snaps;
+    let snaps = &snaps.iter().filter(|s| s.kick == record::Kick::No).copied().collect::<Vec<_>>()[..];
     say("plays", snaps.len() as f64 / n);
     let (tries, caught) = (count(&|s| s.pass && s.end != record::End::Sack && s.end != record::End::Flag), count(&|s| s.caught()));
     say("passes", tries / n);
@@ -193,9 +276,28 @@ fn numbers(snaps: &[margins::league::record::Snap], n: f64) -> serde_json::Map<S
     say("runs", runs / n);
     say("yards_a_run", sum(&|s| !s.pass && s.end != record::End::Flag) / runs);
     use record::End::*;
-    for (k, e) in [("tackled", Tackled), ("out", Out), ("incomplete", Incomplete), ("dropped", Dropped), ("sacks", Sack), ("picked", Picked), ("picksix", PickSix), ("lost", Lost), ("kept", Kept), ("touchdowns", Touchdown), ("safeties", Safety), ("flags", Flag)] {
+    for (k, e) in [("tackled", Tackled), ("out", Out), ("incomplete", Incomplete), ("dropped", Dropped), ("wide", Wide), ("sacks", Sack), ("picked", Picked), ("picksix", PickSix), ("lost", Lost), ("kept", Kept), ("touchdowns", Touchdown), ("safeties", Safety), ("flags", Flag)] {
         say(k, count(&|s| s.end == e) / n);
     }
+    // And everything a foot has to do with.
+    use record::Kick;
+    let of = |f: &dyn Fn(&record::Snap) -> bool| kicks.iter().filter(|s| f(s)).count() as f64;
+    let mean = |f: &dyn Fn(&record::Snap) -> bool, v: &dyn Fn(&record::Snap) -> i32| kicks.iter().filter(|s| f(s)).map(|s| v(s) as f64).sum::<f64>() / of(f).max(1.0);
+    for (k, what) in [("goals", Kick::Goal), ("points", Kick::Point), ("twos", Kick::Two)] {
+        say(&format!("kick_{k}"), of(&|s| s.kick == what) / n);
+        say(&format!("kick_{k}_good"), of(&|s| s.kick == what && matches!(s.end, Good | Touchdown)) / of(&|s| s.kick == what).max(1.0));
+    }
+    say("kick_goals_far", mean(&|s| s.kick == Kick::Goal, &|s| s.far));
+    for (k, what) in [("punts", Kick::Punt), ("offs", Kick::Off), ("onsides", Kick::Onside)] {
+        let all = of(&|s| s.kick == what).max(1.0);
+        say(&format!("kick_{k}"), of(&|s| s.kick == what) / n);
+        say(&format!("kick_{k}_far"), mean(&|s| s.kick == what && s.end != Blocked, &|s| s.far));
+        say(&format!("kick_{k}_back"), mean(&|s| s.kick == what && s.end == Back, &|s| s.yards));
+        for (word, e) in [("back", Back), ("fair", Fair), ("downed", Downed), ("touchback", Touchback), ("astray", Astray), ("ours", Ours), ("house", House)] {
+            say(&format!("kick_{k}_{word}s"), of(&|s| s.kick == what && s.end == e) / all);
+        }
+    }
+    say("kick_blocked", of(&|s| s.end == Blocked) / n);
     say("no_tackler", count(&|s| s.end == Tackled && s.stop == 0) / count(&|s| s.end == Tackled));
     for w in [5, 10, 20, 40] {
         say(&format!("runs_over_{w}"), count(&|s| !s.pass && s.yards >= w) / runs);
@@ -267,6 +369,7 @@ fn books(a: &Args) -> Result<serde_json::Value, String> {
         }
     }).collect::<Result<_, _>>()?;
     let mut out = numbers(&all.iter().flat_map(|x| x.0.iter().copied()).collect::<Vec<_>>(), all.len() as f64);
+    out.insert("points".into(), json!(all.iter().map(|x| (x.1[0] + x.1[1]) as f64).sum::<f64>() / all.len() as f64));
     out.insert("minutes".into(), json!(all.iter().map(|x| x.2 as f64).sum::<f64>() / all.len() as f64 / 3600.0));
     let worn: Vec<f32> = all.iter().flat_map(|x| x.3.iter().flat_map(|c| c.iter().take(11).flatten().copied())).collect();
     for w in [0.12f32, 0.42, 0.72, 0.999] {
@@ -300,7 +403,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
         .par_iter()
         .map(|r| -> Result<_, String> {
             let mut app = alone(a.seed + r, a.drill, a.robots, a.clubs)?;
-            let mut ends = [0u32; 11];
+            let mut ends = [0u32; ENDED.len()];
             let (mut gain, mut long, mut bad, mut worst_ms) = (0.0f64, 0.0f32, Vec::new(), 0.0f64);
             let mut last = play::FRESH;
             let mut left = chunk;
@@ -345,13 +448,13 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
                     use margins::traits::*;
                     let (r, t) = (&pair[0].live, &pair[1].live);
                     odds.push(([r[STRENGTH] - t[TACKLING], r[AGILITY] - t[AWARENESS], r[SPEED] - t[SPEED]], p.result == play::AWAY_CLEAN));
-                    ends[p.result.min(10) as usize] += 1;
+                    ends[p.result.min(ENDED.len() as u32 - 1) as usize] += 1;
                     gain += p.gain as f64;
                     long = long.max(p.gain);
                     left -= 1;
                 }
                 if matches!(a.drill, play::MATCH | ELEVEN) && a.tell && p.phase == play::OVER && last != play::OVER {
-                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1} | {}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::name(&p), ["", "tackled", "away", "out", "incomplete", "fumble", "INTERCEPTED", "time", "TOUCHDOWN", "SAFETY", "RETURNED"][p.result as usize], p.gain / 0.9144, ran, thrown, air, room, ["", "PI by the offence", "PI by the defence"][p.flag.min(2) as usize].to_string() + if p.flag != 0 && p.stands == 0 { ", declined" } else { "" });
+                    eprintln!("{} Q{} {:3.0} {}-{} {}&{:.0} at {:.0} {:11} {} {:+.1} in {:.1} | thrown {:.1} air {:+.0} room {:.1} | {}", r, p.quarter, p.left, p.score[0], p.score[1], p.down, (p.first - p.line) / 0.9144, p.line / 0.9144, margins::seven::name(&p), ENDED[p.result as usize], p.gain / 0.9144, ran, thrown, air, room, ["", "PI by the offence", "PI by the defence"][p.flag.min(2) as usize].to_string() + if p.flag != 0 && p.stands == 0 { ", declined" } else { "" });
                     (thrown, air, room) = (0.0, 0.0, 9.0);
                 }
                 if p.tally[play::THROWS] > tallied[0] {
@@ -371,7 +474,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
             Ok((ends, gain, long, bad, game(&app).1.tally, held, frames, worst_ms, app.world.state_hash(), odds, soles, ups, pigs))
         })
         .collect::<Result<_, _>>()?;
-    let mut ends = [0u32; 11];
+    let mut ends = [0u32; ENDED.len()];
     let mut tally = [0u32; play::COUNTS];
     let mut hash = 0u64;
     all.iter().for_each(|x| {
@@ -726,6 +829,17 @@ fn filmed(a: &Args) -> Result<(), String> {
     let (e, mut p) = game(&app);
     (p.side, p.auto) = (a.side, !a.hand as u32);
     app.world.insert(e, p);
+    if a.kick[0] > 0 {
+        app.frame(app.cfg.frame_ns);
+        asks(&mut app, a.kick[0], a.kick[1]);
+        let (e, mut p) = game(&app);
+        if a.side == 1 {
+            p.mine = 1 - p.then_club.min(1);
+        } else {
+            p.mine = p.then_club;
+        }
+        app.world.insert(e, p);
+    }
     let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, cam: a.cam as usize, theater: a.theater };
     let lane = a.drill == play::LANE;
     if a.moves > 9 && !lane {
@@ -743,7 +857,7 @@ fn filmed(a: &Args) -> Result<(), String> {
         let p = game(app).1;
         let snap = p.phase == play::SET && p.clock > 0.8 && n % 2 == 0;
         if a.hand && !lane && a.moves < 10 && let Some(pad) = app.world.query::<&mut margins::Pad>().next() {
-            (pad.look, pad.buttons) = (eye.looks(), if snap { margins::SNAP } else { 0 });
+            (pad.look, pad.buttons) = (eye.looks(), if snap || a.kick[0] > 0 && (p.phase == play::SET && p.clock > 1.2 || p.phase == play::LIVE) && p.side == 0 && p.load < 0.95 && p.loaded == 0 { margins::SNAP } else { 0 });
         }
         if a.moves > 9 && !lane && game(app).1.phase == play::LIVE {
             let (buttons, near) = [(margins::BOOM, 2.0), (margins::LOW, 2.0), (margins::ARM, 3.4), (margins::DIVE, 2.4)][(a.moves as usize - 10) % 4];
@@ -785,6 +899,7 @@ fn main() -> ExitCode {
         }
         match a.what.as_str() {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
+            "kicks" => kicks(&a).map(|v| println!("{v:#}")),
             "league" => years(&a).map(|v| println!("{v:#}")),
             "books" => books(&a).map(|v| println!("{v:#}")),
             "pile" => pile(&a).map(|v| println!("{v:#}")),

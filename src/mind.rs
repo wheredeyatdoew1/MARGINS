@@ -8,7 +8,7 @@ use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
 use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
-use crate::{cover, craft, eleven, seven, temper};
+use crate::{cover, craft, eleven, kicks, seven, temper};
 use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
 use crate::{A, ARM, B, BOOM, DIVE, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
 use glam::{Quat, Vec3};
@@ -74,6 +74,9 @@ pub struct Order {
     pub crowd: f32,
     /// Opens the hands round the ball.
     pub drops: bool,
+    /// A finger on the end of a ball that stands there for a foot, and hands off one that is on its way.
+    pub tees: Option<Vec3>,
+    pub leaves: bool,
     /// Hands up towards something that comes, and something to look at (where they are).
     pub reach: Option<Vec3>,
     pub look: Option<Vec3>,
@@ -143,6 +146,9 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     let on = |b: u32| pad.buttons & b != 0;
     if p.drill == MATCH && p.phase == SET && p.side == 0 {
         // Another play, while they stand there.
+        if p.kick != 0 {
+            kicks::aim(p, pad, dt);
+        }
         let by = (fresh & (JUKE_RIGHT | RB) != 0) as i32 - (fresh & (JUKE_LEFT | LB) != 0) as i32;
         if by != 0 {
             seven::call(men, p, by);
@@ -167,6 +173,10 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     if p.phase != LIVE {
         return o;
     }
+    if p.kick != 0 && let Some(o) = kicks::by_hand(men, i, pig, p, pad, fresh, dt) {
+        return o;
+    }
+    let m = &men[i];
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let look = Vec3::new(pad.look[0], 0.0, pad.look[1]).normalize_or_zero();
     o.go = go * pace;
@@ -336,6 +346,9 @@ pub fn eyes(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
     if o.reach.is_some() {
         // (Asked for: the head goes with the hands.)
         o.look = Some(pig.t.pos);
+        return o;
+    }
+    if o.leaves || o.tees.is_some() {
         return o;
     }
     if m.a.carries != 0 {
@@ -521,6 +534,9 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
     }
     let theirs = carrier(men).filter(|c| men[*c].a.team != men[i].a.team);
     let job = men[i].a.job;
+    if p.drill == MATCH && let Some(o) = kicks::think(men, i, pig, p, rng, dt) {
+        return o;
+    }
     if p.drill == MATCH && p.eleven != 0 {
         if has && men[i].a.slot == 0 && eleven::meets(p) && let Some(o) = eleven::gives(men, i, p, false) {
             return o;

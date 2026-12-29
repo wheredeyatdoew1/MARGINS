@@ -276,6 +276,72 @@ fn brow(c: &mut Canvas, f: &Face, look: &Look, k: &Kind, side: f32, hair: Rgb) {
     brush(c, &list, ink);
 }
 
+/// The place `t` (0 to 1) of the way along a mouth that is shut.
+fn along(p: &[(f32, f32, f32)], t: f32) -> Vec2 {
+    let x = t * (p.len() - 1) as f32;
+    let i = (x as usize).min(p.len() - 2);
+    let q = |j: usize| v(p[j].0, p[j].1);
+    let (b, c) = (q(i), q(i + 1));
+    let a = if i == 0 { b * 2.0 - c } else { q(i - 1) };
+    let d = if i + 2 >= p.len() { c * 2.0 - b } else { q(i + 2) };
+    let k = x - i as f32;
+    (b * 2.0 + (c - a) * k + (a * 2.0 - b * 5.0 + c * 4.0 - d) * k * k + (b * 3.0 - a - c * 3.0 + d) * k * k * k) * 0.5
+}
+
+/// The edge of an open mouth above its corners and below them, both from left to right. `sharp`: it has corners; a
+/// round one is parted halfway up.
+fn halves(p: &[Vec2], sharp: bool) -> [Vec<Vec2>; 2] {
+    let n = p.len();
+    let mid = p.iter().map(|q| q.y).fold(f32::MIN, f32::max) * 0.5 + p.iter().map(|q| q.y).fold(f32::MAX, f32::min) * 0.5;
+    let end = |s: f32| (0..n).max_by(|a, b| { let w = |k: usize| s * p[k].x - if sharp { 0.0 } else { 4.0 * (p[k].y - mid).abs() }; w(*a).total_cmp(&w(*b)) }).unwrap_or(0);
+    let (l, r) = (end(-1.0), end(1.0));
+    let walk = |from: usize, to: usize| -> Vec<Vec2> { (0..=(to + n - from) % n).map(|k| p[(from + k) % n]).collect() };
+    let (one, mut two) = (walk(l, r), walk(r, l));
+    two.reverse();
+    let high = |q: &[Vec2]| q.iter().map(|x| x.y).sum::<f32>() / q.len() as f32;
+    if high(&one) > high(&two) { [one, two] } else { [two, one] }
+}
+
+/// Two lips on a mouth whose upper edge is `up` and whose lower one is `low`: the upper with its bow, thin towards the
+/// corners, the lower one fuller and shorter. They never meet: at the corners there is only skin.
+fn lips(c: &mut Canvas, up: &[Vec2], low: &[Vec2], k: f32, ink: Rgb) {
+    // (By how far it is along the edge, not by how many corners that has.)
+    let even = |p: &[Vec2]| -> Vec<Vec2> {
+        let mut far = vec![0.0f32];
+        p.windows(2).for_each(|w| far.push(far[far.len() - 1] + w[0].distance(w[1])));
+        let all = far[far.len() - 1].max(1e-4);
+        (0..=40).map(|i| {
+            let x = all * i as f32 / 40.0;
+            let j = far.partition_point(|f| *f < x).clamp(1, p.len() - 1);
+            p[j - 1].lerp(p[j], ((x - far[j - 1]) / (far[j] - far[j - 1]).max(1e-5)).clamp(0.0, 1.0))
+        }).collect()
+    };
+    let mut lip = |p: &[Vec2], side: f32, from: f32, wide: &dyn Fn(f32) -> f32| {
+        let p = even(p);
+        let n = p.len() - 1;
+        let (a, b) = ((from * n as f32) as usize, n - (from * n as f32) as usize);
+        let mut out: Vec<Vec2> = (a..=b).map(|i| p[i] - v(0.0, side * 0.012)).collect();
+        out.extend((a..=b).rev().map(|i| {
+            // (Evened out: a corner in the edge is none in the lip.)
+            let d = (p[(i + 5).min(n)] - p[i.saturating_sub(5)]).normalize_or(Vec2::X).perp() * side;
+            let d = (d + v(0.0, side * 0.9)).normalize_or(v(0.0, side));
+            p[i] + d * wide((i - a) as f32 / (b - a) as f32) * k
+        }));
+        c.fill(&[out], color(ink));
+    };
+    let arch = |t: f32, q: f32| (t * std::f32::consts::PI).sin().max(0.0).powf(q);
+    lip(up, 1.0, 0.04, &|t| arch(t, 0.9) * (0.098 - 0.036 * (-((t - 0.5) / 0.085).powi(2)).exp()));
+    let full = 0.122 * ((low[low.len() - 1].x - low[0].x) / 0.40).clamp(0.60, 1.0);
+    // (Down the sides of a mouth that is wide open there is none of it.)
+    let p = even(low);
+    let flat = |i: usize| (p[i + 1] - p[i]).normalize_or(Vec2::X).x > 0.32;
+    let from = (0..20).find(|i| flat(*i)).unwrap_or(4).max((0..20).find(|i| flat(39 - *i)).unwrap_or(4));
+    lip(low, -1.0, (from as f32 / 40.0).clamp(0.08, 0.34), &|t| full * arch(t, 0.75));
+    // (A spot of light on it.)
+    let at = |i: usize, y: f32, w: f32| (p[i].x, p[i].y - y * k, w);
+    brush(c, &[at(15, 0.45 * full, 0.0), at(18, 0.54 * full, 0.026), at(21, 0.54 * full, 0.0)], mix(ink, [0xff, 0xff, 0xff], 0.45));
+}
+
 fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
     let base = c.to;
     // (Never quite in the middle.)
@@ -283,16 +349,22 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
     let lip: Option<Rgb> = [None, Some([0xf4, 0x7c, 0x78]), Some([0xd8, 0x26, 0x3c]), Some([0x8c, 0x35, 0x74]), Some([0x2a, 0x1c, 0x34])][look.lips as usize % 5];
     let line = |c: &mut Canvas, p: &[(f32, f32, f32)]| {
         if let Some(l) = lip {
-            let fat: Vec<_> = p.iter().map(|(x, y, w)| (*x * 0.86, *y - 0.02, w * 1.0 + 0.10)).collect();
-            brush(c, &fat, l);
+            let (from, to) = (p[0], p[p.len() - 1]);
+            // (Shut they lie on each other: the line between them is where both of them begin.)
+            let mid: Vec<Vec2> = (0..=32).map(|i| along(p, i as f32 / 32.0)).collect();
+            lips(c, &mid, &mid, 0.80 + 0.5 * (to.0 - from.0).abs().min(0.6), l);
         }
         brush(c, p, INK);
     };
     // Open: black all through; only clenched ones show teeth.
     let hole = |c: &mut Canvas, pts: &[(f32, f32, bool)], teeth: bool| {
         let p = round(pts);
-        let m = c.wire(&p, if lip.is_some() { 0.15 } else { 0.085 }, true);
-        c.paint(&m, color(lip.unwrap_or(INK)));
+        if let Some(l) = lip {
+            let [up, low] = halves(&p, pts.iter().any(|q| q.2));
+            lips(c, &up, &low, 1.0, l);
+        }
+        let m = c.wire(&p, if lip.is_some() { 0.040 } else { 0.085 }, true);
+        c.paint(&m, color(INK));
         c.fill(std::slice::from_ref(&p), color(if teeth { PAPER } else { INK }));
         if teeth {
             let m = c.wire(&p, 0.045, true);
@@ -307,8 +379,18 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
         "glare" => line(c, &[(-0.25, -0.07, 0.0), (0.0, 0.05, 0.075), (0.25, -0.07, 0.0)]),
         "sad" => line(c, &[(-0.17, -0.06, 0.0), (-0.02, 0.045, 0.06), (0.17, -0.08, 0.0)]),
         "sulk" => { line(c, &[(-0.13, -0.03, 0.0), (0.0, 0.05, 0.07), (0.13, -0.03, 0.0)]); brush(c, &[(-0.05, -0.10, 0.0), (0.0, -0.09, 0.04), (0.06, -0.10, 0.0)], INK); }
-        "worry" => brush(c, &[(-0.28, -0.03, 0.02), (-0.14, 0.045, 0.06), (0.0, -0.035, 0.06), (0.14, 0.045, 0.06), (0.28, -0.03, 0.02)], INK),
+        "worry" => {
+            if let Some(l) = lip {
+                let mid: Vec<Vec2> = (0..=32).map(|i| v(-0.27 + 0.54 * i as f32 / 32.0, 0.0)).collect();
+                lips(c, &mid, &mid, 1.15, l);
+            }
+            brush(c, &[(-0.28, -0.03, 0.02), (-0.14, 0.045, 0.06), (0.0, -0.035, 0.06), (0.14, 0.045, 0.06), (0.28, -0.03, 0.02)], INK);
+        }
         "squeeze" => {
+            if let Some(l) = lip {
+                let mid: Vec<Vec2> = (0..=32).map(|i| v(-0.31 + 0.62 * i as f32 / 32.0, 0.0)).collect();
+                lips(c, &mid, &mid, 1.25, l);
+            }
             let p: Vec<Vec2> = (0..7).map(|i| v(-0.33 + 0.11 * i as f32, if i % 2 == 0 { -0.05 } else { 0.05 })).collect();
             let m = c.wire(&p, 0.065, false);
             c.paint(&m, color(INK));
@@ -318,9 +400,10 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
             hole(c, &[(-0.32, 0.05 - t, true), (0.0, 0.10, false), (0.32, 0.05 + t, true), (0.28, -0.10 + t, true), (0.0, -0.09, false), (-0.28, -0.10 - t, true)], true);
             for i in -2..=2 {
                 let x = i as f32 * 0.11;
-                brush(c, &[(x, 0.09, 0.022), (x, -0.09, 0.022)], INK);
+                let y = t * x / 0.32;
+                brush(c, &[(x, y + 0.085, 0.022), (x, y - 0.085, 0.022)], INK);
             }
-            brush(c, &[(-0.29, 0.0, 0.022), (0.0, 0.01, 0.026), (0.29, 0.0, 0.022)], INK);
+            brush(c, &[(-0.29, -0.9 * t, 0.022), (0.0, 0.01, 0.026), (0.29, 0.9 * t, 0.022)], INK);
         }
         "dazed" => hole(c, &[(-0.15, 0.03, false), (0.02, 0.09, false), (0.16, 0.0, false), (0.02, -0.10, false)], false),
         "gasp" => hole(c, &[(-0.10, 0.12, false), (0.10, 0.12, false), (0.13, -0.10, false), (-0.13, -0.10, false)], false),
@@ -348,4 +431,35 @@ pub fn sheet(c: &mut Canvas, look: &Look, faces: &[(Face, bool)], n: usize) {
         draw(c, f, look, *shut);
     }
     (c.to, c.clip) = (Affine2::IDENTITY, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lips_dont_go_round_the_corners() {
+        let n = 380usize;
+        for name in ["calm", "glare", "grit", "wince", "dazed", "gasp", "grin", "laugh", "shout"] {
+            let mut c = Canvas::new(n, n);
+            let look = Look { woman: true, lips: 2, ..Default::default() };
+            c.fill(&[vec![v(0.0, 0.0), v(n as f32, 0.0), v(n as f32, n as f32), v(0.0, n as f32)]], color(SKIN[0]));
+            sheet(&mut c, &look, &[(crate::faces::named(name), false)], n);
+            let px = c.rgba();
+            // (Below the eyes and the nose, where only the mouth is.)
+            let mut far = [[n, 0], [n, 0]];
+            for y in n * 71 / 100..n * 90 / 100 {
+                for x in n * 38 / 100..n * 60 / 100 {
+                    let p = &px[4 * (y * n + x)..];
+                    let (r, g, b) = (p[0] as i32, p[1] as i32, p[2] as i32);
+                    let which = if r < 70 && g < 70 && b < 80 { 0 } else if r > 190 && g < 60 && b < 90 { 1 } else { continue };
+                    far[which] = [far[which][0].min(x), far[which][1].max(x)];
+                }
+            }
+            let [ink, lip] = far;
+            assert!(lip[1] > lip[0] + 8, "{name}: no lips");
+            // (A ring as it was once stands out by five and more.)
+            assert!(lip[0] + 3 > ink[0] && lip[1] < ink[1] + 3, "{name}: lips {lip:?} round a mouth {ink:?}");
+        }
+    }
 }

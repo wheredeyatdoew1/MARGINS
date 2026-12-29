@@ -229,8 +229,8 @@ pub fn step(w: &mut World, p: &Play, men: &[Man], pig: &Pig, parts: &[Part], dt:
     if p.phase == OVER && c.called == 0 {
         (c.called, c.spot) = (1, flat(if p.result == INCOMPLETE { Vec3::new(p.line, 0.0, 0.0) } else { level(ball) }));
         let how = match p.result {
-            seven::TOUCHDOWN => SCORE,
-            INCOMPLETE => NO,
+            seven::TOUCHDOWN | seven::RETURNED | crate::kicks::GOOD => SCORE,
+            INCOMPLETE | crate::kicks::MISSED => NO,
             _ => DEAD,
         };
         let one = nearest(&c, level(ball));

@@ -26,6 +26,7 @@ pub mod flight;
 pub mod forge;
 pub mod decor;
 pub mod grip;
+pub mod kicks;
 pub mod eleven;
 pub mod league;
 pub mod lines;
