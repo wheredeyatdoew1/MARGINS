@@ -877,7 +877,19 @@ fn filmed(a: &Args) -> Result<(), String> {
         app.world.insert(e, p);
     }
     let mut since = None;
+    // (MARGINS_PARTY: whoever has the ball has scored with it, a moment after the snap, and does this one.)
+    let mut party = std::env::var("MARGINS_PARTY").ok().and_then(|s| s.parse::<u32>().ok());
     film::film(&mut app, &f, |app, n, eye| {
+        if let Some(k) = party && game(app).1.phase == play::LIVE && game(app).1.clock > 0.5 {
+            let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
+            if let Some((_, m)) = app.world.query::<(Entity, &mut Athlete)>().find(|m| m.1.carries != 0 && (k != margins::party::SLIDE || m.1.runs[0].hypot(m.1.runs[1]) > 5.0)) {
+                m.nature = margins::party::JUST + k;
+                party = None;
+                println!("{n}: {}, slot {}", margins::party::NAMES[k as usize % 23], m.slot);
+                let (e, p) = game(app);
+                app.world.insert(e, Play { phase: play::OVER, clock: -dt, result: margins::seven::TOUCHDOWN, ..p });
+            }
+        }
         // (A person looks where their view points, and has the ball snapped after a moment.)
         let p = game(app).1;
         let snap = p.phase == play::SET && p.clock > 0.8 && n % 2 == 0;

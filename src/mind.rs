@@ -64,6 +64,8 @@ pub struct Order {
     pub waits: bool,
     pub room: Vec3,
     pub shows_off: bool,
+    /// Because somebody scored ([`crate::party`]).
+    pub party: Option<crate::party::Pose>,
     /// A push against this one (by number), to get away from them.
     pub parts: Option<usize>,
     /// Hands on the chest of this one (by number), to keep them off or get past them.

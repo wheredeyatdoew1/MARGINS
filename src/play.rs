@@ -320,7 +320,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         (p.auto, p.button, p.held) = (1 - p.auto.min(1), 0, 0.0);
     }
     let flies = p.phase == OVER && w.get::<Ball>(entity(p.ball)).is_some_and(|b| b.state == THROWN && b.clock < 2.0);
-    let busy = |a: &Athlete| flies || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
+    let busy = |a: &Athlete| flies || crate::party::goes_on(a) || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
     // (Nobody waits for one who won't get up again.)
     let busy = |a: &Athlete| a.fits < 0.0 && busy(a);
     if fresh & AGAIN != 0 || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
@@ -427,6 +427,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
     if p.phase == OVER && p.clock == 0.0 {
         temper::decide(men, &p, &mut rng);
+        crate::party::begins(men, &p, &rng);
         if p.drill == MATCH {
             let at = p.start + p.gain;
             seven::whistle(&mut p, at);
@@ -718,6 +719,7 @@ fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, 
     }
     now(&mut a);
     (a.temper, a.heat) = temper::draw(rng, &parts[part].name, is.map(|o| o.temper));
+    a.nature = is.filter(|o| o.nature != 0).map_or_else(|| crate::party::nature(a.temper, Rng::stream(rng.0, "nature").f32()), |o| o.nature - 1);
     a.style = crate::runner::style(&a);
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
@@ -1832,7 +1834,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     };
     n.leg = kicks::leg(m, pig, p);
     n.kneels = o.tees.is_some();
-    if n.kneels {
+    if let Some(q) = &o.party {
+        n.kneels = q.kneels;
+    } else if n.kneels {
         n.lean = ahead * 0.22;
     }
     n.look = o.look;
@@ -1858,6 +1862,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             // From one to the other, in front of the ribs.
             let at = if carrying { m.chest() + r * Vec3::new(own + 0.17, -0.06, -0.02 * z) } else { pig.t.pos + r * Vec3::new(0.02, 0.0, 0.075 * z) };
             Arm { at: Some(at), tone: 1.3, firm: 1.8 }
+        } else if let Some((h, s)) = o.party.and_then(|q| q.hands[k]).filter(|_| m.a.mode != RISE) {
+            n.fingers[k] = if carrying { fingers::Shape::Close } else { s };
+            Arm { at: Some(from + r * Vec3::new(h.x, h.y, h.z * z)), tone: 1.0, firm: 1.3 }
         } else if both && (o.holds || !carrying) {
             // Both hands on it, high in front of the chest; or the free one over it.
             let (p, a, seat) = on_ball(k, z);

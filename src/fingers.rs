@@ -156,7 +156,7 @@ impl Thing {
 }
 
 /// What the fingers are to do by themselves.
-#[derive(Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Shape {
     /// They hang, a little bent.
     #[default]
@@ -168,6 +168,8 @@ pub enum Shape {
     Wide,
     Flat,
     Close,
+    /// One finger at something, the others shut.
+    Point,
 }
 
 /// How far each joint goes (degrees, from rest), and how far apart they are spread.
@@ -182,6 +184,8 @@ fn goal(s: Shape, i: usize) -> [f32; 4] {
         (Shape::Wide, false) => [-12.0, -10.0, -10.0, 11.0 * out],
         (Shape::Flat, false) => [-24.0, -18.0, -14.0, 5.0 * out],
         (Shape::Close, false) => [78.0, 88.0, 64.0, 5.0 * out],
+        (Shape::Point, false) => if i == 0 { [-20.0, -16.0, -12.0, 0.0] } else { [58.0 + 3.0 * k, 72.0, 48.0, 0.0] },
+        (Shape::Point, true) => [44.0, 40.0, 0.0, -30.0],
         (Shape::Loose, true) => [0.0, 0.0, 0.0, 0.0],
         (Shape::Half, true) => [18.0, 22.0, 0.0, -18.0],
         (Shape::Fist, true) => [44.0, 40.0, 0.0, -30.0],

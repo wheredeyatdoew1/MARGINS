@@ -254,7 +254,7 @@ impl Replay {
 
     /// Whether it is time for one; from then on it is on.
     pub fn begins(&mut self, w: &World, p: &Play) -> bool {
-        if self.on() || self.shown || p.count != self.play || p.phase != OVER || p.clock < WAITS || self.tape.len() < 8 {
+        if self.on() || self.shown || p.count != self.play || p.phase != OVER || p.clock < WAITS || w.query_ref::<&margins::Athlete>().any(margins::party::goes_on) && p.clock < margins::play::after(p) + 3.0 || self.tape.len() < 8 {
             return false;
         }
         let (Some(snap), Some(end)) = (self.marks.first().copied(), self.marks.last().copied().filter(|m| m.what == What::Whistle)) else { return false };

@@ -23,6 +23,9 @@ pub struct One {
     pub left: u32,
     /// Their number in the league.
     pub uid: u32,
+    /// What they are like more closely, from 1 ([`crate::league::people::CHARACTERS`]).
+    #[serde(default)]
+    pub nature: u32,
 }
 
 /// About one in nine is left-handed: whether whoever has this number is.
@@ -86,4 +89,4 @@ pub fn of(w: &World) -> Option<Cast> {
     w.query_ref::<&Cast>().next().copied()
 }
 
-const _: () = assert!(std::mem::size_of::<One>() == 4 * (2 * COUNT + ZONES + 5));
+const _: () = assert!(std::mem::size_of::<One>() == 4 * (2 * COUNT + ZONES + 6));

@@ -29,6 +29,10 @@ pub struct Eye {
     whose: Id,
     /// Given a knock by hits near by.
     knock: f32,
+    /// How long it has looked at somebody who has scored, from where, and where they are.
+    party: f32,
+    front: Vec3,
+    of: Vec3,
     fov: f32,
     pub view: View,
 }
@@ -76,7 +80,7 @@ const RESTS: f32 = 2.5;
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: FAR };
-        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, fov: view.fov_y_deg, view }
+        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, view }
     }
 
     /// The person turns their view (radians, to the right and up).
@@ -143,6 +147,31 @@ impl Eye {
         let quick = (level(vel).length() / 9.0).min(1.0);
         let way = toward(self.yaw, self.pitch);
         let live = p.phase != OVER || p.clock < 0.7;
+        // Somebody has scored: from in front of them, near and a little below, until they have had their moment.
+        let shows = |x: &(Entity, &Athlete)| margins::party::goes_on(x.1) && x.1.partied > 0.0;
+        if let Some((e, x)) = w.query_ref::<(Entity, &Athlete)>().find(shows).filter(|_| p.phase == OVER && self.cam != Cam::First && (!self.cam.free() || self.idle > 0.6))
+            && let Some((at, _)) = limb(w, [e.index, e.generation], body::PELVIS)
+        {
+            let ahead = Vec3::new(x.ahead[0], 0.0, x.ahead[1]);
+            let cut = self.party == 0.0;
+            self.party += dt;
+            if cut {
+                (self.front, self.of) = (ahead, level(at));
+            }
+            let u = 1.0 - (-1.8 * dt).exp();
+            self.front = (self.front + (ahead - self.front) * u).normalize_or(ahead);
+            self.of += (level(at) - self.of) * (1.0 - (-5.0 * dt).exp());
+            let way = glam::Quat::from_rotation_y(0.42 - 0.10 * self.party) * self.front;
+            // (Below the middle: what it was stands across the upper half.)
+            let to = self.of + Vec3::Y * 1.72;
+            self.view = View { eye: to + way * (5.4 - 0.18 * self.party) - Vec3::Y * 0.72, target: to, fov_y_deg: 44.0, ..self.view };
+            (self.at, self.back, self.to) = (level(hips), 4.3, to);
+            return;
+        }
+        if self.party > 0.0 {
+            self.party = 0.0;
+            self.lens.cut();
+        }
         let seen = match self.cam {
             Cam::Broadcast => self.lens.broadcast(w, p.human, live, dt),
             Cam::Sideline => self.lens.sideline(w, p.human, live, dt),

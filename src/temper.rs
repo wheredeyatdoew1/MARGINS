@@ -29,6 +29,8 @@ pub const NAMES: [&str; 4] = ["COOL", "GRITTY", "SHOWY", "HOT"];
 pub const LETS_GO: u32 = 0;
 pub const TO_CROWD: u32 = 1;
 pub const AT_HEAD: u32 = 2;
+/// Down on the ground before them, hard.
+pub const AT_FEET: u32 = 3;
 
 /// So worked up, somebody shoves.
 pub const ENOUGH: f32 = 0.6;
@@ -155,6 +157,10 @@ fn stand(from: Vec3) -> Vec3 {
 /// Where a ball thrown away goes, and in how many seconds.
 pub fn throws_at(men: &[Man], i: usize, from: Vec3) -> Option<(Vec3, f32, Id)> {
     let a = &men[i].a;
+    if a.gives == AT_FEET {
+        let q = Vec3::new(from.x + a.ahead[0] * 0.75, 0.10, from.z + a.ahead[1] * 0.75);
+        return Some((q, 0.13, NOBODY));
+    }
     if a.gives == TO_CROWD {
         let q = stand(from);
         return Some((q, 0.6 + 0.045 * q.distance(from), NOBODY));
@@ -167,6 +173,9 @@ pub fn throws_at(men: &[Man], i: usize, from: Vec3) -> Option<(Vec3, f32, Id)> {
 
 /// After the play, with the ball or without.
 pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
+    if let Some(o) = crate::party::order(men, i, dt) {
+        return o;
+    }
     let mut o = settle(men, i, p, dt);
     if men[i].a.carries == 0 && men[i].a.throws < 0.0 {
         return o;
@@ -186,7 +195,7 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     if m.a.mode != UP || level(m.vel).length() > 2.4 {
         return o;
     }
-    let to = if m.a.gives == TO_CROWD { stand(m.com) } else { foe.map_or(m.com, |f| f.com) };
+    let to = if m.a.gives == TO_CROWD { stand(m.com) } else if m.a.gives == AT_FEET { m.com + Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]) * 3.0 } else { foe.map_or(m.com, |f| f.com) };
     let d = level(to - m.com);
     let way = d.normalize_or(Vec3::Z);
     (o.go, o.face, o.shove, o.shows_off) = (Vec3::ZERO, way, None, false);
@@ -194,7 +203,7 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
         o.go = -way * 1.1;
     }
     let turned = m.a.ahead[0] * way.x + m.a.ahead[1] * way.z > 0.90;
-    let there = m.a.gives == TO_CROWD || d.length() > 1.1 && foe.is_some_and(|f| f.a.mode == UP || f.a.mode == RISE && f.a.rises > 0.7);
+    let there = matches!(m.a.gives, TO_CROWD | AT_FEET) || d.length() > 1.1 && foe.is_some_and(|f| f.a.mode == UP || f.a.mode == RISE && f.a.rises > 0.7);
     if turned && there && m.a.stood > m.a.plan && m.a.shook <= 0.0 && level(m.vel).length() < 1.4 {
         o.throw = Some((NOBODY, 0.5, [0.0; 2]));
     }
