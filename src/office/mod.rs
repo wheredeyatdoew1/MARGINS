@@ -3,6 +3,7 @@
 
 mod about;
 mod bay;
+mod bracket;
 mod home;
 mod pages;
 mod person;
@@ -84,6 +85,11 @@ pub enum Do {
     Look(u32),
     /// The rest of a quick game isn't watched.
     Skip,
+    /// A game after the season, and all that are left of its round: asked about first; then every one of them, or none.
+    Tie(u32),
+    Round,
+    Rounds,
+    NotYet,
     Story(u16),
     Old(u16),
     // ---- Running a club ----
@@ -216,6 +222,8 @@ pub struct Office {
     sure: Option<Do>,
     /// The game looked at on the first page, and the one that goes by quickly.
     look: Option<u32>,
+    /// What is asked about on top of the page.
+    asking: Option<bracket::Asks>,
     quick: Option<home::Quick>,
     /// Until when a press on the same thing counts as the second one (s).
     until: f32,
@@ -264,7 +272,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
         }
     }
 
@@ -524,6 +532,7 @@ impl Office {
         if let Some((k, t)) = self.typing.take_if(|t| d != Do::Named(t.0) && t.0 >= about::WRITES) {
             self.named(k, t.trim().to_string());
         }
+        let asked = self.asking.take();
         match d {
             Do::Open(p) => {
                 self.go(p);
@@ -549,6 +558,9 @@ impl Office {
             Do::Shut => self.air.shut = true,
             Do::Skip => self.quick = self.quick.take().map(|q| q.ends()),
             Do::Look(id) => self.look = Some(id),
+            Do::Tie(id) => self.asking = Some(bracket::Asks::Game(id)),
+            Do::Round => self.asking = Some(bracket::Asks::Round),
+            Do::Back | Do::NotYet if asked.is_some() => {}
             Do::Ask(week) => {
                 if self.asked(d) {
                     return self.league(if week { Do::Week } else { Do::Day });
@@ -656,6 +668,7 @@ impl Office {
         let you = l.you;
         match d {
             Do::Day => self.days(l, 1),
+            Do::Rounds => self.rounds(l),
             Do::Week => {
                 let n = 7 - l.day;
                 self.days(l, n);

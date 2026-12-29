@@ -83,7 +83,7 @@ pub fn week_name(week: u32) -> String {
     match week {
         OPENING => "FIRST ROUND".into(),
         QUARTERS => "QUARTER FINALS".into(),
-        SEMIS => "HALF FINALS".into(),
+        SEMIS => "SEMI FINALS".into(),
         FINAL => "THE FINAL".into(),
         DRAMA => "DRAMA".into(),
         FREE => "FREE AGENCY".into(),
@@ -1473,6 +1473,18 @@ mod tests {
         // And once it has been kept with them, it stays as it is.
         let again = League::read(&kept(&serde_json::to_value(&a).unwrap())).unwrap();
         assert_eq!(serde_json::to_string(&again.clubs).unwrap(), serde_json::to_string(&a.clubs).unwrap());
+    }
+
+    /// Whatever is shown of a trait, the truth lies within, however little somebody knows; and the more, the less there is to guess.
+    #[test]
+    fn what_is_shown_holds_the_truth() {
+        let l = League::found(5);
+        let wide = |blur: f32| l.people.iter().map(|p| (0..crate::traits::COUNT).map(|k| {
+            let [lo, hi] = p.bounds(k, blur).map(|x| x as f32);
+            assert!(lo <= p.top[k] - p.gap_now(k) + 1.0 && hi >= p.top[k] && hi <= 99.0, "{} {k}: {lo} to {hi}", p.name());
+            hi - lo
+        }).sum::<f32>()).sum::<f32>();
+        assert!(wide(2.0) < wide(6.0) && wide(6.0) < wide(10.0));
     }
 
     /// Some are left-handed, some in every league and not the same ones, and they stay that way.

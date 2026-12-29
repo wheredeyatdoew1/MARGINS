@@ -315,7 +315,7 @@ impl Office {
     fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let sets = l.step_is(margins::league::founding::Step::Setup);
         let b = l.eyes(q);
-        p.fit(Face::Mono, 11.0, "+ STEADIES IT, - SHAKES IT", x, y + 6.0, w * 0.52, DIM);
+        p.fit(Face::Mono, 11.0, "LOWEST TO HIGHEST POSSIBLE", x, y + 6.0, w * 0.52, DIM);
         p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIME } else if b > 6.5 { RED } else { BONE });
         let weights = q.pos.weights();
         let mut main: Vec<(usize, f32)> = weights.to_vec();
@@ -388,7 +388,7 @@ impl Office {
             p.t(Face::Mono, 9.0, &format!("-{}", short(more)), x + 22.0 + p.wide(Face::Mono, 9.0, &plus), y + h * 0.74, if lit { INK } else if up(more) { RED } else { DIM });
         }
         // The picture.
-        let (bx, bw) = (x + w * 0.34, w * 0.39);
+        let (bx, bw) = (x + w * 0.34, w * 0.285);
         let at = |v: f32| bx + bw * ((v - 15.0) / 84.0).clamp(0.0, 1.0);
         let (mid, high) = (y + h * 0.5, if big { h * 0.44 } else { h * 0.42 });
         p.rect(bx, mid - 1.0, bw, 2.0, if lit { INK } else { LINE }, 1.0);
@@ -416,7 +416,9 @@ impl Office {
         let usual = at(v);
         let wide = (soft * 0.8).max(4.0);
         p.rect(usual - wide * 0.5, mid - high * 0.5 - 4.0, wide, high + 8.0, if lit { BONE } else { BONE }, 1.0);
-        // In words.
+        // In figures, the least and the most it could be, and in words.
+        let [lo, hi] = q.bounds(k, blur);
+        p.center(Face::Bold, if big { 14.0 } else { 11.0 }, &format!("{lo}-{hi}"), x + w * 0.685, if big { mid } else { m }, ink);
         let tx = x + w * 0.745;
         let right = w * 0.247 - if sets { 62.0 } else { 0.0 };
         if big {

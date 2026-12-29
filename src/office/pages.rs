@@ -112,6 +112,7 @@ impl Office {
         self.list_of_pages(p, l);
         self.foot(p, keys, &[]);
         self.small_window(p, l);
+        self.question(p, l);
     }
 
     /// The bar along the lower edge.
@@ -1540,7 +1541,7 @@ impl Office {
         }
         p.rect(mid - 56.0, TOP + 40.0, 112.0, h - 80.0, INK, 1.0);
         p.center(Face::Big, 34.0, if g.played.is_some() { "FINAL" } else { "VS" }, mid, TOP + h * 0.5 - 10.0, LIME);
-        p.center(Face::Mono, 11.0, &format!("{} {}", week_name(g.week), day_of(g)), mid, TOP + h * 0.5 + 28.0, BONE);
+        p.center(Face::Mono, 10.0, &format!("{} / {}", margins::league::week_short(g.week), day_of(g)), mid, TOP + h * 0.5 + 28.0, BONE);
         let y = TOP + h + 14.0;
         let Some(q) = &g.played else {
             // Before it: what there is to do, and what is written about it.

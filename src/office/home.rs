@@ -2,9 +2,9 @@
 //! looks at with today's others below it, and on the right when it is and who has gone where. And a game that is only
 //! worked out, as it goes by in a few seconds.
 
-use super::pages::{EDGE, P, TOP, color, name, short};
+use super::pages::{EDGE, P, color, name, short};
 use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, TABS};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, ROW, mix, on};
+use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, ROW, mix, on};
 use margins::league::record::Snap;
 use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, OPENING, QUARTERS, SEMIS, week_name};
 use margins::league::founding::Step;
@@ -181,7 +181,7 @@ impl Office {
         let yours = l.you.is_some_and(|c| g.has(c));
         let o = l.odds(g.home, g.away).home;
         let mid = x + w * 0.5;
-        let what = if g.week == FINAL { "THE FINAL" } else if g.week == SEMIS { "HALF FINAL" } else if g.week == QUARTERS { "QUARTER FINAL" } else if g.week == OPENING { "FIRST ROUND" } else if yours { "YOUR GAME" } else { "WATCH" };
+        let what = if g.week == FINAL { "THE FINAL" } else if g.week == SEMIS { "SEMI FINAL" } else if g.week == QUARTERS { "QUARTER FINAL" } else if g.week == OPENING { "FIRST ROUND" } else if yours { "YOUR GAME" } else { "WATCH" };
         p.center(Face::Wide, 14.0, what, mid, y + 26.0, LIME);
         let n = p.t(Face::Mono, 11.0, "ODDS", x + 24.0, y + 26.0, DIM);
         p.t(Face::Bold, 12.0, &odds(o), x + 34.0 + n, y + 26.0, BONE);
@@ -371,81 +371,6 @@ impl Office {
         }
         if l.moves.is_empty() {
             p.t(Face::Mono, 12.0, "NOBODY HAS MOVED YET.", x + 22.0, y + 92.0, DIM);
-        }
-    }
-
-    // ---- Who is still in it ----
-    pub(super) fn chances(&mut self, p: &mut P, l: &League) {
-        let (x, w, h) = (EDGE, p.w - 2.0 * EDGE, p.h - FOOT - TOP);
-        let side = (w * 0.27).clamp(290.0, 400.0);
-        self.hunt(p, l, 0, x, TOP, side, h);
-        self.hunt(p, l, 1, x + w - side, TOP, side, h);
-        // Between them, how it would go on: a round below the other, the last one the largest.
-        let (mx, mw) = (x + side + 28.0, w - 2.0 * side - 56.0);
-        let begun = l.week > l.rules.weeks();
-        p.head(if begun { "THE PLAYOFFS" } else { "IF THE SEASON ENDED TODAY" }, mx, TOP + 10.0, mw);
-        let mut y = TOP + 34.0;
-        let mut high = h - 34.0;
-        // Who has won it.
-        if let Some(c) = l.past.last().filter(|_| l.week > FINAL).map(|q| q.champion) {
-            let ink = crate::kit::on(color(c));
-            p.rect(mx, y, mw, 250.0, color(c), 1.0);
-            p.logo(c, mx + 130.0, y + 125.0, 190.0);
-            p.t(Face::Mono, 13.0, &format!("CHAMPIONS OF SEASON {}", l.year), mx + 250.0, y + 66.0, ink);
-            p.fit(Face::Big, 72.0, name(c), mx + 250.0, y + 124.0, mw - 280.0, ink);
-            p.t(Face::Bold, 15.0, &l.record(c).text(), mx + 250.0, y + 180.0, ink);
-            y += 264.0;
-            high -= 264.0;
-        }
-        let rounds: Vec<u32> = (l.rules.opener()..=FINAL).collect();
-        let part = |w: u32| if w == FINAL { 1.35 } else if w == OPENING { 1.5 } else { 1.0 };
-        let all: f32 = rounds.iter().map(|w| part(*w)).sum();
-        for week in rounds {
-            let one = ((high - 14.0) * part(week) / all - 14.0).min(420.0);
-            let there: Vec<&Game> = l.games.iter().filter(|g| g.week == week).collect();
-            let what = ["FIRST ROUND", "QUARTER FINAL", "HALF FINAL", "THE FINAL"][(week - OPENING) as usize];
-            let list: Vec<([Option<u8>; 2], Option<&Game>)> = if !there.is_empty() {
-                there.into_iter().map(|g| (g.clubs().map(Some), Some(g))).collect()
-            } else if week == l.rules.opener() {
-                l.meets(week).into_iter().map(|g| (g.map(Some), None)).collect()
-            } else {
-                vec![([None; 2], None); 1 << (FINAL - week)]
-            };
-            // (More than four in two rows, a table above the other.)
-            let lines = if list.len() > 4 { 2 } else { 1 };
-            let cols = list.len().div_ceil(lines);
-            let cw = (mw - 12.0 * (cols - 1) as f32) / cols as f32;
-            let ch = (one - 10.0 * (lines - 1) as f32) / lines as f32;
-            for (i, (who, g)) in list.into_iter().enumerate() {
-                self.tie(p, what, Some(who), g, mx + (i % cols) as f32 * (cw + 12.0), y + (i / cols) as f32 * (ch + 10.0), cw, ch);
-            }
-            y += one + 14.0;
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn tie(&self, p: &mut P, what: &str, who: Option<[Option<u8>; 2]>, g: Option<&Game>, x: f32, y: f32, w: f32, h: f32) {
-        let lit = g.is_some_and(|g| p.place(Do::Open(Page::Game(g.id)), x, y, w, h));
-        p.rect(x, y, w, h, if lit { ROW } else { PANEL }, 1.0);
-        p.frame(x, y, w, h, 1.4, if what == "THE FINAL" { LIME } else { LINE });
-        let small = h < 120.0 || w < 330.0;
-        if h >= 100.0 {
-            p.center(Face::Wide, if small { 11.0 } else { 13.0 }, what, x + w * 0.5, y + if small { 18.0 } else { 26.0 }, if what == "THE FINAL" { LIME } else { DIM });
-        }
-        let m = if h >= 100.0 { y + h * 0.56 } else { y + h * 0.5 };
-        for (i, c) in who.unwrap_or([None; 2]).into_iter().enumerate() {
-            let cx = x + w * if small { [0.18, 0.82] } else { [0.25, 0.75] }[i];
-            let Some(c) = c else {
-                p.center(Face::Mono, if small { 10.0 } else { 13.0 }, if w < 260.0 { "OPEN" } else { "STILL OPEN" }, cx, m, DIM);
-                continue;
-            };
-            let size = (h * 0.46).min(w * 0.22);
-            p.logo(c, cx, m - 10.0, size);
-            p.center(Face::Bold, if small { 11.0 } else { 13.0 }, if small { short(c) } else { name(c) }, cx, m + size * 0.5 + if small { 0.0 } else { 10.0 }, BONE);
-        }
-        match g.and_then(|g| g.played.as_ref()) {
-            Some(q) => p.center(Face::Big, if small { (w * 0.10).min(20.0) } else { 38.0 }, &format!("{} - {}", q.score[0], q.score[1]), x + w * 0.5, m - 6.0, BONE),
-            None => p.center(Face::Big, if small { 20.0 } else { 34.0 }, "VS", x + w * 0.5, m - 6.0, LIME),
         }
     }
 

@@ -543,6 +543,14 @@ impl Person {
         let u = Rng::stream(((self.uid as u64) << 16) | (self.exp as u64) << 8 | k as u64, "scout gap").f32();
         (self.gap_now(k) * (1.0 + (u * 2.0 - 1.0) * blur * 0.05)).clamp(3.0, 45.0)
     }
+    /// The lowest their worst day could be and the highest their best one, for whoever is off by up to `blur`: what is true
+    /// is always within.
+    pub fn bounds(&self, k: usize, blur: f32) -> [u32; 2] {
+        let (v, g) = (self.seen(k, blur), self.seen_gap(k, blur));
+        let top = (v + g * 0.42).min(PEAK);
+        let (lo, hi) = ((top - g - blur).min(self.top[k] - self.gap_now(k)), (top + blur).max(self.top[k]));
+        [lo.floor().clamp(1.0, PEAK) as u32, hi.ceil().min(PEAK) as u32]
+    }
     pub fn seen_overall(&self, blur: f32) -> f32 {
         self.seen_at(self.pos, blur)
     }

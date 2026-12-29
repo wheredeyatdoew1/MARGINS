@@ -146,7 +146,7 @@ day it is, and PLAYER MOVES.
 SETTINGS lets days go by on their own at one of four speeds. Whoever takes a club over (there, or on the club's own page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
 gets the rest worked out from there.
 
-A year has ten weeks, half finals and a final unless its league was set up otherwise (all 32 clubs: eight divisions of four,
+A year has ten weeks, semi finals and a final unless its league was set up otherwise (all 32 clubs: eight divisions of four,
 seventeen games and a week off, 14 play on), then DRAMA, FREE AGENCY, THE DRAFT and TRAINING CAMP. Traits, moods, contracts,
 staff and what a game leaves on a unit carry over from week to week; nobody is ever deleted. Three leagues are kept, in
 `.russet/margins-franchise/`, and saved every week.

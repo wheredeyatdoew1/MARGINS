@@ -240,6 +240,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let played = l.games.iter().rev().find(|g| g.played.is_some()).map_or(0, |g| g.id);
     let coming = l.games.iter().find(|g| g.played.is_none()).map_or(0, |g| g.id);
+    let after = l.games.iter().filter(|g| g.played.is_none()).max_by_key(|g| (g.week, g.day)).map_or(0, |g| g.id);
     let own = l.club(1).men[0];
     let mut o = Office::new();
     if weeks == 0 { o.opens() } else { o.l = Some(l) }
@@ -287,6 +288,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Open(Page::About(1)), Do::Sub(1), Do::Slot(0), Do::Tint(12), Do::Slot(1), Do::Tint(43)]);
     all.push(vec![Do::Open(Page::Team(1)), Do::Sub(0)]);
     all.push(vec![Do::Open(Page::Tab(0))]);
+    // (After the season: what is asked about a round and about a game, and the round once it is played.)
+    if o.l.as_ref().is_some_and(|l| (margins::league::OPENING..=margins::league::FINAL).contains(&l.week)) {
+        all.extend([vec![Do::Open(Page::Tab(11)), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);
+    }
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
     if weeks == 0 {

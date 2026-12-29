@@ -412,7 +412,7 @@ pub fn ended(t: &Time) -> &'static str {
         _ if t.champion => "CHAMPIONS",
         _ if t.now && t.until == 0 => "STILL PLAYING",
         FINAL => "LOST THE FINAL",
-        SEMIS => "HALF FINALS",
+        SEMIS => "SEMI FINALS",
         QUARTERS => "QUARTER FINALS",
         OPENING => "FIRST ROUND",
         _ => "NO PLAYOFFS",
