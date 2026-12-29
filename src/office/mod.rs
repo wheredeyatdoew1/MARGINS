@@ -1,6 +1,7 @@
 //! Franchise mode: a league that runs by itself, its pages, and what somebody who runs one of its clubs can do. Every page
 //! is drawn from the league as it is; whatever can be chosen on it is a [`Do`].
 
+mod about;
 mod bay;
 mod home;
 mod pages;
@@ -49,6 +50,8 @@ pub enum Page {
     Person(Uid),
     /// What a club wears.
     Kit(u8),
+    /// Who a club is, what it has done, and what can be changed about it.
+    About(u8),
     /// A new league, before it begins.
     Found,
     /// The jobs are handed out.
@@ -136,6 +139,14 @@ pub enum Do {
     Tint(u8),
     Reset,
     Next(i8),
+    // ---- What a club shows ----
+    /// A logo: the first one, a crest, or one of the pictures.
+    Logo(u16),
+    /// Another shield, or how it is divided.
+    Shield(u8, i8),
+    Import,
+    Folder,
+    Restore,
 }
 
 /// What the window has to do about it.
@@ -234,6 +245,10 @@ pub struct Office {
     /// Portraits on this page: where (pixels), and whose.
     pub faces: Vec<([f32; 4], Dressed, usize)>,
     moods: HashMap<String, crate::pilot::Mood>,
+    /// What there is to tell about the club that is looked at, the pictures it could show, and somebody choosing a file.
+    told: about::Known,
+    pictures: Vec<String>,
+    asks: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
 }
 
 const PACES: [(&str, f32); 4] = [("SLOW", 0.8), ("STEADY", 2.5), ("FAST", 8.0), ("FLAT OUT", 40.0)];
@@ -242,7 +257,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), watching: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), watching: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
         }
     }
 
@@ -307,6 +322,9 @@ impl Office {
                 self.swaps.clear();
             }
         }
+        if let Page::About(_) = to {
+            self.pictures = margins::brand::pictures();
+        }
         if to == SCHEDULE {
             self.week = self.l.as_ref().map_or(1, |l| l.week.min(FINAL));
         }
@@ -341,6 +359,7 @@ impl Office {
             self.save();
             self.done();
             self.l = None;
+            margins::brand::nobody();
             self.opens();
             self.show(Page::Start);
             return true;
@@ -365,6 +384,7 @@ impl Office {
             Page::Team(_) => Page::Team(0),
             Page::Game(_) => Page::Game(0),
             Page::Kit(_) => Page::Kit(0),
+            Page::About(_) => Page::About(0),
             p => p,
         }
     }
@@ -490,6 +510,10 @@ impl Office {
         if self.sure.is_some_and(|s| s != d) {
             self.sure = None;
         }
+        // (Whoever writes something and goes on to something else has finished it.)
+        if let Some((k, t)) = self.typing.take_if(|t| d != Do::Named(t.0) && t.0 >= about::WRITES) {
+            self.named(k, t.trim().to_string());
+        }
         match d {
             Do::Open(p) => {
                 self.go(p);
@@ -541,13 +565,14 @@ impl Office {
                 return Event::Loud;
             }
             Do::Named(k) => {
-                let now = if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
                     None => self.typing = Some((k, now)),
                 }
             }
+            Do::Logo(_) | Do::Shield(..) | Do::Import | Do::Folder | Do::Restore => return self.brands(d),
             Do::Shaped(k) => (self.plan.shape, self.plan.rules) = (Some(k), margins::league::shape::shaped(k as usize)),
             Do::Build(b) => self.plan.build = b,
             Do::Dial(k, by) if self.at == Page::Found => {
@@ -774,7 +799,7 @@ impl Office {
             }
             Do::Trains(u) => {
                 let done = you.is_some_and(|c| (l.p(u).club != Some(c) || l.club(c).men.len() > margins::league::DRESSED) && l.practices(u, c));
-                self.say(if done { format!("{} TRAINS WITH YOU FROM NOW ON", l.p(u).name()) } else { format!("THE PRACTICE SQUAD IS FULL: {}", l.rules.practice) });
+                self.say(if done { format!("{} TRAINS WITH YOU FROM NOW ON", l.p(u).name()) } else if you.is_some_and(|c| l.club(c).practice.len() < l.rules.practice as usize) { "NO ROOM FOR THAT: THE CAP, OR TOO FEW LEFT ON THE ROSTER".into() } else { format!("THE PRACTICE SQUAD IS FULL: {}", l.rules.practice) });
             }
             Do::Fire(k) => {
                 if self.asked(d) && let Some(c) = you {
@@ -898,6 +923,12 @@ impl Office {
         self.watch.step(dt);
         self.bay.step(dt);
         self.wardrobe.step(dt);
+        if let Some(f) = self.asks.as_ref().and_then(|a| match a.try_recv() { Err(std::sync::mpsc::TryRecvError::Empty) => None, f => Some(f.ok().flatten()) }) {
+            self.asks = None;
+            if let Some(f) = f {
+                self.imports(&f);
+            }
+        }
         if self.until > 0.0 && self.clock > self.until {
             (self.sure, self.until) = (None, 0.0);
         }
@@ -1002,6 +1033,7 @@ impl Office {
         if self.known.stamp == self.changed {
             return;
         }
+        margins::brand::wears(l);
         let k = &mut self.known;
         k.stamp = self.changed;
         k.table = l.table();
@@ -1306,6 +1338,47 @@ mod tests {
         }
     }
 
+    /// What is known of a club can be seen, and what is changed about it is seen everywhere, until it is as it was.
+    #[test]
+    fn a_club_is_called_something_else() {
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        let mut l = League::found(5);
+        (0..30).for_each(|_| drop(l.advance_week()));
+        o.l = Some(l);
+        let size = (1600.0, 900.0);
+        let see = |o: &mut Office| { o.step(0.05); o.draw(size, true).len() };
+        let _ = o.act(Do::Open(Page::Team(5)));
+        see(&mut o);
+        assert!(o.places.iter().any(|p| p.1 == Do::Open(Page::About(5))));
+        let _ = o.act(Do::Open(Page::About(5)));
+        for k in 0..6 {
+            let _ = o.act(Do::Sub(k));
+            assert!(see(&mut o) > 60);
+            inside(&o, size);
+        }
+        let _ = o.act(Do::Sub(1));
+        see(&mut o);
+        let _ = o.act(Do::Named(about::WRITES + 2));
+        o.typed("\u{8}\u{8}\u{8}\u{8}zq9\r");
+        let _ = o.act(Do::Named(about::WRITES + 5));
+        o.typed(" And then, at last: \"nothing\".");
+        // (Going on to something else ends it, too.)
+        let _ = o.act(Do::Logo(1));
+        let _ = o.act(Do::Shield(1, 1));
+        see(&mut o);
+        let club = |o: &Office| o.l.as_ref().unwrap().club(5).clone();
+        assert_eq!(club(&o).brand.short, "ZQ9");
+        // (Other leagues are looked at meanwhile, by the tests beside this one: what counts is what this one makes of it.)
+        let shows = |o: &Office, short: &str| (0..2000).any(|_| { margins::brand::wears(o.l.as_ref().unwrap()); margins::stage::CLUBS[5].short == short });
+        assert!(shows(&o, "ZQ9"));
+        assert!(club(&o).about.lore.ends_with("And then, at last: \"nothing\".") && matches!(club(&o).brand.sign, margins::brand::Sign::Crest(_)));
+        let _ = o.act(Do::Restore);
+        let _ = o.act(Do::Restore);
+        assert!(club(&o).brand == Default::default() && club(&o).about == Default::default() && shows(&o, "WHF"));
+    }
+
     fn presses(seed: u64, build: bool) {
         let mut rng = Rng::stream(seed, "presses");
         let mut o = Office::new();
@@ -1333,7 +1406,7 @@ mod tests {
             assert!(!out.is_empty());
             seen.insert(std::mem::discriminant(&o.at));
             inside(&o, size);
-            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_) | Do::Named(_))).collect();
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_) | Do::Named(_) | Do::Folder)).collect();
             // (Time goes by often enough to get through a year.)
             let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, CLASS | Page::Person(_));
             // (Nor does anybody leave it.)

@@ -244,43 +244,82 @@ pub const GROWTH: [&str; 4] = ["STEADY", "RISING", "STAR", "PHENOM"];
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Line {
+    #[serde(skip_serializing_if = "nothing")]
     pub games: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub snaps: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub att: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub cmp: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub pass: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub pass_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub picked: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub sacked: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub car: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub rush: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub rush_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub tgt: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub rec: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub recv: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub recv_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub drops: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub fum: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub tackles: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub sacks: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub ints: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub broke_up: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub forced: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub fell_on: u32,
     /// The longest one (yards): run, catch, throw.
+    #[serde(skip_serializing_if = "nothing")]
     pub long: [i32; 3],
     /// Kicks at the posts: made and tried, and the farthest; extra points the same; punts, and how far in all.
+    #[serde(skip_serializing_if = "nothing")]
     pub goals: [u32; 2],
+    #[serde(skip_serializing_if = "nothing")]
     pub far: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub points: [u32; 2],
+    #[serde(skip_serializing_if = "nothing")]
     pub punts: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub punted: i32,
     /// Kicks brought back: how many, how far in all, and all the way; kicks blocked; and tries for two that worked.
+    #[serde(skip_serializing_if = "nothing")]
     pub backs: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub brought: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub back_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub blocks: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub twos: u32,
+}
+
+/// (Left out of what is kept: most of a line is, and there are very many of them.)
+fn nothing<T: Default + PartialEq>(t: &T) -> bool {
+    *t == T::default()
 }
 
 impl Line {

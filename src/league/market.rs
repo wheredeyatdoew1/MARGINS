@@ -5,7 +5,6 @@ use super::founding::Step;
 use super::people::{self, Deal, Person, Pos, Uid};
 use super::staff::{Coach, DEALS, EYE, FRESH, PATIENCE, Role, beliefs};
 use super::{Club, DRESSED, DraftRoom, Kind, League, Offer, Pick, SHEET, STARTS, shuffle};
-use crate::stage::CLUBS;
 use russet_core::components::Rng;
 
 /// What a pick is worth, in the same money as somebody ([`League::worth`]).
@@ -18,10 +17,6 @@ fn money(x: f32) -> f32 {
 }
 
 impl League {
-    fn nick(&self, c: u8) -> String {
-        CLUBS[c as usize].name.clone()
-    }
-
     /// How short a club is of somebody at a place (0: it has enough).
     pub fn need(&self, c: u8, pos: Pos) -> f32 {
         let mut own: Vec<f32> = self.men(c).filter(|p| p.pos == pos && p.deal.years > 0).map(|p| p.overall()).collect();

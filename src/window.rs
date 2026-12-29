@@ -1161,6 +1161,7 @@ impl ApplicationHandler for Game {
                     }
                 }
             }
+            WindowEvent::DroppedFile(f) if self.menu.at == Screen::Office => self.office.imports(&f),
             WindowEvent::RedrawRequested => self.tick(el),
             _ => {}
         }

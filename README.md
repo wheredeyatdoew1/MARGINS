@@ -81,7 +81,7 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, back to the menu (paused) | | M, F11, Backspace |
 
-Eleven a side adds the ground game: four formations and eighteen plays, runs, passes, fakes and those where it is decided on
+Eleven a side adds the ground game: five formations (the I with a fullback is one) and twenty three plays, runs, passes, fakes and those where it is decided on
 the way (RPO, ZONE READ). On a run the passer hands the ball over by himself and you go with the runner; before that
 you can keep it, and on an RPO throw it. The line on the grass is the way the runner is meant to go; where the gap really
 is, is up to those who block and those who get off their blocks.
@@ -97,7 +97,8 @@ Everybody gets tired. How much somebody has to run on is rolled at the start of 
 throwing once a half. Every hard knock wears at the part of the body it lands on, by their toughness: scratches, then
 bare metal, then burnt patches and sparks. A worn part takes from the traits that need it, mends a little between two plays or gets
 worse, and what is worn right through is broken until the match is over: an arm hangs, a leg makes them hop, and
-without a head nobody plays on. Four of each club sit on the bench. (It all starts over with the next match.)
+without a head nobody plays on. Eleven attack, eleven others defend, and each position has somebody behind it. (It
+all starts over with the next match; in a franchise it stays, shows on the unit wherever it stands, and mends by the day.)
 
 Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
 theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.
@@ -154,6 +155,16 @@ for the other. Drag to turn them.
 
 What colors they wear is their club's: UNIFORM on the club's page (or TEAM UNIFORM from a player's) has the paint, pattern and
 numbers of every unit and the suits of every pilot, shown on a pilot and their agon unit in front of the club's sign. The arrow below them turns both.
+
+There are seventeen positions, from halfback and fullback to free safety and punter, 42 to a roster, 36 of them dressed, and a
+practice squad of six: whoever is needed is called up from it for one game (three at the most), or for good. DEPTH CHART has all
+of them.
+
+ABOUT, beside UNIFORM, is who a club is: its lore, its history, what it has managed, the league's records, and the Hall of
+Fame, which the general managers vote on every year after the final. CUSTOMIZE changes its town, name, letters, story and logo:
+the first one, a crest in its colors (six shields, seven patterns), or a square PNG with a transparent background, best 1080 by
+1080. IMPORT A LOGO asks for one, dropping it on the window works too, and so does putting it into `.russet/margins-franchise/logos`.
+It goes on the units as well.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -226,8 +237,9 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/kicks.rs` everything about kicks: who lines up where, the leg, the rules, and what everybody does meanwhile; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
 - `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
+- `src/brand.rs` what clubs are called and show once somebody has changed that; `src/league/about.rs` their lore, history, records and the Hall of Fame; `src/league/squad.rs` the practice squad; `src/finder.rs` asks the system for a file
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, what the uniforms are shown in front of; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
-- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `pages.rs`, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `pages.rs`, `about.rs` for who a club is, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`: edit that. Kits come from `clubs/clubs.json`.

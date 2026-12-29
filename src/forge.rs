@@ -854,7 +854,7 @@ mod tests {
             assert!((75.0..230.0).contains(&z.mass) && (1.5..2.4).contains(&z.tall) && z.wide > 0.4, "{s:?} {z:?}");
             // Shown somewhere it has all its corners, its feet on the ground and its paint.
             let shape = crate::unit::shape(&k, [0.02; 2]);
-            let m = shape.painted(&Paint::club(2, false), 38);
+            let m = shape.painted(&Paint::club(2, false), 38, &[0.0; crate::wear::ZONES]);
             let (w, h, px) = m.image.as_ref().unwrap();
             assert!(px.len() == (w * h * 4) as usize && m.idx.iter().all(|i| (*i as usize) < m.points.len()));
             assert_eq!(shape.unit.part.iter().map(|p| p[1]).sum::<u32>() as usize, m.idx.len());

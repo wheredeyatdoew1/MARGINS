@@ -94,6 +94,7 @@ impl Office {
                     Page::Tab(_) => o.media(p, l),
                     Page::Game(id) => o.game(p, l, id),
                     Page::Team(c) => o.team(p, l, c),
+                    Page::About(c) => o.about(p, l, c),
                     _ => {}
                 }
             }),
@@ -681,7 +682,8 @@ impl Office {
         } else {
             p.button(Do::Take(c), if l.you.is_some() { "RUN THESE INSTEAD" } else { "TAKE THEM OVER" }, x + w - 290.0, y, 290.0, 34.0, true);
         }
-        p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 178.0, y, 170.0, 34.0, false);
+        p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 138.0, y, 130.0, 34.0, false);
+        p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
             0 => {
@@ -790,7 +792,7 @@ impl Office {
             let m = cy + one * 0.5;
             // (Whoever stands in where they don't belong.)
             let odd = i < DRESSED && q.pos != SHEET[i];
-            p.t(Face::Wide, 15.0, if word.is_empty() { "--" } else { word }, cx + 16.0, m, ink);
+            p.fit(Face::Wide, 15.0, if word.is_empty() { "--" } else { word }, cx + 14.0, m, 48.0, ink);
             let half = one * 0.21;
             p.t(Face::Mono, 11.0, &format!("#{}{}", q.number, if l.club(c).called.contains(u) { " / CALLED UP" } else { "" }), cx + 72.0, m - half, dim);
             p.fit(Face::Bold, 14.0, &q.name(), cx + 72.0, m + half * 0.9, cw - 188.0, ink);
@@ -814,7 +816,7 @@ impl Office {
         p.rect(x, y, wide, h, if lit { LIME } else { PANEL }, 1.0);
         let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
         let m = y + h * 0.5;
-        p.t(Face::Wide, 14.0, q.pos.short(), x + 14.0, m, ink);
+        p.fit(Face::Wide, 14.0, q.pos.short(), x + 12.0, m, 42.0, ink);
         p.t(Face::Mono, 11.0, &format!("#{}{}", q.number, if up { " / CALLED UP" } else if !q.can_play() { " / OUT" } else { "" }), x + 62.0, m - h * 0.21, dim);
         p.fit(Face::Bold, 13.0, &q.brief(), x + 62.0, m + h * 0.19, wide - 112.0, ink);
         p.right(Face::Big, 22.0, &worth(l, q).to_string(), x + wide - 10.0, m, ink);
@@ -1364,7 +1366,7 @@ impl Office {
     fn history(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("GAMES", Do::Sub(0)), ("SEASONS", Do::Sub(1))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("GAMES", Do::Sub(0)), ("SEASONS", Do::Sub(1)), ("HALL OF FAME", Do::Sub(2))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let y = TOP + 64.0;
         if sub == 0 {
@@ -1398,6 +1400,9 @@ impl Office {
             self.more_(p, all.len(), first, shown, x + w, y, p.h - 72.0 - y);
             return;
         }
+            if sub == 2 {
+                return self.fame(p, l, None, x, y, w, p.h - 72.0 - y);
+            }
             p.head("EVERY SEASON", x, y, w);
             let one = 74.0;
             let shown = ((p.h - 72.0 - y - 26.0) / one) as usize;

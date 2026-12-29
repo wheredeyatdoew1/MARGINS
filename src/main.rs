@@ -12,6 +12,7 @@ mod duel;
 mod eye;
 mod figure;
 mod film;
+mod finder;
 mod lineup;
 mod lane;
 mod lens;

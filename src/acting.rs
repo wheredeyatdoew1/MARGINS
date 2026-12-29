@@ -271,8 +271,9 @@ pub fn slumped(floor: bool, clock: f32) -> margins::unit::Bent {
         b.turn[i + 1] = z(if floor { 14.0 } else { 34.0 });
     }
     for (i, s) in [(9, 1.0f32), (12, -1.0)] {
-        b.turn[i] = Quat::from_rotation_y(-s * 0.13) * z(if floor { 76.0 } else { 80.0 });
-        b.turn[i + 1] = z(if floor { -28.0 } else { -88.0 });
+        b.turn[i] = Quat::from_rotation_y(-s * 0.13) * z(if floor { 84.0 } else { 80.0 });
+        // (On the floor its legs lie there, the knees a little up.)
+        b.turn[i + 1] = z(if floor { -17.0 } else { -88.0 });
         b.turn[i + 2] = z(if floor { -40.0 } else { 0.0 });
     }
     b

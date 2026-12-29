@@ -78,11 +78,14 @@ impl League {
         if self.club(c).practice.len() >= self.rules.practice as usize || p.retired || p.prospect || p.club.is_some_and(|k| k != c) || self.club(c).practice.contains(&u) {
             return false;
         }
-        let from = p.club;
+        let (from, pay) = (p.club, self.rules.least * TRAINS);
         if from.is_none() {
+            // (They count under the cap, too.)
+            if pay > self.space(c) + 0.05 {
+                return false;
+            }
             self.joins(u, c, Deal::default());
         }
-        let pay = self.rules.least * TRAINS;
         let club = &mut self.clubs[c as usize];
         club.men.retain(|x| *x != u);
         club.practice.push(u);

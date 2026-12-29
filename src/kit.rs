@@ -4,6 +4,7 @@
 //! dashes, and they go the same way.
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+use margins::brand::Sign;
 use russet_render::{Renderer, UiShape};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -205,8 +206,10 @@ type Inked = (C, Vec<u8>, [usize; 4]);
 
 /// A logo of `n` dots each way, color by color, without the empty edges of any.
 fn inked(club: usize, n: u32) -> Vec<Inked> {
-    let n = n as usize;
-    margins::logos::flat(club, n).into_iter().filter_map(|(c, dots)| {
+    cuts(margins::logos::flat(club, n as usize), n as usize)
+}
+fn cuts(all: Vec<(C, Vec<u8>)>, n: usize) -> Vec<Inked> {
+    all.into_iter().filter_map(|(c, dots)| {
         let there = |r: &[u8]| r.iter().any(|d| *d > 0);
         let top = dots.chunks(n).position(there)?;
         let end = dots.chunks(n).rposition(there)? + 1;
@@ -274,11 +277,48 @@ pub fn logo(out: &mut Out, club: u8, x: f32, y: f32, size: f32, show: f32) {
     }
 }
 
+/// The same for a sign that somebody could choose for a club.
+#[allow(clippy::too_many_arguments)]
+pub fn sign(out: &mut Out, sign: &Sign, club: u8, two: [C; 2], x: f32, y: f32, size: f32) {
+    let n = (size.round() as u32).clamp(8, 512);
+    let key = known(sign, club, two);
+    let all = SHEET.with_borrow_mut(|s| {
+        s.turns();
+        match s.logos.get(&(key, n)) {
+            Some(l) => l.clone(),
+            None => s.keeps(key, n, cuts(margins::brand::would(club as usize, sign, two, n as usize), n as usize)),
+        }
+    });
+    for (c, l) in all {
+        out.push(UiShape { letter: l.cut, ..UiShape::panel((x - n as f32 * 0.5).round() + l.off[0], (y - n as f32 * 0.5).round() + l.off[1], l.cut[2] as f32, l.cut[3] as f32, 0.0, see(c, 1.0)) });
+    }
+}
+/// (Beyond the clubs' own numbers.)
+fn known(sign: &Sign, club: u8, two: [C; 2]) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    match sign {
+        // (A picture is the same for everybody.)
+        Sign::Picture(n) => n.hash(&mut h),
+        s => (format!("{s:?}"), club, two).hash(&mut h),
+    }
+    h.finish() as usize | 1 << 40
+}
+/// Draws all of these at the same time, for a page that is about to show them.
+pub fn signs_ahead(list: &[Sign], club: u8, two: [C; 2], size: f32) {
+    use rayon::prelude::*;
+    let n = (size.round() as u32).clamp(8, 512);
+    SHEET.with_borrow_mut(|s| s.turns());
+    let gone: Vec<(usize, &Sign)> = SHEET.with_borrow(|s| list.iter().map(|x| (known(x, club, two), x)).filter(|x| !s.logos.contains_key(&(x.0, n))).collect());
+    let done: Vec<(usize, Vec<Inked>)> = gone.into_par_iter().map(|(k, x)| (k, cuts(margins::brand::would(club as usize, x, two, n as usize), n as usize))).collect();
+    SHEET.with_borrow_mut(|s| done.into_iter().for_each(|(k, all)| drop(s.keeps(k, n, all))));
+}
+
 /// `text` in lines no longer than `room`.
 pub fn wrap(t: Type, text: &str, room: f32) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let (mut line, mut long) = (String::new(), 0.0);
-    let gap = wide(t, "n n") - wide(t, "nn");
+    let gap = wide(t, "n n") - 2.0 * wide(t, "n");
     for word in text.split(' ') {
         let w = wide(t, word);
         if !line.is_empty() && long + gap + w > room {

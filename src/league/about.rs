@@ -152,7 +152,7 @@ const CLASS: usize = 3;
 const BAR: f32 = 44.0;
 /// (A young league hasn't seen anybody for long, and asks for less.)
 fn bar(year: u32) -> f32 {
-    BAR * (0.5 + 0.5 * (year.saturating_sub(2) as f32 / 7.0).min(1.0))
+    BAR * (0.4 + 0.6 * (year.saturating_sub(2) as f32 / 7.0).min(1.0))
 }
 
 /// What is left of a career once it is over: how good they were and for how long, and what they were honored for.
@@ -209,6 +209,11 @@ pub fn deeds(p: &Person) -> String {
 
 impl League {
     // ---- Who they are ----
+    /// What a club is called in this league, whichever one is looked at just now.
+    pub fn nick(&self, c: u8) -> String {
+        let own = &self.club(c).brand.name;
+        if own.is_empty() { crate::stage::first(c as usize).name.clone() } else { own.clone() }
+    }
     pub fn bio(&self, c: u8) -> String {
         let own = &self.club(c).about.bio;
         if own.is_empty() { CLUBS[c as usize].about.clone() } else { own.clone() }
@@ -395,7 +400,7 @@ impl League {
 
     /// Somebody has stopped: are they anybody the managers have to think about?
     pub(super) fn may_be_famous(&mut self, u: Uid) {
-        if legacy(self.p(u)) > bar(self.year) * 0.55 {
+        if legacy(self.p(u)) > bar(self.year) * 0.6 {
             self.ballot.push(Waits { uid: u, tries: 0, last: [0, 0] });
         }
     }

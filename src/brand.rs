@@ -289,8 +289,6 @@ fn puts(want: Vec<Want>) {
     n.was = want;
     n.sheets = [None, None];
     *now = Some(n);
-    drop(now);
-    sheets();
 }
 
 /// A sign as it would look on a club in these two colours. None: there is no such picture (any longer).
@@ -345,6 +343,12 @@ pub fn pictured(club: usize) -> bool {
 
 /// Where a robot finds the sign and the letters of a club that has its own: the image, and which of its cells.
 pub fn cells(club: usize) -> Option<(String, usize, usize)> {
+    // (Drawn when somebody first needs them: it takes a moment.)
+    if NOW.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|n| n.own.get(club) == Some(&true) && n.sheets == [None, None]) {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        sheets();
+    }
     let now = NOW.read().unwrap_or_else(|e| e.into_inner());
     let n = now.as_ref().filter(|n| n.own.get(club).is_some_and(|o| *o))?;
     Some((n.sheets[club / 16 % 2].clone()?, 10 + club % 16 * 2, 11 + club % 16 * 2))
@@ -359,7 +363,6 @@ pub fn figures(file: PathBuf) {
     if let Ok(mut f) = FIGURES.write() {
         *f = Some(file);
     }
-    sheets();
 }
 
 /// Draws the images robots wear with the signs of those who have their own on them, and keeps them beside the leagues.
@@ -426,6 +429,33 @@ mod tests {
         }
         let off: Vec<i32> = whole.as_chunks::<4>().0.iter().zip(d.rgba().as_chunks::<4>().0).filter(|x| x.0[3] > 250).map(|(a, b)| (0..4).map(|k| (a[k] as i32 - b[k] as i32).abs()).max().unwrap_or(0)).collect();
         assert!(off.len() > 6000 && off.iter().filter(|x| **x > 30).count() < off.len() / 50, "{} of {}", off.iter().filter(|x| **x > 30).count(), off.len());
+    }
+
+    /// A club with a sign of its own has it on its units, too: in an image of its own, until it is as it was.
+    #[test]
+    fn a_sign_goes_on_the_units() {
+        let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+        crate::unit::reads(&scenes);
+        let mut l = League::found(8);
+        wears(&l);
+        assert!(cells(5).is_none() && flat(5, 40).is_none());
+        let first = crate::forge::signs(5);
+        let was = logos::flat(5, 60);
+        l.clubs[5].brand = Brand { short: "QQ".into(), sign: Sign::Crest(9), ..Default::default() };
+        let t = turn();
+        wears(&l);
+        assert!(turn() == t + 1 && CLUBS[5].short == "QQ" && CLUBS[4].short == stage::first(4).short);
+        wears(&l);
+        assert_eq!(turn(), t + 1);
+        let (file, sign, letters) = crate::forge::signs(5);
+        assert!(file != first.0 && Path::new(&file).is_file() && (sign, letters) == (20, 21) && cells(4).is_none());
+        let (w, _, px) = russet_render::read_png(Path::new(&file)).unwrap();
+        let some = |cell: usize| { let c = w as usize / 8; (0..c * c).filter(|i| px[((cell / 8 * c + i / c) * w as usize + cell % 8 * c + i % c) * 4 + 3] > 200).count() * 10 / (c * c) };
+        assert!(some(sign) > 2 && some(letters) > 0, "{} {}", some(sign), some(letters));
+        assert!(logos::flat(5, 60) != was);
+        nobody();
+        assert!(cells(5).is_none() && CLUBS[5].short == stage::first(5).short && logos::flat(5, 60) == was);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

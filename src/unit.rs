@@ -5,6 +5,7 @@
 use crate::clay::{Clay, End, Look as How, PLAIN, Raw, Rgb, mix, skin};
 use crate::forge::{self, Kit, Paint, Pose, hex, mixed};
 use crate::logos;
+use crate::wear::{SKULL, TRUNK, ZONES, a_leg, an_arm};
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use russet_render::inset::{Model, Piece};
 use std::path::Path;
@@ -13,6 +14,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 pub const BONES: [&str; 15] = ["pelvis", "chest", "head", "arm_r", "fore_r", "hand_r", "arm_l", "fore_l", "hand_l", "thigh_r", "shin_r", "foot_r", "thigh_l", "shin_l", "foot_l"];
 /// Which bone each hangs on.
 pub const ABOVE: [usize; 15] = [0, 0, 1, 1, 3, 4, 1, 6, 7, 0, 9, 10, 0, 12, 13];
+
+/// Which part of the body each belongs to ([`crate::wear`]).
+pub const ZONE: [usize; 15] = [TRUNK, TRUNK, SKULL, an_arm(0), an_arm(0), an_arm(0), an_arm(1), an_arm(1), an_arm(1), a_leg(0), a_leg(0), a_leg(0), a_leg(1), a_leg(1), a_leg(1)];
 
 /// Where its joints are, and which triangles each bone has.
 #[derive(Clone, Default)]
@@ -134,6 +138,7 @@ struct Tile {
     n: Vec3,
     what: usize,
     arm: bool,
+    zone: usize,
 }
 
 /// A unit's shape, once: only its paint changes.
@@ -142,8 +147,8 @@ pub struct Shape {
     clay: Clay,
     tiles: Vec<Tile>,
     image: [u32; 2],
-    /// Which corners are whose, and what that is of.
-    plain: Vec<([u32; 2], usize)>,
+    /// Which corners are whose, what that is of, and on which part of the body.
+    plain: Vec<([u32; 2], usize, usize)>,
     marks: Marks,
 }
 
@@ -188,7 +193,7 @@ pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
             let size = ((hi - lo) / dot).ceil().as_uvec2() + 3;
             let origin = u * (lo.x - 1.5 * dot) + v * (lo.y - 1.5 * dot) + *n * pts[0].dot(*n);
             order.push((b, f, tiles.len()));
-            tiles.push(Tile { dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm });
+            tiles.push(Tile { dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm, zone: ZONE[*bone] });
         }
     }
     let wide = 1024u32;
@@ -231,7 +236,7 @@ pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
             }
             let was = clay.points.len() as u32;
             clay.add(&r, EDGE);
-            plain.push(([was, clay.points.len() as u32 - was], *what));
+            plain.push(([was, clay.points.len() as u32 - was], *what, ZONE[i]));
         }
         *part = [first, clay.len() - first];
     }
@@ -483,26 +488,29 @@ impl Coat<'_> {
 }
 
 impl Shape {
-    /// The whole model in this paint, with this number on it.
-    pub fn painted(&self, paint: &Paint, number: u32) -> Model {
+    /// The whole model in this paint, with this number on it, and with what hits have left on each part of it.
+    pub fn painted(&self, paint: &Paint, number: u32, worn: &[f32; ZONES]) -> Model {
         let own = bare(paint);
         let mut points = self.clay.points.clone();
-        for ([first, n], what) in &self.plain {
+        for ([first, n], what, zone) in &self.plain {
+            // (Too few corners for scratches: all of it goes grey, then dark.)
+            let (w, own) = (worn[*zone], own[*what % 7]);
+            let own = mix(mix(own, METAL, 0.45 * ((w - 0.2) * 1.6).clamp(0.0, 1.0)), BURNT, ((w - 0.55) * 1.6).clamp(0.0, 0.8));
             for p in &mut points[*first as usize..(*first + *n) as usize] {
-                let c = toned(own[*what % 7], p.rgba[2]);
+                let c = toned(own, p.rgba[2]);
                 (p.rgba[0], p.rgba[1], p.rgba[2]) = (c[0], c[1], c[2]);
             }
         }
-        Model { points, idx: self.clay.idx.clone(), image: Some((self.image[0], self.image[1], self.coat(paint, number))) }
+        Model { points, idx: self.clay.idx.clone(), image: Some((self.image[0], self.image[1], self.coat(paint, number, worn))) }
     }
 
-    fn coat(&self, paint: &Paint, number: u32) -> Vec<u8> {
+    fn coat(&self, paint: &Paint, number: u32, worn: &[f32; ZONES]) -> Vec<u8> {
         let digits = if number > 9 { vec![(number / 10 % 10) as usize, (number % 10) as usize] } else { vec![number as usize] };
         let coat = Coat { p: paint, signs: Signs::of(paint.logo), m: self.marks, digits, base: float(paint.base), second: float(paint.second), third: float(paint.third), number: float(paint.number), edge: float(paint.edge), glass: float(bare(paint)[3]) };
         let [w, h] = self.image.map(|v| v as usize);
         let mut out = vec![0u8; w * h * 4];
         use rayon::prelude::*;
-        let done: Vec<Vec<u8>> = self.tiles.par_iter().map(|t| self.tile(t, &coat)).collect();
+        let done: Vec<Vec<u8>> = self.tiles.par_iter().map(|t| self.tile(t, &coat, worn[t.zone])).collect();
         for (i, px) in done.into_iter().enumerate() {
             let t = &self.tiles[i];
             let n = t.size[0] as usize * 4;
@@ -514,7 +522,7 @@ impl Shape {
         out
     }
 
-    fn tile(&self, t: &Tile, coat: &Coat) -> Vec<u8> {
+    fn tile(&self, t: &Tile, coat: &Coat, worn: f32) -> Vec<u8> {
         const OFF: [(f32, f32); 4] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
         let up = {
             let sg = if (t.origin + t.u * t.size[0] as f32 * 0.5 * t.dot).z > 0.0 { 1.0 } else { -1.0 };
@@ -524,12 +532,69 @@ impl Shape {
         for y in 0..t.size[1] {
             for x in 0..t.size[0] {
                 let c = OFF.iter().map(|(a, b)| coat.at(t.origin + (t.u * (x as f32 + a) + t.v * (y as f32 + b)) * t.dot, t.n, t.what, t.arm)).sum::<Vec3>() * (255.0 / 4.0);
+                let c = if worn < 0.02 { c } else {
+                    let p = t.origin + (t.u * (x as f32 + 0.5) + t.v * (y as f32 + 0.5)) * t.dot;
+                    worn_by(c / 255.0, p, worn) * 255.0
+                };
                 let c = toned([c.x as u8, c.y as u8, c.z as u8], up);
                 out.extend([c[0], c[1], c[2], 255]);
             }
         }
         out
     }
+}
+
+// ---- What hits leave ----
+const METAL: Rgb = [0xa9, 0xad, 0xbd];
+const BURNT: Rgb = [0x2a, 0x23, 0x35];
+
+/// The colour of a place on something so worn (0 to 1), as on the field: scratches, paint gone down to the metal, and burnt
+/// patches (`forge::material`, line by line, with the engine's noise).
+fn worn_by(c: Vec3, p: Vec3, w: f32) -> Vec3 {
+    let soft = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+    let mut cut = scratches(p + 3.0, Vec3::new(0.5, 0.8, 0.3), 17.0) * soft(0.0, 0.35, w);
+    if w >= 0.30 {
+        cut += scratches(p + 9.0, Vec3::new(-0.7, 0.4, 0.6), 13.0);
+    }
+    let gone = chipped(w * 0.62, p + 1.7, 0.075);
+    let burnt = if w > 0.55 { chipped((w - 0.55) * 1.05, p + 5.3, 0.13) } else { 0.0 };
+    let line = if c.dot(Vec3::new(0.299, 0.587, 0.114)) >= 0.45 { hex("#3a3550") } else { hex("#f4f5fa") };
+    c.lerp(float(line), 0.75 * cut.clamp(0.0, 1.0)).lerp(float(METAL), gone).lerp(float(BURNT), burnt)
+}
+fn hash3(p: Vec3) -> f32 {
+    let q = (p * Vec3::new(0.1031, 0.1030, 0.0973)).fract_gl();
+    let q = q + q.dot(Vec3::new(q.y, q.z, q.x) + 33.33);
+    ((q.x + q.y) * q.z).rem_euclid(1.0)
+}
+fn noise(p: Vec3) -> f32 {
+    let (i, f) = (p.floor(), p.fract_gl());
+    let u = f * f * (Vec3::splat(3.0) - 2.0 * f);
+    let at = |x: f32, y: f32, z: f32| hash3(i + Vec3::new(x, y, z));
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let side = |z: f32| mix(mix(at(0.0, 0.0, z), at(1.0, 0.0, z), u.x), mix(at(0.0, 1.0, z), at(1.0, 1.0, z), u.x), u.y);
+    mix(side(0.0), side(1.0), u.z)
+}
+fn chipped(much: f32, p: Vec3, size: f32) -> f32 {
+    let (mut s, mut a, mut all, mut q) = (0.0, 0.5, 0.0, p / size);
+    for _ in 0..5 {
+        s += a * noise(q);
+        all += a;
+        q = q * 2.03 + Vec3::new(17.1, 9.2, 3.7);
+        a *= 0.5;
+    }
+    let k = (2.2 * s / all - 0.6).clamp(0.06, 0.94);
+    let t = ((much - k + 0.04) / 0.08).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+fn scratches(p: Vec3, dir: Vec3, density: f32) -> f32 {
+    let d = dir.normalize();
+    let a = d.cross(Vec3::Y).normalize();
+    let q = Vec3::new(p.dot(d) * 0.05, p.dot(a), p.dot(d.cross(a))) * density;
+    if noise(q * 0.31 + 7.0) < 0.6 {
+        return 0.0;
+    }
+    let t = ((noise(q) - 0.5).abs() / 0.06).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
 }
 
 /// One of its parts by itself, the middle of it at the origin, in plain colours; `right`: only one of what there are two of.

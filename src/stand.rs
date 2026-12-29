@@ -5,8 +5,9 @@
 use glam::{Quat, Vec3};
 use margins::crew::{self, Figure, Look, Stance, Suit};
 use margins::faces::{self, Face};
-use margins::forge::{self, Kit, Paint, Spec};
-use margins::unit::{self, Shape, Unit};
+use margins::forge::{self, Kit, Paint, Pose, Spec};
+use margins::unit::{self, Bent, Shape, Unit};
+use margins::wear::{ZONES, a_leg, an_arm};
 use russet_render::inset::{Inset, Model, Piece};
 use russet_render::{Renderer, UiShape, View};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -100,6 +101,9 @@ impl<T: Send + 'static> Slot<T> {
 pub struct Bot {
     pub unit: Unit,
     pub kit: Arc<Kit>,
+    pub worn: [f32; ZONES],
+    /// How high its hips are when it sits on the ground.
+    sits: f32,
 }
 
 /// Those shapes that were made lately: another colour needs no new one.
@@ -121,14 +125,78 @@ fn shape(spec: Spec, dots: [f32; 2]) -> Arc<(Arc<Kit>, Shape)> {
     new
 }
 
+/// How worn somebody's unit is as it shows: in steps, so that a day of repairs isn't another picture.
+pub fn steps(worn: &[f32; ZONES]) -> [f32; ZONES] {
+    worn.map(|w| if w >= 1.0 { 1.0 } else { (w * 16.0).floor() / 16.0 })
+}
+
 /// A robot in its paint. `dot`: how fine (m).
 pub fn bot(spec: Spec, paint: &Paint, number: u32, dot: f32) -> (Model, Bot) {
     bot_with(spec, paint, number, [dot; 2])
 }
+/// The same as it came back from its last game: what is worn shows it, and what is broken hangs ([`Bot::stands`]).
+pub fn bot_worn(spec: Spec, paint: &Paint, number: u32, dot: f32, worn: [f32; ZONES]) -> (Model, Bot) {
+    let s = shape(spec, [dot; 2]);
+    let m = s.1.painted(paint, number, &worn);
+    let sits = if margins::wear::done_for(&worn) { sits(&s.1.unit, &m) } else { 0.0 };
+    (m, Bot { unit: s.1.unit.clone(), kit: s.0.clone(), worn, sits })
+}
+/// How high the hips of a unit are that sits, with nothing of it below the ground.
+fn sits(u: &Unit, m: &Model) -> f32 {
+    let p = u.places(&crate::acting::slumped(true, 0.0), Vec3::ZERO, Quat::IDENTITY);
+    let low = (0..15).flat_map(|i| {
+        let ([from, n], at, (p, q)) = (u.part[i], u.at[i], p[i]);
+        (from..from + n).map(move |k| (p + q * (Vec3::from(m.points[m.idx[k as usize] as usize].pos) - at)).y)
+    }).fold(9.0f32, f32::min);
+    u.at[0].y - low
+}
+impl Bot {
+    /// Where its parts are when it stands like this at `root`, turned by `turn`, as far as it still can: a broken arm hangs,
+    /// a broken leg doesn't carry, and whoever has no head left or no leg to stand on sits there.
+    pub fn stands(&self, pose: &Pose, clock: f32, root: Vec3, turn: Quat) -> [(Vec3, Quat); 15] {
+        let broken = |z: usize| self.worn[z] >= 1.0;
+        let (b, root) = if margins::wear::done_for(&self.worn) {
+            let mut b = crate::acting::slumped(true, clock);
+            // (Now and then something still goes through it.)
+            let jolt = if (clock * 0.23).fract() < 0.035 { (clock * 61.0).sin() * 5.0 } else { 0.0 };
+            b.turn[2] = b.turn[2] * Quat::from_rotation_z((jolt - 6.0).to_radians()) * Quat::from_rotation_y((jolt * 1.4).to_radians());
+            (b, root + Vec3::Y * (self.sits - self.unit.at[0].y))
+        } else {
+            (Bent::posed(&self.kit, pose, clock), root)
+        };
+        let mut b = b;
+        for side in 0..2 {
+            let s = [1.0f32, -1.0][side];
+            // (Each swings a little after the one it hangs on.)
+            let sways = |hz: f32, late: f32| ((clock * hz - late).sin() * 2.6).to_radians();
+            if broken(an_arm(side)) {
+                let (arm, fore) = (3 + side * 3, 4 + side * 3);
+                let along = |a: usize, b: usize| (self.unit.at[b] - self.unit.at[a]).normalize_or(Vec3::NEG_Y);
+                let hangs = |late: f32, out: f32| Vec3::new(sways(1.3, late), -1.0, s * (out + sways(0.9, late))).normalize();
+                let above = b.turn[0] * b.turn[1];
+                let q = Quat::from_rotation_arc(along(arm, fore), hangs(0.0, 0.10));
+                b.turn[arm] = above.inverse() * q;
+                let r = Quat::from_rotation_arc(along(fore, fore + 1), hangs(0.7, 0.02));
+                b.turn[fore] = q.inverse() * r;
+                b.turn[fore + 1] = Quat::from_rotation_z((14.0f32).to_radians());
+            }
+            if broken(a_leg(side)) && !margins::wear::done_for(&self.worn) {
+                // (Its knee gives way, and its foot hangs.)
+                let hip = 9 + side * 3;
+                b.turn[hip] = Quat::from_rotation_z((24.0f32).to_radians() + sways(0.8, 0.0) * 0.5) * Quat::from_rotation_x((-s * 4.0).to_radians());
+                b.turn[hip + 1] = Quat::from_rotation_z((-52.0f32).to_radians() + sways(1.1, 0.5));
+                b.turn[hip + 2] = Quat::from_rotation_z((-24.0f32).to_radians()) * Quat::from_rotation_x((s * 10.0).to_radians());
+                // (All of it leans over the one that still holds.)
+                b.turn[1] = b.turn[1] * Quat::from_rotation_x((s * 5.0).to_radians());
+            }
+        }
+        self.unit.places(&b, root, turn)
+    }
+}
 /// The same, its head as fine as the second.
 pub fn bot_with(spec: Spec, paint: &Paint, number: u32, dots: [f32; 2]) -> (Model, Bot) {
     let s = shape(spec, dots);
-    (s.1.painted(paint, number), Bot { unit: s.1.unit.clone(), kit: s.0.clone() })
+    (s.1.painted(paint, number, &[0.0; ZONES]), Bot { unit: s.1.unit.clone(), kit: s.0.clone(), worn: [0.0; ZONES], sits: 0.0 })
 }
 
 // ---- Pilots ----
@@ -215,4 +283,46 @@ pub fn behind(shapes: &mut Vec<UiShape>, insets: &mut Vec<Inset>, i: Inset) {
     let size = i.size;
     insets.push(i);
     shapes.insert(0, UiShape { picture: insets.len() as u32, ..UiShape::panel(0.0, 0.0, size[0], size[1], 0.0, [255; 4]) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use margins::forge::{POISE, SHOWN};
+
+    /// What is broken hangs or gives way, what isn't stays as it was, and nothing goes through the floor.
+    #[test]
+    fn a_broken_unit_shows_it() {
+        for make in 0..7u8 {
+            let spec = Spec::whole(make, make);
+            let kit = forge::build(spec);
+            let s = unit::shape(&kit, [0.03; 2]);
+            let whole = s.painted(&Paint::club(3, false), 12, &[0.0; ZONES]);
+            let mut worn = [0.0; ZONES];
+            worn[an_arm(0)] = 1.0;
+            worn[a_leg(1)] = 1.0;
+            let m = s.painted(&Paint::club(3, false), 12, &worn);
+            assert!(whole.image.as_ref().unwrap().2 != m.image.as_ref().unwrap().2 && whole.points.len() == m.points.len());
+            let [sound, bot, gone] = [[0.0; ZONES], worn, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0]].map(|w| bot_worn(spec, &Paint::club(3, false), 12, 0.03, w).1);
+            for pose in [&SHOWN, &POISE] {
+                for t in [0.0, 1.1, 2.9] {
+                    let [a, b, c] = [&sound, &bot, &gone].map(|b| b.stands(pose, t, Vec3::ZERO, Quat::IDENTITY));
+                    // (The upper arm, the lower one and the hand, one under the other.)
+                    let down = |p: &[(Vec3, Quat); 15], i: usize| (p[i + 1].0 - p[i].0).normalize().y;
+                    assert!(down(&b, 3) < -0.97 && down(&b, 4) < -0.97, "{make}: {} {}", down(&b, 3), down(&b, 4));
+                    assert!((9..12).all(|i| a[i].0.distance(b[i].0) < 1e-4) && b[14].0.y > a[14].0.y + 0.02);
+                    assert!(c[0].0.y < 0.36 && c[2].0.y < a[2].0.y * 0.62);
+                    for p in [&b, &c] {
+                        let low = (0..15).flat_map(|i| {
+                            let [from, n] = s.unit.part[i];
+                            let (m, at, (p, q)) = (&m, s.unit.at[i], p[i]);
+                            (from..from + n).map(move |k| (p + q * (Vec3::from(m.points[m.idx[k as usize] as usize].pos) - at)).y)
+                        }).fold(9.0f32, f32::min);
+                        assert!(low > -0.05, "{make}: its lowest point is at {low}");
+                    }
+                }
+            }
+        }
+        assert!(steps(&[0.999, 1.0, 0.0, 0.01, 0.5, 0.2]) == [0.9375, 1.0, 0.0, 0.0, 0.5, 0.1875]);
+    }
 }

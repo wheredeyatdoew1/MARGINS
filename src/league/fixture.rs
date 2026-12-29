@@ -23,13 +23,15 @@ pub struct Dressed {
     pub look: Look,
     pub suit: Suit,
     pub temper: u32,
+    /// How worn each part of the unit is just now ([`crate::wear`]).
+    pub worn: [f32; crate::wear::ZONES],
 }
 
 impl Dressed {
     pub fn of(l: &League, u: Uid) -> Dressed {
         let p = l.p(u);
         let kit = l.kit(p.club);
-        Dressed { uid: u, club: p.club.unwrap_or(0), number: p.number, name: p.brief(), spec: p.spec, paint: kit.paint, look: p.look, suit: kit.suit(), temper: p.temper }
+        Dressed { uid: u, club: p.club.unwrap_or(0), number: p.number, name: p.brief(), spec: p.spec, paint: kit.paint, look: p.look, suit: kit.suit(), temper: p.temper, worn: p.worn }
     }
     /// What its robot is called, whichever side it plays on: `kites_72`.
     pub fn robot(&self) -> String {
