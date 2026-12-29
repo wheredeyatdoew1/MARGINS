@@ -118,13 +118,15 @@ pub struct Ui {
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
     caught: (u32, Mood),
+    /// Whose wear shows in the corner.
+    bearer: Id,
     /// Which play it is, what broke last and who came in: as it was a frame ago.
     known: (u32, [u32; 3], [[u32; 2]; 2]),
 }
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default() }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY }
     }
 
     /// Says who broke what, and who came in.
@@ -191,8 +193,20 @@ impl Ui {
         }
         if p.drill == MATCH && !paused {
             self.board(&mut out, w, p, k);
-            if let Some(a) = me.as_ref().filter(|_| p.auto == 0) {
-                self.corner(&mut out, w, a, p, size, k);
+            // Whoever the person plays; with nobody playing, whoever has the ball, or had it last while it flies.
+            if p.auto != 0 {
+                if let Some((e, _)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0) {
+                    self.bearer = [e.index, e.generation];
+                }
+                if w.get::<Athlete>(Entity { index: self.bearer[0], generation: self.bearer[1] }).is_none() {
+                    self.bearer = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == 0).map_or(NOBODY, |x| [x.0.index, x.0.generation]);
+                }
+            } else {
+                self.bearer = p.human;
+            }
+            let e = Entity { index: self.bearer[0], generation: self.bearer[1] };
+            if let Some(a) = w.get::<Athlete>(e).copied() {
+                self.corner(&mut out, w, e, &a, p, size, k);
             }
             self.tidings(w, p);
         }
@@ -568,12 +582,13 @@ impl Ui {
         }
     }
 
-    /// In the corner during a play: how whoever the person is holds together, and what there is to run on.
-    fn corner(&mut self, out: &mut Out, w: &World, a: &Athlete, p: &Play, size: (f32, f32), k: f32) {
-        let me = Entity { index: p.human[0], generation: p.human[1] };
+    /// In the corner during a play: how whoever the person is, or whoever has the ball, holds together, and what there
+    /// is to run on.
+    #[allow(clippy::too_many_arguments)]
+    fn corner(&mut self, out: &mut Out, w: &World, me: Entity, a: &Athlete, p: &Play, size: (f32, f32), k: f32) {
         let (Some(s), Some(parts), Some(hulls)) = (w.get::<Shape>(me), w.try_resource::<Parts>(), w.try_resource::<Hulls>()) else { return };
         let Some(part) = parts.0.get(s.hull_index()) else { return };
-        let throws = p.club == p.mine && a.job == Job::Passer as u32;
+        let throws = a.team == 0 && a.job == Job::Passer as u32;
         // (Dots of whole pixels: as many as go into the height there is.)
         let one = (2.6 * k).round().max(1.0);
         let f = figure::of(part, &hulls.0, (164.0 * k / one) as usize);
@@ -585,10 +600,12 @@ impl Ui {
         plate(out, x, y, w_, h, k, 1.0);
         let small = Face::Mono.at(10.0 * k);
         f.draw(out, x + w_ * 0.5, y + 18.0 * k, one, &a.worn, &a.zaps, self.clock, 1.0);
-        let number = part.name.rsplit('_').next().unwrap_or("");
+        let club = club_of(p, wear::club(p, a) as u32);
+        let number = format!("{} {}", club.0, part.name.rsplit('_').next().unwrap_or(""));
+        rect(out, x, y, 5.0 * k, h, see(club.1, 1.0));
         let up_ = out.len();
-        write(out, Face::Bold.at(12.0 * k), number, 0.0, 0.0, see(BONE, 1.0));
-        up(out, up_, x + 11.0 * k, y + 12.0 * k + wide(Face::Bold.at(12.0 * k), number));
+        write(out, Face::Bold.at(12.0 * k), &number, 0.0, 0.0, see(BONE, 1.0));
+        up(out, up_, x + 11.0 * k, y + 12.0 * k + wide(Face::Bold.at(12.0 * k), &number));
         for (i, (word, full)) in [("STA", a.wind), ("ARM", a.arm)].into_iter().take(1 + throws as usize).enumerate() {
             let y = y + (206.0 + 32.0 * i as f32) * k;
             mid(out, small, word, x + 14.0 * k, y, see(DIM, 1.0));
