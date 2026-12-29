@@ -408,7 +408,7 @@ impl Shop {
                 let (top, gap) = tough(club, k, TOUGHNESS);
                 let t = (top - 0.5 * gap) / 99.0;
                 for w in &mut self.worn[club][k] {
-                    mend(w, t, if halves { 24.0 } else if on { 1.0 } else { 3.0 }, rng);
+                    mend(w, t, if halves { 24.0 } else { 1.0 }, rng);
                 }
             }
         }
