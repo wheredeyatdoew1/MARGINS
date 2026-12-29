@@ -11,7 +11,12 @@ use std::f32::consts::TAU;
 // What there is to choose from.
 pub const BUILDS: [&str; 3] = ["slim", "regular", "stocky"];
 pub const FACES: [&str; 4] = ["heart", "sharp", "round", "long"];
-pub const HAIR: [&str; 14] = ["crop", "quiff", "bob", "shag", "puffs", "afro", "locs", "tail", "twins", "fin", "sweep", "long", "knot", "buzz"];
+pub const HAIR: [&str; 28] = [
+    "crop", "quiff", "bob", "shag", "puffs", "afro", "locs", "tail", "twins", "fin", "sweep", "long", "knot", "buzz",
+    "fade", "flat top", "slick back", "waves", "cornrows", "spikes", "mullet", "curtains", "twists", "top knot", "frohawk", "side part", "mane", "bald",
+];
+/// What else a man's hair may be, by number in [`HAIR`].
+const HIS: [u8; 18] = [14, 14, 15, 16, 16, 17, 17, 18, 19, 19, 20, 21, 22, 22, 23, 24, 25, 26];
 pub const DIPS: [&str; 4] = ["none", "tips", "streak", "both"];
 pub const EYES: [&str; 5] = ["wide", "cat", "sleepy", "round", "hard"];
 pub const BROWS: [&str; 4] = ["thin", "bold", "sharp", "short"];
@@ -118,10 +123,13 @@ impl Look {
             second = if tint > 8 { 4 } else { 13 };
         }
         // Darker skin, darker lips and so on is nobody's business here: everything goes with everything.
-        let hair_off = hair == 13 || hair == 9;
+        // (Drawn aside, so that everything else about them stays what it was.)
+        let mut own = Dice(seed ^ 0x4841_4952);
+        let hair = if !woman && own.is(62) { if own.is(5) { 27 } else { own.from(&HIS) } } else if woman && own.is(9) { own.from(&[14, 16, 18, 21, 22, 24]) } else { hair };
+        let hair_off = matches!(hair, 9 | 13 | 17 | 24 | 27);
         Look {
             made: 1, woman, build, skin: skin % SKIN.len() as u8, face: if woman { d.from(&[0, 0, 2, 3, 1]) } else { d.from(&[1, 1, 3, 2, 0]) },
-            hair, tint, dip: if hair == 13 { dip & 1 } else { dip }, second,
+            hair, tint, dip: if matches!(hair, 13 | 17) { dip & 1 } else { dip }, second,
             eyes: d.of(EYES.len()), eye: d.of(EYE.len()), brow: if woman { d.from(&[0, 0, 2, 3]) } else { d.from(&[1, 1, 2, 3]) },
             lash: if woman { d.of(LASHES.len()) } else { d.some(8, LASHES.len()) }, shadow: if woman { d.some(62, SHADOW.len()) } else { d.some(6, SHADOW.len()) },
             lips: if woman { d.some(56, LIPS.len()) } else { 0 }, freckles: d.some(20, FRECKLES.len()), mark: d.some(26, MARKS.len()), wear: d.some(24, WEAR.len()),
@@ -321,6 +329,7 @@ struct Hair<'a> {
     how: How,
     /// Which triangles are its locks.
     locks: Vec<[u32; 2]>,
+    skin: Rgb,
 }
 
 /// How far ahead glasses are, so far from the middle: clear of the muzzle of every head.
@@ -502,6 +511,28 @@ impl Hair<'_> {
         }).collect();
         let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| self.high());
         turn_to(&mut r, self.head.on((a + b) * 0.5, el, 1.0));
+        self.to.add(&r, How { wide: 0.0, ..self.how });
+    }
+    /// Its colour with so much of the skin under it.
+    fn shade(&self, k: f32) -> Rgb {
+        mix(self.c, self.skin, k)
+    }
+    /// Sides that are shorter the lower they are.
+    fn fade(&mut self) {
+        let edge = |k: &'static [(f32, f32)]| move |s: f32| soft(k, s.abs());
+        self.cap(self.shade(0.62), &edge(&[(0.0, 39.0), (38.0, 37.0), (50.0, 32.0), (58.0, 12.0), (78.0, 4.0), (100.0, -12.0), (140.0, -34.0), (180.0, -40.0)]), &|_, _| 0.016);
+        self.cap(self.shade(0.36), &edge(&[(0.0, 40.0), (40.0, 37.5), (56.0, 30.0), (68.0, 16.0), (100.0, 4.0), (140.0, -10.0), (180.0, -16.0)]), &|_, _| 0.028);
+        self.cap(self.shade(0.14), &edge(&[(0.0, 41.0), (40.0, 38.0), (58.0, 33.0), (74.0, 24.0), (100.0, 16.0), (140.0, 6.0), (180.0, 0.0)]), &|_, _| 0.042);
+    }
+    /// A line cut in on one side (1: its right): through these places (degrees round, degrees up).
+    fn line(&mut self, side: f32, way: &[(f32, f32)], c: Rgb) {
+        let rows: Vec<Vec<Vec3>> = (0..=12).map(|i| {
+            let a = way[0].0 + (way[way.len() - 1].0 - way[0].0) * i as f32 / 12.0;
+            let e = soft(way, a);
+            vec![self.head.on(a * side, e, 1.10), self.head.on(a * side, e + 2.6, 1.10)]
+        }).collect();
+        let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| c);
+        turn_to(&mut r, v(0.0, 0.4, side));
         self.to.add(&r, How { wide: 0.0, ..self.how });
     }
     fn ball(&mut self, at: Vec3, r: Vec3, c: Rgb) {
@@ -706,7 +737,7 @@ fn hair(o: &mut Hair, style: u8) -> Vec<(u32, Vec3)> {
             o.put(&lock(&[[0.10, 0.165, 0.02], [0.178, 0.125, 0.012], [0.196, 0.070, -0.012], [0.190, 0.030, -0.03]], 0.026, 0.014));
         }
         // Shaved, with lines cut in.
-        _ => {
+        13 => {
             o.cap(c, &half(&[(0.0, 38.0), (34.0, 36.0), (48.0, 32.0), (58.0, 12.0), (78.0, 6.0), (100.0, -12.0), (140.0, -34.0), (180.0, -40.0)]), &|_, _| 0.036);
             let cut = if o.ends || o.streak { o.dip } else { mix(c, WHITE, 0.55) };
             for g in [1.0f32, -1.0] {
@@ -717,6 +748,209 @@ fn hair(o: &mut Hair, style: u8) -> Vec<(u32, Vec3)> {
                     o.to.add(&r, How { wide: 0.0, ..o.how });
                 }
             }
+        }
+        // Chopped short on top, the sides faded.
+        14 => {
+            o.fade();
+            o.cap(c, &half(&[(0.0, 42.0), (40.0, 39.0), (58.0, 34.0), (90.0, 32.0), (140.0, 26.0), (180.0, 20.0)]), &|_, k| 0.075 + 0.05 * k);
+            for (z, x, w) in [(0.0f32, 0.006f32, 0.040f32), (0.058, 0.0, 0.038), (-0.058, 0.0, 0.038), (0.106, -0.018, 0.032), (-0.106, -0.018, 0.032)] {
+                o.put(&lock(&[[0.02, 0.188, z * 0.8], [0.108, 0.186, z * 0.95], [0.164 + x, 0.142, z], [0.178 + x, 0.098, z * 1.04 + 0.010]], w, 0.026).dyed(streak && z == 0.058).lit(0.24, 0.44, 0.05, 0.25));
+            }
+            for (z, x, y) in [(0.030f32, -0.02f32, 0.218f32), (-0.042, -0.05, 0.214), (0.078, -0.07, 0.196), (-0.086, -0.10, 0.186), (0.0, -0.12, 0.196)] {
+                o.put(&lock(&[[x - 0.05, 0.176, z], [x + 0.02, y, z * 1.05], [x + 0.095, y - 0.012, z * 1.15]], 0.042, 0.026));
+            }
+        }
+        // A block of it, cut level.
+        15 => {
+            o.fade();
+            let foot = |a: f32| soft(&[(0.0, 0.142), (40.0, 0.134), (62.0, 0.112), (110.0, 0.100), (180.0, 0.082)], if a > 180.0 { 360.0 - a } else { a });
+            let rows: Vec<Vec<Vec3>> = [(0.0f32, 0.96f32), (0.0, 1.05), (0.30, 1.15), (0.66, 1.20), (0.94, 1.21), (1.0, 1.15)].into_iter().map(|(k, g)| (0..60).map(|j| {
+                let a = j as f32 * 6.0;
+                let (y, p) = (foot(a), o.head.at(foot(a), a));
+                // (Square to look at from above.)
+                let sq = 1.0 + 0.07 * (a.to_radians() * 2.0).sin().abs() * k;
+                Vec3::new((p.x + 0.01) * g * sq - 0.01, y + (0.292 + 0.12 * p.x - y) * k, p.z * g * sq)
+            }).collect()).collect();
+            let (own, dip, ends) = (c, o.dip, o.ends);
+            o.to.add(&skin(&rows, true, [End::Open, End::Flat], false, &move |r, _| if ends && r > 0.70 { dip } else { own }), How { ink: ink_of(c), ..o.how });
+            if streak { o.line(-1.0, &[(58.0, 30.0), (92.0, 26.0), (128.0, 12.0)], o.dip); }
+        }
+        // Long on top and combed straight back, shaved beside.
+        16 => {
+            o.fade();
+            o.cap(c, &half(&[(0.0, 42.0), (40.0, 39.0), (58.0, 34.0), (90.0, 30.0), (140.0, 22.0), (180.0, 14.0)]), &|_, k| 0.06 + 0.05 * k);
+            for (i, z) in [0.0f32, 0.052, -0.052, 0.098, -0.098].into_iter().enumerate() {
+                let up = 0.030 - 1.6 * z * z;
+                o.put(&lock(&[[0.120 - z.abs() * 0.25, 0.128, z * 0.86], [0.118 - z.abs() * 0.25, 0.208 + up, z], [-0.02, 0.236 + up, z * 1.12], [-0.155, 0.170 + up * 0.5, z * 1.10], [-0.215 + z.abs() * 0.2, 0.062, z * 0.95]], 0.044, 0.030).wide(&[(0.0, 0.030), (0.25, 0.044), (0.7, 0.044), (1.0, 0.0)]).dyed(streak && i == 1).lit(0.20, 0.42, 0.0, 0.2));
+            }
+            // (One that got away.)
+            o.put(&lock(&[[0.118, 0.140, 0.040], [0.186, 0.176, 0.052], [0.214, 0.128, 0.062], [0.204, 0.078, 0.060]], 0.014, 0.008));
+        }
+        // Close to the head, brushed into rings.
+        17 => {
+            o.cap(o.shade(0.30), &half(&[(0.0, 39.0), (38.0, 37.0), (52.0, 32.0), (60.0, 12.0), (78.0, 5.0), (100.0, -10.0), (140.0, -34.0), (180.0, -40.0)]), &|_, _| 0.026);
+            o.cap(c, &half(&[(0.0, 40.0), (40.0, 37.5), (56.0, 32.0), (68.0, 20.0), (100.0, 6.0), (140.0, -6.0), (180.0, -12.0)]), &|_, _| 0.044);
+            let (hi, lo) = (if o.ends { o.dip } else { mix(c, o.high(), 0.55) }, 34.0f32);
+            // (Rings round the crown, which lies a little behind the top.)
+            for (n, el) in [80.0f32, 70.0, 60.0, 50.0, 40.0].into_iter().enumerate() {
+                let rows: Vec<Vec<Vec3>> = (0..=72).map(|i| {
+                    let a = i as f32 * 5.0;
+                    let e = (el + 1.6 * (a.to_radians() * 9.0 + n as f32 * 1.3).sin()).max(if a > 60.0 && a < 300.0 { 0.0 } else { lo });
+                    let e = e - if a > 90.0 && a < 270.0 { (80.0 - el) * 0.55 * -(a.to_radians().cos()) } else { 0.0 };
+                    vec![o.head.on(a, e, 1.053), o.head.on(a, e + 2.6, 1.053)]
+                }).collect();
+                let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| hi);
+                turn_to(&mut r, Vec3::Y);
+                o.to.add(&r, How { wide: 0.0, ..o.how });
+            }
+        }
+        // Braids laid on the head from the brow to the neck, and their ends.
+        18 => {
+            o.cap(o.shade(0.45), &half(&[(0.0, 40.0), (40.0, 36.0), (56.0, 26.0), (68.0, 8.0), (90.0, -4.0), (130.0, -26.0), (180.0, -34.0)]), &|_, _| 0.020);
+            let first = o.to.len();
+            for i in 0..7 {
+                let k = (i as f32 - 3.0) / 3.0;
+                let own = if o.streak && i % 3 == 1 { o.dip } else { c };
+                let mut way: Vec<Vec3> = (0..=9).map(|j| {
+                    // (Over the head in planes from front to back.)
+                    let t = j as f32 / 9.0;
+                    let ang = (38.0 - 6.0 * k.abs() * 2.0 + (196.0 - 38.0) * t).to_radians();
+                    let z = k * 0.158 * (1.0 - 0.25 * (2.0 * t - 1.0).powi(2));
+                    let r = (1.0 - (z / 0.205).powi(2)).max(0.05).sqrt();
+                    let d = Vec3::new(ang.cos() * r * 0.190, ang.sin() * r * 0.215, z);
+                    let az = d.z.atan2(d.x).to_degrees();
+                    let el = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(1e-3)).atan().to_degrees();
+                    o.head.on(az, el, 1.045)
+                }).collect();
+                let e = way[way.len() - 1];
+                let long = 0.12 + 0.05 * (1.0 - k.abs());
+                way.push(e + v(-0.022, -long * 0.5, k * 0.012));
+                way.push(e + v(-0.012, -long, k * 0.022));
+                let (dip, ends) = (o.dip, o.ends);
+                let thick = |t: f32| [0.0168 * (0.84 + 0.20 * (t * 46.0).sin().abs()) * if t > 0.97 { 0.7 } else { 1.0 }; 2];
+                let l = Limb { way: Way(way), up: Vec3::Z, size: &thick, square: 1.0, rows: 64, cols: 8, ends: [End::Round; 2] };
+                o.to.add(&l.raw(true, &move |t, _| if ends && t > 0.80 { dip } else { own }), How { ink: ink_of(own), ..o.how });
+                if i % 2 == 0 {
+                    let t = 0.95;
+                    o.to.add(&ring_at(l.way.at(t), l.way.goes(t), 0.0205, 0.008, h(0xf0c04a)), PLAIN);
+                }
+            }
+            let _ = first;
+        }
+        // Short, and up in all directions.
+        19 => {
+            o.cap(c, &half(&[(0.0, 43.0), (40.0, 37.0), (60.0, 20.0), (78.0, 6.0), (100.0, -8.0), (140.0, -34.0), (180.0, -40.0)]), &|_, k| 0.06 + 0.06 * k);
+            let list: [(f32, f32, f32, f32); 21] = [(52.0, 58.0, 0.140, 0.046), (-52.0, 58.0, 0.140, 0.046), (88.0, 22.0, 0.095, 0.040), (-88.0, 22.0, 0.095, 0.040), (0.0, 52.0, 0.150, 0.046), (34.0, 50.0, 0.135, 0.044), (-34.0, 50.0, 0.140, 0.044), (70.0, 40.0, 0.120, 0.044), (-70.0, 40.0, 0.120, 0.044), (18.0, 74.0, 0.165, 0.048), (-24.0, 72.0, 0.158, 0.048), (100.0, 62.0, 0.150, 0.048), (-100.0, 62.0, 0.150, 0.048), (180.0, 76.0, 0.165, 0.050), (150.0, 48.0, 0.150, 0.048), (-150.0, 48.0, 0.150, 0.048), (110.0, 26.0, 0.115, 0.044), (-110.0, 26.0, 0.115, 0.044), (180.0, 34.0, 0.140, 0.050), (150.0, 8.0, 0.105, 0.044), (-150.0, 8.0, 0.105, 0.044)];
+            for (i, (az, el, long, w)) in list.into_iter().enumerate() {
+                let a = o.head.on(az, el, 0.99);
+                let out = (a - v(-0.02, 0.0, 0.0)).normalize();
+                // (All of them lean forward a little, and up.)
+                let way = (out + v(0.18, 0.42, 0.0)).normalize();
+                let side = way.cross(Vec3::X).normalize_or(Vec3::Z);
+                let n = |p: Vec3| if p.y > 0.0 { v(p.x, p.y / 1.11, p.z) } else { p };
+                o.put(&Lock { way: vec![n(a), n(a + out * long * 0.34 + way * 0.01), n(a + out * long * 0.34 + way * long * 0.62)], up: Some(way.cross(side).normalize()), ..lock(&[[0.0; 3]; 2], w, 0.060) }.wide(&[(0.0, w * 1.45), (0.35, w * 1.05), (1.0, 0.0)]).dyed(streak && i % 4 == 1).lit(0.22, 0.46, 0.0, 0.3));
+            }
+        }
+        // Short in front, long behind.
+        20 => {
+            o.cap(c, &half(&[(0.0, 43.0), (40.0, 37.0), (60.0, 18.0), (78.0, 6.0), (98.0, -10.0), (130.0, -40.0), (180.0, -50.0)]), &|s, k| 0.05 + 0.06 * k + if s.abs() > 104.0 { 0.10 * (1.0 - k) } else { 0.0 });
+            for (z, y, w) in [(0.0f32, 0.0f32, 0.044f32), (0.062, -0.004, 0.042), (-0.062, -0.004, 0.042), (0.110, -0.018, 0.034), (-0.110, -0.018, 0.034)] {
+                o.put(&lock(&[[-0.02, 0.196 + y, z * 0.85], [0.085, 0.212 + y, z * 0.95], [0.156, 0.176 + y, z * 1.05], [0.190, 0.122 + y, z * 1.12]], w, 0.028).dyed(streak && z > 0.1).lit(0.26, 0.46, 0.0, 0.25));
+            }
+            for z in [0.045f32, -0.045] {
+                o.put(&lock(&[[0.02, 0.190, z], [-0.08, 0.224, z * 1.1], [-0.17, 0.168, z * 1.3], [-0.225, 0.080, z * 1.3]], 0.056, 0.030));
+            }
+            for (z, long, x) in [(0.0f32, 0.31f32, 0.0f32), (0.066, 0.28, 0.010), (-0.066, 0.29, 0.010), (0.122, 0.23, 0.040), (-0.122, 0.24, 0.040)] {
+                let k = o.ends;
+                o.put(&lock(&[[-0.150 + x, 0.06, z * 0.9], [-0.196 + x, -0.05, z], [-0.172 + x, -0.05 - long * 0.5, z * 1.06], [-0.232 + x, -0.05 - long, z * 1.35]], 0.050, 0.028).dyed(k && z.abs() > 0.1));
+            }
+        }
+        // Parted in the middle, hanging to the cheekbones on both sides.
+        21 => {
+            o.cap(c, &half(&[(0.0, 58.0), (12.0, 46.0), (32.0, 36.0), (56.0, 14.0), (76.0, -4.0), (100.0, -18.0), (140.0, -38.0), (180.0, -44.0)]), &|s, k| 0.07 + 0.06 * k - if s.abs() < 5.0 { 0.03 } else { 0.0 });
+            o.both(|| lock(&[[0.050, 0.200, 0.006], [0.140, 0.196, 0.046], [0.192, 0.112, 0.112], [0.158, 0.020, 0.176], [0.142, -0.030, 0.184]], 0.050, 0.028).lit(0.22, 0.40, 0.0, 0.25));
+            o.both(|| lock(&[[0.010, 0.206, 0.012], [0.080, 0.196, 0.098], [0.110, 0.092, 0.186], [0.080, -0.010, 0.212], [0.090, -0.062, 0.204]], 0.056, 0.028).dyed(streak));
+            o.both(|| lock(&[[-0.04, 0.200, 0.02], [-0.02, 0.150, 0.150], [-0.03, 0.02, 0.206], [-0.05, -0.080, 0.190]], 0.066, 0.030));
+            for z in [-0.085f32, 0.0, 0.085] {
+                o.put(&lock(&[[-0.06, 0.190, z * 0.6], [-0.17, 0.10, z], [-0.205, -0.02, z * 1.1], [-0.200, -0.125, z * 1.15]], 0.064, 0.030));
+            }
+        }
+        // Short twists on top, the sides faded.
+        22 => {
+            o.fade();
+            o.cap(o.shade(0.10), &half(&[(0.0, 41.0), (40.0, 38.0), (58.0, 33.0), (90.0, 30.0), (140.0, 24.0), (180.0, 18.0)]), &|_, _| 0.06);
+            let mut n = 0;
+            for (el, count, long) in [(40.0f32, 17, 0.056f32), (54.0, 13, 0.066), (68.0, 9, 0.074), (82.0, 4, 0.078)] {
+                for i in 0..count {
+                    let az = (i as f32 + 0.5 * (n % 2) as f32) * 360.0 / count as f32;
+                    let el = el - if az > 110.0 && az < 250.0 { 9.0 } else { 0.0 } + 3.0 * ((n * 7 % 5) as f32 - 2.0) * 0.5;
+                    let a = o.head.on(az, el.max(41.0 - if (60.0..300.0).contains(&az) { 12.0 } else { 0.0 }), 1.0);
+                    let out = (a - v(-0.02, 0.02, 0.0)).normalize();
+                    let bow = v((n * 5 % 7) as f32 / 7.0 - 0.35, 0.55, (n * 3 % 5) as f32 / 5.0 - 0.4) * 0.5;
+                    let own = if o.streak && n % 5 == 2 { o.dip } else { c };
+                    let (dip, ends) = (o.dip, o.ends);
+                    let thick = |t: f32| [0.0235 * (0.86 + 0.16 * (t * 12.0).sin().abs()) * (1.0 - 0.18 * t); 2];
+                    let l = Limb { way: Way(vec![a, a + out * long * 0.55 + bow * 0.012, a + (out + bow * 0.55).normalize() * long * 1.12]), up: Vec3::X, size: &thick, square: 1.0, rows: 12, cols: 7, ends: [End::Flat, End::Round] };
+                    o.to.add(&l.raw(true, &move |t, _| if ends && t > 0.55 { dip } else { own }), How { ink: ink_of(own), wide: 0.6, ..o.how });
+                    n += 1;
+                }
+            }
+        }
+        // Shaved beside, the rest tied up behind the crown.
+        23 => {
+            o.fade();
+            o.cap(c, &half(&[(0.0, 42.0), (40.0, 38.0), (58.0, 32.0), (90.0, 26.0), (140.0, 16.0), (180.0, 6.0)]), &|_, k| 0.06 + 0.045 * k);
+            o.band(-34.0, 34.0, 56.0, 5.0, 3.0, 1.112);
+            let at = v(-0.150, 0.222, 0.0);
+            o.to.add(&ring_at(v(-0.112, 0.196, 0.0), v(-0.8, 0.62, 0.0), 0.040, 0.016, o.dip), How { ink: ink_of(o.dip), ..o.how });
+            o.ball(at, v(0.058, 0.052, 0.060), if o.ends { mix(c, o.dip, 0.6) } else { c });
+            for (dy, dz) in [(0.085f32, 0.030f32), (0.055, -0.060), (0.020, 0.070)] {
+                o.put(&lock(&[[-0.150, 0.205, dz * 0.3], [-0.185, 0.205 + dy * 0.7, dz * 0.8], [-0.232, 0.190 + dy, dz * 1.3]], 0.024, 0.014).dyed(streak));
+            }
+            o.put(&lock(&[[0.112, 0.135, -0.030], [0.176, 0.150, -0.050], [0.200, 0.090, -0.074], [0.188, 0.030, -0.082]], 0.015, 0.008));
+        }
+        // A strip of curls from the brow to the neck.
+        24 => {
+            o.cap(o.shade(0.42), &half(&[(0.0, 39.0), (38.0, 36.0), (52.0, 31.0), (60.0, 12.0), (78.0, 5.0), (100.0, -10.0), (140.0, -34.0), (180.0, -40.0)]), &|_, _| 0.024);
+            for i in 0..9 {
+                let a = (36.0 + 20.5 * i as f32).to_radians();
+                let (x, y) = (a.cos(), a.sin());
+                let high = 1.0 + 0.16 * (1.0 - ((i as f32 - 3.2) / 5.8).powi(2));
+                for (j, z) in [0.0f32, 0.052, -0.052].into_iter().enumerate() {
+                    let r = if j == 0 { 0.060 } else { 0.046 };
+                    let p = v(x * 0.170 * high - 0.004, (y * 0.226 * high).max(-0.16), z + 0.008 * ((i * 3 + j * 5) % 3) as f32 - 0.008);
+                    let own = if (o.ends && j == 0) || (o.streak && i % 3 == 1) { o.dip } else { c };
+                    o.ball(p, Vec3::splat(r + 0.004 * ((i + j) % 2) as f32), own);
+                }
+            }
+        }
+        // Neat, over to the left from a line on the right.
+        25 => {
+            o.cap(c, &|s| soft(&[(-180.0, -40.0), (-140.0, -34.0), (-100.0, -10.0), (-78.0, 6.0), (-60.0, 16.0), (-40.0, 37.0), (0.0, 42.0), (38.0, 40.0), (56.0, 26.0), (66.0, 12.0), (80.0, 5.0), (100.0, -10.0), (140.0, -34.0), (180.0, -40.0)], s), &|s, k| if s > 40.0 && s < 150.0 { 0.032 + 0.05 * k * k } else { 0.05 + 0.05 * k });
+            for (i, (a, b, d, e, w)) in [([0.096, 0.150, 0.080], [0.138, 0.198, 0.045], [0.122, 0.196, -0.060], [0.080, 0.128, -0.166], 0.050f32), ([0.060, 0.176, 0.088], [0.095, 0.240, 0.030], [0.060, 0.226, -0.095], [0.020, 0.110, -0.196], 0.056), ([0.000, 0.186, 0.086], [0.020, 0.244, 0.020], [-0.020, 0.224, -0.105], [-0.050, 0.095, -0.196], 0.058), ([-0.060, 0.176, 0.080], [-0.070, 0.226, 0.010], [-0.095, 0.196, -0.100], [-0.120, 0.070, -0.168], 0.056)].into_iter().enumerate() {
+                o.put(&lock(&[a, b, d, e], w, 0.030).wide(&[(0.0, w * 0.62), (0.3, w), (0.7, w * 0.86), (1.0, 0.0)]).dyed(streak && i == 1).lit(0.24, 0.44, 0.0, 0.25));
+            }
+            o.line(1.0, &[(40.0, 41.0), (70.0, 44.0), (112.0, 44.0)], mix(o.skin, c, 0.25));
+            o.put(&lock(&[[-0.10, 0.17, 0.0], [-0.19, 0.12, 0.0], [-0.215, 0.03, 0.0], [-0.205, -0.05, 0.0]], 0.095, 0.022));
+        }
+        // Thick and swept back to the shoulders.
+        26 => {
+            o.cap(c, &half(&[(0.0, 44.0), (30.0, 38.0), (52.0, 22.0), (72.0, 0.0), (90.0, -22.0), (130.0, -46.0), (180.0, -52.0)]), &|_, k| 0.10 + 0.06 * k);
+            for (z, y, x) in [(0.0f32, 0.050f32, 0.0f32), (0.060, 0.034, -0.006), (-0.060, 0.040, -0.006)] {
+                o.put(&lock(&[[0.106, 0.130, z * 0.8], [0.128 + x, 0.186 + y * 0.6, z * 1.1], [0.010, 0.220 + y * 0.6, z * 1.5], [-0.150, 0.168 + y * 0.5, z * 1.7], [-0.240, 0.070, z * 1.9]], 0.060, 0.038).wide(&[(0.0, 0.032), (0.25, 0.060), (0.65, 0.058), (1.0, 0.0)]).dyed(streak && z > 0.0).lit(0.20, 0.38, 0.0, 0.3));
+            }
+            o.both(|| lock(&[[0.095, 0.125, 0.108], [0.080, 0.130, 0.196], [-0.03, 0.06, 0.250], [-0.09, -0.08, 0.236], [-0.150, -0.215, 0.270]], 0.062, 0.034));
+            o.both(|| lock(&[[0.010, 0.160, 0.120], [-0.06, 0.10, 0.210], [-0.13, -0.04, 0.205], [-0.155, -0.18, 0.180], [-0.215, -0.330, 0.215]], 0.070, 0.036));
+            for (z, long) in [(0.0f32, 0.37f32), (0.080, 0.34), (-0.080, 0.35)] {
+                o.put(&lock(&[[-0.10, 0.16, z], [-0.215, 0.04, z * 1.1], [-0.215, -0.13, z * 1.1], [-0.275, -long, z * 1.4]], 0.072, 0.036));
+            }
+        }
+        // None: a light on it.
+        _ => {
+            let hi = mix(o.skin, [255; 3], 0.55);
+            let mut r = skin(&[(52.0f32, 0.0f32), (60.0, 1.0)].map(|(el, k)| (0..=8).map(|i| o.head.on(-46.0 + 6.0 * i as f32, el + 3.0 * (i as f32 / 8.0 * TAU * 0.5).sin() * (2.0 * k - 1.0), 1.004)).collect::<Vec<_>>()), false, [End::Open; 2], false, &|_, _| hi);
+            turn_to(&mut r, v(0.5, 1.0, 0.0));
+            o.to.add(&r, How { wide: 0.0, ..o.how });
         }
     }
     swings
@@ -940,9 +1174,20 @@ fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32
             p += d * long * l;
             way.push(at + p * k);
         }
-        let size = |x: f32| [r * 0.86 * k * along(&[(0.0, 1.0), (0.8, 0.92), (1.0, 0.70)], x), r * k * along(&[(0.0, 1.0), (0.75, 0.98), (1.0, 0.72)], x)];
-        let l = Limb { way: Way(way), up: u, size: &size, square: 0.72, rows: 9, cols: 10, ends: [End::Flat, End::Round] };
+        // A closed hand has its thumb across the front of its fingers: out from the palm at its first joint, round the
+        // first finger at its second, and flat on the next one.
+        let shut = f == 0 && bend > 0.7;
+        if shut {
+            way = [(0.004, 0.020, -0.004), (0.022, 0.0385, -0.022), (0.0440, 0.0345, -0.0400), (0.0500, 0.0150, -0.0475), (0.0505, -0.0065, -0.0475)].map(|(a, b, d)| at + (w * a + t * b + u * d) * k).to_vec();
+        }
+        let r = if shut { 0.0118 } else { r };
+        let size = |x: f32| [r * 0.86 * k * along(if shut { &[(0.0, 1.35), (0.35, 1.18), (0.8, 1.0), (1.0, 0.78)] } else { &[(0.0, 1.0), (0.8, 0.92), (1.0, 0.70)] }, x), r * k * along(if shut { &[(0.0, 1.35), (0.35, 1.12), (0.8, 1.02), (1.0, 0.80)] } else { &[(0.0, 1.0), (0.75, 0.98), (1.0, 0.72)] }, x)];
+        let l = Limb { way: Way(way), up: u, size: &size, square: 0.72, rows: if shut { 14 } else { 9 }, cols: 10, ends: [End::Flat, End::Round] };
         to.add(&l.raw(false, &|_, _| c), PLAIN);
+        if f > 0 && bend > 0.9 {
+            // (Nothing to see through between a closed finger and the palm.)
+            to.add(&ball(at + (base - w * 0.010 - u * 0.018) * k, Vec3::splat(0.0128 * k), c, 8), How { wide: 0.0, ..PLAIN });
+        }
     }
 }
 
@@ -1320,13 +1565,13 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     }
     let out_locks;
     let dips = look.dip % 4;
-    let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN, locks: Vec::new() };
+    let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN, locks: Vec::new(), skin: skin_c };
     let swings = hair(&mut hr, look.hair);
     out_locks = std::mem::take(&mut hr.locks);
     // What they wear on it.
-    let puff = [0.12f32, 0.05, 0.18, 0.16, 0.06, 0.56, 0.13, 0.12, 0.15, 0.03, 0.15, 0.16, 0.13, 0.03][look.hair as usize % HAIR.len()];
+    let puff = [0.12f32, 0.05, 0.18, 0.16, 0.06, 0.56, 0.13, 0.12, 0.15, 0.03, 0.15, 0.16, 0.13, 0.03, 0.10, 0.03, 0.12, 0.04, 0.05, 0.12, 0.10, 0.13, 0.12, 0.09, 0.04, 0.12, 0.16, 0.0][look.hair as usize % HAIR.len()];
     // How far it stands off beside the ears.
-    let off = [0.0f32, 0.0, 0.062, 0.034, 0.0, 0.0, 0.036, 0.0, 0.0, 0.0, 0.030, 0.052, 0.0, 0.0][look.hair as usize % HAIR.len()];
+    let off = [0.0f32, 0.0, 0.062, 0.034, 0.0, 0.0, 0.036, 0.0, 0.0, 0.0, 0.030, 0.052, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.010, 0.030, 0.0, 0.0, 0.0, 0.0, 0.034, 0.0][look.hair as usize % HAIR.len()];
     let specs = to.len();
     // (Their arms lie beside the cheeks.)
     let beside = head.at(0.0, 90.0).z.max(head.at(-0.03, 90.0).z) + 0.007;

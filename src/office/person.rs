@@ -48,7 +48,7 @@ struct Choice {
     set: fn(&mut Look, u8),
 }
 const CHOICES: [Choice; 23] = [
-    Choice { what: "BODY", names: &["man", "woman"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
+    Choice { what: "BODY", names: &["type 1", "type 2"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
     Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
     Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
     Choice { what: "SHAPE", names: &FACES, inks: &[], get: |l| l.face, set: |l, v| l.face = v },

@@ -403,7 +403,7 @@ impl Office {
         let size = (104.0 * (p.w - 2.0 * EDGE - 80.0) / p.wide(Face::Big, 104.0, &name_).max(1.0)).min(104.0);
         let x0 = mid - p.wide(Face::Big, size, &name_) * 0.5;
         p.t(Face::Big, size, &long, x0, y + r + 116.0, BONE);
-        p.center(Face::Mono, 15.0, &format!("{} / {} / {}", if s.woman { "WOMAN" } else { "MAN" }, s.age, s.town.to_uppercase()), mid, y + r + 190.0, DIM);
+        p.center(Face::Mono, 15.0, &format!("{} / {} / {}", if s.woman { "TYPE 2" } else { "TYPE 1" }, s.age, s.town.to_uppercase()), mid, y + r + 190.0, DIM);
         let chips = [s.belief().name.to_string(), format!("{} YEARS IN THE GAME", s.years), format!("WAS {}", s.before.to_uppercase())];
         let ws = chips.each_ref().map(|t| p.wide(Face::Bold, 13.0, t) + 36.0);
         let mut x = mid - (ws.iter().sum::<f32>() + 24.0) * 0.5;

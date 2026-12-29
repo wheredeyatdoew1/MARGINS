@@ -87,6 +87,17 @@ const SHIELDS: [&str; 6] = [
     "M100 4C120 22 146 28 178 24V112C178 152 150 176 100 196",
 ];
 
+/// How far the letters of a crest stay from its outline: its rim, their own edge and a little air.
+const EDGE: f32 = 6.5 + 4.5 + 3.0;
+
+/// How far a shield reaches to its side at a height.
+fn shield_half(ring: &[Vec2], y: f32) -> f32 {
+    (0..ring.len()).filter_map(|i| {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        ((a.y > y) != (b.y > y)).then(|| (a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) - 100.0).abs())
+    }).fold(0.0, f32::max)
+}
+
 /// What a club without a logo has: `k` says which shield it is, and how it is divided.
 pub fn crest(first: Rgb, second: Rgb, light: Rgb, dark: Rgb, text: &str, k: usize) -> Logo {
     let mut shield = path(SHIELDS[k % SHIELDS.len()])[0].0.clone();
@@ -105,8 +116,15 @@ pub fn crest(first: Rgb, second: Rgb, light: Rgb, dark: Rgb, text: &str, k: usiz
     ][k / SHIELDS.len() % 7]);
     let whole = Layer { color: first, line: 0.0, ways: vec![(shield.clone(), true)], within: false };
     let rim = Layer { color: second, line: 13.0, ways: vec![(shield, true)], within: true };
-    let short = word(text, 96.0, 186.0);
-    let back = Layer { color: dark, line: 13.0, ways: short.clone(), within: false };
+    // (All of the word lies inside, clear of the rim: as large as that allows.)
+    let half = |y: f32| shield_half(&whole.ways[0].0, y);
+    let short = (0..40).map(|i| 78.0 - i as f32 * 1.5).find_map(|high| {
+        let room = 2.0 * ((0..=8).map(|k| half(100.0 + high * (k as f32 / 8.0 - 0.5))).fold(f32::MAX, f32::min) - EDGE);
+        let w = word(text, high, 999.0);
+        let wide = w.iter().flat_map(|w| &w.0).map(|p| (p.x - 100.0).abs()).fold(0.0, f32::max) * 2.0;
+        (wide <= room).then_some(w)
+    }).unwrap_or_else(|| word(text, 24.0, 90.0));
+    let back = Layer { color: dark, line: 9.0, ways: short.clone(), within: false };
     let front = Layer { color: light, line: 0.0, ways: short, within: false };
     Logo { turn: 0.0, light, dark, layers: vec![whole, parts, rim, back, front] }
 }
@@ -201,6 +219,20 @@ pub fn sheet(first: &[u8], n: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The letters of every crest lie inside its shield, whichever shield it is and however wide they are.
+    #[test]
+    fn letters_stay_inside_their_crest() {
+        for text in ["OWL", "CRN", "MMW", "WWWW", "A", "IL"] {
+            for k in 0..SHIELDS.len() {
+                let l = crest([1; 3], [2; 3], [3; 3], [4; 3], text, k);
+                let ring = &l.layers[0].ways[0].0;
+                for p in l.layers[4].ways.iter().flat_map(|w| &w.0) {
+                    assert!((p.x - 100.0).abs() + 10.0 < shield_half(ring, p.y), "{text} on {k}: {p}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_logo_in_layers_is_the_logo() {

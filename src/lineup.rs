@@ -152,7 +152,8 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
         }
     }
     // What is worn before the eyes, from ahead and from the side; then an outfit from near by; then every hair with glasses.
-    for page in [8u64, 9, 10] {
+    // (11 and 12: the hair that is a man's, from ahead and from behind.)
+    for page in [8u64, 9, 10, 11, 12, 13] {
         if !picked(page) {
             continue;
         }
@@ -160,6 +161,8 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
         for i in 0..12u8 {
             let look = if page == 8 {
                 Look { made: 1, woman: i % 2 == 0, face: i / 4 % 3 + i % 2, hair: [13, 2, 7, 1][i as usize % 4], tint: 4 + i, gear: 3, skin: i % 8, wear: [1, 2, 1, 2, 1, 2, 3, 4, 1, 2, 3, 4][i as usize], cut: i % 6, ..Look::default() }
+            } else if page > 10 {
+                Look { made: 1, face: [1, 1, 3, 2][i as usize % 4], hair: if page == 13 { 26 + i % 2 } else { 14 + i }, tint: [0, 1, 0, 2, 0, 7, 3, 4, 1, 0, 2, 5][i as usize], dip: [0, 1, 2, 0, 3, 1, 2, 0, 3, 1, 0, 2][i as usize], second: 5, gear: 3, brow: 1, skin: [2, 6, 1, 7, 5, 0, 3, 1, 6, 4, 7, 0][i as usize], ..Look::default() }
             } else if page == 10 {
                 Look { made: 1, woman: i % 2 == 0, face: i % 4, hair: i + 1, tint: 4 + i, dip: 2, second: 5, gear: 3, skin: i % 8, wear: 1 + i % 2, ..Look::default() }
             } else {
@@ -174,13 +177,36 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
             shapes.push(panel(if (i % 6 + i / 6) % 2 == 0 { [0xb8, 0xb4, 0xc6] } else { [0xcb, 0xc8, 0xd6] }, x, y, cw, ch));
             shapes.push(UiShape { picture: i as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
             let mid = f.neck + if page != 9 { Vec3::new(if page == 8 { 0.05 } else { 0.0 }, 0.16, 0.0) } else { Vec3::new(0.0, -0.02, 0.0) };
-            let q = Quat::from_rotation_y([20.0f32, -35.0, 62.0, -90.0, 90.0, -62.0][i as usize % 6].to_radians() * [1.0, 0.7, 0.3][page as usize - 8]);
-            let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, if page == 9 { 0.7 } else { 0.0 }, 0.0), target: mid, fov_y_deg: [9.0, 7.6, 10.5][page as usize - 8], near: 0.5, far: 20.0 });
+            let q = Quat::from_rotation_y([20.0f32, -35.0, 62.0, -90.0, 90.0, -62.0][i as usize % 6].to_radians() * [1.0, 0.7, 0.3, 0.8, 1.0, 1.5][page as usize - 8] + if page == 12 { 2.6 } else { 0.0 });
+            let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, if page == 9 { 0.7 } else { 0.0 }, 0.0), target: mid, fov_y_deg: [9.0, 7.6, 10.5, 10.5, 10.5, 10.5][page as usize - 8], near: 0.5, far: 20.0 });
             v.ink_wide = 0.0085;
             v.pieces = pieces(&f, k, Vec3::ZERO, 0.0, 0).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
             insets.push(v);
         }
         shoot(&mut r, format!("crew{page}.png"), shapes, insets)?;
+    }
+    // Hands: closed, pointing, two up, holding; on the palm's side, on the thumb's, and on the fingers'.
+    if picked(14) {
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        for (g, grip) in [crew::FIST, crew::POINT, crew::PEACE, crew::HOLD].into_iter().enumerate() {
+            let mut p = crew::pose(Stance::Stands(1));
+            p.hands[0] = (Vec3::new(0.20, 1.15, 0.30), Vec3::new(0.0, -1.0, 0.4), Vec3::Y, Vec3::NEG_X, grip);
+            let look = Look { made: 1, gear: 3, bare: true, skin: 2, ..Look::default() };
+            let mut f = crew::body(&look, &Suit([[120, 90, 200]; 3]), &p, false, false, &[]);
+            let k = r.add_model(&std::mem::take(&mut f.clay).model(None)).ok_or("no room")?;
+            for (j, from) in [Vec3::new(1.0, 0.1, 0.0), Vec3::new(0.45, 0.15, 1.0), Vec3::new(0.65, 0.1, -1.0)].into_iter().enumerate() {
+                let (cw, ch) = (w / 4.0, h / 3.0);
+                let (x, y) = (g as f32 * cw, j as f32 * ch);
+                shapes.push(panel(if (g + j) % 2 == 0 { [0xb8, 0xb4, 0xc6] } else { [0xcb, 0xc8, 0xd6] }, x, y, cw, ch));
+                shapes.push(UiShape { picture: insets.len() as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
+                let mid = Vec3::new(0.20, 1.19, 0.30);
+                let mut v = lit([cw, ch], 2.0, View { eye: mid + from.normalize() * 2.0, target: mid, fov_y_deg: 6.4, near: 0.2, far: 20.0 });
+                v.ink_wide = 0.0024;
+                v.pieces = vec![Piece { model: k, part: f.body, ..Default::default() }];
+                insets.push(v);
+            }
+        }
+        shoot(&mut r, "crew14.png".into(), shapes, insets)?;
     }
     // The heads by themselves: four shapes from three sides, and with their hair.
     if picked(6) {

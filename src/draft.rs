@@ -478,7 +478,7 @@ impl Draft {
                 self.at_home(&mut s, cast, n, 9.0 + t, clock, Some(k), &mut looks);
                 said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
                 let h = looks.unwrap_or(v(0.3, 1.0, 0.8));
-                (h + v(0.92 - 0.08 * u, -0.17 + 0.02 * u, 0.16), h + v(-0.10, 0.17, -0.40), 56.0)
+                (h + v(1.02 - 0.08 * u, -0.20 + 0.02 * u, 0.10), h + v(-0.02, 0.24, -0.36), 56.0)
             }
             Says(k) if !n.home => {
                 hall(&mut s, 1);
@@ -592,12 +592,11 @@ impl Draft {
         if let Some((m, h)) = cast.home.get() {
             s.pieces.extend(h.pieces(m, [255; 3]));
         }
-        // The unit sits beside them, or on the floor against the sofa.
-        let floor = n.seed >> 9 & 1 == 1;
+        // The unit sits on the floor beside them, against the sofa.
         if let Some((m, b)) = cast.bare.get() {
-            let bent: Bent = acting::slumped(floor, clock);
+            let bent: Bent = acting::slumped(true, clock);
             let hips = b.unit.at[0].y;
-            let (at, yaw) = if floor { (v(0.50, 0.145 - hips, 0.86), 0.10) } else { (v(-0.02, 0.545 - hips, 0.70), 0.0) };
+            let (at, yaw) = (v(0.50, 0.145 - hips, 0.86), 0.10);
             let places = b.unit.places(&bent, at, turned(yaw));
             s.pieces.extend(b.unit.pieces(m, &places));
             *unit = Some(places[2].0 + places[2].1 * v(0.0, 0.10, 0.0));
@@ -605,16 +604,19 @@ impl Draft {
         let own = v(SOFA, 0.0, -0.22);
         let sits = if n.feel == Feel::Cool { acting::LOUNGE } else if n.seed >> 13 & 1 == 1 { acting::PHONES } else { acting::WAIT };
         let b = match (says, *unit) {
-            // (They have got up to stand by it, on the sofa if it sits there, a hand on its shoulder.)
+            // (They have got up to stand beside it and look down at it.)
             (Some(k), Some(h)) if k == n.unit => {
-                let yaw = -0.42;
-                let at = v(if floor { 0.42 } else { -0.04 }, if floor { 0.0 } else { sets::SEAT + 0.02 }, h.z - 0.50);
-                let hand = turned(-yaw) * (h + v(-0.06, -0.10, -0.20) - at);
+                let yaw = -0.62;
+                let at = v(0.52, 0.0, h.z - 0.47);
                 let mut act = acting::STAND;
-                act.hands[0] = [hand, v(-0.3, -0.5, 1.0), v(0.45, -0.25, 0.85), v(0.1, 1.0, 0.2)];
+                // (One hand on its shoulder, the other one on the hip.)
+                act.hands[0] = [turned(-yaw) * (h + v(0.0, -0.09, -0.21) - at), v(-0.3, -0.5, 1.0), v(0.55, -0.45, 0.70), v(0.1, 1.0, 0.2)];
                 act.grip[0] = margins::actor::OPEN;
-                act.chest += v(6.0, -8.0, -10.0);
-                act.head = v(4.0 + 2.0 * (clock * 0.7).sin(), -34.0 + 3.0 * (clock * 0.5).sin(), -27.0 + 2.5 * (clock * 1.3).sin());
+                act.chest += v(4.0, -6.0, -9.0);
+                // Their eyes on its head, as far as a neck goes.
+                let d = turned(-yaw) * (h - at - v(0.0, 1.36, 0.0));
+                let (round, down) = ((-d.z).atan2(d.x).to_degrees() + 6.0, (d.y).atan2(d.x.hypot(d.z)).to_degrees());
+                act.head = v(5.0 + 2.0 * (clock * 0.7).sin(), round.clamp(-34.0, 34.0) + 2.5 * (clock * 0.5).sin(), (down + 9.0).clamp(-34.0, 0.0) + 2.0 * (clock * 1.3).sin());
                 Beat { t, act: acting::alive(&act, clock), at, yaw, face: acting::FOND }
             }
             (None, _) => {
