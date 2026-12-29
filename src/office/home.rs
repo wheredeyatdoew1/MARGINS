@@ -309,10 +309,10 @@ impl Office {
             p.center(Face::Bold, 12.0, if i == 0 { "H" } else { "A" }, sx + 12.0, m - 14.0, ink);
             let long = w * 0.30;
             if i == 0 {
-                p.t(Face::Big, 26.0, short(c), edge + 34.0, m - 13.0, ink);
+                p.t(Face::Big, (w * 0.10).min(26.0), short(c), edge + 34.0, m - 13.0, ink);
                 p.rect(edge, m + 10.0, long, 6.0, color(c), 1.0);
             } else {
-                p.right(Face::Big, 26.0, short(c), edge - 34.0, m - 13.0, ink);
+                p.right(Face::Big, (w * 0.10).min(26.0), short(c), edge - 34.0, m - 13.0, ink);
                 p.rect(edge - long, m + 10.0, long, 6.0, color(c), 1.0);
             }
         }
@@ -321,7 +321,7 @@ impl Office {
                 p.center(Face::Big, (w * 0.10).min(26.0), &format!("{} - {}", q.score[0], q.score[1]), x + w * 0.5, m - 4.0, ink);
                 p.center(Face::Mono, 10.0, "FINAL", x + w * 0.5, m + 26.0, if own || lit { INK } else { DIM });
             }
-            None => p.center(Face::Big, (w * 0.115).min(30.0), "VS", x + w * 0.5, m, ink),
+            None => p.center(Face::Big, (w * 0.10).min(30.0), "VS", x + w * 0.5, m, ink),
         }
     }
 
