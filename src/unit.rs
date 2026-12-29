@@ -8,7 +8,7 @@ use crate::logos;
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use russet_render::inset::{Model, Piece};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 pub const BONES: [&str; 15] = ["pelvis", "chest", "head", "arm_r", "fore_r", "hand_r", "arm_l", "fore_l", "hand_l", "thigh_r", "shin_r", "foot_r", "thigh_l", "shin_l", "foot_l"];
 /// Which bone each hangs on.
@@ -249,34 +249,70 @@ fn toned(c: Rgb, t: u8) -> Rgb {
 // ---- Paint ----
 /// The figures and signs (`scenes/tex/robots.png`), half as large: wide, high, how much there is and how red it is.
 struct Sheet(usize, Vec<[f32; 4]>);
-static SHEET: OnceLock<[Sheet; 2]> = OnceLock::new();
+static SHEET: OnceLock<[Arc<Sheet>; 2]> = OnceLock::new();
+/// Those of clubs with signs of their own, by file ([`crate::brand`]).
+static OWN: RwLock<Vec<(String, Arc<Sheet>)>> = RwLock::new(Vec::new());
 
 /// Reads the figures: once, from the folder the scenes are in.
 pub fn reads(scenes: &Path) {
-    SHEET.get_or_init(|| crate::forge::SHEETS.map(|file| {
-        let Ok((w, h, px)) = russet_render::read_png(&scenes.join(file)) else {
-            eprintln!("[margins] {file} can't be read: no numbers");
-            return Sheet(0, Vec::new());
-        };
-        let (w, h) = (w as usize, h as usize);
-        let half: Vec<[f32; 4]> = (0..h / 2 * (w / 2)).map(|i| {
-            let (x, y) = (i % (w / 2) * 2, i / (w / 2) * 2);
-            let mut s = [0.0f32; 4];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let p = &px[((y + dy) * w + x + dx) * 4..][..4];
-                let a = p[3] as f32 / 255.0;
-                (0..3).for_each(|k| s[k] += p[k] as f32 / 255.0 * a);
-                s[3] += a;
+    SHEET.get_or_init(|| crate::forge::SHEETS.map(|file| Arc::new(half(&scenes.join(file)))));
+    crate::brand::figures(scenes.join(crate::forge::SHEETS[0]));
+}
+
+fn half(file: &Path) -> Sheet {
+    let Ok((w, h, px)) = russet_render::read_png(file) else {
+        eprintln!("[margins] {} can't be read: no numbers", file.display());
+        return Sheet(0, Vec::new());
+    };
+    let (w, h) = (w as usize, h as usize);
+    let half: Vec<[f32; 4]> = (0..h / 2 * (w / 2)).map(|i| {
+        let (x, y) = (i % (w / 2) * 2, i / (w / 2) * 2);
+        let mut s = [0.0f32; 4];
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let p = &px[((y + dy) * w + x + dx) * 4..][..4];
+            let a = p[3] as f32 / 255.0;
+            (0..3).for_each(|k| s[k] += p[k] as f32 / 255.0 * a);
+            s[3] += a;
+        }
+        if s[3] > 0.0 { [s[0] / s[3], s[1] / s[3], s[2] / s[3], s[3] / 4.0] } else { [0.0; 4] }
+    }).collect();
+    Sheet(w / 2, half)
+}
+
+/// The figures, and the image with a club's sign in it with the cells of that and of its letters.
+struct Signs {
+    figures: Option<Arc<Sheet>>,
+    own: Option<Arc<Sheet>>,
+    sign: usize,
+    letters: usize,
+}
+impl Signs {
+    fn of(logo: u8) -> Signs {
+        let (file, sign, letters) = crate::forge::signs(logo);
+        let all = SHEET.get();
+        let own = match crate::forge::SHEETS.iter().position(|f| *f == file) {
+            Some(k) => all.map(|a| a[k].clone()),
+            None => {
+                let there = OWN.read().ok().and_then(|o| o.iter().find(|x| x.0 == file).map(|x| x.1.clone()));
+                Some(there.unwrap_or_else(|| {
+                    let new = Arc::new(half(Path::new(&file)));
+                    if let Ok(mut o) = OWN.write() {
+                        // (A few are enough: the older ones are of names that nobody has any longer.)
+                        let n = o.len().saturating_sub(3);
+                        o.drain(..n);
+                        o.push((file, new.clone()));
+                    }
+                    new
+                }))
             }
-            if s[3] > 0.0 { [s[0] / s[3], s[1] / s[3], s[2] / s[3], s[3] / 4.0] } else { [0.0; 4] }
-        }).collect();
-        Sheet(w / 2, half)
-    }));
+        };
+        Signs { figures: all.map(|a| a[0].clone()), own, sign, letters }
+    }
 }
 
 /// One of its eight by eight cells: `x` to the right, `y` up, both 0 to 1 within it.
-fn cell(x: f32, y: f32, (sheet, n): (usize, usize)) -> [f32; 4] {
-    let Some(s) = SHEET.get().map(|s| &s[sheet]).filter(|s| s.0 > 0) else { return [0.0; 4] };
+fn cell(x: f32, y: f32, sheet: &Option<Arc<Sheet>>, n: usize) -> [f32; 4] {
+    let Some(s) = sheet.as_ref().filter(|s| s.0 > 0) else { return [0.0; 4] };
     if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
         return [0.0; 4];
     }
@@ -382,6 +418,7 @@ fn bare(paint: &Paint) -> [Rgb; 7] {
 
 struct Coat<'a> {
     p: &'a Paint,
+    signs: Signs,
     m: Marks,
     digits: Vec<usize>,
     base: Vec3,
@@ -421,7 +458,7 @@ impl Coat<'_> {
             let wide = 0.62 * high;
             self.digits.iter().enumerate().fold(c, |c, (i, d)| {
                 let off = (i as f32 - (self.digits.len() as f32 - 1.0) / 2.0) * wide;
-                figure(c, cell(0.5 + (x - off) / high, 0.5 + y / high, (0, *d as usize)))
+                figure(c, cell(0.5 + (x - off) / high, 0.5 + y / high, &self.signs.figures, *d as usize))
             })
         };
         if !arm && n.x.abs() >= 0.45 && p.y >= m.waist + 0.05 && p.y <= m.neck + 0.02 {
@@ -434,11 +471,11 @@ impl Coat<'_> {
         }
         if !arm && n.z.abs() >= 0.45 && p.y >= m.neck + 0.06 {
             let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.150, -0.030, 0.070)][m.head];
-            let l = cell(0.5 + (p.x - hx) * sg / hs, 0.5 + (p.y - (m.neck + 0.012 + hy)) / hs, (crate::forge::cells(self.p.logo).0, crate::forge::cells(self.p.logo).1));
+            let l = cell(0.5 + (p.x - hx) * sg / hs, 0.5 + (p.y - (m.neck + 0.012 + hy)) / hs, &self.signs.own, self.signs.sign);
             c = c.lerp(Vec3::new(l[0], l[1], l[2]), l[3]);
         }
         if !arm && n.z * sg >= 0.6 && p.y <= m.knee && p.y >= m.ankle {
-            let l = cell(0.5 + (p.y - (m.ankle + 0.52 * m.shin)) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17, (crate::forge::cells(self.p.logo).0, crate::forge::cells(self.p.logo).2));
+            let l = cell(0.5 + (p.y - (m.ankle + 0.52 * m.shin)) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17, &self.signs.own, self.signs.letters);
             c = c.lerp(self.edge.lerp(self.number, l[0]), l[3]);
         }
         c
@@ -461,7 +498,7 @@ impl Shape {
 
     fn coat(&self, paint: &Paint, number: u32) -> Vec<u8> {
         let digits = if number > 9 { vec![(number / 10 % 10) as usize, (number % 10) as usize] } else { vec![number as usize] };
-        let coat = Coat { p: paint, m: self.marks, digits, base: float(paint.base), second: float(paint.second), third: float(paint.third), number: float(paint.number), edge: float(paint.edge), glass: float(bare(paint)[3]) };
+        let coat = Coat { p: paint, signs: Signs::of(paint.logo), m: self.marks, digits, base: float(paint.base), second: float(paint.second), third: float(paint.third), number: float(paint.number), edge: float(paint.edge), glass: float(bare(paint)[3]) };
         let [w, h] = self.image.map(|v| v as usize);
         let mut out = vec![0u8; w * h * 4];
         use rayon::prelude::*;
@@ -528,7 +565,7 @@ pub fn rod(a: Vec3, b: Vec3, r: f32, n: usize, c: Rgb) -> Raw {
 pub fn sign(club: usize, n: usize) -> (u32, u32, Vec<u8>) {
     let mut c = crate::canvas::Canvas::new(n, n);
     // (A crest fills more of its square than an animal does.)
-    let by = if club < crate::stage::FILED as usize { 1.0 } else { 0.88 };
+    let by = if club < crate::stage::FILED as usize || crate::brand::pictured(club) { 1.0 } else { 0.88 };
     logos::draw(&mut c, club, Vec2::splat((1.0 - by) * 0.5 * n as f32), by * n as f32);
     (n as u32, n as u32, c.rgba())
 }

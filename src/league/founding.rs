@@ -4,7 +4,7 @@
 use super::people::{ALL, Deal, Person, Pos, Uid};
 use super::shape::Rules;
 use super::staff::{Coach, EYE, QUALITY, ROLES, Role, SHRINKS};
-use super::{BENCH, DraftRoom, Kind, League, PLACES, Pick, shuffle};
+use super::{DraftRoom, Kind, League, Pick, SHEET, shuffle};
 use crate::stage::CLUBS;
 use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ impl Coach {
 
 /// How many of a position a club can't line up without.
 fn least(pos: Pos) -> usize {
-    PLACES.iter().chain(&BENCH).filter(|p| **p == pos).count()
+    SHEET.iter().filter(|p| **p == pos).count()
 }
 
 impl League {
@@ -63,7 +63,7 @@ impl League {
         }
         let mut room = Vec::new();
         for c in &mut self.clubs {
-            (c.men, c.fifteen) = (Vec::new(), Vec::new());
+            (c.men, c.sheet, c.practice) = (Vec::new(), Vec::new(), Vec::new());
             room.append(&mut c.staff);
             c.staff = ROLES.map(Coach::nobody).to_vec();
         }
@@ -153,7 +153,8 @@ impl League {
         self.set_captains();
         for c in 0..self.clubs.len() as u8 {
             self.enough(c);
-            self.set_fifteen(c);
+            self.fills_practice(c);
+            self.set_sheet(c);
         }
     }
 

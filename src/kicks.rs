@@ -13,6 +13,7 @@ use crate::grip::{self, Held, ON_PLAYER, id};
 use crate::mind::{self, Order};
 use crate::play::{FUMBLES, LIVE, Man, OVER, Pig, Play, SET, SWATS, TACKLED, WIDE};
 use crate::seven::{self, BACKER, COVERS, END, FROM, GOAL as LINE, Place, RETURNED, RUNNER, RUSHERS, SAFETY, TOUCHDOWN, YARD};
+use crate::wear::{HOLDS as BACKS, KICKS, LEADS, PUNTS as PUNTED, SAM};
 use crate::traits::{AGILITY, AWARENESS, HANDS, Job, KICK_ACCURACY, KICK_POWER, RUSH, Row, SPEED};
 use crate::{A, Athlete, DOWN, JUMP, NOBODY, Pad, RB, SNAP, UP, eleven, low, moves};
 use glam::{Quat, Vec3};
@@ -407,10 +408,39 @@ pub fn line_up(p: &Play, rng: &mut Rng) -> Vec<Place> {
     out
 }
 
+/// With everybody in one place only ([`crate::wear::Size`]): the kicker and the punter kick, the punter holds, those who
+/// defend run down under it and stand across from it. (Who waits for it: [`crate::play`].)
+pub fn units(p: &Play, all: &mut [Place]) {
+    let full = p.eleven != 0;
+    for l in all.iter_mut() {
+        l.which = match (l.team, p.kick, l.which) {
+            (1, _, w) => BACKS + w,
+            (_, GOAL, 3) => KICKS,
+            (_, GOAL, 4) => PUNTED,
+            (_, GOAL, 2) if full => LEADS,
+            (_, GOAL, 6) if full => BACKS + 2,
+            (_, GOAL, 5) if full => SAM,
+            (_, PUNT, 3) => PUNTED,
+            (_, PUNT, 6) => BACKS + 5,
+            (_, PUNT, 5) => BACKS + 6,
+            (_, PUNT, 4) if full => SAM,
+            (_, PUNT, 2) if full => LEADS,
+            (_, GOAL | PUNT, w) => w,
+            (_, _, 3) => KICKS,
+            (_, _, w) => BACKS + w,
+        };
+    }
+}
+
+/// How good somebody is at bringing one back.
+pub fn brings(r: &Row) -> f32 {
+    r[SPEED] + 0.6 * r[AGILITY] + 0.8 * r[HANDS]
+}
+
 /// The best foot of theirs kicks, and whoever is quick and has hands waits for it: they change places with whoever stands
 /// there on other plays. `row`: what the one in a club's place is like.
 pub fn sends(all: &mut [Place], row: impl Fn(u32, usize) -> Row) {
-    for (slot, team, worth) in [(0u32, 0u32, &(|r: &Row| foot(r)) as &dyn Fn(&Row) -> f32), (seven::DEEP, 1, &|r: &Row| r[SPEED] + 0.6 * r[AGILITY] + 0.8 * r[HANDS])] {
+    for (slot, team, worth) in [(0u32, 0u32, &(|r: &Row| foot(r)) as &dyn Fn(&Row) -> f32), (seven::DEEP, 1, &brings)] {
         let Some(at) = all.iter().position(|l| l.slot == slot) else { continue };
         let best = (0..all.len()).filter(|k| all[*k].team == team).max_by(|a, b| worth(&row(team, all[*a].which)).total_cmp(&worth(&row(team, all[*b].which)))).unwrap_or(at);
         let (a, b) = (all[at].which, all[best].which);

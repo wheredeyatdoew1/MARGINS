@@ -1,4 +1,4 @@
-//! Who really plays in a match that is part of a league: the thirty who are dressed, as they are that week. It lies beside
+//! Who really plays in a match that is part of a league: everybody who is dressed, as they are that week. It lies beside
 //! the [`crate::play::Play`]; a match without one draws everybody from its own seed.
 
 use crate::traits::{COUNT, Row};
@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use russet_ecs::World;
 use serde::{Deserialize, Serialize};
 
-/// One of them. Their order in a club is that of the places ([`crate::seven::Place::which`]), then the bench.
+/// One of them. Their order in a club is that of the sheet ([`crate::league::SHEET`]).
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
 #[repr(C)]
 pub struct One {
@@ -28,6 +28,7 @@ pub struct One {
 pub struct Cast {
     pub game: u32,
     pub pad: u32,
+    #[serde(with = "crate::wear::long")]
     pub club: [[One; MOST]; 2],
 }
 

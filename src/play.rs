@@ -3,6 +3,7 @@
 
 use crate::body::{self, Arm, CHEST, HEAD, Intent, PELVIS, sign, top_speed, weight};
 use crate::cast::{self, One};
+use crate::league::people::Pos;
 use crate::catch;
 use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
@@ -607,15 +608,16 @@ pub fn squad(parts: &[Part], team: u32) -> impl Iterator<Item = usize> + '_ {
     parts.iter().enumerate().filter(move |(_, p)| p.doll.is_some() && p.name.starts_with(SIDES_OF[team as usize % 2])).map(|x| x.0)
 }
 
-/// Robot number `k` of a club ([`wear::Shop`]) as a part, with `places` on the field: the seven from the heaviest to the
-/// lightest, then those who are only there with eleven, then the bench. `cast`: they stand in the order of their places.
-pub fn robot(parts: &[Part], cast: bool, club: u32, k: usize, places: usize) -> Option<usize> {
+/// Robot number `k` of a club ([`wear::Shop`]) as a part: the first seven from the heaviest to the lightest, then the others
+/// as they come. `cast`: they stand in the order of their places.
+pub fn robot(parts: &[Part], cast: bool, club: u32, k: usize, size: wear::Size) -> Option<usize> {
     let mut s: Vec<usize> = squad(parts, club).collect();
     let seven = s.len().min(7);
     if !cast {
         s[..seven].sort_by(|a, b| weighs(&parts[*b]).total_cmp(&weighs(&parts[*a])));
     }
-    s.get(if k >= wear::PLACES { k - wear::PLACES + places } else { k }).copied()
+    // (With few of them the bench comes right after those on the field.)
+    s.get(if !size.full && k >= 11 { k - 11 + size.places } else { k }).copied()
 }
 
 fn weighs(p: &Part) -> f32 {
@@ -724,34 +726,59 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         let rested = p.called != 0;
         let anew = p.wants != 0;
         let mut all = seven::line_up(p, rng);
-        let places = if p.eleven != 0 { 11 } else { 7 };
-        let bench = [0, 1].map(|c| squad(parts, c).count().saturating_sub(places)).into_iter().min().unwrap_or(0);
+        let size = wear::Size::of(p.eleven != 0, [0, 1].map(|c| squad(parts, c).count()).into_iter().min().unwrap_or(0));
         let (at, mut shop) = w.query_ref::<(Entity, &Play, Option<&wear::Shop>)>().next().map(|x| (x.0, x.2.copied().unwrap_or_default())).unwrap_or((Entity { index: 0, generation: u32::MAX }, wear::Shop::default()));
         let cast = cast::of(w);
         if !anew {
-            shop.between(p, cast.as_ref(), places, bench, rested, &mut Rng::stream(apart(p, w), "shop"));
+            shop.between(p, cast.as_ref(), size, rested, &mut Rng::stream(apart(p, w), "shop"));
         }
-        // What the one in a club's place has now, about.
-        let row = |club: u32, which: usize| {
-            let (club, k) = (club as usize & 1, shop.fills[club as usize & 1][which % wear::PLACES] as usize);
-            let (_, top, gap) = seven::drawn(p, cast.as_ref(), club as u32, k);
+        // What somebody of a club has now, about.
+        let now = *p;
+        let is = |club: usize, k: usize| {
+            let (_, top, gap) = seven::drawn(&now, cast.as_ref(), club as u32, k, size.full);
             let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
             (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
             r
         };
-        let legs = [0, 1].map(|c| (0..places).map(|k| row(c, k)).max_by(|a, b| kicks::foot(a).total_cmp(&kicks::foot(b))).map_or([75.0; 2], |r| [r[traits::KICK_POWER], r[traits::KICK_ACCURACY]]));
-        if p.kick != 0 {
-            let club = p.club.min(1);
-            kicks::sends(&mut all, |team, which| row(if team == 0 { club } else { 1 - club }, which));
+        let foot = |r: traits::Row| [r[traits::KICK_POWER], r[traits::KICK_ACCURACY]];
+        let sides = [p.club.min(1) as usize, 1 - p.club.min(1) as usize];
+        if size.full {
+            p.legs = [0, 1].map(|c| foot(is(c, shop.fills[c][if p.kick == kicks::PUNT && c == sides[0] { wear::PUNTS } else { wear::KICKS }] as usize)));
+            if p.kick != 0 {
+                kicks::units(p, &mut all);
+            }
+        } else {
+            let row = |club: u32, which: usize| is(club as usize & 1, shop.fills[club as usize & 1][which % 11] as usize);
+            p.legs = [0, 1].map(|c| (0..size.places).map(|k| row(c, k)).max_by(|a, b| kicks::foot(a).total_cmp(&kicks::foot(b))).map_or([75.0; 2], foot));
+            if p.kick != 0 {
+                kicks::sends(&mut all, |team, which| row(sides[team as usize & 1] as u32, which));
+            }
         }
-        p.legs = legs;
+        // Who that is, on both sides.
+        let mut goes: Vec<usize> = vec![0; all.len()];
+        for (team, club) in sides.into_iter().enumerate() {
+            let own: Vec<usize> = (0..all.len()).filter(|k| all[*k].team == team as u32).collect();
+            let mut who = shop.sends(club, size, &own.iter().map(|k| all[*k].which).collect::<Vec<_>>());
+            if size.full && team == 1 && p.kick != 0 && p.kick != kicks::GOAL && let Some(deep) = own.iter().position(|k| all[*k].slot == seven::DEEP) {
+                // (Whoever is quick and has hands waits for it.)
+                let fit = |k: usize| !wear::done_for(&shop.worn[club][k]);
+                let best = (0..wear::MOST).filter(|k| matches!(crate::league::SHEET[*k], Pos::Receiver | Pos::Runner | Pos::Corner) && fit(*k)).max_by(|a, b| kicks::brings(&is(club, *a)).total_cmp(&kicks::brings(&is(club, *b))));
+                if let Some(best) = best {
+                    if let Some(there) = who.iter().position(|k| *k == best) {
+                        who[there] = who[deep];
+                    }
+                    who[deep] = best;
+                }
+            }
+            own.into_iter().zip(who).for_each(|(i, k)| goes[i] = k);
+        }
+        shop.on = [[0; 2]; 2];
         w.insert(at, shop);
         let mut who = [Entity { index: 0, generation: u32::MAX }; 22];
-        for l in &all {
-            let club = if l.team == 0 { p.club } else { 1 - p.club.min(1) };
-            let k = shop.fills[club as usize & 1][l.which % wear::PLACES] as usize;
-            let Some(part) = robot(parts, cast.is_some(), club, k, places) else { continue };
-            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club, k), Some((&shop, club as usize & 1, k)), cast.as_ref().map(|c| c.one(club as usize, k)), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
+        for (l, k) in all.iter().zip(goes) {
+            let club = sides[l.team as usize & 1];
+            let Some(part) = robot(parts, cast.is_some(), club as u32, k, size) else { continue };
+            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club as u32, k, size.full), Some((&shop, club, k)), cast.as_ref().map(|c| c.one(club, k)), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
             who[l.slot as usize] = e;
             path(w, e, &l.path);
             if let (Some(k), Some(a)) = (l.marks, w.get_mut::<Athlete>(e)) {

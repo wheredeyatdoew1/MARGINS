@@ -98,6 +98,8 @@ struct Sheet {
     letters: HashMap<(Face, char, u32), Letter>,
     /// The clubs' logos by size: a cut for each of their colours.
     logos: HashMap<(usize, u32), Vec<(C, Letter)>>,
+    /// Which signs those are ([`margins::brand::turn`]).
+    turn: u64,
     /// The renderer hasn't seen it as it is now.
     fresh: bool,
 }
@@ -113,7 +115,7 @@ impl Sheet {
             (f, cap)
         };
         let fonts = [font(include_bytes!("../fonts/Anton-Regular.ttf")), font(include_bytes!("../fonts/KronaOne-Regular.ttf")), font(include_bytes!("../fonts/IBMPlexMono-Medium.ttf")), font(include_bytes!("../fonts/IBMPlexMono-Bold.ttf"))];
-        Sheet { fonts, dots: vec![0; WIDE * 256], at: [0, 0], row: 0, letters: HashMap::new(), logos: HashMap::new(), fresh: true }
+        Sheet { fonts, dots: vec![0; WIDE * 256], at: [0, 0], row: 0, letters: HashMap::new(), logos: HashMap::new(), turn: 0, fresh: true }
     }
 
     fn get(&mut self, face: Face, c: char, high: f32) -> Letter {
@@ -178,10 +180,18 @@ impl Sheet {
     }
 
     fn logo(&mut self, club: usize, n: u32) -> Vec<(C, Letter)> {
+        self.turns();
         if let Some(l) = self.logos.get(&(club, n)) {
             return l.clone();
         }
         self.keeps(club, n, inked(club, n))
+    }
+    /// Somebody may have another sign than last time.
+    fn turns(&mut self) {
+        let now = margins::brand::turn();
+        if std::mem::replace(&mut self.turn, now) != now {
+            self.logos.clear();
+        }
     }
     fn keeps(&mut self, club: usize, n: u32, all: Vec<Inked>) -> Vec<(C, Letter)> {
         let all: Vec<(C, Letter)> = all.into_iter().filter_map(|(c, dots, [x, y, w, h])| Some((c, Letter { cut: self.put(&dots, w, h)?, off: [x as f32, y as f32], step: n as f32 }))).collect();
@@ -210,6 +220,7 @@ fn inked(club: usize, n: u32) -> Vec<Inked> {
 pub fn ahead(clubs: std::ops::Range<u8>, size: f32) {
     use rayon::prelude::*;
     let n = (size.round() as u32).clamp(8, 512);
+    SHEET.with_borrow_mut(|s| s.turns());
     let gone: Vec<usize> = SHEET.with_borrow(|s| clubs.map(|c| c as usize).filter(|c| !s.logos.contains_key(&(*c, n))).collect());
     if gone.len() < 4 {
         return;

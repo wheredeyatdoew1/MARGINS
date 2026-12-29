@@ -9,7 +9,7 @@ use crate::traits::*;
 use crate::wear;
 use russet_core::components::Rng;
 
-/// One side: the fifteen as they line up ([`super::PLACES`], then the bench), and what its coaches like to do.
+/// One side: everybody who is dressed, in the order of [`super::SHEET`], and what its coaches like to do.
 pub struct Side<'a> {
     pub men: Vec<&'a Person>,
     /// How often they throw (0 to 1), and how often far; how often everybody comes, and how close they cover.
@@ -28,7 +28,8 @@ impl<'a> Side<'a> {
     }
 }
 
-/// Where they are in the fifteen.
+/// Where they are among the eleven who attack. Those who defend are counted the same way ([`Today::holds`]): the line, the one
+/// in the middle, the free safety, the corners, the strong safety.
 const LINE: [usize; 5] = [0, 1, 7, 8, 9];
 const BACK: usize = 2;
 const PASSER: usize = 3;
@@ -36,6 +37,7 @@ const WIDE: [usize; 3] = [4, 5, 6];
 const TIGHT: usize = 10;
 
 /// What everybody has today: rolled once for each trait of each person.
+#[derive(Clone)]
 struct Today(Vec<Row>);
 
 impl Today {
@@ -50,6 +52,10 @@ impl Today {
             }
             r.map(|x| x.clamp(8.0, PEAK))
         }).collect())
+    }
+    /// Those who defend, in the places of the others.
+    fn holds(&self) -> Today {
+        Today(self.0.iter().skip(wear::HOLDS).take(11).copied().collect())
     }
     fn of(&self, who: usize, list: &[(usize, f32)]) -> f32 {
         let r = &self.0[who.min(self.0.len() - 1)];
@@ -144,21 +150,24 @@ fn goes_on(f: &mut From, extra: &mut bool, must: bool, long: f32, rng: &mut Rng)
 pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng) -> Vec<Snap> {
     let t = TUNED;
     let day = [Today::roll(&sides[0], rng), Today::roll(&sides[1], rng)];
+    let hold = [day[0].holds(), day[1].holds()];
     let mut out: Vec<Snap> = Vec::new();
     let mut extra = false;
     let uid = |s: usize, k: usize| -> Uid { sides[s].men.get(k).map_or(NONE, |p| p.uid) };
     for _ in 0..2400 {
         let (o, d) = (f.side, 1 - f.side);
         let (us, them) = (&sides[o], &sides[d]);
-        let (a, b) = (&day[o], &day[d]);
+        let (a, b) = (&day[o], &hold[d]);
+        // (Somebody who defends, by the place they have there.)
+        let foe = |k: usize| uid(d, wear::HOLDS + k);
         let home = if o == 0 { 1.2 } else { -1.2 };
-        // The best foot of these, and the best legs to bring it back of those.
-        let best = |t: &Today, list: &[(usize, f32)]| (0..11).max_by(|x, y| t.of(*x, list).total_cmp(&t.of(*y, list))).unwrap_or(0);
-        let foot = best(a, &[(KICK_POWER, 1.0), (KICK_ACCURACY, 1.0)]);
-        let leg = [a.of(foot, &[(KICK_POWER, 1.0)]), a.of(foot, &[(KICK_ACCURACY, 1.0)])];
-        let legs = best(b, &[(SPEED, 1.0), (AGILITY, 0.6), (HANDS, 0.8)]);
+        // The kicker's foot, or the punter's; and the best legs to bring it back of those.
+        let foot_of = |foot: usize| [a.of(foot, &[(KICK_POWER, 1.0)]), a.of(foot, &[(KICK_ACCURACY, 1.0)])];
+        let (leg, boot) = (foot_of(wear::KICKS), foot_of(wear::PUNTS));
+        let backs = [4usize, 5, 6, 27, 28, 15, 16, 17];
+        let legs = backs.into_iter().max_by(|x, y| { let l = [(SPEED, 1.0), (AGILITY, 0.6), (HANDS, 0.8)]; day[d].of(*x, &l).total_cmp(&day[d].of(*y, &l)) }).unwrap_or(4);
         let lead = f.score[o] as i32 - f.score[d] as i32;
-        let mut s = Snap { quarter: f.quarter as u8, left: f.left, side: o as u8, down: f.down.clamp(1, 4) as u8, togo: f.togo, at: f.at, yards: 0, pass: false, passer: NONE, ball: uid(o, foot), stop: NONE, other: NONE, end: End::Tackled, score: f.score, first: false, stopped: false, kick: Kick::No, far: 0, off: 0 };
+        let mut s = Snap { quarter: f.quarter as u8, left: f.left, side: o as u8, down: f.down.clamp(1, 4) as u8, togo: f.togo, at: f.at, yards: 0, pass: false, passer: NONE, ball: uid(o, wear::KICKS), stop: NONE, other: NONE, end: End::Tackled, score: f.score, first: false, stopped: false, kick: Kick::No, far: 0, off: 0 };
         if f.next == Kick::Two {
             if kicks::two(f.quarter, lead) {
                 s.kick = Kick::Two;
@@ -186,14 +195,14 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
         }
         // How far one is brought back, and whether all the way.
         let brings = |rng: &mut Rng, mean: f32, room: i32| -> (i32, bool) {
-            let edge = (b.of(legs, &[(SPEED, 1.0), (AGILITY, 1.0)]) - a.all(&[BACK, 4, 5, 6, TIGHT], &[(TACKLING, 1.0), (SPEED, 1.0)])) * 0.12;
+            let edge = (day[d].of(legs, &[(SPEED, 1.0), (AGILITY, 1.0)]) - hold[o].all(&[BACK, 4, 5, 6, TIGHT], &[(TACKLING, 1.0), (SPEED, 1.0)]) - 4.0) * 0.12;
             let mut y = (mean + edge + bell(rng) * mean * 0.9).max(-2.0);
             if rng.f32() < 0.05 {
                 y += 25.0 + rng.f32() * 90.0;
             }
             (y.round() as i32, y.round() as i32 >= room)
         };
-        let stops = |rng: &mut Rng| uid(o, [BACK, 4, 5, 6, TIGHT, 0, 1][(rng.next_u64() % 7) as usize]);
+        let stops = |rng: &mut Rng| uid(o, wear::HOLDS + [BACK, 4, 5, 6, TIGHT, 9, 9][(rng.next_u64() % 7) as usize]);
         if f.next == Kick::Off {
             f.next = Kick::No;
             let onside = f.at > 25 && kicks::short(f.quarter, f.left, -lead);
@@ -203,7 +212,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
             if onside {
                 s.far = 11 + (rng.f32() * 5.0) as i32;
                 (s.end, to) = if u < 0.30 { (End::Ours, (o, f.at + s.far)) } else { (End::Back, (d, 100 - f.at - s.far)) };
-                s.other = if s.end == End::Back { uid(d, [BACK, 4, 5, 6][(rng.next_u64() % 4) as usize]) } else { NONE };
+                s.other = if s.end == End::Back { foe([BACK, 4, 5, 6][(rng.next_u64() % 4) as usize]) } else { NONE };
             } else {
                 s.far = (57.0 + (leg[0] - 84.0) * 0.45 + bell(rng) * 6.0) as i32;
                 let there = 100 - f.at - s.far;
@@ -258,9 +267,9 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                     s.off = if s.far + 2 > kicks::longest(leg[0]) { kicks::SHORT } else if rng.f32() < 0.2 { kicks::POST } else { kicks::WIDE_OF_IT } as u8;
                 }
             } else {
-                s.kick = Kick::Punt;
+                (s.kick, s.ball) = (Kick::Punt, uid(o, wear::PUNTS));
                 // (Less leg in it when the goal line is near.)
-                s.far = (43.0 + (leg[0] - 84.0) * 0.40 + bell(rng) * 7.0).max(18.0).min((100 - f.at) as f32 - 4.0 + bell(rng) * 8.0) as i32;
+                s.far = (43.0 + (boot[0] - 84.0) * 0.40 + bell(rng) * 7.0).max(18.0).min((100 - f.at) as f32 - 4.0 + bell(rng) * 8.0) as i32;
                 let there = 100 - f.at - s.far;
                 let u = rng.f32();
                 if blocked {
@@ -285,7 +294,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
             }
             if s.end == End::Blocked {
                 let odds: Vec<(usize, f32)> = LINE.iter().map(|k| (*k, b.of(*k, &[(RUSH, 1.0)]) - 40.0)).collect();
-                s.other = uid(d, pick(rng, &odds));
+                s.other = foe(pick(rng, &odds));
             }
             f.left -= 6.5 * rng.range(0.7, 1.4);
             if s.end == End::House {
@@ -329,7 +338,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
             if rng.f32() < (t.sacks + pressure).clamp(0.01, 0.24) {
                 yards = -(3.0 + 6.0 * rng.f32()) as i32;
                 let odds: Vec<(usize, f32)> = (0..11).map(|k| (k, if LINE.contains(&k) { 1.0 } else if k == BACK { if blitz { 1.2 } else { 0.2 } } else if blitz { 0.15 } else { 0.02 } * (b.of(k, &[(RUSH, 1.0)]) / 80.0).powi(4))).collect();
-                (s.stop, s.ball, s.end) = (uid(d, pick(rng, &odds)), s.passer, End::Sack);
+                (s.stop, s.ball, s.end) = (foe(pick(rng, &odds)), s.passer, End::Sack);
             } else {
                 // To whom: whoever has the most room, by their legs and their routes against whoever covers them.
                 let mut open: Vec<(usize, f32)> = Vec::new();
@@ -359,13 +368,13 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                     }
                     yards = y.round() as i32;
                     s.end = if rng.f32() < 0.16 { End::Out } else { End::Tackled };
-                    s.stop = uid(d, if rng.f32() < 0.5 { cover } else { tackler(rng, yards) });
+                    s.stop = foe(if rng.f32() < 0.5 { cover } else { tackler(rng, yards) });
                 } else {
                     yards = 0;
                     let ball_hawk = b.of(cover, &[(COVERAGE, 1.0), (HANDS, 1.0), (AWARENESS, 0.6)]);
                     let bad = (t.picks * (1.0 + (ball_hawk - 78.0) * 0.03 - (arm - 78.0) * 0.03) + if deep { 0.02 } else { 0.0 }).clamp(0.008, 0.16);
                     if rng.f32() < bad / (1.0 - good) {
-                        s.other = uid(d, if rng.f32() < 0.7 { cover } else { PASSER });
+                        s.other = foe(if rng.f32() < 0.7 { cover } else { PASSER });
                         s.end = End::Picked;
                         if rng.f32() < 0.12 {
                             s.end = End::PickSix;
@@ -376,7 +385,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                         // (One in seven is caught with a foot on the wrong side.)
                         s.end = if rng.f32() < 0.14 { End::Wide } else { End::Incomplete };
                         if s.end == End::Incomplete && rng.f32() < 0.45 {
-                            s.other = uid(d, cover);
+                            s.other = foe(cover);
                         }
                     }
                 }
@@ -394,7 +403,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                 y += 6.0 + rng.f32() * rng.f32() * 70.0;
             }
             yards = (y.round() as i32).max(-5);
-            s.stop = uid(d, tackler(rng, yards));
+            s.stop = foe(tackler(rng, yards));
             s.end = if rng.f32() < 0.09 { End::Out } else { End::Tackled };
         }
         // The ball comes out.

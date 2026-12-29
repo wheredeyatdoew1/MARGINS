@@ -8,6 +8,7 @@
 
 use crate::body::{self, CHEST, HEAD, PELVIS};
 use crate::cast::Cast;
+use crate::league::SHEET;
 use crate::play::Play;
 use crate::traits::*;
 use crate::{Athlete, NOBODY};
@@ -222,10 +223,67 @@ pub fn threw(a: &mut Athlete, zip: f32, far: f32) {
     a.arm = (a.arm - (0.012 + 0.012 * zip + 0.014 * (far / 40.0).min(1.5)) * has * (1.0 + 0.8 * a.worn[an_arm(a.side.min(1) as usize)])).max(0.0);
 }
 
-/// How many robots a club can have.
-pub const MOST: usize = 15;
-/// How many places there are to fill.
-pub const PLACES: usize = 11;
+/// How many robots a club can have: everybody who is dressed ([`SHEET`]).
+pub const MOST: usize = 36;
+/// How many places there are to fill: eleven who attack, eleven who defend, and those who are only there for some plays.
+pub const PLACES: usize = 26;
+/// Where the places begin of those who defend, and those of the others.
+pub const HOLDS: usize = 11;
+pub const LEADS: usize = 22;
+pub const KICKS: usize = 23;
+pub const PUNTS: usize = 24;
+pub const SAM: usize = 25;
+
+/// Two rows of more than serde has a list for (nothing but text needs it: tools, tapes and the log).
+pub mod long {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer, T: Serialize, const N: usize>(x: &[[T; N]; 2], s: S) -> Result<S::Ok, S::Error> {
+        [&x[0][..], &x[1][..]].serialize(s)
+    }
+    pub fn deserialize<'d, D: Deserializer<'d>, T: Deserialize<'d>, const N: usize>(d: D) -> Result<[[T; N]; 2], D::Error> {
+        let [a, b] = <[Vec<T>; 2]>::deserialize(d)?;
+        let own = |v: Vec<T>| <[T; N]>::try_from(v).map_err(|v| D::Error::invalid_length(v.len(), &"as many as are dressed"));
+        Ok([own(a)?, own(b)?])
+    }
+}
+
+/// Whom two clubs have with them: so many play on each side, and either everybody has one place ([`SHEET`]), or there are
+/// only so many that all of them attack and defend, with `bench` more to sit there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    pub places: usize,
+    pub bench: usize,
+    pub full: bool,
+}
+
+impl Size {
+    /// By how many robots the smaller club has on the field.
+    pub fn of(eleven: bool, has: usize) -> Size {
+        let places = if eleven { 11 } else { 7 };
+        Size { places, bench: has.saturating_sub(places).min(4), full: has >= MOST }
+    }
+    /// Everybody there is, by number.
+    pub fn all(self) -> impl Iterator<Item = usize> {
+        (0..if self.full { MOST } else { self.places }).chain(if self.full { 0..0 } else { 11..11 + self.bench })
+    }
+    /// The places that are filled at some time.
+    pub fn places(self) -> impl Iterator<Item = usize> {
+        let n = self.places;
+        (0..PLACES).filter(move |p| if self.full { p % 11 < n && *p < LEADS || matches!(*p, KICKS | PUNTS) || *p >= LEADS && n == 11 } else { *p < n })
+    }
+    /// The place somebody has who is asked for as `which` ([`crate::seven::Place::which`]).
+    pub fn place(self, which: usize) -> usize {
+        match which {
+            _ if self.full => which % PLACES,
+            // (Whoever defends attacks as well; the passer kicks.)
+            LEADS => 4,
+            SAM => 4,
+            KICKS | PUNTS => 3,
+            _ => which % 11,
+        }
+    }
+}
 
 /// How everybody of both clubs is, between two plays.
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
@@ -235,14 +293,21 @@ pub struct Shop {
     /// Which match it is of, and which half of it.
     pub of: u32,
     pub half: u32,
+    #[serde(with = "crate::wear::long")]
     pub worn: [[[f32; ZONES]; MOST]; 2],
     /// What they have left to run on, and to throw with; and how good that arm is this half.
+    #[serde(with = "crate::wear::long")]
     pub wind: [[f32; MOST]; 2],
+    #[serde(with = "crate::wear::long")]
     pub arm: [[f32; MOST]; 2],
+    #[serde(with = "crate::wear::long")]
     pub roll: [[f32; MOST]; 2],
+    #[serde(with = "crate::wear::long")]
     pub throws: [[u32; MOST]; 2],
     /// Who fills each place, by their number in the club.
     pub fills: [[u32; PLACES]; 2],
+    /// Who was out there for the last play, a bit for each.
+    pub on: [[u32; 2]; 2],
     /// Who went out in the last break, and for whom (number + 1; 0: nobody), and for how many plays there was no change.
     pub news: [[u32; 2]; 2],
     /// Which part of whom broke last: club + 1, number, part.
@@ -253,20 +318,25 @@ impl Default for Shop {
     fn default() -> Self {
         let mut fills = [[0; PLACES]; 2];
         fills.iter_mut().for_each(|f| f.iter_mut().zip(0..).for_each(|(f, k)| *f = k));
-        Shop { of: 0, half: 0, worn: Zeroable::zeroed(), wind: [[1.0; MOST]; 2], arm: [[1.0; MOST]; 2], roll: [[80.0; MOST]; 2], throws: [[0; MOST]; 2], fills, news: [[0; 2]; 2], broke: [0; 3] }
+        Shop { of: 0, half: 0, worn: Zeroable::zeroed(), wind: [[1.0; MOST]; 2], arm: [[1.0; MOST]; 2], roll: [[80.0; MOST]; 2], throws: [[0; MOST]; 2], fills, on: [[0; 2]; 2], news: [[0; 2]; 2], broke: [0; 3] }
     }
 }
 
-/// What somebody has to fill a place with: the jobs of the eleven places, attacking and defending.
-fn suits(which: usize) -> usize {
-    match which {
+/// How much worse somebody is in a place than whoever belongs there (0: they do).
+fn misfit(size: Size, k: usize, place: usize) -> f32 {
+    if size.full {
+        let (is, asks) = (SHEET[k % MOST], SHEET[place]);
+        return if is == asks { 0.0 } else if asks.near().contains(&is) { 0.10 } else if is.unit() == 2 { 0.60 } else if is.unit() == asks.unit() { 0.35 } else { 0.45 };
+    }
+    // (Those for the line, one who runs, one who throws, those who catch: the places, then the bench.)
+    let suits = |k: usize| match k {
         0 | 1 | 7 | 8 | 9 => 0,
         2 => 1,
         3 => 2,
         4 | 5 | 6 | 10 => 3,
-        // (The bench: one for the line, one who runs, one who throws, one who catches.)
-        k => (k - PLACES) % 4,
-    }
+        k => (k - 11) % 4,
+    };
+    if suits(k) == suits(place) { 0.0 } else { 0.35 }
 }
 
 impl Shop {
@@ -279,9 +349,13 @@ impl Shop {
         (1.0 - worn - 0.30 * tired(self.wind[club][k])).max(0.02)
     }
 
-    /// Whether somebody is in for the next play.
-    pub fn plays(&self, club: usize, k: usize, places: usize) -> bool {
-        self.fills[club][..places].contains(&(k as u32))
+    /// Whether somebody has a place.
+    pub fn plays(&self, club: usize, k: usize, size: Size) -> bool {
+        size.places().any(|p| self.fills[club][p] == k as u32)
+    }
+
+    fn was_on(&self, club: usize, k: usize) -> bool {
+        self.on[club][k / 32] >> (k % 32) & 1 != 0
     }
 
     /// Two of them change places: whoever fills `place` and `k`.
@@ -297,12 +371,11 @@ impl Shop {
         true
     }
 
-    /// Before a play of a match: a new match begins, the half is over, or they catch their breath. `places` are played, and
-    /// `bench` more sit there; `rested`: somebody took a time out. Where a person looks after a club only what has to be
-    /// changed is.
-    pub fn between(&mut self, p: &Play, cast: Option<&Cast>, places: usize, bench: usize, rested: bool, rng: &mut Rng) {
+    /// Before a play of a match: a new match begins, the half is over, or they catch their breath. `rested`: somebody took
+    /// a time out. Where a person looks after a club only what has to be changed is.
+    pub fn between(&mut self, p: &Play, cast: Option<&Cast>, size: Size, rested: bool, rng: &mut Rng) {
         let tough = |club: usize, k: usize, t: usize| {
-            let (_, top, gap) = crate::seven::drawn(p, cast, club as u32, k);
+            let (_, top, gap) = crate::seven::drawn(p, cast, club as u32, k, size.full);
             (top[t], gap[t])
         };
         let half = (p.quarter > 2) as u32;
@@ -316,7 +389,7 @@ impl Shop {
             }
         }
         for club in 0..2 {
-            for k in there(places, bench) {
+            for k in size.all() {
                 if turns {
                     // (How much an arm has in it is settled for the whole half.)
                     let (top, gap) = tough(club, k, ARM_STAMINA);
@@ -326,15 +399,16 @@ impl Shop {
                     continue;
                 }
                 let halves = half != self.half;
-                // Breath: more of it for whoever sat out.
+                // Breath: more of it for whoever sat out, and they are looked after while they do.
+                let on = self.was_on(club, k);
                 let (top, gap) = tough(club, k, STAMINA);
                 let has = (top - 0.5 * gap) / 99.0;
-                let gets = if halves { 1.0 } else if self.plays(club, k, places) { 0.16 + 0.30 * has + if rested { 0.30 } else { 0.0 } } else { 0.75 };
+                let gets = if halves { 1.0 } else if on { 0.16 + 0.30 * has + if rested { 0.30 } else { 0.0 } } else { 0.75 };
                 self.wind[club][k] += (1.0 - self.wind[club][k]) * gets;
                 let (top, gap) = tough(club, k, TOUGHNESS);
                 let t = (top - 0.5 * gap) / 99.0;
                 for w in &mut self.worn[club][k] {
-                    mend(w, t, if halves { 24.0 } else { 1.0 }, rng);
+                    mend(w, t, if halves { 24.0 } else if on { 1.0 } else { 3.0 }, rng);
                 }
             }
         }
@@ -342,35 +416,58 @@ impl Shop {
         self.news = [[0; 2]; 2];
         if !new {
             for club in 0..2 {
-                self.changes(club, places, bench, p.auto != 0 || club as u32 != p.mine);
+                self.changes(club, size, p.auto != 0 || club as u32 != p.mine);
             }
         }
     }
 
     /// Who has to come out does, if there is anybody for him; `all_of_it`: and whoever is worse than who sits there.
-    fn changes(&mut self, club: usize, places: usize, bench: usize, all_of_it: bool) {
-        for place in 0..places {
+    fn changes(&mut self, club: usize, size: Size, all_of_it: bool) {
+        for place in size.places() {
             let k = self.fills[club][place] as usize;
             let now = self.fit(club, k);
-            let own = suits(place);
-            let best = there(places, bench).filter(|b| !self.plays(club, *b, places) && !done_for(&self.worn[club][*b])).map(|b| {
+            let own = misfit(size, k, place);
+            let best = size.all().filter(|b| !self.plays(club, *b, size) && !done_for(&self.worn[club][*b])).map(|b| {
                 // (Those who belong there first, and nobody for a trifle.)
-                (b, self.fit(club, b) - if suits(b) == own { 0.0 } else { 0.35 } - if b >= PLACES { 0.12 } else { 0.0 })
+                (b, self.fit(club, b) - misfit(size, b, place) - if b >= if size.full { PLACES } else { 11 } { 0.12 } else { 0.0 })
             }).max_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((b, fit)) = best
-                && (now == 0.0 || all_of_it && fit > now + 0.14)
+                && (now == 0.0 || all_of_it && fit > now - own + 0.14)
                 && self.swap(club, place, b)
             {
                 self.news[club] = [k as u32 + 1, b as u32 + 1];
             }
         }
-        // (With nobody left to come in, whoever is on it plays on; those who can't stay away: [`play`].)
+        // (With nobody left to come in, whoever is on it plays on; those who can't stay away: [`Shop::sends`].)
+    }
+
+    /// Who goes out for a play, in the places that are asked for: nobody twice, and nobody who can't. Whoever is missing is
+    /// stood in for by the next best of all who are left, whatever they play.
+    pub fn sends(&self, club: usize, size: Size, whiches: &[usize]) -> Vec<usize> {
+        let mut out: Vec<Option<usize>> = Vec::new();
+        for w in whiches {
+            let k = self.fills[club][size.place(*w)] as usize;
+            out.push(Some(k).filter(|k| !out.contains(&Some(*k)) && !done_for(&self.worn[club][*k])));
+        }
+        for i in 0..out.len() {
+            if out[i].is_some() {
+                continue;
+            }
+            let place = size.place(whiches[i]);
+            let free = size.all().filter(|k| !out.contains(&Some(*k))).max_by(|a, b| {
+                let worth = |k: usize| self.fit(club, k) - misfit(size, k, place);
+                worth(*a).total_cmp(&worth(*b))
+            });
+            out[i] = free.or(Some(self.fills[club][place] as usize));
+        }
+        out.into_iter().flatten().collect()
     }
 
     /// Somebody of it leaves the field as they are now.
     pub fn keep(&mut self, a: &Athlete, club: usize) {
         let k = a.which as usize;
         if k < MOST && club < 2 {
+            self.on[club][k / 32] |= 1 << (k % 32);
             (self.worn[club][k], self.wind[club][k], self.arm[club][k]) = (a.worn, a.wind, a.arm);
             self.throws[club][k] = a.threw;
         }
@@ -435,11 +532,6 @@ pub fn jerks(a: &Athlete, limb: usize) -> Vec3 {
     // (In bursts, less and less of it.)
     let burst = (0.55 + 0.45 * beat(2.3, 0.0)) * (1.0 - 0.45 * t / FITS);
     Vec3::new(beat(5.3 + 0.9 * (k * 1.7).fract(), k * 0.37), beat(6.1 - 0.7 * (k * 2.3).fract(), k * 0.61), beat(4.7 + 1.1 * (k * 0.9).fract(), k * 0.83)) * burst
-}
-
-/// Whom a club has there: those for the places, by number, and the bench, which comes after the eleven in any case.
-pub fn there(places: usize, bench: usize) -> impl Iterator<Item = usize> {
-    (0..places).chain(PLACES..(PLACES + bench).min(MOST))
 }
 
 #[cfg(test)]
@@ -532,21 +624,49 @@ mod tests {
 
     #[test]
     fn whoever_cannot_go_on_is_taken_out() {
+        let few = Size { places: 11, bench: 4, full: false };
         let mut s = Shop::default();
         s.worn[0][3][SKULL] = 1.0;
-        s.changes(0, PLACES, 4, false);
+        s.changes(0, few, false);
         assert_eq!(s.fills[0][3], 13, "the one on the bench who throws");
         assert!(!s.swap(0, 3, 3), "and never comes back");
         // A person's own tired ones stay in until he says so; the others are looked after.
         s.wind[0][2] = 0.05;
-        s.changes(0, PLACES, 4, false);
+        s.changes(0, few, false);
         assert_eq!(s.fills[0][2], 2);
-        s.changes(0, PLACES, 4, true);
+        s.changes(0, few, true);
         assert_eq!(s.fills[0][2], 12);
         // With nobody to come in he stays there.
         let mut s = Shop::default();
         s.worn[1][4][SKULL] = 1.0;
-        s.changes(1, PLACES, 0, true);
+        s.changes(1, Size { bench: 0, ..few }, true);
         assert_eq!(s.fills[1][4], 4);
+    }
+
+    #[test]
+    fn everybody_has_one_place_and_is_stood_in_for_by_their_own_kind() {
+        let size = Size::of(true, MOST);
+        let mut s = Shop::default();
+        assert!(size.full && size.all().count() == MOST && size.places().count() == PLACES);
+        for (place, k) in [(3, 26), (2, 27), (14, 35), (16, 34), (18, 33), (12, 32), (8, 30), (1, 31), (5, 28), (10, 29)] {
+            s.worn[0][place][SKULL] = 1.0;
+            s.changes(0, size, false);
+            assert_eq!(s.fills[0][place], k, "{place}: {:?}", SHEET[place]);
+            assert_eq!(SHEET[place], SHEET[k as usize]);
+        }
+        // Nobody who catches passes covers them as long as anybody else is left, and nobody is out there twice.
+        s.worn[0][34][SKULL] = 1.0;
+        s.changes(0, size, false);
+        let holds: Vec<usize> = (HOLDS..HOLDS + 11).collect();
+        let who = s.sends(0, size, &holds);
+        assert!(who.iter().all(|k| SHEET[*k].unit() == 1 && !done_for(&s.worn[0][*k])), "{who:?}");
+        let mut once = who.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), 11);
+        // Down to the last eleven the others come too.
+        (0..MOST).filter(|k| SHEET[*k].unit() == 1 && *k % 2 == 0).for_each(|k| s.worn[0][k][SKULL] = 1.0);
+        let who = s.sends(0, size, &holds);
+        assert!(who.len() == 11 && who.iter().all(|k| !done_for(&s.worn[0][*k])), "{who:?}");
     }
 }

@@ -5,6 +5,7 @@
 //! for), so the same league goes the same way until somebody does something else in it. Nobody is ever deleted: whoever
 //! is let go is in the pool, and may be signed by anybody tomorrow.
 
+pub mod about;
 pub mod book;
 pub mod crowd;
 pub mod fixture;
@@ -18,27 +19,44 @@ pub mod record;
 pub mod shape;
 pub mod speech;
 pub mod sim;
+pub mod squad;
 pub mod staff;
 pub mod talk;
 
+use crate::brand::Brand;
 use crate::forge::{Paint, SQUADS};
 use crate::crew::{Look, Suit};
 use crate::stage::CLUBS;
 use crate::wear;
+use about::About;
 use people::{Day, Deal, Line, Note, Person, Pos, Uid, Year};
 use record::{Snap, Totals};
 use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
 pub use shape::Rules;
+pub use squad::{PRACTICES, TRAINS};
 use staff::{Coach, ROLES, Worked};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The places of a side, as the match has them ([`crate::seven::Place::which`]), and who sits behind them.
-pub const PLACES: [Pos; 11] = [Pos::Line, Pos::Line, Pos::Runner, Pos::Passer, Pos::Receiver, Pos::Receiver, Pos::Receiver, Pos::Line, Pos::Line, Pos::Line, Pos::Tight];
-pub const BENCH: [Pos; 4] = [Pos::Line, Pos::Runner, Pos::Passer, Pos::Receiver];
-/// So many are dressed for a game.
-pub const DRESSED: usize = 15;
+/// Who is dressed for a game, and what for, as the match has them ([`crate::seven::Place::which`]): eleven who attack, eleven
+/// who defend, those who are only there for some plays (a fullback, two who kick, a third linebacker), and the bench.
+pub const SHEET: [Pos; DRESSED] = {
+    use Pos::*;
+    [
+        Guard, Guard, Runner, Passer, Receiver, Receiver, Receiver, Center, Tackle, Tackle, Tight, //
+        Nose, Nose, Middle, Free, Corner, Corner, Corner, End, End, Outside, Strong, //
+        Full, Kicker, Punter, Outside, //
+        Passer, Runner, Receiver, Tight, Tackle, Guard, Nose, End, Corner, Free,
+    ]
+};
+/// So many are dressed for a game, and so many of them have a place on the field.
+pub const DRESSED: usize = wear::MOST;
+pub const STARTS: usize = wear::PLACES;
+/// The places in the order in which they are filled, the ones that matter most first.
+const FIRST: [usize; DRESSED] = [3, 2, 5, 6, 10, 8, 9, 7, 0, 1, 18, 19, 16, 17, 13, 14, 21, 11, 12, 20, 4, 15, 23, 24, 22, 25, 26, 27, 28, 34, 30, 33, 32, 35, 31, 29];
+/// How many a club may call up from its practice squad for one game.
+pub const CALLS: usize = 3;
 
 pub const HALVES: [&str; 2] = ["TIDE", "DUNE"];
 /// What the divisions of a half are called.
@@ -87,15 +105,26 @@ pub struct Club {
     /// Which one of [`CLUBS`].
     pub id: u8,
     pub men: Vec<Uid>,
+    /// Those who only train with it, and which of them are called up for the next game.
+    #[serde(default)]
+    pub practice: Vec<Uid>,
+    #[serde(default)]
+    pub called: Vec<Uid>,
     pub staff: Vec<Coach>,
-    /// The fifteen for the next game; `own`: a person set it, and it stays as long as it can.
-    pub fifteen: Vec<Uid>,
+    /// Who is dressed for the next game ([`SHEET`]); `own`: a person set it, and it stays as long as it can.
+    #[serde(alias = "fifteen")]
+    pub sheet: Vec<Uid>,
     pub own: bool,
     /// What its coaches did last week.
     pub worked: Vec<Worked>,
     /// What its uniform was changed to.
     #[serde(default)]
     pub kit: Option<Kit>,
+    /// What it is called and shows, and what is told about it, as far as somebody has changed that.
+    #[serde(default)]
+    pub brand: Brand,
+    #[serde(default)]
+    pub about: About,
 }
 
 /// A uniform: the paint of a club's units, and its pilots' suits (none: the same colours).
@@ -222,10 +251,12 @@ pub enum Kind {
     Rule,
     Drafted,
     Result,
+    Called,
+    Hall,
 }
 impl Kind {
     pub fn name(self) -> &'static str {
-        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT"][self as usize]
+        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME"][self as usize]
     }
 }
 
@@ -327,6 +358,11 @@ pub struct League {
     /// It is only being built.
     #[serde(default)]
     pub founding: Option<founding::Founding>,
+    /// The Hall of Fame, and whoever may get into it.
+    #[serde(default)]
+    pub hall: Vec<about::Plaque>,
+    #[serde(default)]
+    pub ballot: Vec<about::Waits>,
 }
 
 /// What a day brought.
@@ -338,7 +374,7 @@ pub struct Report {
     pub new_year: bool,
 }
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const MOVES: usize = 80;
 
 impl League {
@@ -370,7 +406,7 @@ impl League {
         Rng::stream(self.seed ^ ((self.year as u64) << 40) ^ ((self.week as u64) << 34) ^ ((self.day as u64) << 30) ^ k.wrapping_mul(0x9e37_79b9), what)
     }
     pub fn payroll(&self, c: u8) -> f32 {
-        self.men(c).map(|p| p.deal.pay).fold(0.0, |a, b| a + b)
+        self.men(c).chain(self.club(c).practice.iter().map(|u| self.p(*u))).map(|p| p.deal.pay).fold(0.0, |a, b| a + b)
     }
     pub fn space(&self, c: u8) -> f32 {
         if self.rules.money { self.rules.cap - self.payroll(c) } else { 9999.0 }
@@ -412,7 +448,7 @@ impl League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
             rules,
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
-            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), founding: None,
+            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), founding: None, hall: Vec::new(), ballot: Vec::new(),
         };
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..l.rules.clubs as u8 {
@@ -420,8 +456,7 @@ impl League {
             // (Who fills which place, from the heaviest to the lightest: [`crate::play::robot`].)
             let mut squad = SQUADS[c as usize].clone();
             squad[..7].sort_by_cached_key(|(_, s)| -(crate::forge::size(&crate::forge::build(*s)).mass * 1000.0) as i64);
-            let places: Vec<Pos> = PLACES.into_iter().chain(BENCH).collect();
-            for ((number, spec), pos) in squad.into_iter().zip(places) {
+            for ((number, spec), pos) in squad.into_iter().zip(SHEET) {
                 let mut p = l.somebody(&mut rng, pos, None);
                 let (look, temper) = Look::regular(c as usize, number);
                 (p.number, p.spec, p.look) = (number, spec, look);
@@ -437,8 +472,11 @@ impl League {
                 }
                 men.push(l.takes_in(p));
             }
-            for pos in [Pos::Receiver, [Pos::Tight, Pos::Runner][c as usize % 2]] {
-                let mut p = l.somebody(&mut rng, pos, None);
+            // A few more on the roster, and those who only train with them.
+            let more = [Pos::Receiver, Pos::Middle, Pos::Strong].map(|p| (p, None));
+            let trains = PRACTICES.into_iter().cycle().skip(c as usize * 3).take(l.rules.practice as usize).map(|p| (p, Some(-1.0)));
+            for (pos, good) in more.into_iter().chain(trains) {
+                let mut p = l.somebody(&mut rng, pos, good);
                 let taken: Vec<u32> = men.iter().map(|u| l.p(*u).number).collect();
                 p.number = people::number(pos, &taken, &mut rng);
                 men.push(l.takes_in(p));
@@ -452,9 +490,14 @@ impl League {
                 p.deal = Deal { pay: (p.value() * by * 10.0).round() / 10.0, years };
                 p.note(1, 0, "FOUNDING MEMBER");
             }
-            l.clubs.push(Club { id: c, men, staff, fifteen: Vec::new(), own: false, worked: Vec::new(), kit: None });
+            let practice = men.split_off(DRESSED + more.len());
+            for u in &practice {
+                let least = l.rules.least;
+                l.p_mut(*u).deal = Deal { pay: least * TRAINS, years: 1 };
+            }
+            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, brand: Default::default(), about: Default::default() });
         }
-        for k in 0..l.clubs.len() * 11 / 2 {
+        for k in 0..l.clubs.len() * 17 / 2 {
             let pos = people::ALL[k % people::ALL.len()];
             let good = rng.range(-1.6, -0.2);
             let p = l.somebody(&mut rng, pos, Some(good));
@@ -468,7 +511,7 @@ impl League {
         l.schedule();
         l.set_captains();
         for c in 0..l.clubs.len() as u8 {
-            l.set_fifteen(c);
+            l.set_sheet(c);
         }
         l
     }
@@ -505,8 +548,13 @@ impl League {
 
     /// Those who come out of school this year.
     fn new_class(&mut self, rng: &mut Rng) {
-        for k in 0..(self.rules.rounds as usize * self.clubs.len() + self.clubs.len()).max(32) {
-            let pos = [Pos::Line, Pos::Receiver, Pos::Runner, Pos::Passer, Pos::Receiver, Pos::Line, Pos::Tight, Pos::Line][k % 8];
+        for k in 0..(self.rules.rounds as usize * self.clubs.len() + self.clubs.len()).max(48) {
+            // (As many of each as clubs need.)
+            const COME: [Pos; 24] = {
+                use Pos::*;
+                [Tackle, Receiver, Corner, End, Passer, Runner, Nose, Outside, Free, Guard, Receiver, Tight, Middle, Corner, Tackle, End, Strong, Center, Receiver, Runner, Outside, Full, Nose, Kicker]
+            };
+            let pos = if k % 48 == 47 { Pos::Punter } else { COME[k % 24] };
             let good = rng.range(-1.5, 0.7) + if rng.f32() < 0.08 { 0.8 } else { 0.0 };
             let age = 21 + (rng.next_u64() % 3) as u32;
             let mut p = people::born(0, rng, pos, age, good);
@@ -536,13 +584,12 @@ impl League {
     }
 
     // ---- Who plays ----
-    /// The fifteen for the next game: whoever is best at each place and can play. What a person has set stays, but for
+    /// Who is dressed for the next game: whoever is best at each place and can play. What a person has set stays, but for
     /// those who can't.
-    pub fn set_fifteen(&mut self, c: u8) {
-        let own = self.club(c).own;
-        let was = self.club(c).fifteen.clone();
-        let men: Vec<Uid> = self.club(c).men.clone();
-        let mut left = men.clone();
+    pub fn set_sheet(&mut self, c: u8) {
+        let club = self.club(c);
+        let (own, was) = (club.own, club.sheet.clone());
+        let mut left: Vec<Uid> = club.men.iter().chain(&club.called).copied().collect();
         let mut out: Vec<Option<Uid>> = vec![None; DRESSED];
         if own {
             for (k, u) in was.iter().enumerate().take(DRESSED) {
@@ -552,45 +599,45 @@ impl League {
                 }
             }
         }
-        let places: Vec<Pos> = PLACES.into_iter().chain(BENCH).collect();
-        for k in [3, 2, 4, 5, 6, 10, 0, 1, 7, 8, 9, 11, 12, 13, 14] {
+        for k in FIRST {
             if out[k].is_some() {
                 continue;
             }
+            let pos = SHEET[k];
             let worth = |u: &Uid| {
                 let p = self.p(*u);
                 let out_ = if p.can_play() { 0.0 } else { -200.0 };
                 let tired: f32 = p.worn.iter().sum::<f32>() * 6.0;
-                p.at(places[k]) + if p.pos == places[k] { 14.0 } else { 0.0 } + p.form * 2.0 - tired + out_
+                p.at(pos) + if p.pos == pos { 40.0 } else if pos.near().contains(&p.pos) { 20.0 } else if p.pos.unit() == pos.unit() { 6.0 } else { 0.0 } + p.form * 2.0 - tired + out_
             };
             if let Some(u) = left.iter().copied().max_by(|a, b| worth(a).total_cmp(&worth(b))) {
                 out[k] = Some(u);
                 left.retain(|x| *x != u);
             }
         }
-        self.clubs[c as usize].fifteen = out.into_iter().flatten().collect();
+        self.clubs[c as usize].sheet = out.into_iter().flatten().collect();
     }
 
     /// Two of a club change places, on the word of whoever runs it.
     pub fn swap(&mut self, c: u8, place: usize, with: Uid) {
         let club = &mut self.clubs[c as usize];
-        if place >= club.fifteen.len() || !club.men.contains(&with) {
+        if place >= club.sheet.len() || !club.men.contains(&with) && !club.called.contains(&with) {
             return;
         }
-        let out = club.fifteen[place];
-        if let Some(k) = club.fifteen.iter().position(|u| *u == with) {
-            club.fifteen[k] = out;
+        let out = club.sheet[place];
+        if let Some(k) = club.sheet.iter().position(|u| *u == with) {
+            club.sheet[k] = out;
         }
-        club.fifteen[place] = with;
+        club.sheet[place] = with;
         club.own = true;
     }
 
     /// How strong scouts take a club to be, all in all.
     pub fn strength(&self, c: u8) -> f32 {
-        let f = &self.club(c).fifteen;
-        let each = [1.0, 1.0, 1.3, 3.2, 1.2, 1.2, 1.0, 1.0, 1.0, 1.0, 1.0];
-        let sum: f32 = f.iter().zip(PLACES).zip(each).map(|((u, pos), w)| self.p(*u).at(pos) * w).sum();
-        sum / each.iter().take(f.len()).sum::<f32>().max(1.0)
+        let f = &self.club(c).sheet;
+        const EACH: [f32; STARTS] = [1.0, 1.0, 1.3, 4.0, 1.0, 1.3, 1.3, 1.0, 1.2, 1.2, 1.0, 1.0, 1.0, 1.2, 1.1, 1.0, 1.2, 1.2, 1.2, 1.2, 1.0, 1.0, 0.3, 0.4, 0.3, 0.3];
+        let sum: f32 = f.iter().zip(SHEET).zip(EACH).map(|((u, pos), w)| self.p(*u).at(pos) * w).sum();
+        sum / EACH.iter().take(f.len()).sum::<f32>().max(1.0)
     }
 
     pub fn odds(&self, home: u8, away: u8) -> Odds {
@@ -615,14 +662,15 @@ impl League {
 
     fn side(&self, c: u8) -> sim::Side<'_> {
         let club = self.club(c);
-        sim::Side::new(club.fifteen.iter().map(|u| self.p(*u)).collect(), &club.staff)
+        sim::Side::new(club.sheet.iter().map(|u| self.p(*u)).collect(), &club.staff)
     }
 
-    /// Both clubs of a game have fifteen who can go out.
+    /// Both clubs of a game have enough who can go out.
     pub fn lines_up(&mut self, id: u32) {
         for c in self.game(id).map(|g| g.clubs()).into_iter().flatten() {
+            self.calls_up(c);
             self.enough(c);
-            self.set_fifteen(c);
+            self.set_sheet(c);
         }
     }
 
@@ -632,7 +680,7 @@ impl League {
         let Some(g) = self.game(id).filter(|g| g.played.is_none()).cloned() else { return };
         self.lines_up(id);
         let mut rng = self.dice("game", id as u64);
-        let who = g.clubs().map(|c| self.club(c).fifteen.clone());
+        let who = g.clubs().map(|c| self.club(c).sheet.clone());
         let (f, before) = from.unwrap_or_else(|| (sim::kick_off(self.rules.minutes as f32 * 60.0, &mut rng), Vec::new()));
         let must = g.stage != Stage::Regular || !self.rules.ties;
         let rest = sim::play(&[self.side(g.home), self.side(g.away)], f, must, self.rules.minutes as f32 * 60.0, &mut rng);
@@ -640,8 +688,10 @@ impl League {
         let snaps: Vec<Snap> = before.into_iter().chain(rest).collect();
         let mut hurt = Vec::new();
         for u in who.iter().flatten() {
-            let on = who.iter().any(|w| w[..11.min(w.len())].contains(u));
-            if let Some(z) = sim::wears(self.p_mut(*u), if on { 1.0 } else { 0.25 }, &mut rng) {
+            // (Half of it for those who only attack or defend, little for those who kick, and next to nothing on the bench.)
+            let place = who.iter().find_map(|w| w.iter().position(|x| x == u)).unwrap_or(DRESSED);
+            let much = if place < wear::LEADS { 0.62 } else if place < STARTS { 0.12 } else { 0.16 };
+            if let Some(z) = sim::wears(self.p_mut(*u), much, &mut rng) {
                 hurt.push((*u, z as u8));
             }
         }
@@ -684,7 +734,7 @@ impl League {
         let star = who[won].iter().copied().max_by(|a, b| worth(a).total_cmp(&worth(b))).unwrap_or(0);
         // (Blamed is whoever gave it away; if nobody did, whoever throws for them.)
         let fault = |u: &Uid| lines.get(u).map_or(0.0, |l| 3.0 * l.picked as f32 + 3.0 * l.fum as f32 + 1.2 * l.drops as f32 + 0.5 * l.sacked as f32 - 0.10 * l.worth());
-        let goat = who[1 - won].iter().copied().take(11).max_by(|a, b| fault(a).total_cmp(&fault(b))).unwrap_or(0);
+        let goat = who[1 - won].iter().copied().take(STARTS).max_by(|a, b| fault(a).total_cmp(&fault(b))).unwrap_or(0);
         let totals = record::totals(&snaps);
         for (side, c) in g.clubs().into_iter().enumerate() {
             // (Whoever wasn't dressed watched, and that goes into their notebook too.)
@@ -692,7 +742,7 @@ impl League {
             for (k, u) in who[side].iter().chain(&rest).enumerate() {
                 let line = lines.get(u).copied().unwrap_or_default();
                 let sore = hurt.iter().find(|h| h.0 == *u).map_or_else(|| self.p(*u).hurt().filter(|h| h.1 > 0.42).map_or(255, |h| h.0 as u8), |h| h.1);
-                let day = Day { year: self.year, week: g.week, game: id, club: c, foe: g.foe(c), home: side == 0, score: [score[side], score[1 - side]], line, mood: self.p(*u).mood, sore, started: k < 11 };
+                let day = Day { year: self.year, week: g.week, game: id, club: c, foe: g.foe(c), home: side == 0, score: [score[side], score[1 - side]], line, mood: self.p(*u).mood, sore, started: k < STARTS };
                 let p = self.p_mut(*u);
                 p.season.add(&line);
                 p.days.push(day);
@@ -846,6 +896,10 @@ impl League {
 
     /// What the turn of a week does: people get over things, moods move, coaches coach, and the office takes note.
     fn close_week(&mut self) {
+        for c in &mut self.clubs {
+            // (Whoever was called up goes back.)
+            c.called.clear();
+        }
         if self.week <= FINAL {
             self.week_honors();
         }
@@ -893,7 +947,7 @@ impl League {
             _ => {}
         }
         for c in 0..self.clubs.len() as u8 {
-            self.set_fifteen(c);
+            self.set_sheet(c);
         }
     }
 
@@ -931,9 +985,9 @@ impl League {
         let mut rng = self.dice("mood", c as u64);
         let last = self.games.iter().find(|g| g.week == self.week && g.has(c) && g.played.is_some()).and_then(|g| g.played.as_ref().map(|p| { let k = g.side(c); (p.score[k] as f32 - p.score[1 - k] as f32, p.lines.clone()) }));
         let r = self.record(c);
-        let fifteen = self.club(c).fifteen.clone();
+        let sheet = self.club(c).sheet.clone();
         for u in self.club(c).men.clone() {
-            let on = fifteen.iter().take(11).any(|x| *x == u);
+            let on = sheet.iter().take(STARTS).any(|x| *x == u);
             let p = self.p_mut(u);
             let n = p.nature();
             let started = p.days.iter().rev().nth(1).is_some_and(|d| d.started);
@@ -963,7 +1017,7 @@ impl League {
     fn coaching(&mut self, c: u8) {
         let mut rng = self.dice("coach", c as u64);
         let club = &self.clubs[c as usize];
-        let (staff, men) = (club.staff.clone(), club.men.clone());
+        let (staff, men) = (club.staff.clone(), club.men.iter().chain(&club.practice).copied().collect::<Vec<_>>());
         let mut all: Vec<&mut Person> = self.people.iter_mut().filter(|p| men.contains(&p.uid)).collect();
         let worked = staff::week(&staff, &mut all, &mut rng);
         // What they have learned from playing.
@@ -1009,7 +1063,7 @@ impl League {
         self.tell(Kind::Honor, Some(champion), 0, format!("THE {} {} ARE CHAMPIONS OF SEASON {year}.", CLUBS[champion as usize].town, CLUBS[champion as usize].name));
         let games = self.games.iter().filter_map(|g| g.played.as_ref().map(|p| (g.clubs(), p.score, g.week))).collect();
         self.past.push(Season { year, champion, second, table, games, honors });
-        for p in self.people.iter_mut().filter(|p| p.season.games > 0) {
+        for p in self.people.iter_mut().filter(|p| p.season.games > 0 && !p.retired) {
             let (club, line, overall) = (p.club.or(p.last_club).unwrap_or(0), p.season, p.overall());
             p.career.push(Year { year, club, line, overall });
         }
@@ -1021,7 +1075,11 @@ impl League {
         self.week = 1;
         self.day = 0;
         let mut rng = self.dice("ages", 0);
-        for p in self.people.iter_mut().filter(|p| !p.retired) {
+        for p in self.people.iter_mut() {
+            if p.retired {
+                p.season = Line::default();
+                continue;
+            }
             p.age += 1;
             if p.club.is_some() || !p.career.is_empty() {
                 p.exp += 1;
@@ -1089,8 +1147,12 @@ impl League {
     }
 
     pub fn load(slot: usize) -> Option<League> {
-        let f = League::folder()?.join(format!("league-{slot}.sav"));
-        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&std::fs::read(f).ok()?).ok()?;
+        League::read(&std::fs::read(League::folder()?.join(format!("league-{slot}.sav"))).ok()?)
+    }
+
+    /// One that was kept, by this build or by one from before.
+    fn read(kept: &[u8]) -> Option<League> {
+        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(kept).ok()?;
         let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| (1..=VERSION).contains(&l.version) && (8..=CLUBS.len()).contains(&l.clubs.len()) && l.clubs.len() == l.rules.clubs as usize && !l.people.is_empty())?;
         if l.moves.is_empty() {
             // (Kept before there was a list of these.)
@@ -1103,8 +1165,17 @@ impl League {
         }
         if l.version < 2 {
             l.shifts();
-            l.version = VERSION;
         }
+        if l.version < 3 {
+            // (Whoever had stopped went on having their last season again and again.)
+            for p in l.people.iter_mut().filter(|p| p.retired) {
+                let last = p.notes.iter().rev().find(|n| n.text == "RETIRED").map_or(u32::MAX, |n| n.year);
+                p.career.retain(|y| y.year <= last);
+                p.season = Line::default();
+            }
+            l.widens();
+        }
+        l.version = VERSION;
         // (Whoever looked like nobody does any longer.)
         l.people.iter_mut().for_each(|p| p.look = p.look.renewed(l.seed ^ (p.uid as u64) << 24));
         Some(l)
@@ -1137,7 +1208,7 @@ mod tests {
     /// Everybody is in one place and no other, and every club can line up.
     fn sound(l: &League) {
         for p in &l.people {
-            let has: Vec<u8> = l.clubs.iter().filter(|c| c.men.contains(&p.uid)).map(|c| c.id).collect();
+            let has: Vec<u8> = l.clubs.iter().flat_map(|c| c.men.iter().chain(&c.practice).filter(|u| **u == p.uid).map(|_| c.id)).collect();
             assert_eq!(has, p.club.into_iter().collect::<Vec<_>>(), "{} in year {} week {}", p.name(), l.year, l.week);
             assert!(!(p.club.is_some() && (p.retired || p.prospect)));
             assert!(p.top.iter().all(|x| (20.0..=99.0).contains(x)) && p.gap.iter().all(|g| (2.0..=46.0).contains(g)), "{p:?}");
@@ -1145,13 +1216,15 @@ mod tests {
         }
         for c in &l.clubs {
             assert!(c.men.len() <= l.rules.roster as usize + 2 || l.week >= DRAFT, "{} have {}", CLUBS[c.id as usize].name, c.men.len());
-            let mut n: Vec<u32> = c.men.iter().map(|u| l.p(*u).number).collect();
+            let all: Vec<Uid> = c.men.iter().chain(&c.practice).copied().collect();
+            let mut n: Vec<u32> = all.iter().map(|u| l.p(*u).number).collect();
             n.sort_unstable();
             n.dedup();
-            assert_eq!(n.len(), c.men.len(), "two with the same number");
+            assert_eq!(n.len(), all.len(), "two with the same number");
+            assert!(c.practice.len() <= l.rules.practice as usize && c.called.len() <= CALLS && c.called.iter().all(|u| c.practice.contains(u)));
             if l.week <= FINAL {
                 assert!(c.men.len() >= DRESSED, "{} have {} in week {}", CLUBS[c.id as usize].name, c.men.len(), l.week);
-                assert_eq!(c.fifteen.len(), DRESSED);
+                assert_eq!(c.sheet.len(), DRESSED);
             }
         }
     }
@@ -1192,13 +1265,67 @@ mod tests {
         assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
     }
 
+    /// A league that was kept when everybody played both ways goes on with squads as they are now.
+    #[test]
+    fn an_old_league_gets_more_people() {
+        let kept = include_bytes!("../../tests/old-league.sav");
+        let was: serde_json::Value = serde_json::from_slice(&miniz_oxide::inflate::decompress_to_vec_zlib(kept).unwrap()).unwrap();
+        let mut l = League::read(kept).unwrap();
+        assert_eq!((was["version"].as_u64(), l.version, l.you, l.week as u64), (Some(2), VERSION, Some(3), was["week"].as_u64().unwrap()));
+        // Whoever was there still is, with the same name, club and numbers behind them.
+        for (p, w) in l.people.iter().zip(was["people"].as_array().unwrap()) {
+            assert_eq!((p.last.as_str(), p.days.len()), (w["last"].as_str().unwrap(), w["days"].as_array().unwrap().len()));
+            // (Those who had none may train with one.)
+            assert!(p.club.map(|c| c as u64) == w["club"].as_u64() || w["club"].is_null() && l.trains(p.uid));
+            assert!(p.pos.unit() != 2);
+        }
+        for c in &l.clubs {
+            let has = |pos: Pos| c.men.iter().filter(|u| l.p(**u).pos == pos).count();
+            assert!(people::ALL.into_iter().all(|p| has(p) >= SHEET.iter().filter(|q| **q == p).count()), "{} {:?}", c.id, people::ALL.map(has));
+            assert!(c.men.len() <= l.rules.roster as usize && c.practice.len() == l.rules.practice as usize && l.space(c.id) >= 0.0, "{} {}", c.men.len(), l.space(c.id));
+            assert!(c.sheet.iter().zip(SHEET).all(|(u, p)| l.p(*u).pos == p || !p.near().is_empty()));
+        }
+        sound(&l);
+        while l.year < 3 {
+            l.advance_week();
+            sound(&l);
+        }
+    }
+
+    /// Whoever is missing is stood in for from the practice squad, for a game.
+    #[test]
+    fn somebody_is_called_up_when_nobody_is_left() {
+        let mut l = League::found(6);
+        let id = l.games.iter().find(|g| g.week == 1).unwrap().id;
+        let c = l.game(id).unwrap().home;
+        // (A club without a sound corner, and one of them who trains with it.)
+        let hurt: Vec<Uid> = l.men(c).filter(|p| p.pos == Pos::Corner).map(|p| p.uid).collect();
+        hurt.iter().for_each(|u| l.p_mut(*u).worn[4] = 1.0);
+        let out = l.club(c).practice[0];
+        l.p_mut(out).pos = Pos::Corner;
+        assert!(l.trains(out) && l.short_of(c).contains(&(Pos::Corner, 3)));
+        l.lines_up(id);
+        assert!(l.club(c).called.contains(&out) && l.club(c).sheet[..STARTS].contains(&out), "{:?}", l.club(c).called);
+        assert!(l.wire.iter().any(|w| w.kind == Kind::Called && w.uid == out));
+        assert!(hurt.iter().all(|u| !l.club(c).sheet[..STARTS].contains(u)));
+        sound(&l);
+        l.advance_week();
+        assert!(l.trains(out) && l.club(c).called.is_empty() && l.p(out).season.games == 1);
+        // For good, too, and back again.
+        let u = l.club(c).men.iter().copied().find(|u| l.p(*u).pos == Pos::Receiver).unwrap();
+        l.release(u, "");
+        assert!(l.promotes(out) && !l.trains(out) && l.club(c).men.contains(&out));
+        assert!(l.practices(out, c) && l.trains(out));
+        sound(&l);
+    }
+
     #[test]
     fn whoever_is_let_go_is_in_the_pool() {
         let mut l = League::found(4);
         let u = l.club(2).men[5];
         l.release(u, "");
         assert!(l.pool().any(|p| p.uid == u));
-        assert!(l.sign(u, 3, Deal { pay: 0.7, years: 2 }) || l.club(3).men.len() == 18);
+        assert!(l.sign(u, 3, Deal { pay: 0.7, years: 2 }) || l.club(3).men.len() == l.rules.roster as usize);
         sound(&l);
     }
 

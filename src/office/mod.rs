@@ -97,6 +97,10 @@ pub enum Do {
     Offer(u8, bool),
     Place(u8),
     Chart,
+    /// The practice squad: up for the next game or back, on to the roster, and into it.
+    Call(Uid),
+    Promote(Uid),
+    Trains(Uid),
     Fire(u8),
     Focus(u8, i8),
     // ---- The draft ----
@@ -669,8 +673,8 @@ impl Office {
                 self.say(if b { "ON THE TRADE BLOCK" } else { "OFF THE TRADE BLOCK" });
             }
             Do::Release(u) => {
-                if l.week <= FINAL && l.p(u).club.is_some_and(|c| l.club(c).men.len() <= margins::league::DRESSED) {
-                    self.say("FIFTEEN HAVE TO BE LEFT: SIGN SOMEBODY FIRST");
+                if l.week <= FINAL && !l.trains(u) && l.p(u).club.is_some_and(|c| l.club(c).men.len() <= margins::league::DRESSED) {
+                    self.say(format!("{} HAVE TO BE LEFT: SIGN SOMEBODY FIRST", margins::league::DRESSED));
                 } else if self.asked(d) {
                     l.release(u, "NOT IN THE PLANS ANY LONGER.");
                     self.say("RELEASED");
@@ -689,7 +693,7 @@ impl Office {
                         self.say("OFFERED: THEY ANSWER WHEN THE DAY IS OVER");
                     }
                 } else if l.sign(u, c, Deal { pay, years: 1 }) {
-                    l.set_fifteen(c);
+                    l.set_sheet(c);
                     self.say("SIGNED");
                 } else {
                     self.say(if l.space(c) < pay { "NOT ENOUGH ROOM UNDER THE CAP" } else { "THE ROSTER IS FULL" });
@@ -736,7 +740,7 @@ impl Office {
                 let Some(c) = you else { return Event::Tick };
                 match self.placing.take() {
                     Some(a) if a != k => {
-                        // (Beyond the fifteen come those who aren't dressed.)
+                        // (Beyond the sheet come those who aren't dressed.)
                         let men = chart(l, c);
                         let (a, b) = (a.min(k), a.max(k));
                         if let Some(u) = men.get(b as usize) {
@@ -750,9 +754,27 @@ impl Office {
             Do::Chart => {
                 if let Some(c) = you {
                     l.clubs[c as usize].own = false;
-                    l.set_fifteen(c);
+                    l.set_sheet(c);
                     self.say("THE COACHES SET THE CHART AGAIN");
                 }
+            }
+            Do::Call(u) => {
+                if l.p(u).club.is_some_and(|c| l.club(c).called.contains(&u)) {
+                    l.sends_back(u);
+                    self.say("BACK TO THE PRACTICE SQUAD");
+                } else if l.call(u) {
+                    self.say(format!("{} IS CALLED UP FOR THE NEXT GAME", l.p(u).name()));
+                } else {
+                    self.say(format!("NO MORE THAN {} FOR ONE GAME", margins::league::CALLS));
+                }
+            }
+            Do::Promote(u) => {
+                let done = l.promotes(u);
+                self.say(if done { format!("{} IS ON THE ROSTER NOW", l.p(u).name()) } else { "NO PLACE ON THE ROSTER, OR NO ROOM UNDER THE CAP".into() });
+            }
+            Do::Trains(u) => {
+                let done = you.is_some_and(|c| (l.p(u).club != Some(c) || l.club(c).men.len() > margins::league::DRESSED) && l.practices(u, c));
+                self.say(if done { format!("{} TRAINS WITH YOU FROM NOW ON", l.p(u).name()) } else { format!("THE PRACTICE SQUAD IS FULL: {}", l.rules.practice) });
             }
             Do::Fire(k) => {
                 if self.asked(d) && let Some(c) = you {
@@ -1165,10 +1187,10 @@ impl Office {
     }
 }
 
-/// Everybody of a club in the order of the chart: the fifteen, then whoever isn't dressed.
-pub fn chart(l: &League, c: u8) -> Vec<Uid> {
+/// Everybody of a club in the order of the chart: whoever is dressed, those who aren't, and the practice squad.
+pub(crate) fn chart(l: &League, c: u8) -> Vec<Uid> {
     let club = l.club(c);
-    club.fifteen.iter().copied().chain(club.men.iter().copied().filter(|u| !club.fifteen.contains(u))).collect()
+    club.sheet.iter().copied().chain(club.men.iter().copied().filter(|u| !club.sheet.contains(u))).chain(club.practice.iter().copied()).collect()
 }
 
 /// What the other clubs would do for somebody: for one's own, what they would give; for one of theirs, what they want.
@@ -1327,7 +1349,7 @@ mod tests {
                     if rng.f32() < 0.5 {
                         l.simulate(game, None);
                     }
-                    o.over(&f, Vec::new(), &Default::default(), Some(sim::kick_off(f.long as f32, &mut rng)));
+                    o.over(&f, Vec::new(), &margins::wear::Shop::default().worn, Some(sim::kick_off(f.long as f32, &mut rng)));
                 }
                 Event::Quit => o.show(HOME),
                 _ => {}
@@ -1336,7 +1358,7 @@ mod tests {
                 let l = o.l.as_ref().unwrap();
                 // (Between two seasons they may be short of some.)
                 for c in l.clubs.iter().filter(|_| l.week <= FINAL && l.founding.is_none()) {
-                    assert!(c.fifteen.len() == margins::league::DRESSED && c.fifteen.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.fifteen);
+                    assert!(c.sheet.len() == margins::league::DRESSED && c.sheet.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.sheet);
                 }
             }
         }

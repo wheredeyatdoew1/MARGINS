@@ -69,8 +69,8 @@ const fn m(name: &'static str, likes: &'static [Pos]) -> Belief {
 
 pub fn beliefs(r: Role) -> &'static [Belief] {
     static GM: [Belief; 8] = [
-        m("BUILD THROUGH THE DRAFT", &[]), m("WIN NOW", &[Pos::Passer, Pos::Receiver]), m("TRENCHES FIRST", &[Pos::Line, Pos::Tight]), m("BEST AVAILABLE", &[]),
-        m("SPEED AND SPACE", &[Pos::Receiver, Pos::Runner]), m("VALUE HUNTER", &[]), m("DEFENSIVE FOUNDATION", &[Pos::Line, Pos::Runner]), m("STAR CHASING", &[Pos::Passer]),
+        m("BUILD THROUGH THE DRAFT", &[]), m("WIN NOW", &[Pos::Passer, Pos::Receiver]), m("TRENCHES FIRST", &[Pos::Tackle, Pos::Guard, Pos::Center, Pos::End, Pos::Nose]), m("BEST AVAILABLE", &[]),
+        m("SPEED AND SPACE", &[Pos::Receiver, Pos::Runner, Pos::Corner, Pos::Free]), m("VALUE HUNTER", &[]), m("DEFENSIVE FOUNDATION", &[Pos::End, Pos::Nose, Pos::Middle, Pos::Outside, Pos::Corner, Pos::Free, Pos::Strong]), m("STAR CHASING", &[Pos::Passer]),
     ];
     static HC: [Belief; 8] = [
         b("GROUND AND POUND", [0.4, 0.5, 0.25, 0.3, 0.5]), b("AIR RAID", [0.4, 0.7, 0.85, 0.8, 0.4]), b("BALANCED", [0.6, 0.5, 0.5, 0.5, 0.5]), b("BALL CONTROL", [0.4, 0.3, 0.35, 0.2, 0.5]),

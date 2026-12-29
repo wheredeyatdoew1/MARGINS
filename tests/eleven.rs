@@ -14,7 +14,7 @@ use std::path::Path;
 fn field(seed: u64, auto: u32) -> App {
     margins::plug_in();
     let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    let mut s = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &stage::field(&scenes, stage::FIRST, true).unwrap()).unwrap();
+    let mut s = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &stage::field(&scenes, stage::FIRST).unwrap()).unwrap();
     s.seed = seed;
     let mut app = App::from_scene(s).unwrap();
     let (e, mut p) = seat(&app);

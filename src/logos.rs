@@ -4,6 +4,7 @@
 
 use crate::canvas::{Canvas, Mask, bow, color, path};
 use crate::forge::Rgb;
+use crate::stage::CLUBS;
 use glam::{Affine2, Vec2};
 use std::sync::LazyLock;
 
@@ -40,7 +41,7 @@ static LOGOS: LazyLock<Vec<Logo>> = LazyLock::new(|| {
         }).collect::<Vec<_>>();
         if layers.is_empty() {
             let id = c["id"].as_str().unwrap_or("");
-            return crest(of("primary"), of("secondary"), of("light"), of("dark"), c["short"].as_str().unwrap_or("?"), id.bytes().fold(7, |h, b| h * 31 % 9973 + b as usize));
+            return crest(of("primary"), of("secondary"), of("light"), of("dark"), c["short"].as_str().unwrap_or("?"), shape(id));
         }
         Logo { turn: c["logo"]["turn"].as_f64().unwrap_or(0.0) as f32, light: of("light"), dark: of("dark"), layers }
     }).collect()
@@ -158,8 +159,24 @@ fn layers(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) -> Vec<(Rgb, Mask)> {
     out
 }
 
+/// The sign of a club, whichever it has now ([`crate::brand`]).
 pub fn draw(c: &mut Canvas, club: usize, at: Vec2, size: f32) {
-    paints(c, &LOGOS[club % LOGOS.len()], at, size);
+    if !crate::brand::draw(c, club % LOGOS.len(), at, size) {
+        paints(c, &LOGOS[club % LOGOS.len()], at, size);
+    }
+}
+/// The light and the dark colour around a club's sign.
+pub fn edges(club: usize) -> (Rgb, Rgb) {
+    let l = &LOGOS[club % LOGOS.len()];
+    (l.light, l.dark)
+}
+/// The sign a club has from the start.
+pub fn came_with(club: usize) -> &'static Logo {
+    &LOGOS[club % LOGOS.len()]
+}
+/// Which shield a club has from the start.
+pub fn shape(id: &str) -> usize {
+    id.bytes().fold(7, |h, b| h * 31 % 9973 + b as usize)
 }
 pub fn paints(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) {
     for (hue, m) in layers(c, l, at, size) {
@@ -170,9 +187,12 @@ pub fn paints(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) {
 /// The logo in flat colours: how much of each dot of a box of `n` by `n` is which. Laid over each other in this order
 /// they are the logo.
 pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
+    crate::brand::flat(club % LOGOS.len(), n).unwrap_or_else(|| flat_of(&LOGOS[club % LOGOS.len()], n))
+}
+pub fn flat_of(l: &Logo, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     let mut c = Canvas::new(n, n);
     let mut out: Vec<(Rgb, Vec<u8>)> = Vec::new();
-    for (hue, m) in layers(&mut c, &LOGOS[club % LOGOS.len()], Vec2::ZERO, n as f32) {
+    for (hue, m) in layers(&mut c, l, Vec2::ZERO, n as f32) {
         let mut one = Canvas::new(n, n);
         one.paint(&m, [1.0; 3]);
         let a: Vec<u8> = one.rgba().as_chunks::<4>().0.iter().map(|p| p[3]).collect();
@@ -187,16 +207,19 @@ pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
 /// The second image of figures and signs (`forge::SHEETS`): the figures out of the first one, then the signs of the clubs
 /// from the ninth on and their short names, written like the figures: red where they are filled, less so in their edge.
 pub fn sheet(first: &[u8], n: usize) -> Vec<u8> {
+    sheet_of(first, n, (8..LOGOS.len()).map(|club| (club, 2 + club, 26 + club)))
+}
+/// The same with these clubs on it: each with the cells its sign and its letters go to.
+pub fn sheet_of(first: &[u8], n: usize, clubs: impl Iterator<Item = (usize, usize, usize)>) -> Vec<u8> {
     const HUGE: f32 = 200.0;
     let one = n / 8;
     let mut c = Canvas::new(n, n);
     let corner = |k: usize| Vec2::new((k % 8 * one) as f32, (k / 8 * one) as f32);
-    for club in 8..LOGOS.len() {
-        let (_, sign, name) = crate::forge::cells(club as u8);
+    for (club, sign, name) in clubs {
         // (A little smaller than its cell: nothing of it reaches the next one.)
         draw(&mut c, club, corner(sign) + one as f32 * 0.02, one as f32 * 0.96);
         c.to = Affine2::from_translation(corner(name)) * Affine2::from_scale(Vec2::splat(one as f32 / HUGE));
-        let ways = word(&crate::stage::CLUBS[club].short, 82.0, 176.0);
+        let ways = word(&CLUBS[club].short, 82.0, 176.0);
         for (w, _) in &ways {
             let m = c.wire(w, 9.0, true);
             c.paint(&m, [0.0; 3]);

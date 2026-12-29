@@ -59,6 +59,8 @@ pub enum Job {
     Rusher,
     Backer,
     Deep,
+    /// Only there to kick.
+    Kicker,
 }
 
 impl Job {
@@ -73,6 +75,7 @@ impl Job {
             Job::Rusher => &[STRENGTH, RUSH, TACKLING],
             Job::Backer => &[TACKLING, AWARENESS, COVERAGE],
             Job::Deep => &[SPEED, COVERAGE, AWARENESS, TACKLING, INTELLIGENCE],
+            Job::Kicker => &[KICK_POWER, KICK_ACCURACY, TUP],
         }
     }
 }
