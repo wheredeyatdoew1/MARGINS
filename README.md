@@ -131,6 +131,11 @@ they hear it (in the building, or at home with their bare unit, whoever came alo
 head in its new paint, and what they have to say. How they take it and how they talk comes from who they are. SPACE is the next
 shot; NEXT PICK, 1X to 4X and SIM THE REST are at the top.
 
+DRAFT CLASS becomes DRAFT ROOM on the day. Once it is opened the draft goes on by itself, whatever page one is on: the scenes in
+a window, the clock on them, and the speeds beside it (1X to 4X, FULL SCREEN). Away from the room it goes on in a small window that can
+be dragged anywhere or closed, and comes back when it is your pick. That one has 60 seconds, at any speed; after that your
+staff chooses.
+
 A league of 8 to 32 clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. The first
 page has the list of all the others on the left. In the middle is the game one looks at, with TODAY'S GAMES below it: choose
 one of them and it goes on top. SPECTATE shows it on the field, with the pilots and units who play for the clubs that week;
@@ -146,8 +151,19 @@ seventeen games and a week off, 14 play on), then DRAMA, FREE AGENCY, THE DRAFT 
 staff and what a game leaves on a unit carry over from week to week; nobody is ever deleted. Three leagues are kept, in
 `.russet/margins-franchise/`, and saved every week.
 
+A club has a general manager, a head coach and three coordinators, each with a temperament. Coaching never makes anybody's best day
+better: it only narrows the gap below it, down to what that coordinator can do for anybody, one project at a time and week
+after week. Only age moves the best day. How good a coordinator is also decides how well you can see what your own people can
+do. THE STAFF has who works on whom, which three traits they put first, and how they get along with the manager, from
+INSEPARABLE to BROKEN; who is not backed any longer is let go after the season. Coordinators call the plays of a game, watched or
+worked out, and a head coach who doesn't let them does it instead.
+
 MEDIA has seventeen desks that only know what anybody could (scouting and box scores), what people post, and interviews about
 the game that was really played. In a league game posts come up on the left as things happen.
+
+RATINGS on somebody's page shows a range and no number: worst day to best day, and the usual one. It is blurred at first and
+clears up the more they have been seen playing. Below each trait is the mood that steadies it (+) and the one that shakes it (-).
+One in nine is left-handed.
 
 Everybody has a page with the garage behind it: their agon unit on its stand, themselves in front, in the club's colors.
 CUSTOMIZE changes either; PILOT and AGON UNIT say which: a body, a face, hair, makeup and clothes for the one, seven parts
@@ -199,8 +215,9 @@ lights up as soon as the ball is theirs, and feet count from then on, not before
 touches them, with poor ones it takes half a second, and longer with somebody on them. Until then the ball sits loosely and is
 knocked out easily, less so with good ball security, and that is an incomplete pass, not a fumble.
 
-Passes are caught in three ways, judged from how the ball flies: with both hands in front of it, against the body, or with one
-hand. Better hands judge it better. A ball that is knocked off its way tumbles and is hard to hold for anybody.
+Passes are caught in many ways, judged from how the ball flies: with both hands in front of it, off to one side, clapped between
+them from above and below, in a basket, against the body, or with one hand. The trunk turns and bends with it, and how far
+somebody reaches depends on how they are built. Teammates see who is about to catch it, go round them and leave the ball alone. Better hands judge it better. A ball that is knocked off its way tumbles and is hard to hold for anybody.
 
 Before a break a receiver may give away where he is going (ROUTE RUNNING); whether the one who covers him reads that right is up
 to COVERAGE, and the wrong way costs him steps. Whoever runs with the ball finds holes by BALL CARRIER VISION; what they do about

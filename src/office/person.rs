@@ -376,17 +376,19 @@ impl Office {
         let (v, g) = (q.seen(k, blur), q.seen_gap(k, blur));
         let top = (v + g * 0.42).min(99.0);
         let moods = h > 46.0;
-        let m = y + if moods { h * 0.30 } else { h * 0.5 };
+        let m = y + if moods { h * 0.34 } else { h * 0.5 };
         p.fit(Face::Bold, if big { 14.0 } else { 11.0 }, traits::NAMES[k], x + 14.0, m, w * 0.30, ink);
         if moods {
             // What steadies it and what shakes it, and which of the two they have more of.
             let (less, more) = WIRED[k];
             let up = |i: usize| q.mood[i] > 56.0;
-            p.fit(Face::Mono, 9.0, &format!("+ {}", MOODS[less]), x + 14.0, y + h * 0.60, w * 0.30, if lit { INK } else if up(less) { LIME } else { DIM });
-            p.fit(Face::Mono, 9.0, &format!("- {}", MOODS[more]), x + 14.0, y + h * 0.82, w * 0.30, if lit { INK } else if up(more) { RED } else { DIM });
+            let short = |i: usize| MOODS[i].split(' ').next().unwrap_or("");
+            let plus = format!("+{}", short(less));
+            p.t(Face::Mono, 9.0, &plus, x + 14.0, y + h * 0.74, if lit { INK } else if up(less) { LIME } else { DIM });
+            p.t(Face::Mono, 9.0, &format!("-{}", short(more)), x + 22.0 + p.wide(Face::Mono, 9.0, &plus), y + h * 0.74, if lit { INK } else if up(more) { RED } else { DIM });
         }
         // The picture.
-        let (bx, bw) = (x + w * 0.34, w * 0.41);
+        let (bx, bw) = (x + w * 0.34, w * 0.39);
         let at = |v: f32| bx + bw * ((v - 15.0) / 84.0).clamp(0.0, 1.0);
         let (mid, high) = (y + h * 0.5, if big { h * 0.44 } else { h * 0.42 });
         p.rect(bx, mid - 1.0, bw, 2.0, if lit { INK } else { LINE }, 1.0);
@@ -415,11 +417,11 @@ impl Office {
         let wide = (soft * 0.8).max(4.0);
         p.rect(usual - wide * 0.5, mid - high * 0.5 - 4.0, wide, high + 8.0, if lit { BONE } else { BONE }, 1.0);
         // In words.
-        let tx = x + w * 0.77;
-        let right = w * 0.22 - if sets { 62.0 } else { 0.0 };
+        let tx = x + w * 0.745;
+        let right = w * 0.247 - if sets { 62.0 } else { 0.0 };
         if big {
             p.fit(Face::Bold, 13.0, TIERS[tier(v)], tx, y + h * 0.34, right, ink);
-            p.fit(Face::Mono, 10.0, sure(g), tx, y + h * 0.68, right, dim);
+            p.fit(Face::Mono, 9.0, sure(g), tx, y + h * 0.68, right + 8.0, dim);
         } else {
             p.fit(Face::Mono, 10.0, TIERS[tier(v)], tx, m, right, dim);
         }
