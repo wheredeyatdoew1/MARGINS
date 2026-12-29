@@ -121,6 +121,26 @@ pub fn shaped(k: usize) -> Rules {
     }
 }
 
+/// One side of a pairing: which club, and how it came in. `nobody`: whoever is on the other side has this round off.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Spot {
+    pub club: Option<u8>,
+    pub seed: u32,
+    pub nobody: bool,
+}
+/// Two who meet after the season, once it is known who they are, and their game once there is one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tie {
+    pub week: u32,
+    pub two: [Spot; 2],
+    pub game: Option<u32>,
+}
+impl Tie {
+    pub fn off(&self) -> bool {
+        self.two.iter().any(|t| t.nobody)
+    }
+}
+
 impl Rules {
     /// How long the season is, before anybody plays on.
     pub fn weeks(&self) -> u32 {
@@ -405,8 +425,58 @@ impl League {
         }).collect()
     }
 
+    /// Every round there is after the season, from the first to the final, as it stands: whoever wins a pairing meets whoever
+    /// wins the one beside it, and the best are kept apart for as long as it goes. In a league with two tables the first
+    /// half of each round is the first table's.
+    pub fn bracket(&self) -> Vec<Vec<Tie>> {
+        let slots = self.rules.slots() as usize;
+        // (Who is where: the best against the last, and so on, with those who win staying apart. 8: 1 8 4 5 3 6 2 7.)
+        let mut order = vec![1usize];
+        while order.len() < slots {
+            let n = order.len() * 2 + 1;
+            order = order.iter().flat_map(|a| [*a, n - *a]).collect();
+        }
+        if slots >= 4 {
+            // (The second best comes in at the other end, not in the middle.)
+            order[slots / 2..].rotate_left(slots / 4);
+        }
+        let mut from: Vec<Spot> = self.seeds().iter().flat_map(|s| order.iter().map(|k| Spot { club: s.get(k - 1).copied(), seed: *k as u32, nobody: s.get(k - 1).is_none() }).collect::<Vec<_>>()).collect();
+        let mut out = Vec::new();
+        for week in self.rules.opener()..=FINAL {
+            let ties: Vec<Tie> = from.as_chunks::<2>().0.iter().map(|two| {
+                let game = match two.map(|t| t.club) {
+                    [Some(a), Some(b)] => self.games.iter().find(|g| g.week == week && g.stage != Stage::Regular && g.has(a) && g.has(b)).map(|g| g.id),
+                    _ => None,
+                };
+                Tie { week, two: *two, game }
+            }).collect();
+            from = ties.iter().map(|t| match (t.two.iter().position(|s| s.nobody), t.game.and_then(|g| self.game(g)).and_then(|g| g.winner())) {
+                (Some(k), _) => t.two[1 - k],
+                (_, Some(w)) => *t.two.iter().find(|s| s.club == Some(w)).unwrap_or(&t.two[0]),
+                _ => Spot::default(),
+            }).collect();
+            out.push(ties);
+        }
+        out
+    }
+
     /// Who meets whom in a week after the season; the better one is at home.
     pub fn meets(&self, week: u32) -> Vec<[u8; 2]> {
+        let all = self.bracket();
+        // (A league that was kept in the middle of its playoffs, before there was a bracket: it goes on as it began.)
+        if self.games.iter().any(|g| g.stage != Stage::Regular && g.week < week && !all.iter().flatten().any(|t| t.game == Some(g.id))) {
+            return self.meets_again(week);
+        }
+        all.into_iter().flatten().filter(|t| t.week == week).filter_map(|t| {
+            let [a, b] = t.two;
+            let two = [a.club?, b.club?];
+            // (Two from different tables: by how they did.)
+            let first = if a.seed != b.seed && (week < FINAL || self.rules.halves == 1) { a.seed < b.seed } else { self.record(two[0]).rate() >= self.record(two[1]).rate() };
+            Some(if first { two } else { [two[1], two[0]] })
+        }).collect()
+    }
+    /// The best of those who are left against the last of them, in every round.
+    fn meets_again(&self, week: u32) -> Vec<[u8; 2]> {
         let seeds = self.seeds();
         // Those of a table who are still in it.
         let left = |s: &Vec<u8>| -> Vec<u8> { s.iter().copied().filter(|c| self.games.iter().filter(|g| g.stage != Stage::Regular && g.week < week && g.has(*c)).all(|g| g.winner() == Some(*c))).collect() };
@@ -491,6 +561,17 @@ mod tests {
                             assert_eq!(l.games.iter().map(|g| g.week).max(), Some(r.weeks()));
                         }
                         let was = (l.year, l.week);
+                        // (After the season: as many as there are places, two by two, and everybody who has won is where the
+                        // lines lead.)
+                        if l.week > r.weeks() && l.week <= FINAL && l.founding.is_none() {
+                            let all = l.bracket();
+                            let k = (l.week - l.rules.opener()) as usize;
+                            assert_eq!(all.last().map(Vec::len), Some(1));
+                            assert_eq!(all[0].iter().flat_map(|t| t.two).filter(|s| s.club.is_some()).count() as u32, r.places);
+                            assert!(all[k].iter().all(|t| t.off() || t.game.is_some()), "{r:?} {}", l.week);
+                            assert_eq!(all[k].iter().filter(|t| !t.off()).count(), l.games.iter().filter(|g| g.week == l.week).count());
+                            assert!(all[k].iter().filter(|t| t.off()).all(|t| t.two.iter().any(|s| !s.nobody && s.seed <= 2 * r.places / 3)), "the best have the round off");
+                        }
                         l.advance_week();
                         assert!(l.year > was.0 || l.week == l.rules.after(was.1), "{was:?} {}", l.week);
                     }

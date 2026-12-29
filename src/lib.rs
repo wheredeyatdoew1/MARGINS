@@ -45,6 +45,7 @@ pub mod runner;
 pub mod seven;
 pub mod sets;
 pub mod stage;
+pub mod party;
 pub mod temper;
 pub mod traits;
 pub mod wear;
@@ -139,6 +140,10 @@ pub struct Athlete {
     pub stood: f32,
     /// What it is like ([`temper`]), how worked up it is (0 to 1), and over whom.
     pub temper: u32,
+    /// And more closely ([`league::people::CHARACTERS`]); what it does because somebody scored, and for how long ([`party`]).
+    pub nature: u32,
+    pub party: u32,
+    pub partied: f32,
     pub heat: f32,
     pub foe: Id,
     /// A shove: seconds since it began (below 0: until the next one), and how many there were.

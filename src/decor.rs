@@ -291,17 +291,35 @@ pub const WALL: [f32; 2] = [4.4, 4.6];
 pub const LEAN: f32 = -0.2;
 const LOW: f32 = -0.6;
 
-/// The wall behind a club, its middle at the origin on the ground: stripes that lean with it, dots that grow towards the
-/// ground, and its sign.
+/// The wall behind a club, its middle at the origin on the ground, all of it leaning the same way: its colour with fine
+/// lines and marks like those of the pages, its letters larger than the wall, dashes that close up towards the ground as
+/// they do between two screens, and its sign.
 pub fn wall(club: usize) -> Model {
     let c = &CLUBS[club % CLUBS.len()];
+    wall_in(club, c.color, c.second, c.dark)
+}
+
+/// The same in other colours.
+pub fn wall_in(club: usize, color: Rgb, second: Rgb, dark: Rgb) -> Model {
+    let c = &CLUBS[club % CLUBS.len()];
     let (wide, high) = (WALL[0], WALL[1]);
-    let n = 960usize;
+    let n = 1200usize;
     let (w, h) = (n, (n as f32 * high / wide) as usize);
-    let light = mix(c.color, [255; 3], 0.35);
-    let dark = mix(c.color, c.dark, 0.72);
-    let (sw, _, sign) = unit::sign(club, 820);
+    let bright = color.iter().map(|x| *x as u32).sum::<u32>() > 560;
+    let fine = if bright { mix(color, dark, 0.22) } else { mix(color, [255; 3], 0.24) };
+    let word = if bright { mix(color, dark, 0.10) } else { mix(color, [255; 3], 0.10) };
+    let deep = mix(mix(color, dark, 0.80), [0x0a, 0x0c, 0x0b], 0.45);
+    let (sw, _, sign) = unit::sign(club, 900);
+    // The letters: as high as a robot, from the outer edge in.
+    let tall = 2.30f32;
+    let dots = 640.0f32;
+    let (tw, th, letters) = crate::canvas::lettering(&c.short, dots);
     let f = |x: f32| x - x.floor();
+    let chance = |a: i32, b: i32| {
+        let n = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca6b) ^ (club as u32).wrapping_mul(0xc2b2_ae35);
+        let n = (n ^ n >> 15).wrapping_mul(0x2c1b_3c6d);
+        ((n ^ n >> 13) & 0xffff) as f32 / 65536.0
+    };
     use rayon::prelude::*;
     let mut px = vec![255u8; w * h * 4];
     px.par_chunks_exact_mut(w * 4).enumerate().for_each(|(y, row)| {
@@ -311,13 +329,37 @@ pub fn wall(club: usize) -> Model {
                 // (Seen from in front, +z is on the left; along the wall `a` goes with the lean.)
                 let (a, b) = ((0.5 - (x as f32 + dx) / w as f32) * wide, (0.5 - (y as f32 + dy) / h as f32) * high);
                 let z = a + LEAN * b;
-                let row = (b / 0.115).floor();
-                let cell = Vec2::new(f(z / 0.115 + row * 0.5) - 0.5, f(b / 0.115) - 0.5);
-                let back = mix(c.color, light, if f(a / 0.55) >= 0.5 { 0.10 } else { 0.0 });
-                let back = if cell.length() <= 0.62 * ((0.35 - b) / 2.3).clamp(0.0, 1.0) { mix(back, dark, 0.85) } else { back };
+                let mut q = color;
+                // Its letters, in nearly the same colour.
+                let (u, t) = ((2.05 - z) / tall * dots, (1.62 - b) / tall * dots + dots * 0.12);
+                if u >= 0.0 && t >= 0.0 && (u as usize) < tw && (t as usize) < th {
+                    q = mix(q, word, letters[t as usize * tw + u as usize] as f32 / 255.0);
+                }
+                // Lines a hand apart, and a mark where every other one meets a height.
+                let (one, up) = (0.44, 0.88);
+                let (lz, lb) = (z - (z / one).round() * one, b - (b / up).round() * up);
+                if lz.abs() < 0.0022 {
+                    q = mix(q, fine, 0.55);
+                }
+                let every = (z / one).round() as i32 & 1 == 0;
+                if every && (lz.abs() < 0.0045 && lb.abs() < 0.045 || lb.abs() < 0.0045 && lz.abs() < 0.045) {
+                    q = fine;
+                }
+                // The dashes: few of them as high as a head, none missing at the ground.
+                let line = 0.062;
+                let r = (b / line).floor() as i32;
+                let full = ((0.10 - b) / 1.75).clamp(0.0, 1.0);
+                let seg = 0.13 + 0.42 * chance(r, 7);
+                let k = (z / seg + chance(r, 3) * 9.0).floor() as i32;
+                let thick = if chance(r, k ^ 91) < 0.10 + 0.9 * full * full { 1.0 } else { 0.42 };
+                if chance(r, k) < full.powf(1.35) * 1.15 && f(b / line) < thick {
+                    q = if chance(k, r ^ 57) < 0.05 { second } else { deep };
+                }
                 let (u, t) = (0.5 - z / 3.05, 0.5 - (b - 0.30) / 3.05);
-                let l = if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&t) { let k = ((t * sw as f32) as usize * sw as usize + (u * sw as f32) as usize) * 4; [sign[k], sign[k + 1], sign[k + 2], sign[k + 3]] } else { [0; 4] };
-                let q = mix(back, [l[0], l[1], l[2]], l[3] as f32 / 255.0);
+                if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&t) {
+                    let k = ((t * sw as f32) as usize * sw as usize + (u * sw as f32) as usize) * 4;
+                    q = mix(q, [sign[k], sign[k + 1], sign[k + 2]], sign[k + 3] as f32 / 255.0);
+                }
                 (0..3).for_each(|k| sum[k] += q[k] as f32);
             }
             (0..3).for_each(|k| row[x * 4 + k] = (sum[k] / 4.0) as u8);
@@ -327,18 +369,22 @@ pub fn wall(club: usize) -> Model {
     let mid = LOW + high / 2.0;
     let q = |a: f32, b: f32, x: f32| v(x, mid + b * high / 2.0, a * wide / 2.0 + LEAN * b * high / 2.0);
     let ring = |x: f32| vec![q(-1.0, -1.0, x), q(1.0, -1.0, x), q(1.0, 1.0, x), q(-1.0, 1.0, x)];
-    r.add(&prism(&ring(-0.10), &ring(-0.004), dark), LAID);
+    r.add(&prism(&ring(-0.10), &ring(-0.004), deep), LAID);
     r.sign(v(0.0, mid, 0.0), [wide / 2.0, high / 2.0], [0.0, 0.0, 1.0, 1.0], LEAN);
     r.model(Some((w as u32, h as u32, px)))
 }
 
-/// The ground before the walls: broad stripes that lean as they do.
+/// The ground before the walls: as dark as the pages, with fine lines that run towards whoever looks.
 pub fn ground() -> Model {
     let mut r = Clay::default();
-    r.laid(&[[-2.4, -14.0], [12.0, -14.0], [12.0, 14.0], [-2.4, 14.0]], 0.0, [0x1b, 0x18, 0x26], GLOW);
-    for i in -12..13 {
-        let z = |x: f32, k: f32| (i as f32 + k) * 1.1 + 0.2 * x;
-        r.laid(&[[-2.4, z(-2.4, 0.0)], [12.0, z(12.0, 0.0)], [12.0, z(12.0, 0.5)], [-2.4, z(-2.4, 0.5)]], 0.002, [0x24, 0x1f, 0x33], GLOW);
+    r.laid(&[[-2.4, -14.0], [12.0, -14.0], [12.0, 14.0], [-2.4, 14.0]], 0.0, [0x10, 0x12, 0x12], GLOW);
+    let line = [0x26, 0x2a, 0x29];
+    for i in -26..27 {
+        let z = |x: f32, k: f32| i as f32 * 0.44 + k + 0.2 * x;
+        r.laid(&[[-2.4, z(-2.4, 0.0)], [12.0, z(12.0, 0.0)], [12.0, z(12.0, 0.008)], [-2.4, z(-2.4, 0.008)]], 0.002, line, GLOW);
+    }
+    for x in [-1.3, -0.4, 0.5, 1.4, 2.3] {
+        r.laid(&[[x, -14.0], [x + 0.014, -14.0], [x + 0.014, 14.0], [x, 14.0]], 0.002, line, GLOW);
     }
     r.model(None)
 }
@@ -375,13 +421,8 @@ pub fn mark(club: usize, base: Rgb) -> (Model, [[u32; 2]; 2]) {
                 let own = mix([l[0], l[1], l[2]], deep, 0.30 * (1.0 - along));
                 mix(base, own, l[3] as f32 / 255.0 * (0.94 - 0.82 * along * along * (3.0 - 2.0 * along)))
             } else {
-                // (Seen from above: x is z, y is x, 4 m each way.)
-                let at = Vec2::new((0.5 - y as f32 / n as f32) * 4.0 + 0.6, (0.5 - (x - n) as f32 / n as f32) * 4.0);
-                let light = PAIR.iter().zip([[0.24, 0.42], [0.28, 0.50]]).map(|(p, [deep, wide])| {
-                    let d = ((at.x - p.x) / deep).powi(2) + ((at.y - p.z) / wide).powi(2);
-                    1.0 - 0.88 * (-d * 0.9).exp()
-                }).product::<f32>();
-                mix(deep.map(|c| (c as f32 * 0.55) as u8), base, light)
+                // (The ground: nothing falls on it.)
+                base
             };
             row[x * 4..x * 4 + 3].copy_from_slice(&q);
         }

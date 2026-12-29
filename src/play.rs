@@ -97,6 +97,10 @@ pub const COUNTS: usize = MANNERS + 7;
 pub const AFTER: f32 = 6.4;
 pub const LONGER: f32 = 4.5;
 
+/// The coaches change players for the person's club, and call its time outs.
+pub const SUBS: u32 = 1;
+pub const TIMES: u32 = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Serialize, Deserialize)]
 #[repr(C)]
 #[serde(default)]
@@ -225,6 +229,9 @@ pub struct Play {
     /// coach (1), or the head coach over the coordinator's head (2).
     pub likes: [cast::Likes; 2],
     pub caller: u32,
+    /// What the coaches do for the person's club as well ([`SUBS`], [`TIMES`]).
+    pub coached: u32,
+    pub spare: u32,
 }
 
 impl Play {
@@ -320,7 +327,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         (p.auto, p.button, p.held) = (1 - p.auto.min(1), 0, 0.0);
     }
     let flies = p.phase == OVER && w.get::<Ball>(entity(p.ball)).is_some_and(|b| b.state == THROWN && b.clock < 2.0);
-    let busy = |a: &Athlete| flies || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
+    let busy = |a: &Athlete| flies || crate::party::goes_on(a) || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
     // (Nobody waits for one who won't get up again.)
     let busy = |a: &Athlete| a.fits < 0.0 && busy(a);
     if fresh & AGAIN != 0 || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
@@ -427,6 +434,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
     if p.phase == OVER && p.clock == 0.0 {
         temper::decide(men, &p, &mut rng);
+        crate::party::begins(men, &p, &rng);
         if p.drill == MATCH {
             let at = p.start + p.gain;
             seven::whistle(&mut p, at);
@@ -679,6 +687,20 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
     enter(w, parts, rng, (team, slot, job), part, (woman, top, gap), left, None, None, at, ahead)
 }
 
+/// What somebody of a club has now, about.
+fn has_now(p: &Play, shop: &wear::Shop, cast: Option<&cast::Cast>, club: usize, k: usize, size: wear::Size) -> traits::Row {
+    let (_, top, gap) = seven::drawn(p, cast, club as u32, k, size.full);
+    let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
+    (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
+    r
+}
+
+/// Who waits for a kick: whoever is quick, has hands and can still play.
+pub fn returner(p: &Play, shop: &wear::Shop, cast: Option<&cast::Cast>, club: usize, size: wear::Size) -> Option<usize> {
+    let brings = |k: usize| kicks::brings(&has_now(p, shop, cast, club, k, size));
+    (0..wear::MOST).filter(|k| matches!(crate::league::SHEET[*k], Pos::Receiver | Pos::Runner | Pos::Corner) && !wear::done_for(&shop.worn[club][*k])).max_by(|a, b| brings(*a).total_cmp(&brings(*b)))
+}
+
 /// Somebody in robot `part` comes on.
 #[allow(clippy::too_many_arguments)]
 fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, u32, Job), part: usize, (woman, top, gap): (bool, traits::Row, traits::Row), left: bool, shop: Option<(&wear::Shop, usize, usize)>, is: Option<&One>, at: Vec3, ahead: Vec3) -> Entity {
@@ -704,6 +726,7 @@ fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, 
     }
     now(&mut a);
     (a.temper, a.heat) = temper::draw(rng, &parts[part].name, is.map(|o| o.temper));
+    a.nature = is.filter(|o| o.nature != 0).map_or_else(|| crate::party::nature(a.temper, Rng::stream(rng.0, "nature").f32()), |o| o.nature - 1);
     a.style = crate::runner::style(&a);
     let turn = upright(ahead, Vec3::Y);
     // (The figure itself is only drawn: its limbs are what is there.)
@@ -766,12 +789,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         }
         // What somebody of a club has now, about.
         let now = *p;
-        let is = |club: usize, k: usize| {
-            let (_, top, gap) = seven::drawn(&now, cast.as_ref(), club as u32, k, size.full);
-            let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
-            (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
-            r
-        };
+        let is = |club: usize, k: usize| has_now(&now, &shop, cast.as_ref(), club, k, size);
         let foot = |r: traits::Row| [r[traits::KICK_POWER], r[traits::KICK_ACCURACY]];
         let sides = [p.club.min(1) as usize, 1 - p.club.min(1) as usize];
         if size.full {
@@ -793,9 +811,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             let mut who = shop.sends(club, size, &own.iter().map(|k| all[*k].which).collect::<Vec<_>>());
             if size.full && team == 1 && p.kick != 0 && p.kick != kicks::GOAL && let Some(deep) = own.iter().position(|k| all[*k].slot == seven::DEEP) {
                 // (Whoever is quick and has hands waits for it.)
-                let fit = |k: usize| !wear::done_for(&shop.worn[club][k]);
-                let best = (0..wear::MOST).filter(|k| matches!(crate::league::SHEET[*k], Pos::Receiver | Pos::Runner | Pos::Corner) && fit(*k)).max_by(|a, b| kicks::brings(&is(club, *a)).total_cmp(&kicks::brings(&is(club, *b))));
-                if let Some(best) = best {
+                if let Some(best) = returner(&now, &shop, cast.as_ref(), club, size) {
                     if let Some(there) = who.iter().position(|k| *k == best) {
                         who[there] = who[deep];
                     }
@@ -1825,7 +1841,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     };
     n.leg = kicks::leg(m, pig, p);
     n.kneels = o.tees.is_some();
-    if n.kneels {
+    if let Some(q) = &o.party {
+        n.kneels = q.kneels;
+    } else if n.kneels {
         n.lean = ahead * 0.22;
     }
     n.look = o.look;
@@ -1851,6 +1869,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             // From one to the other, in front of the ribs.
             let at = if carrying { m.chest() + r * Vec3::new(own + 0.17, -0.06, -0.02 * z) } else { pig.t.pos + r * Vec3::new(0.02, 0.0, 0.075 * z) };
             Arm { at: Some(at), tone: 1.3, firm: 1.8 }
+        } else if let Some((h, s)) = o.party.and_then(|q| q.hands[k]).filter(|_| m.a.mode != RISE) {
+            n.fingers[k] = if carrying { fingers::Shape::Close } else { s };
+            Arm { at: Some(from + r * Vec3::new(h.x, h.y, h.z * z)), tone: 1.0, firm: 1.3 }
         } else if both && (o.holds || !carrying) {
             // Both hands on it, high in front of the chest; or the free one over it.
             let (p, a, seat) = on_ball(k, z);

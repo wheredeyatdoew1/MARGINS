@@ -8,7 +8,6 @@ use margins::play::{self, Play};
 use margins::traits::{self, STAMINA, TOUGHNESS};
 use margins::wear::{self, Shop, ZONES};
 use margins::league::SHEET;
-use margins::league::people::UNITS;
 use margins::{Athlete, seven};
 use russet_core::grunge::Parts;
 use russet_core::hull::Hulls;
@@ -38,7 +37,7 @@ struct One {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Does {
     Row(usize),
-    /// Those who attack, or those who defend.
+    /// Those who attack, those who defend, or those who kick.
     Unit(usize),
     Take,
     Leave,
@@ -60,6 +59,8 @@ pub struct Bench {
     watch: Watch,
 }
 
+/// What the parts of a squad are called.
+const PARTS: [&str; 3] = ["OFFENSE", "DEFENSE", "SPECIAL TEAMS"];
 const PLACE: [&str; 11] = ["LINE", "LINE", "BACK", "QB", "WR", "WR", "WR", "LINE", "LINE", "LINE", "END"];
 const SITS: [&str; 4] = ["LINE", "BACK", "QB", "WR"];
 
@@ -69,14 +70,15 @@ fn size_of(w: &World, p: &Play) -> wear::Size {
     wear::Size::of(p.eleven != 0, has)
 }
 
-/// How the person's club is, in the order of their places and then the bench: those who attack (0), or those who defend and
-/// those who kick (1). With so few of them that everybody does both, all of them.
+/// How the person's club is, in the order of their places and then the bench: those who attack (0), those who defend
+/// (1), or those who kick and whoever brings a kick back (2). With so few of them that everybody does both, all of them.
 fn all(w: &World, p: &Play, unit: usize) -> Vec<One> {
     let Some(shop) = w.query_ref::<&Shop>().next().copied() else { return Vec::new() };
     let Some(parts) = w.try_resource::<Parts>().map(|p| p.0.clone()) else { return Vec::new() };
     let cast = margins::cast::of(w);
     let (club, size) = (p.mine as usize & 1, size_of(w, p));
-    let mut out: Vec<One> = size.all().filter(|k| !size.full || SHEET[*k].unit().min(1) == unit).filter_map(|k| {
+    let back = if size.full && unit == 2 { play::returner(p, &shop, cast.as_ref(), club, size) } else { None };
+    let mut out: Vec<One> = size.all().filter(|k| !size.full || SHEET[*k].unit() == unit || back == Some(*k)).filter_map(|k| {
         let part = play::robot(&parts, cast.is_some(), club as u32, k, size)?;
         let mut now = Athlete::default();
         shop.send(&mut now, club, k);
@@ -92,7 +94,7 @@ fn all(w: &World, p: &Play, unit: usize) -> Vec<One> {
             k,
             part,
             number: parts[part].name.rsplit('_').next().unwrap_or("").into(),
-            job: if size.full { SHEET[place.unwrap_or(k)].short() } else if k < 11 { PLACE[place.unwrap_or(k)] } else { SITS[(k - 11) % 4] },
+            job: if back == Some(k) { "RET" } else if size.full { SHEET[place.unwrap_or(k)].short() } else if k < 11 { PLACE[place.unwrap_or(k)] } else { SITS[(k - 11) % 4] },
             place,
             worn: now.worn,
             wind: now.wind,
@@ -103,7 +105,7 @@ fn all(w: &World, p: &Play, unit: usize) -> Vec<One> {
             fit: s.fit(club, k),
         })
     }).collect();
-    out.sort_by_key(|o| o.place.unwrap_or(100 + o.k));
+    out.sort_by_key(|o| if back == Some(o.k) { 99 } else { o.place.unwrap_or(100 + o.k) });
     out
 }
 
@@ -131,7 +133,7 @@ impl Bench {
         let mut out = Vec::new();
         let to = step(h.left[0], was.left[0]) + step(h.right[0], was.right[0]);
         if to != 0 {
-            out.push(Does::Unit((to > 0) as usize));
+            out.push(Does::Unit((self.unit as i32 + to.signum()).clamp(0, 2) as usize));
         }
         if by != 0 && self.rows > 0 {
             out.push(Does::Row((self.row as i32 - by).rem_euclid(self.rows as i32) as usize));
@@ -156,7 +158,7 @@ impl Bench {
             Does::Take => {
                 let men = all(w, p, self.unit);
                 let one = men.get(self.row)?;
-                let whole: Vec<One> = [0, 1].into_iter().flat_map(|u| all(w, p, u)).collect();
+                let whole: Vec<One> = [0, 1, 2].into_iter().flat_map(|u| all(w, p, u)).collect();
                 let Some(first) = self.taken.and_then(|k| whole.iter().find(|m| m.k == k)) else {
                     self.said = "";
                     self.taken = Some(one.k);
@@ -206,11 +208,11 @@ impl Bench {
         // (Eighteen have to fit as well as eleven.)
         let high = ((size.1 - head - foot - 64.0 * k) / men.len().max(1) as f32).min(58.0 * k).floor();
         if full {
-            for u in 0..2 {
+            for (u, word) in PARTS.into_iter().enumerate() {
                 let (tx, ty, tw, th) = (x + 250.0 * k * u as f32, head - 58.0 * k, 240.0 * k, 34.0 * k);
                 let own = u == self.unit;
                 rect(out, tx, ty, tw, th, see(if own { BONE } else if hot == Some(Does::Unit(u)) { LIME } else { PANEL }, 1.0));
-                center(out, Face::Bold.at(14.0 * k), if u == 0 { UNITS[0] } else { "DEFENSE AND KICKERS" }, tx + tw * 0.5, ty + th * 0.5, see(if own || hot == Some(Does::Unit(u)) { INK } else { BONE }, 1.0));
+                center(out, Face::Bold.at(14.0 * k), word, tx + tw * 0.5, ty + th * 0.5, see(if own || hot == Some(Does::Unit(u)) { INK } else { BONE }, 1.0));
                 self.places.push(([tx, ty, tw, th], Does::Unit(u)));
             }
         } else {

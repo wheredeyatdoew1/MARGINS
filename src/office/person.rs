@@ -37,7 +37,7 @@ pub(super) const INKS: [C; 48] = {
 
 /// The tabs for a robot's parts, and for a pilot's looks. What colours they wear is their club's (`wardrobe`).
 const UNIT: [&str; 7] = ["HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET"];
-const PILOT: [&str; 6] = ["BODY", "FACE", "HAIR", "EYES", "MAKEUP", "OUTFIT"];
+const PILOT: [&str; 7] = ["IDENTITY", "BODY", "FACE", "HAIR", "EYES", "MAKEUP", "OUTFIT"];
 
 /// A choice about a pilot: what it is called, its names (or colours), and where it is kept.
 struct Choice {
@@ -74,7 +74,7 @@ const CHOICES: [Choice; 23] = [
     Choice { what: "", names: &[], inks: &DYE, get: |l| l.glove, set: |l, v| l.glove = v },
 ];
 /// Which of them each of the pilot's tabs has.
-const ON: [&[usize]; 6] = [&[0, 1, 2], &[3, 4, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 21, 20, 22]];
+const ON: [&[usize]; 7] = [&[], &[0, 1, 2], &[3, 4, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 21, 20, 22]];
 
 fn height(inches: u32) -> String {
     format!("{}'{}\"", inches / 12, inches % 12)
@@ -249,7 +249,11 @@ impl Office {
             p.t(Face::Mono, 11.0, word, x + i as f32 * one, y + 6.0, DIM);
             p.fit(Face::Big, 28.0, v, x + i as f32 * one, y + 36.0, one - 14.0, BONE);
         }
-        p.t(Face::Mono, 12.0, &format!("FROM {} / {}", q.town.to_uppercase(), q.school.to_uppercase()), x, y + 74.0, DIM);
+        p.fit(Face::Mono, 12.0, &{
+            // (Some leave it empty.)
+            let from = match (q.town.is_empty(), q.school.is_empty()) { (false, false) => format!("FROM {} / {}", q.town, q.school), (false, true) => format!("FROM {} / NO COLLEGE", q.town), (true, false) => format!("OUT OF {}", q.school), _ => "NOBODY KNOWS FROM WHERE".into() };
+            format!("BORN {} / {from}{}", margins::league::names::day(q.born_on()), if q.own.says.is_empty() { String::new() } else { format!(" / {}", q.own.says) }).to_uppercase()
+        }, x, y + 74.0, w, DIM);
         p.t(Face::Mono, 12.0, &if q.drafted[0] > 0 { format!("DRAFTED IN SEASON {}, ROUND {}, PICK {}", q.drafted[0], q.drafted[1], q.drafted[2]) } else { "HERE SINCE BEFORE THERE WAS A DRAFT".into() }, x, y + 96.0, DIM);
         // The kinds they could be.
         let mut yy = y + 136.0;
@@ -306,16 +310,21 @@ impl Office {
             p.fit(Face::Mono, 11.0, &if d.line.games == 0 { "DIDN'T PLAY".into() } else { margins::league::press::did(&d.line).to_uppercase() }, x + 256.0, yy, w - 256.0, DIM);
             yy += 24.0;
         }
+        yy += 16.0;
+        if yy + 70.0 < y + h {
+            p.head("BIOGRAPHY", x, yy, w);
+            p.para(Face::Mono, 12.0, &q.bio(), x, yy + 26.0, w, (((y + h - yy - 20.0) / 21.0) as usize).min(6), DIM);
+        }
         let _ = l;
     }
 
     /// What scouts have seen of them: for each trait everything between their worst day and their best, and an ordinary one.
-    /// Never a number, because nobody has one.
+    /// The numbers are the lowest and the highest it can possibly be; where in between it is, nobody knows.
     #[allow(clippy::too_many_arguments)]
     fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let sets = l.step_is(margins::league::founding::Step::Setup);
         let b = l.eyes(q);
-        p.fit(Face::Mono, 11.0, "+ STEADIES IT, - SHAKES IT", x, y + 6.0, w * 0.52, DIM);
+        p.fit(Face::Mono, 11.0, "LOWEST TO HIGHEST POSSIBLE", x, y + 6.0, w * 0.52, DIM);
         p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIME } else if b > 6.5 { RED } else { BONE });
         let weights = q.pos.weights();
         let mut main: Vec<(usize, f32)> = weights.to_vec();
@@ -388,7 +397,7 @@ impl Office {
             p.t(Face::Mono, 9.0, &format!("-{}", short(more)), x + 22.0 + p.wide(Face::Mono, 9.0, &plus), y + h * 0.74, if lit { INK } else if up(more) { RED } else { DIM });
         }
         // The picture.
-        let (bx, bw) = (x + w * 0.34, w * 0.39);
+        let (bx, bw) = (x + w * 0.34, w * 0.285);
         let at = |v: f32| bx + bw * ((v - 15.0) / 84.0).clamp(0.0, 1.0);
         let (mid, high) = (y + h * 0.5, if big { h * 0.44 } else { h * 0.42 });
         p.rect(bx, mid - 1.0, bw, 2.0, if lit { INK } else { LINE }, 1.0);
@@ -416,7 +425,9 @@ impl Office {
         let usual = at(v);
         let wide = (soft * 0.8).max(4.0);
         p.rect(usual - wide * 0.5, mid - high * 0.5 - 4.0, wide, high + 8.0, if lit { BONE } else { BONE }, 1.0);
-        // In words.
+        // In figures, the least and the most it could be, and in words.
+        let [lo, hi] = q.bounds(k, blur);
+        p.center(Face::Bold, if big { 14.0 } else { 11.0 }, &format!("{lo}-{hi}"), x + w * 0.685, if big { mid } else { m }, ink);
         let tx = x + w * 0.745;
         let right = w * 0.247 - if sets { 62.0 } else { 0.0 };
         if big {
@@ -566,7 +577,15 @@ impl Office {
         yy += 66.0;
         if v.len() > 1 && yy + 90.0 < y + h {
             p.head("THE SEASON SO FAR", x, yy, w);
-            p.graph(&v, 20.0, 90.0, x, yy + 24.0, w, (y + h - yy - 40.0).min(170.0), BONE);
+            let high = (y + h - yy - 110.0).min(170.0);
+            p.graph(&v, 20.0, 90.0, x, yy + 24.0, w, high, BONE);
+            yy += high + 54.0;
+        }
+        // What the crowd sees of it.
+        if yy + 40.0 < y + h {
+            p.head("WHEN THEY SCORE", x, yy, w);
+            let list: Vec<&str> = margins::party::likes(q.character as u32).into_iter().map(|k| margins::party::NAMES[k as usize]).collect();
+            p.para(Face::Mono, 11.0, &list.join(" / "), x, yy + 26.0, w, 2, BONE);
         }
     }
 
@@ -717,7 +736,7 @@ impl Office {
         if unit {
             let slot = sub;
             p.head(SLOTS[slot].to_uppercase().as_str(), x, y, w);
-            y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4) + 26.0;
+            y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4, 54.0) + 26.0;
             let kit = margins::forge::build(q.spec);
             let s = margins::forge::size(&kit);
             p.head("WHAT IT COMES TO", x, y, w);
@@ -727,6 +746,8 @@ impl Office {
                 p.t(Face::Big, 30.0, &v, cx, y + 64.0, BONE);
             }
             p.para(Face::Mono, 12.0, "Heavy parts push and stand their ground; light ones turn and get away. What is bolted on is what plays. The paint is the club's: TEAM UNIFORM.", x, y + 110.0, w, 3, DIM);
+        } else if sub == 0 {
+            self.who_page(p, q, x, y, w, p.h - 78.0);
         } else {
             for i in ON[sub] {
                 let c = &CHOICES[*i];
@@ -743,7 +764,7 @@ impl Office {
                 }
                 let own = (c.get)(&q.look);
                 if !c.names.is_empty() {
-                    y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5) + 26.0;
+                    y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5, 54.0) + 26.0;
                 } else {
                     let high = if more { 38.0 } else { 54.0 };
                     let from = if more { 90.0 } else { 0.0 };
@@ -774,16 +795,17 @@ impl Office {
 
     /// Names to choose from, side by side; where they end.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize) -> f32 {
+    pub(super) fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize, one: f32) -> f32 {
         let cw = (w + 8.0) / cols as f32 - 8.0;
         for (i, n) in names.iter().enumerate() {
-            let (cx, cy) = (x + (i % cols) as f32 * (cw + 8.0), y + (i / cols) as f32 * 54.0);
-            let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, 46.0);
+            let (cx, cy) = (x + (i % cols) as f32 * (cw + 8.0), y + (i / cols) as f32 * one);
+            let ch = one - 8.0;
+            let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, ch);
             let it = i == own as usize;
-            p.rect(cx, cy, cw, 46.0, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
-            p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + 23.0, cw - 26.0, if lit || it { INK } else { BONE });
+            p.rect(cx, cy, cw, ch, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
+            p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + ch * 0.5, cw - 26.0, if lit || it { INK } else { BONE });
         }
-        y + names.len().div_ceil(cols) as f32 * 54.0
+        y + names.len().div_ceil(cols) as f32 * one
     }
 
     /// What is chosen there.
@@ -813,6 +835,10 @@ impl Office {
         let Some(l) = &mut self.l else { return Event::Tick };
         let q = l.p_mut(u);
         match d {
+            Do::Part(super::who::HOW, k) => {
+                self.spoken_of(u, k as usize);
+                return Event::Tick;
+            }
             Do::Part(s, k) if s < 7 => q.spec.0[s as usize] = k as u8,
             Do::Part(s, k) if (32..32 + CHOICES.len() as u8).contains(&s) => {
                 (CHOICES[s as usize - 32].set)(&mut q.look, k as u8);

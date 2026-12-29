@@ -29,7 +29,7 @@ fn level(u: f32) -> C {
 
 /// Which club side `i` of a match is: what it is called for short, and its color.
 pub fn club_of(p: &Play, i: u32) -> (&'static str, C) {
-    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", BONE), |c| (c.short.as_str(), c.color))
+    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", BONE), |c| (c.short.as_str(), margins::brand::hues(p.clubs[i.min(1) as usize] as usize)[0]))
 }
 
 /// So large is everything on a screen this high.
@@ -563,6 +563,7 @@ impl Ui {
             // (Whoever has the ball stands on a light tile.)
             if has { rect(out, at, y, long, h, see(BONE, 1.0)) } else { plate(out, at, y, long, h, k, 1.0) }
             rect(out, at, y, 9.0 * k, h, see(c, 1.0));
+            rect(out, at + 9.0 * k, y, 4.0 * k, h, see(margins::brand::hues(p.clubs[i] as usize)[1], 1.0));
             let ink = if has { INK } else { BONE };
             mid(out, name, short, at + 24.0 * k, y + 22.0 * k, see(ink, 1.0));
             // (A mark for each time out left.)
@@ -600,12 +601,14 @@ impl Ui {
         at += long;
         // From one goal line to the other: where it was snapped, where they have to get, and the ball.
         let (fw, fy) = (at - x, y + h + 8.0 * k);
-        let on = |v: f32| x + fw * ((v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
+        // (As from the stands: one club goes to the right, the other to the left.)
+        let way = if p.club == 1 { -1.0 } else { 1.0 };
+        let on = |v: f32| x + fw * ((way * v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
         rect(out, x, fy, fw, 20.0 * k, see(PANEL, PLATE));
         let (a, b) = (on(p.line), on(p.first));
         let goes = !kicks::off(p) && p.tries == 0;
         if goes {
-            rect(out, a, fy, (b - a).max(0.0), 20.0 * k, see(LIME, 0.26));
+            rect(out, a.min(b), fy, (b - a).abs(), 20.0 * k, see(LIME, 0.26));
         }
         ruler(out, x, fy + 4.0 * k, fw, 12.0 * k, 20, fine(k), see(BONE, 0.40));
         rect(out, if goes { b } else { a } - k, fy, 3.0 * k, 20.0 * k, see(LIME, 1.0));

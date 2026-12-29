@@ -43,7 +43,7 @@ impl Duel {
     /// Has those made that aren't there yet: these two first, the rest once they are.
     pub fn ask(&mut self, clubs: [u32; 2]) {
         self.ground.ask(1, || whole(decor::ground()));
-        self.shade.ask(1, || whole(decor::shade([0x0d, 0x0b, 0x14])));
+        self.shade.ask(1, || whole(decor::shade([0x06, 0x07, 0x07])));
         for c in clubs {
             self.sides.entry(c).or_default().ask(c as usize);
         }
@@ -96,7 +96,10 @@ impl Duel {
                 }
             }
         }
-        let mut i = stand::lit([size.0, size.1], menu.view(), [12, 11, 20], pieces);
+        let mut view = menu.view();
+        // (On a wide window as much from side to side as there is wall.)
+        view.fov_y_deg = 2.0 * ((view.fov_y_deg.to_radians() * 0.5).tan() * (1.78 / (size.0 / size.1.max(1.0))).min(1.0)).atan().to_degrees();
+        let mut i = stand::lit([size.0, size.1], view, [10, 12, 11], pieces);
         i.key = Vec3::new(0.80, 0.52, 0.30);
         i.ink_wide = 0.0030;
         Some(i)

@@ -38,6 +38,11 @@ pub struct Who {
     year: u32,
     /// Left-handed.
     left: bool,
+    /// Everybody wants to see all of it: an early one, one of one's own, or one that nobody saw coming (and why).
+    pub special: bool,
+    pub why: &'static str,
+    /// Only the announcement.
+    pub brief: bool,
 }
 
 impl Who {
@@ -45,7 +50,7 @@ impl Who {
         let (p, kit) = (l.p(night.uid), l.kit(Some(night.club)));
         // (What they came in is their own, not a club's yet.)
         let c = |k: u64| { const OWN: [Rgb; 10] = [[36, 38, 58], [196, 60, 78], [232, 224, 206], [58, 112, 156], [226, 166, 70], [92, 70, 130], [66, 130, 110], [214, 118, 150], [120, 124, 146], [44, 78, 70]]; OWN[((night.seed ^ night.uid as u64 * 2654435761) >> k) as usize % 10] };
-        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, number: p.number.max(1), paint: kit.paint, suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, left: p.lefty(), night }
+        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, number: p.number.max(1), paint: kit.paint, suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, special: false, why: "", brief: false, left: p.lefty(), night }
     }
     fn color(&self) -> Rgb {
         self.paint.base
@@ -229,11 +234,12 @@ impl Draft {
         if now && same(&self.casts[1 - self.n], &w) {
             // (Somebody saw them coming.)
             self.n = 1 - self.n;
+            self.casts[self.n].who = Some(Arc::new(w.clone()));
         } else if !same(&self.casts[k], &w) {
             self.casts[k].who = Some(Arc::new(w.clone()));
         }
         if now {
-            self.shots = list(&w.night);
+            self.shots = if w.brief { vec![(Call(w.night.calls.len() - 1), reads(&w.night.calls[w.night.calls.len() - 1]) * 0.8)] } else { list(&w.night) };
             (self.at, self.t, self.over, self.ready, self.waits) = (0, 0.0, false, false, 0.0);
         }
     }
@@ -274,6 +280,11 @@ impl Draft {
             (self.at, self.over) = (self.shots.len().saturating_sub(1), true);
         }
     }
+    /// (For tests, where nothing is drawn: as if everybody had been made.)
+    #[cfg(test)]
+    pub fn are_there(&mut self) {
+        self.ready = true;
+    }
     /// The rest of this one isn't watched.
     pub fn ends(&mut self) {
         self.over = true;
@@ -291,11 +302,6 @@ impl Draft {
         if self.casts[self.n].there() {
             self.casts[1 - self.n].asks();
         }
-    }
-
-    /// How long there is still something to see of this one (s).
-    pub fn left(&self) -> f32 {
-        if self.over { 0.0 } else { (self.shots.iter().skip(self.at).map(|s| s.1).sum::<f32>() - self.t).max(0.0) }
     }
 
     /// `seen`: somebody has a window with it on their page; else it goes by without anybody being made for it.

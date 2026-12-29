@@ -327,7 +327,7 @@ pub fn between(p: &mut Play, asks: bool) {
         // Whoever nobody plays for thinks of it near the end of a half, if time is what they need.
         let behind = p.score[k] <= p.score[1 - k];
         let needs = p.left < 60.0 && p.phase == OVER && p.clock > 0.6 && (p.quarter == 4 && behind || p.quarter == 2 && p.then_club == club && p.then_spot > -10.0 * YARD);
-        if p.outs[k] > 0 && if club == p.mine && p.auto == 0 { asks } else { needs } {
+        if p.outs[k] > 0 && if club == p.mine && p.auto == 0 && p.coached & crate::play::TIMES == 0 { asks } else { needs } {
             p.outs[k] -= 1;
             (p.called, p.runs) = (club + 1, 0);
             return;

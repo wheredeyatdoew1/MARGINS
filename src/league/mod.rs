@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod book;
+pub mod closet;
 pub mod crowd;
 pub mod fixture;
 pub mod founding;
@@ -83,7 +84,7 @@ pub fn week_name(week: u32) -> String {
     match week {
         OPENING => "FIRST ROUND".into(),
         QUARTERS => "QUARTER FINALS".into(),
-        SEMIS => "HALF FINALS".into(),
+        SEMIS => "SEMI FINALS".into(),
         FINAL => "THE FINAL".into(),
         DRAMA => "DRAMA".into(),
         FREE => "FREE AGENCY".into(),
@@ -120,6 +121,9 @@ pub struct Club {
     /// What its uniform was changed to.
     #[serde(default)]
     pub kit: Option<Kit>,
+    /// And the others it has beside the one for home ([`closet::WEARS`]).
+    #[serde(default)]
+    pub more: Vec<Option<Kit>>,
     /// What it is called and shows, and what is told about it, as far as somebody has changed that.
     #[serde(default)]
     pub brand: Brand,
@@ -189,6 +193,9 @@ pub struct Game {
     pub stage: Stage,
     pub home: u8,
     pub away: u8,
+    /// What the two wear, if somebody has chosen that ([`closet`]).
+    #[serde(default)]
+    pub wears: [Option<u8>; 2],
     pub played: Option<Played>,
 }
 
@@ -356,6 +363,9 @@ pub struct League {
     /// What it is called, if anybody has said.
     #[serde(default)]
     pub name: String,
+    /// What was settled about the last game somebody watched or played.
+    #[serde(default)]
+    pub rule: closet::Rule,
     /// It is only being built.
     #[serde(default)]
     pub founding: Option<founding::Founding>,
@@ -449,7 +459,7 @@ impl League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
             rules,
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
-            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), founding: None, hall: Vec::new(), ballot: Vec::new(),
+            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), rule: Default::default(), founding: None, hall: Vec::new(), ballot: Vec::new(),
         };
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..l.rules.clubs as u8 {
@@ -464,6 +474,7 @@ impl League {
                 if p.woman != p.look.woman {
                     p.woman = p.look.woman;
                     p.first = names::person(&mut rng, p.woman).0;
+                    p.own = names::own(p.uid as u64, &p.first, p.woman);
                 }
                 if let Some(t) = temper {
                     // (Somebody whose nature goes with the temper their pilot has.)
@@ -496,7 +507,7 @@ impl League {
                 let least = l.rules.least;
                 l.p_mut(*u).deal = Deal { pay: least * TRAINS, years: 1 };
             }
-            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, brand: Default::default(), about: Default::default() });
+            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default() });
         }
         for k in 0..l.clubs.len() * 17 / 2 {
             let pos = people::ALL[k % people::ALL.len()];
@@ -581,7 +592,7 @@ impl League {
     fn new_game(&mut self, week: u32, day: u32, stage: Stage, clubs: [u8; 2]) {
         let id = self.next_game;
         self.next_game += 1;
-        self.games.push(Game { id, year: self.year, week, day, stage, home: clubs[0], away: clubs[1], played: None });
+        self.games.push(Game { id, year: self.year, week, day, stage, home: clubs[0], away: clubs[1], wears: [None; 2], played: None });
     }
 
     // ---- Who plays ----
@@ -1473,6 +1484,18 @@ mod tests {
         // And once it has been kept with them, it stays as it is.
         let again = League::read(&kept(&serde_json::to_value(&a).unwrap())).unwrap();
         assert_eq!(serde_json::to_string(&again.clubs).unwrap(), serde_json::to_string(&a.clubs).unwrap());
+    }
+
+    /// Whatever is shown of a trait, the truth lies within, however little somebody knows; and the more, the less there is to guess.
+    #[test]
+    fn what_is_shown_holds_the_truth() {
+        let l = League::found(5);
+        let wide = |blur: f32| l.people.iter().map(|p| (0..crate::traits::COUNT).map(|k| {
+            let [lo, hi] = p.bounds(k, blur).map(|x| x as f32);
+            assert!(lo <= p.top[k] - p.gap_now(k) + 1.0 && hi >= p.top[k] && hi <= 99.0, "{} {k}: {lo} to {hi}", p.name());
+            hi - lo
+        }).sum::<f32>()).sum::<f32>();
+        assert!(wide(2.0) < wide(6.0) && wide(6.0) < wide(10.0));
     }
 
     /// Some are left-handed, some in every league and not the same ones, and they stay that way.

@@ -1,7 +1,7 @@
 //! Everything there is to know about a club, and what somebody can change about it: its name, its letters and its logo,
 //! where it comes from, every season it has played, what it has managed, the books, and the Hall of Fame.
 
-use super::pages::{EDGE, P, TOP, color, name, short};
+use super::pages::{EDGE, P, TOP, color, name, second, short};
 use super::{Do, Event, Office, Page};
 use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, ROW, on};
 use margins::brand::{self, SHAPES, Sign};
@@ -28,7 +28,7 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.
@@ -49,6 +49,7 @@ impl Office {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let bottom = p.h - 72.0;
         p.rect(x, TOP, w, 118.0, color(c), 1.0);
+        p.rect(x, TOP + 110.0, w, 8.0, second(c), 1.0);
         let ink = on(color(c));
         p.logo(c, x + 78.0, TOP + 59.0, 104.0);
         p.t(Face::Mono, 13.0, &CLUBS[c as usize].town, x + 154.0, TOP + 30.0, ink);
@@ -163,10 +164,11 @@ impl Office {
         let foot = 26.0;
         let y0 = y + 32.0;
         let tools = 112.0;
-        let rows = (((h - 32.0 - tools) / (cell + foot + 10.0)) as usize).max(1);
+        let dyes = 216.0;
+        let rows = (((h - 32.0 - tools - dyes) / (cell + foot + 10.0)) as usize).max(1);
         let shown = rows * cols;
         let first = self.from(list.len().div_ceil(cols), rows) * cols;
-        crate::kit::signs_ahead(&list[first..(first + shown).min(list.len())], c, two, (cell - 26.0) * p.k);
+        crate::kit::signs_ahead(&list[first..(first + shown).min(list.len())], c, two, &CLUBS[c as usize].short, (cell - 26.0) * p.k);
         for (i, s) in list.iter().enumerate().skip(first).take(shown) {
             let j = i - first;
             let (cx, cy) = (rx + (j % cols) as f32 * (cell + 10.0), y0 + (j / cols) as f32 * (cell + foot + 10.0));
@@ -174,7 +176,7 @@ impl Office {
             let own = *s == brand.sign;
             p.rect(cx, cy, cell, cell, color(c), 1.0);
             let z = p.k;
-            crate::kit::sign(p.out, s, c, two, (cx + cell * 0.5) * z, (cy + cell * 0.5) * z, (cell - 26.0) * z);
+            crate::kit::sign(p.out, s, c, two, &CLUBS[c as usize].short, (cx + cell * 0.5) * z, (cy + cell * 0.5) * z, (cell - 26.0) * z);
             p.rect(cx, cy + cell, cell, foot, if own { LIME } else if lit { BONE } else { PANEL }, 1.0);
             let word = match s {
                 Sign::First => "FIRST LOGO".to_string(),
@@ -188,7 +190,7 @@ impl Office {
         }
         self.more_(p, list.len().div_ceil(cols), first / cols, rows, rx + rw + 12.0, y0, rows as f32 * (cell + foot + 10.0) - 10.0);
         // What there is to do about them.
-        let ty = y + h - tools + 8.0;
+        let ty = y + h - tools - dyes + 8.0;
         let bw = (rw - 20.0) / 3.0;
         p.button(Do::Import, "IMPORT A LOGO", rx, ty, bw, 42.0, true);
         p.button(Do::Folder, "OPEN THE FOLDER", rx + bw + 10.0, ty, bw, 42.0, false);
@@ -208,11 +210,26 @@ impl Office {
         } else {
             p.para(Face::Mono, 11.0, "A SQUARE PNG WITH A TRANSPARENT BACKGROUND, BEST 1080 BY 1080. DROPPING ONE ON THE WINDOW WORKS TOO. IT GOES ON THE UNITS, THE MENUS AND THE BOARDS.", rx, ty + 64.0, rw, 2, DIM);
         }
+        // The two colours it has on pages and boards.
+        let y = y + h - dyes + 14.0;
+        p.head("SCREEN COLORS", rx, y, rw - 60.0);
+        p.reset(Do::Reset, rx + rw - 42.0, y - 21.0, 42.0, self.sure == Some(Do::Reset), brand.ui.is_some());
+        let two = [color(c), second(c)];
+        let own = (self.wardrobe.slot as usize).min(1);
+        let sw = 168.0;
+        for (i, (word, ink)) in ["PRIMARY", "SECONDARY"].into_iter().zip(two).enumerate() {
+            let (cx, cy) = (rx, y + 34.0 + i as f32 * 76.0);
+            let lit = p.place(Do::Slot(i as u8), cx, cy, sw, 66.0);
+            p.rect(cx, cy, sw, 66.0, ink, 1.0);
+            p.fit(Face::Bold, 13.0, word, cx + 14.0, cy + 33.0, sw - 28.0, on(ink));
+            p.frame(cx, cy, sw, 66.0, if i == own { 4.0 } else { 1.4 }, if i == own { LIME } else if lit { BONE } else { LINE });
+        }
+        self.inks(p, two[own], rx + sw + 20.0, y + 34.0, rw - sw - 20.0, 142.0, 16);
     }
 
     /// A box somebody can write more than a line in.
     #[allow(clippy::too_many_arguments)]
-    fn writes(&self, p: &mut P, k: u8, word: &str, what: &str, x: f32, y: f32, w: f32, h: f32) {
+    pub(super) fn writes(&self, p: &mut P, k: u8, word: &str, what: &str, x: f32, y: f32, w: f32, h: f32) {
         let lit = p.place(Do::Named(k), x, y, w, h);
         let own = self.typing.as_ref().filter(|t| t.0 == k);
         p.rect(x, y, w, h, INK, 1.0);
@@ -291,10 +308,22 @@ impl Office {
             }
             _ => {}
         }
-        let again = d == Do::Restore && self.asked(d);
+        let again = matches!(d, Do::Restore | Do::Reset) && self.asked(d);
+        let slot = (self.wardrobe.slot as usize).min(1);
         let Some(l) = &mut self.l else { return Event::Tick };
         let club = &mut l.clubs[c as usize];
         match d {
+            Do::Slot(k) => {
+                self.wardrobe.slot = k;
+                return Event::Tick;
+            }
+            Do::Tint(k) => {
+                let mut two = margins::brand::hues(c as usize);
+                two[slot] = super::person::INKS[k as usize % super::person::INKS.len()];
+                club.brand.ui = Some(two);
+            }
+            Do::Reset if again => club.brand.ui = None,
+            Do::Reset => return Event::Tick,
             Do::Logo(0) => club.brand.sign = Sign::First,
             Do::Logo(1) => club.brand.sign = if let Sign::Crest(k) = club.brand.sign { Sign::Crest(k) } else { Sign::Crest(shape(c)) },
             Do::Logo(i) => match self.pictures.get(i as usize - 2) {

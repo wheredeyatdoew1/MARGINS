@@ -1410,3 +1410,59 @@ fn the_others_have_it_after_a_kick() {
     }
     assert!(far >= 3, "{far} of 4 went anywhere");
 }
+
+/// Whoever scores shows what they are like: with their own muscles, on their feet, and no longer than there is time for.
+#[test]
+fn a_touchdown_is_celebrated() {
+    use margins::party::{self, COUNT, HOPS, HOIST, KNEE, NAMES, ROCK, SKY, SLIDE};
+    let bad: Vec<String> = std::thread::scope(|s| {
+        let runs: Vec<_> = (0..4).map(|t| s.spawn(move || {
+            let mut bad = Vec::new();
+            for kind in (1..=COUNT).filter(|k| k % 4 == t) {
+                let mut app = field(40 + kind as u64, MATCH, 0, 1);
+                from(&mut app, 0, 40.0);
+                let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
+                // (Somebody has it, on their feet, and for one of them at a run.)
+                let who = (0..1800).find_map(|_| {
+                    frames(&mut app, 1);
+                    let p = seat(&app).1;
+                    app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, _)| e)
+                });
+                let Some(who) = who else { bad.push(format!("{}: nobody has it", NAMES[kind as usize])); continue };
+                app.world.query::<(Entity, &mut Athlete)>().find(|(e, _)| *e == who).unwrap().1.nature = party::JUST + kind;
+                let (e, p) = seat(&app);
+                app.world.insert(e, Play { phase: play::OVER, clock: -dt, result: seven::TOUCHDOWN, ..p });
+                let me = [who.index, who.generation];
+                let (mut fell, mut high, mut low, mut near, mut took, mut kept) = (0, 0.0f32, 9.0f32, 0, 0.0, 0);
+                for n in 0..720 {
+                    frames(&mut app, 1);
+                    let p = seat(&app).1;
+                    if p.phase != play::OVER {
+                        took = n as f32 / 60.0;
+                        break;
+                    }
+                    let a = of(&app, me);
+                    if party::goes_on(&a) && a.partied > 0.4 {
+                        fell += (!matches!(a.mode, margins::UP | margins::LEAP)) as u32;
+                        let hand = app.world.query_ref::<(&Limb, &Transform)>().filter(|(l, _)| l.of == me && [body::hand(0), body::hand(1)].contains(&(l.limb as usize))).map(|(_, t)| t.pos.y).fold(0.0, f32::max);
+                        high = high.max(hand);
+                        low = low.min(hips(&app, me).0.y);
+                        kept += (a.carries != 0) as u32;
+                    }
+                    let at = hips(&app, me).0;
+                    near = near.max(app.world.query_ref::<(Entity, &Athlete)>().filter(|(e, m)| *e != who && m.team == a.team && hips(&app, [e.index, e.generation]).0.distance(at) < 2.6).count());
+                }
+                println!("{:22} fell {fell:3} hand {high:.2} hips {low:.2} mates {near} took {took:.1} s, had it {kept}", NAMES[kind as usize]);
+                let up = high > if matches!(kind, SKY | HOPS | HOIST) { 1.9 } else { 0.7 };
+                // (Nobody is knocked over by those who come to join in; a knee goes down where it is meant to.)
+                let knee = matches!(kind, KNEE | SLIDE);
+                if fell > 0 || !up || took == 0.0 || took > 10.0 || knee != (low < 0.60) || (kept > 60) != matches!(kind, ROCK | HOIST) {
+                    bad.push(format!("{}: fell {fell}, hand {high:.2}, hips {low:.2}, {took:.1} s, had it {kept}", NAMES[kind as usize]));
+                }
+            }
+            bad
+        })).collect();
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

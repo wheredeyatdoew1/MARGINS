@@ -4,7 +4,7 @@
 use crate::eye::{level, limb};
 use glam::Vec3;
 use margins::flight::Ball;
-use margins::play::WIDE;
+use margins::play::{MATCH, Play, WIDE};
 use margins::{Id, body};
 use russet_core::components::Transform;
 use russet_core::doll::Limb;
@@ -32,6 +32,23 @@ pub fn ball(w: &World) -> Option<Vec3> {
     w.query_ref::<(&Ball, &Transform)>().next().map(|x| x.1.pos)
 }
 
+/// The sideline the game is seen from (1 or -1): always the same one of the two there are, whichever way the ball goes.
+pub fn side(w: &World) -> f32 {
+    if w.query_ref::<&Play>().next().is_some_and(|p| p.drill == MATCH && p.club == 1) { -1.0 } else { 1.0 }
+}
+
+/// The sun stays where it is over the stands, too.
+pub fn sun(w: &mut World) {
+    let side = side(w);
+    if let Some(l) = w.try_resource_mut::<russet_core::look::Look>() {
+        let d = &mut l.0.sun.dir;
+        // (From the field's file: to the left of whoever goes the first way.)
+        if d.x * side > 0.0 {
+            (d.x, d.z) = (-d.x, -d.z);
+        }
+    }
+}
+
 /// Where a robot's head is and which way its face points.
 pub fn head(w: &World, who: Id) -> Option<(Vec3, Vec3)> {
     w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == who && l.limb == body::HEAD as u32).map(|(_, t)| (t.pos, t.rot * Vec3::X))
@@ -43,8 +60,11 @@ pub struct Lens {
     at: Vec3,
     to: Vec3,
     fov: f32,
-    /// It has looked at something before.
+    /// It has looked at something before, and from which side of the field.
     set: bool,
+    side: f32,
+    /// Where the play was when it ended.
+    last: Vec3,
 }
 
 impl Lens {
@@ -63,10 +83,27 @@ impl Lens {
         View { eye: self.at, target: self.to, fov_y_deg: self.fov, near: 0.12, far: FAR }
     }
 
+    /// Which side of the field the cameras are on. Whoever has the ball always plays towards +x, so with the other club it
+    /// is the far side: seen from the stands nothing turns round, and one club goes to the right, the other to the left.
+    fn side(&mut self, w: &World) -> f32 {
+        let side = side(w);
+        if side != self.side {
+            (self.side, self.set) = (side, false);
+        }
+        side
+    }
+
     /// What there is to see: the ball, and whoever it is about, as long as they are near each other.
     /// Once the play is over (`live` false) only them: the ball may be on its way into the stand.
-    fn both(w: &World, who: Id, live: bool) -> Option<(Vec3, f32)> {
+    fn both(&mut self, w: &World, who: Id, live: bool) -> Option<(Vec3, f32)> {
         let ball = ball(w)?;
+        if live || !self.set {
+            self.last = ball;
+        }
+        // (Nobody plays: it stays where the play ended, whoever has the ball next and wherever somebody throws it.)
+        if !live && w.query_ref::<&Play>().next().is_some_and(|p| p.auto != 0 && p.drill == MATCH) {
+            return Some((self.last, 7.0));
+        }
         let Some(me) = limb(w, who, body::PELVIS).map(|x| x.0) else { return Some((ball, 0.0)) };
         if !live {
             return Some((me, 6.0));
@@ -78,18 +115,19 @@ impl Lens {
 
     /// High above the sideline, level with the ball, as on television.
     pub fn broadcast(&mut self, w: &World, who: Id, live: bool, dt: f32) -> Option<View> {
-        let (mid, apart) = Lens::both(w, who, live)?;
+        let (mid, apart) = self.both(w, who, live)?;
         let to = Vec3::new(mid.x, 1.0 + 0.10 * (mid.y - 1.0).max(0.0) + 0.50 * (mid.y - 5.0).max(0.0), mid.z * 0.80);
-        let at = Vec3::new(mid.x * 0.94, 14.5, WIDE + 17.0);
+        let at = Vec3::new(mid.x * 0.94, 14.5, self.side(w) * (WIDE + 17.0));
         Some(self.go(at, to, 18.5 + 0.72 * apart, [2.6, 3.4], dt))
     }
 
     /// At the edge of the grass, as high as somebody who stands there.
     pub fn sideline(&mut self, w: &World, who: Id, live: bool, dt: f32) -> Option<View> {
-        let (mid, apart) = Lens::both(w, who, live)?;
+        let (mid, apart) = self.both(w, who, live)?;
         let to = Vec3::new(mid.x, 1.0 + 0.30 * (mid.y - 1.0).max(0.0), mid.z);
         // (It steps back from whoever comes its way.)
-        let at = Vec3::new(mid.x - 2.5, 1.65, (WIDE + 2.2).max(mid.z + 6.5));
+        let side = self.side(w);
+        let at = Vec3::new(mid.x - 2.5 * side, 1.65, side * (WIDE + 2.2).max(side * mid.z + 6.5));
         let far = (at - to).length();
         let fov = (2.0 * ((3.6 + 0.22 * apart) / far).atan()).to_degrees().clamp(13.0, 52.0);
         Some(self.go(at, to, fov, [3.0, 5.0], dt))
@@ -126,4 +164,41 @@ pub fn behind(pivot: Vec3, way: Vec3, back: f32, fov: f32) -> View {
     let back = if way.y > 0.0 { back.min((pivot.y - 0.22).max(0.3) / way.y) } else { back };
     let eye = pivot - way * back;
     View { eye, target: eye + way, fov_y_deg: fov, near: 0.10, far: FAR }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use margins::play::OVER;
+
+    /// From the stands one club goes to the right and the other to the left, and the sun stays where it is.
+    #[test]
+    fn the_stands_stay_where_they_are() {
+        let mut app = crate::alone(4, MATCH, [0; 2], margins::stage::FIRST).unwrap();
+        (0..90).for_each(|_| app.frame(app.cfg.frame_ns));
+        let (e, p) = crate::game(&app);
+        let mut seen = Vec::new();
+        for club in [0, 1] {
+            app.world.insert(e, Play { club, ..p });
+            sun(&mut app.world);
+            let light = app.world.resource::<russet_core::look::Look>().0.sun.dir;
+            for wide in [true, false] {
+                let mut l = Lens::default();
+                let v = if wide { l.broadcast(&app.world, p.human, true, 0.02) } else { l.sideline(&app.world, p.human, true, 0.02) }.unwrap();
+                // What is to the right on the screen, and how far along that the attack goes and the light comes from.
+                let right = (v.target - v.eye).cross(Vec3::Y).normalize();
+                seen.push([right.x, right.dot(level(light))]);
+            }
+        }
+        assert!(seen[0][0] > 0.9 && seen[2][0] < -0.9 && seen[1][0] > 0.9 && seen[3][0] < -0.9, "{seen:?}");
+        assert!((seen[0][1] - seen[2][1]).abs() < 0.12 && (seen[1][1] - seen[3][1]).abs() < 0.12, "{seen:?}");
+        // The play is over and somebody throws the ball away: nobody looks after it.
+        app.world.insert(e, Play { club: 0, auto: 1, phase: OVER, ..p });
+        let mut l = Lens::default();
+        let was = l.broadcast(&app.world, p.human, true, 0.02).unwrap();
+        let b = app.world.query_ref::<(Entity, &Ball)>().next().map(|x| x.0).unwrap();
+        app.world.get_mut::<Transform>(b).unwrap().pos.x += 40.0;
+        let now = (0..60).filter_map(|_| l.broadcast(&app.world, p.human, false, 0.02)).last().unwrap();
+        assert!((now.eye - was.eye).length() < 3.0, "{was:?} {now:?}");
+    }
 }

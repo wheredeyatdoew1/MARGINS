@@ -33,6 +33,7 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: 
     r.shapes = shapes;
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
+    crate::lens::sun(&mut app.world);
     crate::lens::headless(&mut app.world, inside, |w| r.render(w, view)).ok_or("no picture came out")?;
     let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));
     let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
@@ -240,6 +241,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let played = l.games.iter().rev().find(|g| g.played.is_some()).map_or(0, |g| g.id);
     let coming = l.games.iter().find(|g| g.played.is_none()).map_or(0, |g| g.id);
+    let after = l.games.iter().filter(|g| g.played.is_none()).max_by_key(|g| (g.week, g.day)).map_or(0, |g| g.id);
     let own = l.club(1).men[0];
     let mut o = Office::new();
     if weeks == 0 { o.opens() } else { o.l = Some(l) }
@@ -283,6 +285,18 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Back, Do::Open(Page::Tab(7))]);
     // (Whoever has been hit the most, with their unit in the middle; the last of them has nothing left to stand on.)
     all.extend((2..6).map(|k| on(Page::Person(battered[k - 2]), 2)));
+    // (A club with colours of its own for its pages.)
+    all.push(vec![Do::Open(Page::About(1)), Do::Sub(1), Do::Slot(0), Do::Tint(12), Do::Slot(1), Do::Tint(43)]);
+    all.push(vec![Do::Open(Page::Team(1)), Do::Sub(0)]);
+    all.push(vec![Do::Open(Page::Tab(0))]);
+    all.push(vec![Do::Open(Page::Before(after))]);
+    let next = o.l.as_ref().and_then(|l| l.game(after)).map_or(0, |g| g.home);
+    all.extend([vec![Do::Sub(1)], vec![Do::Wear(1, 0), Do::Wear(0, 3)], vec![Do::Sub(2)], vec![Do::Sub(3)]]);
+    all.extend([vec![Do::Sub(0), Do::Take(next), Do::Open(Page::Before(after))], vec![Do::Sub(2), Do::Rule(0, 8)], vec![Do::Rule(3, 2)]]);
+    // (After the season: what is asked about a round and about a game, and the round once it is played.)
+    if o.l.as_ref().is_some_and(|l| (margins::league::OPENING..=margins::league::FINAL).contains(&l.week)) {
+        all.extend([vec![Do::Open(Page::Tab(11)), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);
+    }
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
     if weeks == 0 {
@@ -302,8 +316,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         }
         let someone = o.l.as_ref().and_then(|l| l.candidates().next().map(|q| q.uid)).unwrap_or(1);
         all = vec![
-            vec![], vec![Do::Open(Page::Tab(9))], vec![Do::After], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Open(Page::Tab(0))], vec![Do::Cut, Do::Open(Page::Tab(3))], vec![Do::Open(Page::Person(someone))], vec![Do::Room, Do::See],
-            vec![Do::Mine], vec![Do::Open(Page::Tab(2))], vec![Do::Room, Do::Choose(someone)], vec![Do::Choose(someone)], vec![Do::Cut, Do::Cut, Do::Cut], vec![Do::All], vec![],
+            vec![], vec![Do::Open(Page::Tab(9))], vec![Do::After], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Open(Page::Tab(0))], vec![Do::Cut, Do::Open(Page::Tab(3))], vec![Do::Open(Page::Person(someone))], vec![Do::Room, Do::See], vec![Do::Speed(2)],
+            vec![Do::Speed(0), Do::Mine], vec![Do::Open(Page::Tab(2))], vec![Do::Room, Do::Choose(someone)], vec![Do::Choose(someone)], vec![Do::Cut, Do::Cut, Do::Cut], vec![Do::All], vec![],
         ];
     }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
@@ -313,6 +327,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let mut written = Vec::new();
     let px = (size.0 as f32, size.1 as f32);
     for (n, list) in all.into_iter().enumerate() {
+        if list == [Do::Speed(2)] {
+            // (Long enough that some picks wait for the show.)
+            (0..260).for_each(|_| o.step(0.1));
+        }
         for d in list {
             if let Event::Quit = o.act(d) {
                 o.opens();
@@ -382,6 +400,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let (mut eye, mut ui) = (Eye::new(), Ui::new());
+    eye.swap(crate::eye::Cam::Broadcast);
     let mut n = crate::night::Night::new(f.clone());
     ui.crew.seat(f.who.iter().flatten().map(crate::pilot::Sitter::of).collect());
     ui.crew.names = n.names();
@@ -401,6 +420,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
         n.phones.step(dt);
         n.phones.draw(&mut shapes, px.0, ui.posts, crate::ui::scale(px));
         if shots.contains(&i) {
+            eprintln!("{i}: {} has the ball, play {}, at {:.0}", margins::stage::CLUBS[p.clubs[p.club as usize & 1] as usize].name, p.count, p.line);
             written.push(shot(&mut r, &mut app, &film, i, &eye.view, shapes, &ui.insets, None)?);
         }
     }

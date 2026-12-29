@@ -416,7 +416,7 @@ impl Shop {
         self.news = [[0; 2]; 2];
         if !new {
             for club in 0..2 {
-                self.changes(club, size, p.auto != 0 || club as u32 != p.mine);
+                self.changes(club, size, p.auto != 0 || club as u32 != p.mine || p.coached & crate::play::SUBS != 0);
             }
         }
     }

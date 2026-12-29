@@ -3,12 +3,15 @@
 
 mod about;
 mod bay;
+mod before;
+mod bracket;
 mod home;
 mod pages;
 mod person;
 mod room;
 mod setup;
 mod wardrobe;
+mod who;
 
 use crate::kit::{self, LIME, Out, Watch, see};
 use crate::pads::Hands;
@@ -20,6 +23,7 @@ use margins::league::press::{self, Story, Tone};
 use margins::league::record::Snap;
 use margins::league::sim;
 use margins::league::talk::{self, Session};
+use margins::league::closet;
 use margins::league::{CAMP, DRAFT, FINAL, FREE, League, Pick, Row};
 use std::collections::HashMap;
 
@@ -45,6 +49,8 @@ pub enum Page {
     Start,
     Tab(u8),
     Game(u32),
+    /// Before a game somebody is about to watch.
+    Before(u32),
     Team(u8),
     Person(Uid),
     /// What a club wears.
@@ -78,12 +84,20 @@ pub enum Do {
     Watch(u32),
     Play(u32),
     Sim(u32),
+    /// Before a game: which uniform a side wears (home or away), and what is settled about the game.
+    Wear(u8, u8),
+    Rule(u8, u8),
     // ---- Lists ----
     WeekOf(u32),
     /// This game is the one looked at on the first page.
     Look(u32),
     /// The rest of a quick game isn't watched.
     Skip,
+    /// A game after the season, and all that are left of its round: asked about first; then every one of them, or none.
+    Tie(u32),
+    Round,
+    Rounds,
+    NotYet,
     Story(u16),
     Old(u16),
     // ---- Running a club ----
@@ -216,6 +230,8 @@ pub struct Office {
     sure: Option<Do>,
     /// The game looked at on the first page, and the one that goes by quickly.
     look: Option<u32>,
+    /// What is asked about on top of the page.
+    asking: Option<bracket::Asks>,
     quick: Option<home::Quick>,
     /// Until when a press on the same thing counts as the second one (s).
     until: f32,
@@ -248,6 +264,7 @@ pub struct Office {
     /// The garage.
     bay: Bay,
     wardrobe: Wardrobe,
+    rivals: before::Rivals,
     pub mouse: Option<[f32; 2]>,
     /// Portraits on this page: where (pixels), and whose.
     pub faces: Vec<([f32; 4], Dressed, usize)>,
@@ -264,7 +281,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
         }
     }
 
@@ -324,6 +341,9 @@ impl Office {
         if !matches!(to, Page::Kit(_)) {
             self.wardrobe.leaves();
         }
+        if !matches!(to, Page::Before(_)) {
+            self.rivals.leaves();
+        }
         if let Page::Person(u) = to {
             self.old = usize::MAX;
             self.bay.shapes = false;
@@ -348,6 +368,17 @@ impl Office {
         if self.at == Page::Night {
             self.show(CLASS);
             return true;
+        }
+        // (From its lists and rules back to the two teams.)
+        if matches!(self.at, Page::Before(_)) && self.sub() != 0 {
+            self.sub.insert(Page::Before(0), 0);
+            self.on = None;
+            return true;
+        }
+        // (Once a game is over, there is no page before it any longer.)
+        let over = |p: &Page| matches!(p, Page::Before(id) if self.l.as_ref().and_then(|l| l.game(*id)).is_none_or(|g| g.played.is_some()));
+        while self.before.last().is_some_and(over) {
+            self.before.pop();
         }
         if let Some(p) = self.before.pop() {
             self.show(p);
@@ -394,6 +425,7 @@ impl Office {
             Page::Team(_) => Page::Team(0),
             Page::Game(_) => Page::Game(0),
             Page::Kit(_) => Page::Kit(0),
+            Page::Before(_) => Page::Before(0),
             Page::About(_) => Page::About(0),
             p => p,
         }
@@ -524,6 +556,7 @@ impl Office {
         if let Some((k, t)) = self.typing.take_if(|t| d != Do::Named(t.0) && t.0 >= about::WRITES) {
             self.named(k, t.trim().to_string());
         }
+        let asked = self.asking.take();
         match d {
             Do::Open(p) => {
                 self.go(p);
@@ -535,8 +568,15 @@ impl Office {
                 (self.since, self.story, self.sure) = (0.0, None, None);
             }
             Do::Side(k) => {
+                if let Page::Kit(c) = self.at {
+                    return self.wears(c, d);
+                }
                 let kind = self.kind();
                 self.side.insert(kind, k);
+            }
+            Do::Wear(..) | Do::Rule(..) => {
+                self.settles(d);
+                return Event::Tick;
             }
             Do::Cut => {
                 self.night.cut();
@@ -549,6 +589,9 @@ impl Office {
             Do::Shut => self.air.shut = true,
             Do::Skip => self.quick = self.quick.take().map(|q| q.ends()),
             Do::Look(id) => self.look = Some(id),
+            Do::Tie(id) => self.asking = Some(bracket::Asks::Game(id)),
+            Do::Round => self.asking = Some(bracket::Asks::Round),
+            Do::Back | Do::NotYet if asked.is_some() => {}
             Do::Ask(week) => {
                 if self.asked(d) {
                     return self.league(if week { Do::Week } else { Do::Day });
@@ -581,7 +624,7 @@ impl Office {
                 return Event::Loud;
             }
             Do::Named(k) => {
-                let now = if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
@@ -623,7 +666,11 @@ impl Office {
                 }
             }
             Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) => {
-                return if let Page::Kit(c) = self.at { self.wears(c, d) } else { self.shapes(d) };
+                return match self.at {
+                    Page::Kit(c) => self.wears(c, d),
+                    Page::About(_) => self.brands(d),
+                    _ => self.shapes(d),
+                };
             }
             _ => return self.league(d),
         }
@@ -652,6 +699,7 @@ impl Office {
         let you = l.you;
         match d {
             Do::Day => self.days(l, 1),
+            Do::Rounds => self.rounds(l),
             Do::Week => {
                 let n = 7 - l.day;
                 self.days(l, n);
@@ -669,6 +717,14 @@ impl Office {
                     }
                 }
             }
+            // (The two teams first, and what they wear and by which rules; from there it kicks off.)
+            Do::Watch(id) | Do::Play(id) if self.at != Page::Before(id) && l.game(id).is_some_and(|g| g.played.is_none()) => {
+                // (Whoever watches their own club can still step in, unless they never want to.)
+                l.rule.hands = match (d, l.rule.hands) { (Do::Play(_), _) => closet::PLAYS, (_, closet::PLAYS) => closet::ANYTIME, (_, h) => h };
+                self.sub.insert(Page::Before(0), 0);
+                self.go(Page::Before(id));
+                return Event::Loud;
+            }
             Do::Watch(id) | Do::Play(id) => {
                 let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Tick };
                 while (l.week, l.day) < (week, day) {
@@ -676,8 +732,9 @@ impl Office {
                 }
                 l.lines_up(id);
                 self.runs = false;
-                let plays = if let (Do::Play(_), Some(c)) = (d, you) { l.game(id).map(|g| g.side(c) as u32) } else { None };
-                self.go(Page::Game(id));
+                let plays = you.filter(|_| l.rule.hands != closet::NEVER).and_then(|c| l.game(id).filter(|g| g.has(c)).map(|g| g.side(c) as u32));
+                // (Back from it leads past the page before it.)
+                if self.at == Page::Before(id) { self.show(Page::Game(id)) } else { self.go(Page::Game(id)) }
                 return Event::Match { game: id, plays };
             }
             Do::Sim(id) => {
@@ -944,6 +1001,7 @@ impl Office {
         self.watch.step(dt);
         self.bay.step(dt);
         self.wardrobe.step(dt);
+        self.rivals.step(dt);
         if let Some(f) = self.asks.as_ref().and_then(|a| match a.try_recv() { Err(std::sync::mpsc::TryRecvError::Empty) => None, f => Some(f.ok().flatten()) }) {
             self.asks = None;
             if let Some(f) = f {
@@ -1058,6 +1116,7 @@ impl Office {
     /// What takes one to another screen, and the word for the way there.
     pub fn leads(&self, d: Do) -> Option<&'static str> {
         match d {
+            Do::Watch(id) | Do::Play(id) if self.at != Page::Before(id) => Some("NEXT GAME"),
             Do::Watch(_) | Do::Play(_) => Some("KICK OFF"),
             Do::Load(_) => Some("FRANCHISE"),
             Do::Begin => Some(if self.plan.build { "SETUP" } else { "SEASON 1" }),
@@ -1086,6 +1145,13 @@ impl Office {
         let l = self.l.take();
         let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
         self.whole(&mut p, l.as_ref(), keys);
+        // (The pages of a club that has colours of its own for them, and all of them for whoever runs it.)
+        if let Some(two) = l.as_ref().filter(|_| self.at != Page::Start).and_then(|l| {
+            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
+            l.club(c).brand.ui
+        }) {
+            kit::dyed(p.out, two);
+        }
         self.l = l;
         self.places = places;
         // (What was chosen isn't there any longer.)
@@ -1150,6 +1216,12 @@ impl Office {
                 }
                 self.wardrobe.take(r, all);
             }
+            Page::Before(id) => {
+                if let Some(l) = &self.l {
+                    self.rivals.shows(l, id);
+                }
+                self.rivals.take(r, all);
+            }
             _ => {}
         }
     }
@@ -1175,6 +1247,14 @@ impl Office {
                 s.picture = 0;
                 if let Some(at) = self.wardrobe.box_ {
                     insets.push(self.wardrobe.picture([at[2], at[3]]));
+                    s.picture = insets.len() as u32;
+                }
+                return s.picture != 0;
+            }
+            if was == before::BOTH_ as usize {
+                s.picture = 0;
+                if let Some(i) = self.rivals.picture() {
+                    insets.push(i);
                     s.picture = insets.len() as u32;
                 }
                 return s.picture != 0;
@@ -1303,6 +1383,54 @@ mod tests {
         let _ = o.act(Do::Look(id));
         o.draw((1920.0, 1080.0), true);
         assert!(o.places.iter().any(|p| p.1 == Do::Sim(id)) && o.places.iter().any(|p| p.1 == Do::Watch(id)), "the one that was chosen is on top");
+        // Whoever only watches sees the two of them first, and can go back, sim it from there or kick off.
+        let on = |o: &Office| o.at == Page::Before(id);
+        assert!(matches!(o.act(Do::Watch(id)), Event::Loud) && on(&o), "{:?}", o.at);
+        for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
+            o.draw(size, true);
+            inside(&o, size);
+        }
+        assert!([Do::Watch(id), Do::Sim(id), Do::Back].iter().all(|d| o.places.iter().any(|p| p.1 == *d)), "a way on, by and back");
+        let _ = o.act(Do::Back);
+        assert_eq!(o.at, HOME);
+        let _ = o.act(Do::Watch(id));
+        // What they wear and by which rules: whatever is chosen is what is played.
+        for k in 1..4 {
+            let _ = o.act(Do::Sub(k));
+            for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
+                o.draw(size, true);
+                inside(&o, size);
+            }
+            assert!(on(&o) && o.places.iter().any(|p| p.1 == Do::Watch(id)));
+            assert_eq!(o.places.iter().filter(|p| matches!(p.1, Do::Wear(..))).count(), if k == 1 { 8 } else { 0 });
+            // (Nobody runs either of them: nothing about a team of theirs.)
+            assert!(!o.places.iter().any(|p| matches!(p.1, Do::Rule(3.., _))) && (k != 2 || o.places.iter().any(|p| p.1 == Do::Rule(0, 8))));
+            let _ = o.act(Do::Back);
+            assert!(on(&o) && o.sub() == 0, "back to the two of them first");
+        }
+        let _ = o.act(Do::Wear(1, 2));
+        let _ = o.act(Do::Rule(0, 8));
+        let l = o.l.as_ref().unwrap();
+        let (g, f) = (l.game(id).unwrap(), Fixture::new(l, id).unwrap());
+        assert_eq!((l.worn(g)[1], f.long, f.who[1][0].paint, f.who[0][0].paint), (2, 480.0, l.wears(g.away, 2).paint, l.wears(g.home, l.worn(g)[0]).paint));
+        assert!(matches!(o.act(Do::Watch(id)), Event::Match { game, plays: None } if game == id) && o.at == Page::Game(id), "{:?}", o.at);
+        // Whoever runs one of them has a say in who plays it, and may still step in when they only watch.
+        let home = o.l.as_ref().unwrap().game(id).unwrap().home;
+        let _ = o.act(Do::Back);
+        o.l.as_mut().unwrap().you = Some(home);
+        let _ = o.act(Do::Watch(id));
+        let _ = o.act(Do::Sub(2));
+        o.draw((1920.0, 1080.0), true);
+        assert!(o.l.as_ref().unwrap().rule.hands == closet::ANYTIME && o.places.iter().any(|p| p.1 == Do::Rule(5, closet::COACHES)));
+        let _ = o.act(Do::Rule(3, closet::NEVER));
+        assert!(matches!(o.act(Do::Watch(id)), Event::Match { plays: None, .. }));
+        let _ = o.act(Do::Back);
+        assert!(matches!(o.act(Do::Play(id)), Event::Loud) && on(&o) && o.l.as_ref().unwrap().rule.hands == closet::PLAYS);
+        assert!(matches!(o.act(Do::Watch(id)), Event::Match { plays: Some(0), .. }));
+        o.l.as_mut().unwrap().you = None;
+        let _ = o.act(Do::Back);
+        assert_eq!(o.at, HOME, "and back from it past that page");
+        let _ = o.act(Do::Watch(id));
         let _ = o.act(Do::Sim(id));
         let mut t = 0.0;
         while o.quick.is_some() && t < 20.0 {
@@ -1324,6 +1452,47 @@ mod tests {
     fn inside(o: &Office, size: (f32, f32)) {
         for (r, d) in &o.places {
             assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
+        }
+    }
+
+    /// Everything about who somebody is can be written anew, and left empty; which hand they throw with stays.
+    #[test]
+    fn somebody_is_somebody_else() {
+        use who::WHO;
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        o.l = Some(League::found(5));
+        // (Somebody left-handed: the easiest to lose.)
+        let u = o.l.as_ref().unwrap().people.iter().find(|p| p.lefty() && p.club.is_some()).unwrap().uid;
+        let size = (1280.0, 720.0);
+        let see = |o: &mut Office| { o.step(0.05); o.draw(size, true).len() };
+        let _ = o.act(Do::Open(Page::Person(u)));
+        let _ = o.act(Do::Shape);
+        see(&mut o);
+        inside(&o, size);
+        for k in 0..11 {
+            assert!(o.places.iter().any(|p| p.1 == Do::Named(WHO + k)), "{k}");
+        }
+        let gone = "\u{8}".repeat(30);
+        let mut write = |k: u8, t: &str| { let _ = o.act(Do::Named(WHO + k)); o.typed(&format!("{gone}{t}\r")); };
+        for (k, t) in [(0, "anna"), (1, "hart"), (2, "marie"), (3, "june"), (4, "Dr."), (5, "jr."), (6, "3/14"), (7, ""), (8, ""), (9, "ze/zir")] {
+            write(k, t);
+        }
+        // (A name can't be nothing, and there is no thirtieth of February.)
+        write(1, "");
+        write(6, "2/30");
+        let q = o.l.as_ref().unwrap().p(u).clone();
+        assert_eq!((q.full(), q.name(), q.brief()), ("Dr. Anna-Marie June Hart Jr.".into(), "ANNA-MARIE HART JR.".into(), "A. HART".into()));
+        assert_eq!((q.born_on(), q.town.as_str(), q.school.as_str(), q.lefty()), ([3, 14], "", "", true));
+        assert!(q.bio().starts_with("Nobody knows much about where Anna is from."));
+        let _ = o.act(Do::Part(who::HOW, 0));
+        assert_eq!(o.l.as_ref().unwrap().p(u).own.says, "She/her");
+        for k in 0..7 {
+            let _ = o.act(Do::Back);
+            let _ = o.act(Do::Open(Page::Person(u)));
+            let _ = o.act(Do::Sub(k));
+            assert!(see(&mut o) > 60);
         }
     }
 

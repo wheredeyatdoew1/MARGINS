@@ -331,7 +331,7 @@ impl Mood {
                     out.push(DANGER);
                 }
             }
-            OVER if p.clock < 2.6 => out.push(if went(p) == a.team { GOOD } else { BAD }),
+            OVER if p.clock < 2.6 || a.party != 0 => out.push(if went(p) == a.team { GOOD } else { BAD }),
             _ => {}
         }
         if a.jolt > self.jolt + 0.9 || a.mode == FALL && a.jolt > 1.5 || a.mode == DOWN && a.clock < 0.25 && a.slam > 2.0 {

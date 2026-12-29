@@ -55,15 +55,17 @@ impl Fixture {
         let g = l.game(id)?;
         let clubs = g.clubs();
         let mut cast = Cast { game: id, ..Default::default() };
+        let worn = l.worn(g);
         cast.likes = [0, 1].map(|side| super::sim::likes(&l.club(clubs[side]).staff));
         let who = [0, 1].map(|side| {
+            let kit = l.wears(clubs[side], worn[side]);
             l.club(clubs[side]).sheet.iter().take(DRESSED).enumerate().map(|(k, u)| {
                 let p = l.p(*u);
-                cast.club[side][k] = One { top: p.top, gap: std::array::from_fn(|t| p.gap_now(t)), worn: p.worn, form: p.form, temper: p.temper, woman: p.woman as u32, left: p.lefty() as u32, uid: *u };
-                Dressed::of(l, *u)
+                cast.club[side][k] = One { top: p.top, gap: std::array::from_fn(|t| p.gap_now(t)), worn: p.worn, form: p.form, temper: p.temper, woman: p.woman as u32, left: p.lefty() as u32, uid: *u, nature: p.character as u32 % 12 + 1 };
+                Dressed { paint: kit.paint, suit: kit.suit(), ..Dressed::of(l, *u) }
             }).collect::<Vec<_>>()
         });
-        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: l.rules.minutes as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
+        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: if l.rule.minutes > 0 { l.rule.minutes } else { l.rules.minutes } as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
     }
 
     pub fn uids(&self) -> [Vec<Uid>; 2] {
