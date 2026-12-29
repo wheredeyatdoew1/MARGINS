@@ -224,7 +224,7 @@ impl Office {
         y += 22.0;
         p.head("HOW THE SQUADS ARE FILLED", EDGE, y, left);
         y += 22.0;
-        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Everybody goes into one room. Change whom you like, hand out the jobs, draft every squad.")] {
+        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Change whoever you like, hand out the jobs and draft every squad.")] {
             self.choice(p, Do::Build(b), plan.build == b, word, about, EDGE, y, left, one - 9.0);
             y += one;
         }

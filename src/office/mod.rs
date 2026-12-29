@@ -547,7 +547,7 @@ impl Office {
                 let r = &mut self.plan.rules;
                 (margins::league::shape::DIALS[k as usize % margins::league::shape::SET].turn)(r, by as i32);
                 *r = r.clone().sane();
-                self.plan.shape = (0..3).find(|i| margins::league::shape::shaped(*i as usize) == self.plan.rules);
+                self.plan.shape = (0..margins::league::shape::SHAPES.len() as u8).find(|i| margins::league::shape::shaped(*i as usize) == self.plan.rules);
             }
             Do::Begin => {
                 self.slot = self.plan.slot;

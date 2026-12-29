@@ -102,8 +102,8 @@ pub const SET: usize = 15;
 /// Leagues to start from.
 pub const SHAPES: [(&str, &str); 4] = [
     ("THE FAMILIAR SHAPE", "Two halves of four, ten games each, and the best two of each half play on."),
-    ("ONE TABLE", "No halves. Everybody plays everybody twice over fourteen weeks, and the best four play on."),
-    ("THE FULL THING", "All 32 clubs in eight divisions, seventeen games and a week off, and 14 play on."),
+    ("ONE TABLE", "No halves. Everybody twice in fourteen weeks, and the best four play on."),
+    ("THE FULL THING", "All 32 clubs in eight divisions, 17 games and a week off. 14 play on."),
     ("SOMETHING SMALLER", "Everybody once in seven weeks, short quarters, and straight to the final."),
 ];
 pub fn shaped(k: usize) -> Rules {
@@ -318,12 +318,27 @@ impl League {
         }
     }
 
-    /// The weeks of a season in which everybody plays: each of them pairs all the clubs, whoever has met least often for
-    /// what they are to each other first. Those of a division meet twice as often as those of a half, and those three
-    /// times as often as the rest.
+    /// The weeks of a season in which everybody plays: each of them pairs all the clubs, and whom a club has met too seldom
+    /// for what they are to each other comes first. Those of its division it meets twice where there is time for that, then
+    /// those of its half, then the rest.
     fn pairs(&self, rng: &mut Rng) -> Vec<Vec<[u8; 2]>> {
         let n = self.clubs.len();
-        let weight: Vec<Vec<f32>> = (0..n as u8).map(|a| (0..n as u8).map(|b| if self.half(a) != self.half(b) { 0.6 } else if self.division(a) != self.division(b) { 1.0 } else { 2.2 }).collect()).collect();
+        let kin: Vec<Vec<usize>> = (0..n as u8).map(|a| (0..n as u8).map(|b| if self.half(a) != self.half(b) { 2 } else if self.division(a) != self.division(b) { 1 } else { 0 }).collect()).collect();
+        // How often a club is to meet one of each kind, and all of that kind together.
+        let all = self.rules.games as f32;
+        let mut each = [0.0f32; 3];
+        let mut whole = vec![[0.0f32; 3]; n];
+        for (a, whole) in whole.iter_mut().enumerate() {
+            let mut many = [0.0f32; 3];
+            (0..n).filter(|b| *b != a).for_each(|b| many[kin[a][b]] += 1.0);
+            const MORE: [f32; 3] = [2.0, 0.6, 0.25];
+            let sum: f32 = many.iter().zip(MORE).map(|(m, w)| m * w).sum();
+            each[0] = (MORE[0] * all / sum).min((1.6 * all / (n - 1) as f32).max(2.0));
+            let rest = (all - each[0] * many[0]).max(0.0) / (many[1] * MORE[1] + many[2] * MORE[2]).max(0.1);
+            (each[1], each[2]) = (MORE[1] * rest, MORE[2] * rest);
+            *whole = std::array::from_fn(|k| each[k] * many[k]);
+        }
+        let mut had = vec![[0.0f32; 3]; n];
         let mut met = vec![vec![0u32; n]; n];
         let mut home = vec![0i32; n];
         let mut last = vec![vec![usize::MAX; n]; n];
@@ -333,7 +348,10 @@ impl League {
             let cost = |a: u8, b: u8| {
                 let (a, b) = (a as usize, b as usize);
                 let soon = if last[a][b] != usize::MAX && week - last[a][b] < 3 { 6.0 } else { 0.0 };
-                (met[a][b] as f32 + 1.0) / weight[a][b] + (met[a][b] as f32).powi(2) * 0.5 + soon
+                let k = kin[a][b];
+                let part = (week + 1) as f32 / all;
+                let over = |c: usize| had[c][k] + 1.0 - whole[c][k] * part;
+                over(a) + over(b) + 2.0 * met[a][b] as f32 / each[k].max(0.2) + soon
             };
             let mut best: (f32, Vec<u8>) = (f32::MAX, Vec::new());
             for _ in 0..6 {
@@ -364,6 +382,7 @@ impl League {
                 let (a, b) = (p[0] as usize, p[1] as usize);
                 (met[a][b], met[b][a]) = (met[a][b] + 1, met[b][a] + 1);
                 (last[a][b], last[b][a]) = (week, week);
+                (had[a][kin[a][b]], had[b][kin[a][b]]) = (had[a][kin[a][b]] + 1.0, had[b][kin[a][b]] + 1.0);
                 let first = home[a] < home[b] || home[a] == home[b] && rng.next_u64() >> 63 == 0;
                 home[a] += if first { 1 } else { -1 };
                 home[b] += if first { -1 } else { 1 };
@@ -481,5 +500,34 @@ mod tests {
                 });
             }
         });
+    }
+
+    /// Whoever is in a division with somebody meets them more often than anybody else, and nobody plays everything away.
+    #[test]
+    fn a_large_league_is_fair() {
+        for (shape, seed) in [(2, 1), (2, 2), (2, 3)] {
+            let l = League::with(seed, shaped(shape), false);
+            let n = l.clubs.len() as u8;
+            let met = |a: u8, b: u8| l.games.iter().filter(|g| g.has(a) && g.has(b)).count() as u32;
+            for a in 0..n {
+                let home = l.games.iter().filter(|g| g.home == a).count() as u32;
+                assert!(home.abs_diff(l.rules.games - home) <= 3, "{a}: {home} at home");
+                let (mut own, mut half, mut far) = (0, 0, 0);
+                for b in (0..n).filter(|b| *b != a) {
+                    let m = met(a, b);
+                    assert!(m <= 3, "{a} and {b} meet {m} times");
+                    if l.half(a) != l.half(b) { far += m } else if l.division(a) != l.division(b) { half += m } else {
+                        assert!(m >= 1, "{a} never meets {b} of its division");
+                        own += m;
+                    }
+                }
+                if a % 9 == 0 { println!("{a}: {own} own, {half} in its half, {far} elsewhere, {home} at home"); }
+                assert!(own >= 5 && half > far / 2, "{own} {half} {far}");
+            }
+            let mut by = vec![0; l.rules.weeks() as usize + 1];
+            l.games.iter().for_each(|g| by[g.week as usize] += 1);
+            println!("{by:?}");
+            assert!(by[1..].iter().all(|n| *n >= 10 && *n <= 16));
+        }
     }
 }

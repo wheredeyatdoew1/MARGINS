@@ -218,7 +218,9 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let load = |n: &str| russet_core::scene::Scene::load(&scenes.join(n).to_string_lossy()).and_then(App::from_scene);
     let mut field = load("field.ron")?;
     margins::unit::reads(&scenes);
-    let mut l = margins::league::League::found(seed);
+    // (MARGINS_SHAPE: which of the shapes to start from it is.)
+    let shape = std::env::var("MARGINS_SHAPE").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    let mut l = margins::league::League::with(seed, margins::league::shape::shaped(shape), false);
     while (l.year - 1) * 100 + l.week_no() < weeks {
         l.advance();
     }
@@ -265,7 +267,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         // (Before there is a league: where they are kept, a new one, and how it is built from nothing.)
         let someone = 30;
         all = vec![
-            vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(1), Do::Dial(3, 1), Do::Dial(6, 1), Do::Dial(8, 1)], vec![Do::Dial(8, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
+            vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(shape.max(1) as u8), Do::Dial(4, 1), Do::Dial(7, 1), Do::Dial(9, 1)], vec![Do::Dial(9, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
             vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(Page::Tab(11))], vec![Do::Open(Page::Tab(12))], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
             vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::One, Do::One], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
             vec![Do::Back, Do::Back],

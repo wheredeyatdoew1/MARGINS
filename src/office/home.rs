@@ -8,7 +8,7 @@ use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, ROW, mix, on};
 use margins::league::record::Snap;
 use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, OPENING, QUARTERS, SEMIS, week_name};
 use margins::league::founding::Step;
-use margins::stage::CLUBS;
+use margins::stage::{CLUBS, FILED};
 
 /// How wide the list on the left is, and where the pages beside it begin.
 const LIST: f32 = 264.0;
@@ -190,7 +190,7 @@ impl Office {
             let cx = if i == 0 { bx } else { bx + bw - block };
             p.rect(cx, by, block, bh, color(c), 1.0);
             let from = p.out.len();
-            crate::kit::logo(p.out, c, (cx + block * 0.5) * k, (by + bh * 0.5) * k, (bh * 1.36).min(block * 1.25) * k, 1.0);
+            crate::kit::logo(p.out, c, (cx + block * 0.5) * k, (by + bh * 0.5) * k, (if c < FILED as u8 { (bh * 1.36).min(block * 1.25) } else { bh.min(block * 0.94) }) * k, 1.0);
             crate::kit::clip(p.out, from, [cx * k, by * k, (cx + block) * k, (by + bh) * k]);
             let tx = edge + sign * (block + 24.0);
             let room = bw * 0.5 - block - 100.0;
@@ -427,7 +427,7 @@ impl Office {
         }
         let m = if h >= 100.0 { y + h * 0.56 } else { y + h * 0.5 };
         for (i, c) in who.unwrap_or([None; 2]).into_iter().enumerate() {
-            let cx = x + w * if i == 0 { 0.25 } else { 0.75 };
+            let cx = x + w * if small { [0.18, 0.82] } else { [0.25, 0.75] }[i];
             let Some(c) = c else {
                 p.center(Face::Mono, if small { 10.0 } else { 13.0 }, if w < 260.0 { "OPEN" } else { "STILL OPEN" }, cx, m, DIM);
                 continue;
@@ -437,7 +437,7 @@ impl Office {
             p.center(Face::Bold, if small { 11.0 } else { 13.0 }, if small { short(c) } else { name(c) }, cx, m + size * 0.5 + if small { 0.0 } else { 10.0 }, BONE);
         }
         match g.and_then(|g| g.played.as_ref()) {
-            Some(q) => p.center(Face::Big, if small { (w * 0.10).min(24.0) } else { 38.0 }, &format!("{} - {}", q.score[0], q.score[1]), x + w * 0.5, m - 6.0, BONE),
+            Some(q) => p.center(Face::Big, if small { (w * 0.10).min(20.0) } else { 38.0 }, &format!("{} - {}", q.score[0], q.score[1]), x + w * 0.5, m - 6.0, BONE),
             None => p.center(Face::Big, if small { 20.0 } else { 34.0 }, "VS", x + w * 0.5, m - 6.0, LIME),
         }
     }

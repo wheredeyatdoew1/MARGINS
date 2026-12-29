@@ -194,19 +194,21 @@ impl Office {
                 _ if l.week > FINAL => (if l.past.last().is_some_and(|y| y.champion == r.club) { "CHAMPIONS" } else { "SEASON OVER" }, DIM),
                 Some(true) => ("CLINCHED", LIME),
                 Some(false) => ("OUT", DIM),
-                None if first + i < cut => ("IN, AS IT STANDS", BONE),
+                None if first + i < cut && r.won + r.lost + r.tied > 0 => ("IN, AS IT STANDS", BONE),
                 None => ("IN THE HUNT", BONE),
             };
             if one < 110.0 {
                 // (Many of them: a line each.)
                 let m = y + one * 0.5;
                 p.logo(r.club, x + 36.0, m, (one * 0.84).min(64.0));
-                let state = p.wide(Face::Bold, 11.0, "IN, AS IT STANDS");
+                // (In a word: there is no room for more beside a name.)
+                let word = match word { "IN, AS IT STANDS" => "IN", "IN THE HUNT" => "", "SEASON OVER" => "", "CHAMPIONS" => "WON IT", w => w };
+                let state = p.wide(Face::Bold, 11.0, "STILL IN IT");
                 let tight = one < 60.0;
-                p.fit(Face::Wide, 14.0, name(r.club), x + 70.0, if tight { m } else { m - 12.0 }, w - state - 170.0, ink);
+                p.fit(Face::Wide, 14.0, name(r.club), x + 70.0, if tight { m } else { m - 12.0 }, w - state - 160.0, ink);
                 if !tight {
                     let next = l.next_of(r.club).map_or(String::new(), |g| format!("{} {} {}", day_of(g), if g.home == r.club { "VS" } else { "AT" }, short(g.foe(r.club))));
-                    p.fit(Face::Mono, 11.0, &next, x + 70.0, m + 14.0, w - state - 170.0, dim);
+                    p.fit(Face::Mono, 11.0, &next, x + 70.0, m + 14.0, w - state - 160.0, dim);
                 }
                 p.right(Face::Bold, 11.0, word, x + w - 14.0, m, if lit { INK } else { c });
                 p.right(Face::Big, 20.0, &r.text(), x + w - state - 28.0, m, ink);
@@ -434,11 +436,11 @@ impl Office {
             let u = (h / 102.0).max(0.62);
             p.center(Face::Big, 44.0 * u, &(i + 1).to_string(), x + 56.0, m, if i == 0 { LIME } else { BONE });
             p.logo(c, x + 136.0, m, h * 0.84);
-            p.fit(Face::Wide, 20.0 * u.max(0.75), name(c), x + 196.0, m - 14.0 * u, w * 0.40 - 210.0, if lit { LIME } else { BONE });
+            p.fit(Face::Wide, 20.0 * u.max(0.75), name(c), x + 196.0, m - 14.0 * u, w * 0.44 - 206.0, if lit { LIME } else { BONE });
             let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
-            p.fit(Face::Mono, 12.0, &format!("{} / {} FOR, {} AGAINST", r.text(), r.made, r.allowed), x + 196.0, m + 16.0 * u, w * 0.40 - 200.0, DIM);
-            let bx = x + w * 0.42;
-            let bw = w * 0.20;
+            p.fit(Face::Mono, 12.0, &if cols > 1 { r.text() } else { format!("{} / {} FOR, {} AGAINST", r.text(), r.made, r.allowed) }, x + 196.0, m + 16.0 * u, w * 0.44 - 206.0, DIM);
+            let bx = x + w * 0.45;
+            let bw = w * 0.18;
             p.fit(Face::Mono, 11.0, if cols > 1 { "AS SCOUTED" } else { "STRENGTH, AS SCOUTED" }, bx, m - 16.0 * u, bw, DIM);
             p.cells(bx, m, bw, 14.0 * u, if cols > 1 { 17 } else { 34 }, ((s - best + 22.0) / 22.0).clamp(0.05, 1.0), if i == 0 { LIME } else { BONE });
             // Whom it rests on.
@@ -511,10 +513,10 @@ impl Office {
         for (i, c) in g.clubs().into_iter().enumerate() {
             let m = y + h * (0.27 + 0.46 * i as f32);
             p.rect(x, y + h * 0.5 * i as f32, 8.0, h * 0.5, color(c), 1.0);
-            p.logo(c, x + 38.0, m, h * 0.42);
+            p.logo(c, x + 42.0, m, (h * 0.40).min(48.0));
             let won = g.winner() == Some(c);
             let ink = if g.played.is_none() || won { BONE } else { DIM };
-            p.fit(Face::Wide, 15.0, name(c), x + 68.0, m, w * 0.40, ink);
+            p.fit(Face::Wide, 15.0, name(c), x + 78.0, m, w * 0.40, ink);
             let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
             p.t(Face::Mono, 11.0, &r.text(), x + w * 0.54, m, DIM);
             if let Some(q) = &g.played {
@@ -1111,10 +1113,10 @@ impl Office {
                     let inside = seeds.contains(&r.club);
                     p.t(Face::Big, 30.0 * u, &(first + i + 1).to_string(), x + 26.0, m, if inside { LIME } else { DIM });
                     p.logo(r.club, x + 94.0, m, high * if one < 70.0 { 0.88 } else { 0.75 });
-                    let word = match l.fate(r.club) { Some(true) => "CLINCHED", Some(false) => "OUT", None if one < 60.0 => "", None => "STILL OPEN" };
+                    let word = match l.fate(r.club) { Some(true) if one < 60.0 => "IN", Some(true) => "CLINCHED", Some(false) => "OUT", None if one < 60.0 => "", None => "STILL OPEN" };
                     if one < 60.0 {
-                        p.fit(Face::Wide, 14.0, name(r.club), x + 142.0, m, w * 0.44 - 250.0, if lit { LIME } else { BONE });
-                        p.right(Face::Mono, 10.0, word, at[0] - 22.0, m, DIM);
+                        p.fit(Face::Wide, 14.0, name(r.club), x + 142.0, m, w * 0.44 - if word.is_empty() { 152.0 } else { 184.0 }, if lit { LIME } else { BONE });
+                        p.right(Face::Bold, 10.0, word, at[0] - 14.0, m, if word == "IN" { LIME } else { DIM });
                     } else {
                         p.fit(Face::Wide, 17.0, name(r.club), x + 142.0, m - 10.0, w * 0.44 - 160.0, if lit { LIME } else { BONE });
                         p.t(Face::Mono, 11.0, word, x + 142.0, m + 16.0, DIM);
