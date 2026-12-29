@@ -958,7 +958,7 @@ impl Office {
                 return Event::Loud;
             }
             Do::Choose(u) => {
-                if l.draft_goes_on() && l.on_the_clock().is_some_and(|p| Some(p.owner) == you) {
+                if self.turn(l) {
                     // (The clock may have started just as somebody only wanted to look: so it takes two.)
                     if self.asked(d) {
                         self.air.on = true;

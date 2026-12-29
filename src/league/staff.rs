@@ -42,6 +42,9 @@ pub const TEMPERAMENTS: [Temperament; 8] = [
     Temperament { name: "STEADY", is: [0.60, 0.30, 0.20] },
 ];
 
+/// How long somebody like that thinks before a card goes in (0: it lies there already, 1: until the last second).
+pub const THINKS: [f32; 8] = [0.35, 0.75, 0.90, 0.05, 0.50, 0.22, 0.98, 0.55];
+
 /// What a manager has an opinion about: the positions in ten groups.
 pub const GROUPS: [&str; 10] = ["QUARTERBACK", "BACKS", "RECEIVERS", "TIGHT ENDS", "OFFENSIVE LINE", "DEFENSIVE LINE", "LINEBACKERS", "CORNERS", "SAFETIES", "KICKERS"];
 pub fn group(p: Pos) -> usize {

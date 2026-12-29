@@ -442,21 +442,48 @@ impl League {
         all
     }
 
+    /// Those a club really thinks about, and what each is to it.
+    fn weighed(&self, c: u8, board: &[(Uid, f32)], rng: &mut Rng) -> Vec<(Uid, f32)> {
+        let gm = &self.club(c).staff[0];
+        let first = self.founding.is_some();
+        let must = if first { self.must_take(c) } else { None };
+        board.iter().filter(|(u, _)| must.as_ref().is_none_or(|m| m.contains(&self.p(*u).pos))).take(if first { 24 } else { 9 }).map(|(u, s)| {
+            let pos = self.p(*u).pos;
+            (*u, s - if first { 7.0 * self.full_of(c, pos) } else { 0.0 } + 2.2 * self.need(c, pos).min(3.0) + 5.0 * (gm.value(pos) - 0.5) + rng.range(-1.0, 1.0))
+        }).collect()
+    }
+
+    /// How much of its time the club on the clock takes (0 to 1). It hangs on who sits in the room, whether manager and
+    /// head coach get along, and how close the two best on their list are; and now and then the phone rings.
+    pub fn ponders(&self) -> f32 {
+        let Some(pick) = self.on_the_clock() else { return 0.0 };
+        let c = pick.owner;
+        let n = self.draft.taken.len() as u64;
+        let (gm, coach) = (&self.club(c).staff[0], &self.club(c).staff[1]);
+        // (Whoever listens thinks as long as the one they listen to.)
+        let ear = 0.20 + 0.35 * gm.is[super::staff::LISTENS];
+        let slow = |k: &super::staff::Coach| super::staff::THINKS[k.nature as usize % super::staff::THINKS.len()];
+        let room = slow(gm) * (1.0 - ear) + slow(coach) * ear + 0.5 * (0.50 - coach.stands).max(0.0);
+        let mut list = self.weighed(c, &self.board(Some(c)), &mut self.dice("pick", n));
+        list.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let gap = if list.len() > 1 { list[0].1 - list[1].1 } else { 9.0 };
+        let close = 1.0 - (gap / 3.0).clamp(0.0, 1.0);
+        let mut rng = self.dice("ponders", n);
+        let phone = if rng.f32() < 0.07 { 0.35 } else { 0.0 };
+        let x = 0.62 * room + 0.26 * close - 0.08 + phone + rng.range(-0.12, 0.12);
+        // (Less hangs on the later ones.)
+        (x * if pick.round == 1 { 1.0 } else { 0.8 }).clamp(0.05, 0.985)
+    }
+
     /// The club on the clock chooses; `who`: somebody else has chosen for it.
     pub fn draft_pick(&mut self, who: Option<Uid>) -> Option<(Pick, Uid)> {
         let pick = self.on_the_clock().filter(|_| self.draft_goes_on())?;
         let c = pick.owner;
         let board = self.board(Some(c));
         let mut rng = self.dice("pick", self.draft.taken.len() as u64);
-        let gm = self.club(c).staff[0].clone();
         let first = self.founding.is_some();
-        let must = if first { self.must_take(c) } else { None };
-        let u = who.filter(|u| board.iter().any(|b| b.0 == *u)).or_else(|| {
-            board.iter().filter(|(u, _)| must.as_ref().is_none_or(|m| m.contains(&self.p(*u).pos))).take(if first { 24 } else { 9 }).map(|(u, s)| {
-                let pos = self.p(*u).pos;
-                (*u, s - if first { 7.0 * self.full_of(c, pos) } else { 0.0 } + 2.2 * self.need(c, pos).min(3.0) + 5.0 * (gm.value(pos) - 0.5) + rng.range(-1.0, 1.0))
-            }).max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
-        })?;
+        let list = self.weighed(c, &board, &mut rng);
+        let u = who.filter(|u| board.iter().any(|b| b.0 == *u)).or_else(|| list.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0))?;
         let n = self.draft.taken.len() as u32;
         let pay = [2.6, 1.6, 1.0, 0.8][(pick.round as usize - 1).min(3)] * (1.0 - 0.02 * (n % 8) as f32);
         let place = board.iter().position(|b| b.0 == u).unwrap_or(0) as i32;

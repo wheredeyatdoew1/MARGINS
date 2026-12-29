@@ -137,10 +137,14 @@ head in its new paint, and what they have to say. How they take it and how they 
 shot; NEXT PICK, 1X to 4X and SIM THE REST are at the top.
 
 DRAFT CLASS becomes DRAFT ROOM on the day. Once it is opened the draft goes on by itself, whatever page one is on: the scenes in
-a window, the clock on them, and the speeds beside it (1X to 4X, FULL SCREEN). Picks come in on a clock of their own and never wait
-for a scene: the show follows behind, and when it falls too far back it only announces some of them. What just came in runs along the bottom. Away from the room it goes on in a small window that can
-be dragged anywhere or closed, and comes back when it is your pick. That one has 60 seconds, at any speed; after that your
-staff chooses.
+a window, the clock on them, and the speeds beside it (1X to 4X, FULL SCREEN). Every club has the same time: 2:00 in the first
+round, 1:00 after it. The clock runs until a card goes in; then THE PICK IS IN stands in its place for a moment, and the next
+club's begins. How soon that is hangs on the pick (how close the best two on a club's list are) and on who sits in the room: an
+impulsive manager needs a few seconds, an insecure one nearly all of it, longer still if manager and head coach don't get along.
+Nobody waits for a scene: a pick joins the queue along the bottom, whoever is on the stage is seen to the end, and then it is
+their turn. Until their name has been called there, the list says THE PICK IS IN. When the show falls too far back it only
+announces some of the later ones. Away from the room it goes on in a small window that can be dragged anywhere or closed, and
+comes back when it is your pick. You have the same clock, at any speed; when it runs out your staff chooses.
 
 A league of 8 to 32 clubs that runs by itself: every line-up, trade, signing, sacking and draft pick is a club's own. The first
 page has the list of all the others on the left. In the middle is the game one looks at, with TODAY'S GAMES below it: choose
