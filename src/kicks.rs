@@ -897,8 +897,8 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
         // Nobody touches whoever waits for it before they have it, or at all if they waved.
         if let Some(r) = men.iter().find(|x| x.is(pig.b.to)) {
             let d = level(r.com - m.com);
-            let keep = if p.fair != 0 { 2.2 } else { 1.5 };
-            if d.length() < keep + 1.2 + 0.25 * level(m.vel).length() {
+            let keep = if p.fair != 0 { 3.2 } else { 3.0 };
+            if d.length() < keep + 1.2 + 0.40 * level(m.vel).length() {
                 o = Order { go: d.normalize_or(Vec3::X) * (d.length() - keep) * 2.5, face: d, look: Some(pig.t.pos), ..Default::default() };
             }
         }
@@ -931,6 +931,12 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
     let d = level(falls - m.com);
     if p.kick != ONSIDE && d.length() > 17.0 && slot != seven::DEEP {
         return Some(Order { leaves: true, go: d.normalize_or(Vec3::X) * 0.8 * quick, sprint: true, ..Default::default() });
+    }
+    // Nobody stands in his way while he looks up: they turn to whoever comes, and leave him room.
+    let near = level(m.com - men[r].com);
+    if near.length() < 3.4 || d.length() < 2.6 {
+        let from = if near.length() < 3.4 { near } else { -d };
+        return Some(Order { leaves: true, go: from.normalize_or(Vec3::NEG_X) * 0.6 * quick, face: Vec3::NEG_X, ..Default::default() });
     }
     // (Hands off a punt that comes down short: whoever touches it makes it anybody's.)
     Some(Order { leaves: p.kick == PUNT, ..seven::clears(men, i, r) })
@@ -996,7 +1002,7 @@ fn holds(men: &[Man], i: usize, p: &Play, at: Vec3) -> Order {
 fn blocks_it(men: &mut [Man], i: usize, pig: &Pig, p: &Play, to: Vec3, rng: &mut Rng, dt: f32) -> Order {
     let m = &men[i];
     // (He sees it go.)
-    if p.clock < 0.06 + 0.12 * (1.0 - m.a.live[AWARENESS] / 99.0) {
+    if p.clock < if p.kick == GOAL { 0.16 } else { 0.06 } + 0.18 * (1.0 - m.a.live[AWARENESS] / 99.0) {
         return Order { face: Vec3::NEG_X, low: 0.32, ..Default::default() };
     }
     let pace = top_speed(&m.a);
