@@ -337,6 +337,8 @@ pub fn sheet(c: &mut Canvas, look: &Look, faces: &[(Face, bool)], n: usize) {
     let half = n as f32 / 2.0;
     let k = half / (HALF * 10.0);
     for (j, (f, shut)) in faces.iter().enumerate() {
+        // (The first of the last row is the club's sign.)
+        let j = if j < 16 { j } else { j + 1 };
         let (x, y) = ((j % 4 * n) as f32, (j / 4 * n) as f32);
         (c.to, c.clip) = (Affine2::IDENTITY, None);
         let r = n as f32;

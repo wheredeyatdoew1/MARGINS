@@ -431,7 +431,9 @@ impl League {
             // (What could become of them counts as much as what they are.)
             let w = p.pos.weights();
             let top = w.iter().map(|(k, x)| p.top[*k] * x).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>();
-            let u = Rng::stream(((p.uid as u64) << 4) | c.unwrap_or(15) as u64, "board").range(-1.0, 1.0);
+            // (The first fifteen as they always were.)
+            let who = c.map_or(15, |c| if c < 15 { c as u64 } else { (c as u64 + 1) << 40 });
+            let u = Rng::stream((p.uid as u64) << 4 | who, "board").range(-1.0, 1.0);
             (p.uid, 0.55 * p.seen_overall(b) + 0.45 * (top + u * b) - 0.5 * (p.age as f32 - 22.0) - if p.pos == Pos::Passer { -1.5 } else { 0.0 })
         }).collect();
         all.sort_by(|a, b| b.1.total_cmp(&a.1));

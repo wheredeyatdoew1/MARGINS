@@ -72,6 +72,9 @@ pub const LIBRARY: [Face; 16] = [
     Face { name: "shout", top: 0.98, bot: 0.06, tilt: 0.52, slant: 0.50, brow: -0.03, bend: 0.02, pupil: 0.74, shake: 0.6, nod: -2.0, ..REST },
 ];
 
+/// Looking down at something they are fond of.
+pub const FOND: Face = Face { name: "fond", top: 0.66, bot: 0.10, x: 0.05, y: -0.46, brow: 0.05, bend: 0.32, blush: 0.3, ..REST };
+
 pub fn named(n: &str) -> Face {
     LIBRARY.iter().find(|f| f.name == n).copied().unwrap_or(LIBRARY[0])
 }

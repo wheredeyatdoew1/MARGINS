@@ -71,7 +71,10 @@ pub fn shoves(men: &mut [Man], parts: &[Part], dt: f32) {
 static CREW: LazyLock<HashMap<String, u32>> = LazyLock::new(|| {
     let v: serde_json::Value = serde_json::from_str(include_str!("../robots/crew.json")).unwrap_or_default();
     let of = |club: &str| v[club]["men"].as_object().into_iter().flatten().filter_map(|(n, x)| Some((format!("{club}_{n}"), NAMES.iter().position(|t| x["temper"] == **t)? as u32))).collect::<Vec<_>>();
-    crate::stage::CLUBS.iter().flat_map(|c| of(&c.id)).collect()
+    crate::stage::CLUBS.iter().enumerate().flat_map(|(k, c)| match of(&c.id) {
+        l if l.is_empty() => crate::forge::SQUADS[k].iter().filter_map(|(n, _)| Some((format!("{}_{n}", c.id), crate::crew::Look::regular(k, *n).1?))).collect(),
+        l => l,
+    }).collect()
 });
 
 /// What a player in the robot called `name` is like, and how worked up they come.

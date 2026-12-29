@@ -354,18 +354,20 @@ impl Draft {
         };
         // (Speakers stand on something: a desk is made for somebody taller.)
         let desk = v(0.05, 0.16, 0.0);
+        let top = sets::DESK_HIGH + 0.022 - desk.y;
+        let reach = cast.speaker.get().map_or(0.2, |(_, p)| p.actor.reach());
         let calls = |k: usize| (0usize, n.voice.0.clone(), format!("{}, {}", n.voice.1, CLUBS[n.club as usize % CLUBS.len()].name), n.calls[k].clone());
         let (eye, at, fov): (Vec3, Vec3, f32) = match shot {
             Hall => {
                 hall(&mut s, 0);
-                s.put(&cast.speaker, stand_(acting::speaking(0.0), desk, 0.0, CALM));
+                s.put(&cast.speaker, stand_(acting::speaking(0.0, top, reach), desk, 0.0, CALM));
                 let k = u * u * (3.0 - 2.0 * u);
                 (v(10.6 - 3.4 * k, 1.75 - 0.15 * k, 2.6 - 1.6 * k), v(-1.0, 1.55, 0.35), 36.0)
             }
             Call(k) => {
                 hall(&mut s, if k > 0 || n.calls.len() == 1 && u > 0.55 { 1 } else { 0 });
                 let ends = k + 1 == n.calls.len();
-                s.put(&cast.speaker, stand_(acting::speaking(clock), desk, 0.0, if ends && u > 0.5 { GRIN } else { CALM }));
+                s.put(&cast.speaker, stand_(acting::speaking(clock, top, reach), desk, 0.0, if ends && u > 0.5 { GRIN } else { CALM }));
                 if let Some(p) = prop(|p| p.card, v(0.42, sets::DESK_HIGH + 0.026, 0.0), turned(0.06)) {
                     s.pieces.push(p);
                 }
@@ -393,7 +395,7 @@ impl Draft {
                 (v(3.7 - 0.2 * u, 1.25 + 0.15 * up, 0.75 - 0.25 * u), v(0.1, 0.80 + 0.28 * up, 0.0), 36.0)
             }
             Hears => {
-                let b = self.at_home(&mut s, cast, n, t, clock, None);
+                let b = self.at_home(&mut s, cast, n, t, clock, None, &mut None);
                 let lens = prop(|p| p.camera, Vec3::ZERO, Quat::IDENTITY).is_some();
                 self.follows(&mut s, clock, lens, b.at.z);
                 let up = ((t - 1.0) / 2.2).clamp(0.0, 1.0);
@@ -457,6 +459,26 @@ impl Draft {
                 head = Some((p, q));
                 (v(3.0 - 0.25 * u, 1.18 + 0.10 * lift, 0.95 + 0.30 * front), v(0.0, 1.05 + 0.10 * lift, 0.90 + 0.25 * front), 34.0)
             }
+            // About their unit: from below its head, and they look down at it.
+            Says(k) if k == n.unit && !n.home => {
+                hall(&mut s, 1);
+                let (root, yaw) = (v(0.10, 0.0, 1.32), -0.06);
+                let mid = v(0.315, 0.760 + 0.008 * (clock * 0.9).sin(), 0.0);
+                let mut act = acting::holding(&acting::STAND, mid, 0.165);
+                act.chest += v(0.0, 0.0, -7.0);
+                act.head = v(2.0 * (clock * 0.7).sin(), 3.0 * (clock * 0.5).sin(), -25.0 + 2.5 * (clock * 1.3).sin());
+                s.put(&cast.chosen, stand_(act, root, yaw, acting::FOND));
+                head = Some((root + turned(yaw) * mid, turned(yaw + 0.10) * Quat::from_rotation_z(0.16)));
+                said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
+                (v(1.50 - 0.10 * u, 0.56 + 0.03 * u, 0.86), v(0.10, 1.02, 1.08), 46.0)
+            }
+            Says(k) if k == n.unit => {
+                let mut looks = None;
+                self.at_home(&mut s, cast, n, 9.0 + t, clock, Some(k), &mut looks);
+                said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
+                let h = looks.unwrap_or(v(0.3, 1.0, 0.8));
+                (h + v(0.92 - 0.08 * u, -0.17 + 0.02 * u, 0.16), h + v(-0.10, 0.17, -0.40), 56.0)
+            }
             Says(k) if !n.home => {
                 hall(&mut s, 1);
                 let root = v(0.10, 0.0, 1.32);
@@ -474,7 +496,7 @@ impl Draft {
                 if k % 2 == 0 { (v(2.75 - 0.2 * u, 1.18, 1.00), v(0.0, 1.13, 0.83), 32.0) } else { (v(2.35 - 0.12 * u, 1.06, 1.75), v(0.0, 1.17, 0.88), 32.0) }
             }
             Says(k) => {
-                self.at_home(&mut s, cast, n, 9.0 + t, clock, Some(k));
+                self.at_home(&mut s, cast, n, 9.0 + t, clock, Some(k), &mut None);
                 said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
                 if k % 2 == 0 { (v(2.55 - 0.2 * u, 0.98, -0.42), v(0.0, 0.80, -0.50), 34.0) } else { (v(2.30 - 0.12 * u, 0.88, 0.62), v(0.0, 0.78, -0.42), 34.0) }
             }
@@ -563,8 +585,9 @@ impl Draft {
         s.pieces.push(put(p.boom, from, Quat::from_rotation_arc(Vec3::X, (to - from).normalize())));
     }
 
-    /// Their home with everybody in it. `says`: they talk, and it is long over.
-    fn at_home<'a>(&'a self, s: &mut Stage<'a>, cast: &'a Cast, n: &Night, t: f32, clock: f32, says: Option<usize>) -> Beat {
+    /// Their home with everybody in it. `says`: they talk, and it is long over; `unit`: where its head is comes there.
+    #[allow(clippy::too_many_arguments)]
+    fn at_home<'a>(&'a self, s: &mut Stage<'a>, cast: &'a Cast, n: &Night, t: f32, clock: f32, says: Option<usize>, unit: &mut Option<Vec3>) -> Beat {
         if let Some((m, h)) = cast.home.get() {
             s.pieces.extend(h.pieces(m, [255; 3]));
         }
@@ -576,15 +599,28 @@ impl Draft {
             let (at, yaw) = if floor { (v(0.50, 0.145 - hips, 0.86), 0.10) } else { (v(-0.02, 0.545 - hips, 0.70), 0.0) };
             let places = b.unit.places(&bent, at, turned(yaw));
             s.pieces.extend(b.unit.pieces(m, &places));
+            *unit = Some(places[2].0 + places[2].1 * v(0.0, 0.10, 0.0));
         }
         let own = v(SOFA, 0.0, -0.22);
         let sits = if n.feel == Feel::Cool { acting::LOUNGE } else if n.seed >> 13 & 1 == 1 { acting::PHONES } else { acting::WAIT };
-        let b = match says {
-            None => {
+        let b = match (says, *unit) {
+            // (They have got up to stand by it, on the sofa if it sits there, a hand on its shoulder.)
+            (Some(k), Some(h)) if k == n.unit => {
+                let yaw = -0.42;
+                let at = v(if floor { 0.42 } else { -0.04 }, if floor { 0.0 } else { sets::SEAT + 0.02 }, h.z - 0.50);
+                let hand = turned(-yaw) * (h + v(-0.06, -0.10, -0.20) - at);
+                let mut act = acting::STAND;
+                act.hands[0] = [hand, v(-0.3, -0.5, 1.0), v(0.45, -0.25, 0.85), v(0.1, 1.0, 0.2)];
+                act.grip[0] = margins::actor::OPEN;
+                act.chest += v(6.0, -8.0, -10.0);
+                act.head = v(4.0 + 2.0 * (clock * 0.7).sin(), -34.0 + 3.0 * (clock * 0.5).sin(), -27.0 + 2.5 * (clock * 1.3).sin());
+                Beat { t, act: acting::alive(&act, clock), at, yaw, face: acting::FOND }
+            }
+            (None, _) => {
                 let b = plays(&acting::reacts(n.feel, &sits), t);
                 Beat { act: acting::alive(&b.act, clock), at: b.at + own, ..b }
             }
-            Some(k) => Beat { t, act: acting::alive(&acting::talking(&acting::SIT, clock, 0.85), clock), at: own, yaw: if k % 2 == 1 { -0.10 } else { -0.02 }, face: says_face(n.feel, k, n.says.len()) },
+            (Some(k), _) => Beat { t, act: acting::alive(&acting::talking(&acting::SIT, clock, 0.85), clock), at: own, yaw: if k % 2 == 1 { -0.10 } else { -0.02 }, face: says_face(n.feel, k, n.says.len()) },
         };
         s.put(&cast.chosen, b);
         if says.is_none() && sits == acting::PHONES && t < 1.0 && let Some((m, p)) = self.props.get() {

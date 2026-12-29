@@ -68,7 +68,7 @@ impl League {
             c.staff = ROLES.map(Coach::nobody).to_vec();
         }
         for r in ROLES {
-            room.extend((0..4).map(|_| Coach::new(&mut rng, r, 1)));
+            room.extend((0..self.clubs.len() / 2).map(|_| Coach::new(&mut rng, r, 1)));
         }
         shuffle(&mut room, &mut rng);
         let mut clubs: Vec<u8> = (0..self.clubs.len() as u8).collect();

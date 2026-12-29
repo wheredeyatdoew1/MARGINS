@@ -1,5 +1,5 @@
-//! The versus screen's picture: two clubs against each other, each with its wall, a unit and its pilot. All eight are made
-//! one after the other while the menu shows, so that the next club is there at once.
+//! The versus screen's picture: two clubs against each other, each with its wall, a unit and its pilot. The clubs next to
+//! them in the list are made while the menu shows, so that they are there at once.
 
 use crate::menu::Menu;
 use crate::stand::{self, Bot, Man, Slot};
@@ -9,7 +9,9 @@ use margins::decor;
 use margins::forge::{HIP, PROUD, Paint, Pose, SQUADS, STAND};
 use margins::unit::Bent;
 use russet_render::Renderer;
+use margins::stage::CLUBS;
 use russet_render::inset::{Inset, Model, Piece};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Side {
@@ -22,7 +24,7 @@ struct Side {
 pub struct Duel {
     ground: Slot<()>,
     shade: Slot<()>,
-    sides: [Side; 8],
+    sides: BTreeMap<u32, Side>,
 }
 
 /// What stands where: which club's, and what of it.
@@ -43,12 +45,14 @@ impl Duel {
         self.ground.ask(1, || whole(decor::ground()));
         self.shade.ask(1, || whole(decor::shade([0x0d, 0x0b, 0x14])));
         for c in clubs {
-            self.sides[c as usize % 8].ask(c as usize % 8);
+            self.sides.entry(c).or_default().ask(c as usize);
         }
         if self.there(clubs) {
-            // (One club at a time.)
-            if let Some(c) = (0..8).find(|c| !self.sides[*c].there()) {
-                self.sides[c].ask(c);
+            // (One club at a time: the next ones on either side.)
+            let n = CLUBS.len() as u32;
+            let near = [1, n - 1, 2, n - 2].into_iter().flat_map(|by| clubs.map(|c| (c + by) % n));
+            if let Some(c) = near.into_iter().find(|c| self.sides.get(c).is_none_or(|s| !s.there())) {
+                self.sides.entry(c).or_default().ask(c as usize);
             }
         }
     }
@@ -56,7 +60,7 @@ impl Duel {
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
         self.ground.take(r, all);
         self.shade.take(r, all);
-        for s in &mut self.sides {
+        for s in self.sides.values_mut() {
             s.wall.take(r, all);
             s.bot.take(r, all);
             s.man.take(r, all);
@@ -64,14 +68,14 @@ impl Duel {
     }
 
     pub fn there(&self, clubs: [u32; 2]) -> bool {
-        self.ground.there() && self.shade.there() && clubs.iter().all(|c| self.sides[*c as usize % 8].there())
+        self.ground.there() && self.shade.there() && clubs.iter().all(|c| self.sides.get(c).is_some_and(|s| s.there()))
     }
 
     pub fn picture(&self, menu: &Menu, size: (f32, f32), clock: f32) -> Option<Inset> {
         let (g, _) = self.ground.get()?;
         let mut pieces = vec![Piece { model: g, part: [0, u32::MAX], ..Default::default() }];
         for (what, club, x, z, yaw) in menu.stands() {
-            let s = &self.sides[club as usize % 8];
+            let Some(s) = self.sides.get(&club) else { continue };
             let at = Vec3::new(x, 0.0, z);
             // (They don't breathe in step.)
             let t = clock + club as f32 * 1.7;

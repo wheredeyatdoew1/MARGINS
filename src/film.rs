@@ -154,6 +154,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     let stays = shots.iter().any(|n| *n > 1200);
+    let on = std::env::var("MARGINS_ON").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
     for n in 1..=shots.iter().copied().max().unwrap_or(1) {
         match n {
             // (Many pictures: only the menu, for all its shots.)
@@ -161,8 +162,9 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             240 | 600 => wipe = Wipe::over(menu.leads(Act::Go).unwrap_or("")),
             120 => drop(menu.act(Act::Row(1))),
             150 => drop(menu.act(Act::Tile(0))),
-            360 => drop(menu.act(Act::Club(0, 1))),
-            480 => drop(menu.act(Act::Club(1, 1))),
+            // (MARGINS_ON: so many clubs further, on either side.)
+            360 => (0..on).for_each(|_| { menu.act(Act::Club(0, 1)); }),
+            480 => (0..on).for_each(|_| { menu.act(Act::Club(1, 1)); }),
             _ => {}
         }
         if wipe.step(dt) && menu.act(Act::Go) {
@@ -218,7 +220,9 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let load = |n: &str| russet_core::scene::Scene::load(&scenes.join(n).to_string_lossy()).and_then(App::from_scene);
     let mut field = load("field.ron")?;
     margins::unit::reads(&scenes);
-    let mut l = margins::league::League::found(seed);
+    // (MARGINS_SHAPE: which of the shapes to start from it is.)
+    let shape = std::env::var("MARGINS_SHAPE").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    let mut l = margins::league::League::with(seed, margins::league::shape::shaped(shape), false);
     while (l.year - 1) * 100 + l.week_no() < weeks {
         l.advance();
     }
@@ -265,7 +269,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         // (Before there is a league: where they are kept, a new one, and how it is built from nothing.)
         let someone = 30;
         all = vec![
-            vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(1), Do::Dial(3, 1), Do::Dial(6, 1), Do::Dial(8, 1)], vec![Do::Dial(8, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
+            vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(shape.max(1) as u8), Do::Dial(4, 1), Do::Dial(7, 1), Do::Dial(9, 1)], vec![Do::Dial(9, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
             vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(Page::Tab(11))], vec![Do::Open(Page::Tab(12))], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
             vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::One, Do::One], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
             vec![Do::Back, Do::Back],
@@ -289,6 +293,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         // (Until everything has come in.)
         let mut shapes = Vec::new();
         let mut insets = Vec::new();
+        let mut drawn = 0.0f32;
         for i in 0..400 {
             o.step(1.0 / 60.0);
             let t = std::time::Instant::now();
@@ -296,10 +301,17 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             if i < 2 {
                 eprintln!("[margins] page {n}, picture {i}: {:?}", t.elapsed());
             }
+            let t = std::time::Instant::now();
             shapes = o.draw(px, true);
+            if i > 0 {
+                drawn = drawn.max(t.elapsed().as_secs_f32());
+            } else {
+                eprintln!("[margins] page {n} worked out in {:?}", t.elapsed());
+            }
             insets = o.portraits(&mut shapes, &mut crew, px, 1.0 / 60.0);
             crew.take(&mut r, true);
             if i > if n == end { 5 } else { 90 } {
+                eprintln!("[margins] page {n} drawn in {:.2} ms at the most", drawn * 1000.0);
                 break;
             }
         }

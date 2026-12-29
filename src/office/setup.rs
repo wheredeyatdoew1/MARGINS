@@ -216,16 +216,17 @@ impl Office {
         let mut y = TOP + 118.0;
         p.head("A SHAPE TO START FROM", EDGE, y, left);
         y += 22.0;
+        let one = ((bottom - 14.0 - y - 44.0) / (SHAPES.len() + 2) as f32).min(114.0);
         for (i, (word, about)) in SHAPES.into_iter().enumerate() {
-            self.choice(p, Do::Shaped(i as u8), plan.shape == Some(i as u8), word, about, EDGE, y, left, 104.0);
-            y += 114.0;
+            self.choice(p, Do::Shaped(i as u8), plan.shape == Some(i as u8), word, about, EDGE, y, left, one - 9.0);
+            y += one;
         }
         y += 22.0;
         p.head("HOW THE SQUADS ARE FILLED", EDGE, y, left);
         y += 22.0;
-        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Everybody goes into one room. Change whom you like, hand out the jobs, draft every squad.")] {
-            self.choice(p, Do::Build(b), plan.build == b, word, about, EDGE, y, left, 104.0);
-            y += 114.0;
+        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Change whoever you like, hand out the jobs and draft every squad.")] {
+            self.choice(p, Do::Build(b), plan.build == b, word, about, EDGE, y, left, one - 9.0);
+            y += one;
         }
         p.comes(from, EDGE, TOP, left, bottom - TOP, 0.0, LIME);
         let x = EDGE + left + 32.0;
@@ -261,7 +262,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dials(&self, p: &mut P, r: &Rules, l: Option<&League>, x: f32, y: f32, w: f32, h: f32) {
         // (Two columns: what is played, and what it costs.)
-        let split = 6;
+        let split = 7;
         let cw = (w - 28.0) * 0.5;
         let heads = |r: std::ops::Range<usize>| DIALS[r].iter().filter(|d| d.head.is_some()).count() as f32;
         let one = [(0..split), (split..SET)].into_iter().map(|c| (h - 40.0 * heads(c.clone())) / c.len() as f32).fold(92.0, f32::min);
@@ -290,7 +291,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn dial(&self, p: &mut P, d: &Dial, k: u8, r: &Rules, l: Option<&League>, x: f32, y: f32, w: f32, h: f32) {
         p.panel(x, y, w, h);
-        let can = k > 0 && can(d.when, l) && (r.money || !matches!(d.name, "SALARY CAP" | "MINIMUM WAGE" | "LONGEST DEAL"));
+        let can = can(d.when, l) && (r.money || !matches!(d.name, "SALARY CAP" | "MINIMUM WAGE" | "LONGEST DEAL"));
         let side = 236.0;
         let ink = if can || l.is_some() { BONE } else { DIM };
         p.t(Face::Bold, 14.0, d.name, x + 18.0, y + 22.0, ink);
@@ -342,7 +343,7 @@ impl Office {
         p.rect(x, y, 10.0, h, LIME, 1.0);
         let (what, text): (&str, &str) = match f.step {
             Step::Setup => ("SETUP", "Every player and every coach in the league, before anybody owns either. Look at whom you like and change them: how they look, what they wear and what they can do."),
-            Step::Hirings => ("THE HIRINGS", "Eight clubs with nobody in the building, and a room full of people who want the job. A manager first, then everybody they work with."),
+            Step::Hirings => ("THE HIRINGS", "Clubs with nobody in the building, and a room full of people who want the job. A manager first, then everybody they work with."),
             Step::Draft => ("THE FIRST DRAFT", "The staff is in, the lockers are empty. The clubs choose there and back again until every squad is full."),
         };
         p.t(Face::Big, 58.0, what, x + 40.0, y + 62.0, BONE);

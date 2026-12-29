@@ -20,8 +20,10 @@ pub const LAUGH: usize = 4;
 pub const SAD: usize = 5;
 pub const SHOUT: usize = 6;
 pub const FIRM: usize = 7;
-pub fn mine() -> [Face; 8] {
-    ["calm", "smirk", "gasp", "grin", "laugh", "sad", "shout", "focus"].map(faces::named)
+pub const FOND: usize = 8;
+pub fn mine() -> [Face; 9] {
+    let f = ["calm", "smirk", "gasp", "grin", "laugh", "sad", "shout", "focus"].map(faces::named);
+    std::array::from_fn(|k| f.get(k).copied().unwrap_or(faces::FOND))
 }
 
 /// A hand: wrist, elbow's way, fingers, back; given for the right one and turned over for the left.
@@ -101,9 +103,10 @@ pub fn clapping(base: &Act, clock: f32) -> Act {
     Act { hands: two([v(0.265, y, open), v(-0.3, -0.8, 1.0), v(0.55, 0.80, -0.10), v(0.1, -0.1, 1.0)]), grip: [OPEN; 2], ..*base }
 }
 
-/// Speaking at a desk: hands on it, one of them up now and then.
-pub fn speaking(clock: f32) -> Act {
-    let mut a = Act { chest: v(0.0, 2.0 * (clock * 0.8).sin(), -5.0), hands: two([v(0.290, 0.985, 0.170), v(-0.5, -0.3, 1.0), v(0.85, -0.35, -0.15), v(0.30, 0.95, 0.15)]), grip: [OPEN; 2], ..STAND };
+/// Speaking at a desk whose top is `top` above their feet: hands flat on it, one of them up now and then. `reach`: how
+/// long their hands are.
+pub fn speaking(clock: f32, top: f32, reach: f32) -> Act {
+    let mut a = Act { chest: v(0.0, 2.0 * (clock * 0.8).sin(), -7.0), hands: two([v(0.285, top + 0.192 * reach, 0.205), v(-0.55, 0.15, 1.0), v(0.94, 0.028, -0.30), v(-0.028, 1.0, 0.0)]), grip: [OPEN; 2], ..STAND };
     let up = (((clock * 0.9).sin() - 0.25) * 1.8).clamp(0.0, 1.0);
     let h = [v(0.300, 1.075, 0.190 + 0.02 * (clock * 5.0).sin()), v(-0.3, -0.8, 1.0), v(0.80, 0.45, -0.10), v(0.0, -0.9, 0.55)];
     a.hands[0] = std::array::from_fn(|k| a.hands[0][k].lerp(h[k], up * up * (3.0 - 2.0 * up)));
@@ -306,5 +309,36 @@ mod tests {
             let (a, b) = (walking(p, stride), walking(p + 0.01, stride));
             assert!((a.feet[0].0.x - (b.feet[0].0.x + speed * 0.01)).abs() < 1e-3);
         }
+    }
+
+    /// Whoever speaks has their hands on the desk: neither over it nor in it, however they are built.
+    #[test]
+    fn hands_lie_on_the_desk() {
+        use margins::crew::{Look, Suit};
+        let top = 0.822;
+        let mut bad = Vec::new();
+        for k in 0..6u64 {
+            let k = margins::actor::Actor::new(&Look::fresh(60 + k, k % 2 == 0, (k % 3) as u8, 2), &Suit([[200; 3]; 3]));
+            let mut out = k.points().to_vec();
+            for clock in [0.0f32, 5.4] {
+                let act = alive(&speaking(clock, top, k.reach()), clock);
+                k.bend(&act, &mut out);
+                for i in 0..2 {
+                    if act.hands[i][0].y > top + 0.05 {
+                        continue;
+                    }
+                    let part = k.hand(i, act.grip[i]);
+                    let low = k.idx[part[0] as usize..(part[0] + part[1]) as usize].iter().map(|p| out[*p as usize].pos).filter(|p| p[0] > 0.17).map(|p| p[1]).fold(9.0, f32::min) - top;
+                    let ends: Vec<f32> = k.idx[part[0] as usize..(part[0] + part[1]) as usize].iter().map(|p| out[*p as usize].pos).map(|p| p[0]).collect();
+                    let far = ends.iter().copied().fold(0.0, f32::max);
+                    let tip = k.idx[part[0] as usize..(part[0] + part[1]) as usize].iter().map(|p| out[*p as usize].pos).filter(|p| p[0] > far - 0.05).map(|p| p[1]).fold(9.0, f32::min) - top;
+                    println!("{clock} {i}: low {:.1} mm, tips {:.1} mm, to {far:.3}, reach {:.3}", low * 1000.0, tip * 1000.0, k.reach());
+                    if !(-0.002..0.003).contains(&low) || tip > 0.008 {
+                        bad.push(format!("{clock} {i}: {:.1} mm, tips {:.1} mm", low * 1000.0, tip * 1000.0));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }

@@ -131,12 +131,20 @@ impl Look {
 
     /// Whom a club shows first: their number.
     pub fn star(club: usize) -> u32 {
-        CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["star"].as_u64().unwrap_or(0) as u32
+        let own = CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["star"].as_u64();
+        // (The first four after the heavy ones: whoever has the ball in their hands.)
+        own.map_or_else(|| crate::forge::SQUADS[club % crate::stage::CLUBS.len()][2 + club * 7 % 5].0, |n| n as u32)
     }
 
     /// Those the clubs began with, by club and number (`robots/crew.json`: who they are; what they look like is drawn).
     pub fn regular(club: usize, number: u32) -> (Look, Option<u32>) {
         let m = &CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["men"][number.to_string()];
+        if m.is_null() {
+            // (Nobody has written down who they are: drawn, and always the same.)
+            let mut d = Dice(((club as u64) << 32 | number as u64) ^ 0x57_4152);
+            let (woman, build, skin) = (d.is(50), if number >= 50 { d.from(&[2, 2, 1]) } else { d.from(&[0, 0, 1, 1, 2]) }, d.of(SKIN.len()));
+            return (Look::fresh((club as u64) << 32 | number as u64, woman, build, skin), Some(d.of(4) as u32));
+        }
         let build = BUILDS.iter().position(|b| m["build"] == **b).unwrap_or(1) as u8;
         let look = Look::fresh((club as u64) << 32 | number as u64, m["body"] == "woman", build, m["skin"].as_u64().unwrap_or(3) as u8);
         (look, crate::temper::NAMES.iter().position(|t| m["temper"] == **t).map(|t| t as u32))
@@ -311,18 +319,14 @@ struct Hair<'a> {
     ends: bool,
     streak: bool,
     how: How,
-    /// They have something before their eyes.
-    glasses: bool,
     /// Which triangles are its locks.
     locks: Vec<[u32; 2]>,
 }
 
-/// How far ahead glasses are, so far from the middle: clear of the muzzle of every head, and hair hangs before them.
+/// How far ahead glasses are, so far from the middle: clear of the muzzle of every head.
 fn pane(z: f32) -> f32 {
     0.204 - 1.15 * z * z
 }
-/// Where glasses are at all: so far out, and between these heights.
-const PANE: (f32, f32, f32) = (0.182, -0.098, 0.066);
 
 struct Lock {
     way: Vec<Vec3>,
@@ -386,7 +390,8 @@ impl Hair<'_> {
         let way = Way(l.way.iter().map(|p| v(p.x, if p.y > 0.0 { p.y * 1.11 } else { p.y }, p.z)).collect());
         let wide = |t: f32| soft(&l.wide, t).max(0.0004);
         let thick = |t: f32| l.thick * (0.55 + 0.45 * (t * TAU * 0.5).sin().max(0.0)) * (1.0 - 0.9 * t.powi(4));
-        // Before the face it lies on the skin, or before the glasses, and never goes through either.
+        // Before the face it lies on the skin and never goes through it. (Glasses don't move it: it falls where it
+        // falls, and they may go through it.)
         let first = way.clone();
         let up = |t: f32| l.up.unwrap_or_else(|| (first.at(t) - mid).normalize());
         let clears = |t: f32, p: Vec3| -> Vec3 {
@@ -403,14 +408,6 @@ impl Hair<'_> {
                 let need = (hang - d).max(0.0) * on;
                 if need > by.length() {
                     by = Vec3::new(out.x, 0.0, out.y) * need;
-                }
-                if self.glasses {
-                    // (Less and less beyond their edge.)
-                    let far = (q.z.abs() - PANE.0 - 0.024).max(q.y - PANE.2 - 0.008).max(PANE.1 - 0.008 - q.y).max(0.0);
-                    let need = pane(q.z.abs().min(PANE.0)) + hang + 0.006 - q.x - far * 1.6;
-                    if need > by.length() {
-                        by = Vec3::X * need;
-                    }
                 }
             }
             p + by
@@ -1323,7 +1320,7 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     }
     let out_locks;
     let dips = look.dip % 4;
-    let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN, glasses: look.wear % 5 != 0, locks: Vec::new() };
+    let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN, locks: Vec::new() };
     let swings = hair(&mut hr, look.hair);
     out_locks = std::mem::take(&mut hr.locks);
     // What they wear on it.
@@ -1513,10 +1510,10 @@ fn skirt(to: &mut Clay, t: &Trunk, pelvis: &Spot, long: f32, flare: f32, folds: 
     to.add(&r, How { crease: 0.8, ..PLAIN });
 }
 
-/// Their picture: these faces, each `n` dots, sixteen at the most, and the club's sign.
+/// Their picture: these faces, each `n` dots, eighteen at the most, and the club's sign.
 pub fn picture(look: &Look, faces: &[(crate::faces::Face, bool)], club: usize, n: usize) -> (u32, u32, Vec<u8>) {
     let mut c = crate::canvas::Canvas::new(4 * n, 5 * n);
-    crate::mien::sheet(&mut c, look, &faces[..faces.len().min(16)], n);
+    crate::mien::sheet(&mut c, look, &faces[..faces.len().min(18)], n);
     crate::logos::draw(&mut c, club, Vec2::new(0.03, 4.03) * n as f32, n as f32 * 0.94);
     ((4 * n) as u32, (5 * n) as u32, c.rgba())
 }
@@ -1525,7 +1522,7 @@ pub fn picture(look: &Look, faces: &[(crate::faces::Face, bool)], club: usize, n
 mod tests {
     use super::*;
 
-    /// How much of a lock goes through the skin before the face, or through the glasses there: the worst crossing (m)
+    /// How much of a lock goes through the skin before the face: the worst crossing (m)
     /// and where that is.
     fn pierced(f: &Figure, look: &Look) -> Option<(f32, Vec3)> {
         let head = Head(look.face % 4, look.woman);
@@ -1543,10 +1540,6 @@ mod tests {
                     if m.x > 0.045 && m.y < 0.070 && m.y > LOW * head.tall() + 0.004 {
                         let (da, db) = (head.off(a).0, head.off(b).0);
                         found = (-da).min(db).max((-db).min(da));
-                    }
-                    if look.wear % 5 != 0 && m.z.abs() < PANE.0 && m.y > PANE.1 && m.y < PANE.2 && m.x > 0.1 {
-                        // (Neither through them nor squeezed in behind them.)
-                        found = found.max(pane(m.z) - m.x);
                     }
                     if found > worst.map_or(0.0002, |w| w.0) {
                         worst = Some((found, m));
@@ -1627,7 +1620,7 @@ mod tests {
     }
 
     #[test]
-    fn no_hair_goes_through_a_face_or_its_glasses() {
+    fn no_hair_goes_through_a_face() {
         let bad: Vec<String> = std::thread::scope(|s| {
             let all: Vec<_> = (0..HAIR.len() as u8).map(|hair| s.spawn(move || {
                 let mut bad = Vec::new();
@@ -1635,6 +1628,12 @@ mod tests {
                     let (face, woman, wear, dip) = (k % 4, k / 4 % 2 == 1, [0, 1, 3, 4][k as usize / 8 % 4], k / 32 * 2);
                     let look = Look { made: 1, hair, face, woman, wear, dip, gear: 3, ..Default::default() };
                     let f = build(&look, &Suit([[200; 3]; 3]), Stance::Sits);
+                    // (Whatever they wear before their eyes, their hair is the same.)
+                    if wear != 0 {
+                        let bare = build(&Look { wear: 0, ..look }, &Suit([[200; 3]; 3]), Stance::Sits);
+                        let of = |f: &Figure| -> Vec<[f32; 3]> { f.locks.iter().flat_map(|[a, n]| (*a..a + n).map(|i| f.clay.points[f.clay.idx[i as usize] as usize].pos)).collect() };
+                        assert!(of(&f) == of(&bare), "{} is moved by {}", HAIR[hair as usize], WEAR[wear as usize]);
+                    }
                     if let Some((d, at)) = pierced(&f, &look) {
                         bad.push(format!("{} {} woman {woman} {} dip {dip}: {:.1} mm at {at}", HAIR[hair as usize], FACES[face as usize], WEAR[wear as usize], d * 1000.0));
                     }

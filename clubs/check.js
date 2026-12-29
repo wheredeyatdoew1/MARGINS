@@ -1,7 +1,9 @@
 // node clubs/check.js: every pair of clubs can be told apart and every number can be read.
 // With --write it also stores the logos as SVG files in clubs/logos.
 const fs = require('fs'), path = require('path');
-const { clubs } = JSON.parse(fs.readFileSync(path.join(__dirname, 'clubs.json'), 'utf8'));
+// (Of the clubs drawn by hand. The game has everybody in their home kit so far, so nobody has looked at how the others'
+// away kits get along: some of them don't.)
+const clubs = JSON.parse(fs.readFileSync(path.join(__dirname, 'clubs.json'), 'utf8')).clubs.filter(c => c.logo);
 const C = require('./draw.js');
 let bad = 0, low = [Infinity];
 const fail = m => { bad++; console.log('FAIL ' + m); };

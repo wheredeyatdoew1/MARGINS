@@ -58,7 +58,7 @@ struct Mode {
 }
 
 const MODES: [Mode; 11] = [
-    Mode { name: "FRANCHISE", large: true, tiles: &[("YOUR LEAGUES", "Eight clubs that run themselves: trades, contracts, sackings, the draft, the papers. Watch any game, let seasons go by, or take a club over.", Way::Franchise)] },
+    Mode { name: "FRANCHISE", large: true, tiles: &[("YOUR LEAGUES", "8 to 32 clubs that run themselves: trades, contracts, sackings, the draft, the papers. Watch any game, let seasons go by, or take a club over.", Way::Franchise)] },
     Mode { name: "QUICK PLAY", large: true, tiles: &[("11 ON 11", "Full teams, runs and passes.", Way::Match { eleven: true }), ("7 ON 7", "Open field, passes, seven a side.", Way::Match { eleven: false })] },
     Mode { name: "SUPERSTAR", large: true, tiles: &[("ONE CAREER", "One pilot, one agon unit, from the draft to the last season.", Way::Soon)] },
     Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PEOPLE", "One club each, on one screen or two.", Way::Soon)] },
@@ -405,9 +405,11 @@ impl Menu {
             let foot = ty + th - 34.0 * k;
             if *way == Way::Franchise {
                 // (Everybody who is in it.)
-                let one = (tw - 2.0 * p) / 4.0;
-                for c in 0..CLUBS.len().min(8) {
-                    kit::logo(out, c as u8, tx + p + (c % 4) as f32 * one + one * 0.5, foot - 60.0 * k - one * (1.5 - (c / 4) as f32), one * 0.80, 1.0);
+                let one = (tw - 2.0 * p) / 8.0;
+                let rows = CLUBS.len().div_ceil(8);
+                kit::ahead(0..CLUBS.len() as u8, one * 0.84);
+                for c in 0..CLUBS.len() {
+                    kit::logo(out, c as u8, tx + p + (c % 8) as f32 * one + one * 0.5, foot - 40.0 * k - one * (rows as f32 - 0.5 - (c / 8) as f32), one * 0.84, 1.0);
                 }
             }
             if there {
@@ -590,7 +592,7 @@ mod tests {
         for by in [1, -1] {
             for k in [0, 1] {
                 let from = m.clubs();
-                for _ in 0..7 {
+                for _ in 0..CLUBS.len() - 1 {
                     m.act(Act::Club(k, by));
                     assert_ne!(m.clubs()[0], m.clubs()[1]);
                 }

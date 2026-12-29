@@ -205,6 +205,19 @@ impl Actor {
     pub fn len(&self) -> usize {
         self.points.len()
     }
+    /// Its points as it was built, and which triangles are a hand closed like that.
+    pub fn points(&self) -> &[Point] {
+        &self.points
+    }
+    pub fn hand(&self, side: usize, grip: u8) -> [u32; 2] {
+        self.hands[side].get(grip as usize).copied().unwrap_or_default()
+    }
+    /// How long a hand is, from the wrist to the end of its fingers.
+    pub fn reach(&self) -> f32 {
+        let [from, n] = self.hand(0, OPEN);
+        let at = self.rest[SIDE[0] + 2].0;
+        self.idx[from as usize..(from + n) as usize].iter().map(|i| Vec3::from(self.points[*i as usize].pos).distance(at)).fold(0.0, f32::max)
+    }
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
     }

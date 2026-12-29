@@ -41,13 +41,12 @@ pub const BENCH: [Pos; 4] = [Pos::Line, Pos::Runner, Pos::Passer, Pos::Receiver]
 pub const DRESSED: usize = 15;
 
 pub const HALVES: [&str; 2] = ["TIDE", "DUNE"];
-/// Which half of the league a club is in.
-pub fn half(club: u8) -> usize {
-    (club >= 4) as usize
-}
+/// What the divisions of a half are called.
+pub const SIDES: [&str; 8] = ["NORTH", "SOUTH", "EAST", "WEST", "COAST", "HILLS", "PLAINS", "ISLES"];
 
 // The year, by weeks.
 // (The season itself is as long as [`Rules`] have it; what comes after it has numbers no season gets to.)
+pub const OPENING: u32 = 40;
 pub const QUARTERS: u32 = 41;
 pub const SEMIS: u32 = 42;
 pub const FINAL: u32 = 43;
@@ -64,6 +63,7 @@ const MONDAY: u32 = 6;
 
 pub fn week_name(week: u32) -> String {
     match week {
+        OPENING => "FIRST ROUND".into(),
         QUARTERS => "QUARTER FINALS".into(),
         SEMIS => "HALF FINALS".into(),
         FINAL => "THE FINAL".into(),
@@ -77,7 +77,7 @@ pub fn week_name(week: u32) -> String {
 /// The same in a few letters: "W7", "SF".
 pub fn week_short(week: u32) -> String {
     match week {
-        QUARTERS..=CAMP => ["QF", "SF", "FINAL", "DRAMA", "FA", "DRAFT", "CAMP"][(week - QUARTERS) as usize].into(),
+        OPENING..=CAMP => ["R1", "QF", "SF", "FINAL", "DRAMA", "FA", "DRAFT", "CAMP"][(week - OPENING) as usize].into(),
         w => format!("W{w}"),
     }
 }
@@ -121,6 +121,8 @@ pub enum Stage {
     Semi,
     Final,
     Quarter,
+    /// The round before that one, in large leagues.
+    Opening,
 }
 
 /// What was known before a game: how strong scouts take each side for (home, away), and how likely home was to win.
@@ -413,7 +415,7 @@ impl League {
             weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), founding: None,
         };
         let mut rng = Rng::stream(seed, "founding");
-        for c in 0..CLUBS.len() as u8 {
+        for c in 0..l.rules.clubs as u8 {
             let mut men = Vec::new();
             // (Who fills which place, from the heaviest to the lightest: [`crate::play::robot`].)
             let mut squad = SQUADS[c as usize].clone();
@@ -452,7 +454,7 @@ impl League {
             }
             l.clubs.push(Club { id: c, men, staff, fifteen: Vec::new(), own: false, worked: Vec::new(), kit: None });
         }
-        for k in 0..44 {
+        for k in 0..l.clubs.len() * 11 / 2 {
             let pos = people::ALL[k % people::ALL.len()];
             let good = rng.range(-1.6, -0.2);
             let p = l.somebody(&mut rng, pos, Some(good));
@@ -495,7 +497,7 @@ impl League {
 
     fn new_picks(&mut self, year: u32) {
         for round in 1..=self.rules.rounds {
-            for c in 0..self.clubs.len().max(CLUBS.len()) as u8 {
+            for c in 0..self.clubs.len() as u8 {
                 self.picks.push(Pick { year, round, from: c, owner: c });
             }
         }
@@ -503,7 +505,7 @@ impl League {
 
     /// Those who come out of school this year.
     fn new_class(&mut self, rng: &mut Rng) {
-        for k in 0..(self.rules.rounds as usize * CLUBS.len() + 8).max(32) {
+        for k in 0..(self.rules.rounds as usize * self.clubs.len() + self.clubs.len()).max(32) {
             let pos = [Pos::Line, Pos::Receiver, Pos::Runner, Pos::Passer, Pos::Receiver, Pos::Line, Pos::Tight, Pos::Line][k % 8];
             let good = rng.range(-1.5, 0.7) + if rng.f32() < 0.08 { 0.8 } else { 0.0 };
             let age = 21 + (rng.next_u64() % 3) as u32;
@@ -739,7 +741,7 @@ impl League {
             let (a, b) = (p.score[k], p.score[1 - k]);
             r.made += a;
             r.allowed += b;
-            let own = half(c) == half(g.foe(c));
+            let own = self.half(c) == self.half(g.foe(c));
             if a > b {
                 r.won += 1;
                 r.half[0] += own as u32;
@@ -763,8 +765,7 @@ impl League {
         t
     }
     pub fn table_of(&self, h: usize) -> Vec<Row> {
-        let one = self.rules.halves == 1;
-        self.table().into_iter().filter(|r| if one { h == 0 } else { half(r.club) == h }).collect()
+        self.table().into_iter().filter(|r| self.half(r.club) == h).collect()
     }
     pub fn record(&self, c: u8) -> Row {
         self.row(c, true)
@@ -869,7 +870,7 @@ impl League {
             _ => {}
         }
         // (Papers are thrown away after a while.)
-        let keep = self.wire.len().saturating_sub(900);
+        let keep = self.wire.len().saturating_sub(900 * self.clubs.len().max(8) / 8);
         self.wire.drain(..keep);
         let last = self.week_before();
         self.offers.retain(|o| o.week == self.week || o.week == last);
@@ -878,8 +879,8 @@ impl League {
     /// What a new week begins with.
     fn open_week(&mut self) {
         match self.week {
-            QUARTERS..=FINAL => {
-                let stage = [Stage::Quarter, Stage::Semi, Stage::Final][(self.week - QUARTERS) as usize];
+            OPENING..=FINAL => {
+                let stage = [Stage::Opening, Stage::Quarter, Stage::Semi, Stage::Final][(self.week - OPENING) as usize];
                 let list = self.meets(self.week);
                 let n = list.len();
                 for (k, g) in list.into_iter().enumerate() {
@@ -904,7 +905,7 @@ impl League {
             for (side, c) in g.clubs().into_iter().enumerate() {
                 for u in &p.who[side] {
                     let w = p.lines.get(u).map_or(0.0, |l| l.worth()) + if g.winner() == Some(c) { 3.0 } else { 0.0 };
-                    let b = &mut best[if self.rules.halves == 1 { 0 } else { half(c) }];
+                    let b = &mut best[self.half(c)];
                     if w > b.0 {
                         *b = (w, *u);
                     }
@@ -1090,7 +1091,7 @@ impl League {
     pub fn load(slot: usize) -> Option<League> {
         let f = League::folder()?.join(format!("league-{slot}.sav"));
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&std::fs::read(f).ok()?).ok()?;
-        let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| (1..=VERSION).contains(&l.version) && l.clubs.len() == CLUBS.len() && !l.people.is_empty())?;
+        let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| (1..=VERSION).contains(&l.version) && (8..=CLUBS.len()).contains(&l.clubs.len()) && l.clubs.len() == l.rules.clubs as usize && !l.people.is_empty())?;
         if l.moves.is_empty() {
             // (Kept before there was a list of these.)
             l.moves = l.wire.iter().filter(|w| matches!(w.kind, Kind::Cut | Kind::Signed | Kind::Drafted) && w.uid != 0).map(|w| {

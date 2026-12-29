@@ -8,7 +8,7 @@ use margins::league::people::{self, Line, Person, Pos, rating};
 use margins::league::press::{Story, Tone, nick};
 use margins::league::record::{quarters, spot};
 use margins::league::staff::{MANAGER, ROLES, SPINE, dials};
-use margins::league::{BENCH, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, PLACES, Row, half, week_name};
+use margins::league::{BENCH, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, PLACES, Row, week_name};
 use margins::stage::CLUBS;
 use margins::traits;
 use margins::wear;
@@ -177,9 +177,9 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn hunt(&mut self, p: &mut P, l: &League, h: usize, x: f32, y: f32, w: f32, high: f32) {
         let (what, rows, first) = self.part_of(l, h);
-        p.head(what, x, y + 10.0, w);
+        p.head(&what, x, y + 10.0, w);
         let cut = l.rules.cut();
-        let gap = 10.0;
+        let gap = if rows.len() > 6 { 5.0 } else { 10.0 };
         let one = ((high - 34.0) / rows.len() as f32 - gap).min(210.0);
         for (i, r) in rows.iter().enumerate() {
             let y = y + 34.0 + i as f32 * (one + gap);
@@ -188,6 +188,32 @@ impl Office {
             p.rect(x, y, w, one, if lit { LIME } else { PANEL }, 1.0);
             p.rect(x, y, 8.0, one, color(r.club), 1.0);
             let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+            // (What that is worth just now.)
+            let (word, c) = match self.known.fates[r.club as usize] {
+                _ if l.week > l.rules.weeks() && l.week <= FINAL => if self.known.seeds.iter().flatten().any(|c| *c == r.club) && !l.games.iter().any(|g| g.week > l.rules.weeks() && g.has(r.club) && g.winner().is_some_and(|w| w != r.club)) { ("STILL IN IT", LIME) } else { ("OUT", DIM) },
+                _ if l.week > FINAL => (if l.past.last().is_some_and(|y| y.champion == r.club) { "CHAMPIONS" } else { "SEASON OVER" }, DIM),
+                Some(true) => ("CLINCHED", LIME),
+                Some(false) => ("OUT", DIM),
+                None if first + i < cut && r.won + r.lost + r.tied > 0 => ("IN, AS IT STANDS", BONE),
+                None => ("IN THE HUNT", BONE),
+            };
+            if one < 110.0 {
+                // (Many of them: a line each.)
+                let m = y + one * 0.5;
+                p.logo(r.club, x + 36.0, m, (one * 0.84).min(64.0));
+                // (In a word: there is no room for more beside a name.)
+                let word = match word { "IN, AS IT STANDS" => "IN", "IN THE HUNT" => "", "SEASON OVER" => "", "CHAMPIONS" => "WON IT", w => w };
+                let state = p.wide(Face::Bold, 11.0, "STILL IN IT");
+                let tight = one < 60.0;
+                p.fit(Face::Wide, 14.0, name(r.club), x + 70.0, if tight { m } else { m - 12.0 }, w - state - 160.0, ink);
+                if !tight {
+                    let next = l.next_of(r.club).map_or(String::new(), |g| format!("{} {} {}", day_of(g), if g.home == r.club { "VS" } else { "AT" }, short(g.foe(r.club))));
+                    p.fit(Face::Mono, 11.0, &next, x + 70.0, m + 14.0, w - state - 160.0, dim);
+                }
+                p.right(Face::Bold, 11.0, word, x + w - 14.0, m, if lit { INK } else { c });
+                p.right(Face::Big, 20.0, &r.text(), x + w - state - 28.0, m, ink);
+                continue;
+            }
             let size = (one * 0.46).min(76.0);
             p.logo(r.club, x + 24.0 + size * 0.5, y + 16.0 + size * 0.5, size);
             let tx = x + 40.0 + size;
@@ -196,15 +222,6 @@ impl Office {
             if r.streak.abs() > 1 {
                 p.right(Face::Bold, 11.0, &format!("{}{}", if r.streak > 0 { "W" } else { "L" }, r.streak.abs()), x + w - 16.0, y + 62.0, dim);
             }
-            // (What that is worth just now.)
-            let (word, c) = match l.fate(r.club) {
-                _ if l.week > l.rules.weeks() && l.week <= FINAL => if l.seeds().iter().flatten().any(|c| *c == r.club) && !l.games.iter().any(|g| g.week > l.rules.weeks() && g.has(r.club) && g.winner().is_some_and(|w| w != r.club)) { ("STILL IN IT", LIME) } else { ("OUT", DIM) },
-                _ if l.week > FINAL => (if l.past.last().is_some_and(|y| y.champion == r.club) { "CHAMPIONS" } else { "SEASON OVER" }, DIM),
-                Some(true) => ("CLINCHED", LIME),
-                Some(false) => ("OUT", DIM),
-                None if first + i < cut => ("IN, AS IT STANDS", BONE),
-                None => ("IN THE HUNT", BONE),
-            };
             if one > 130.0 {
                 let yy = y + one - 44.0;
                 p.t(Face::Bold, 11.0, word, x + 24.0, yy, if lit { INK } else { c });
@@ -216,13 +233,20 @@ impl Office {
 
     /// A part of the table, for one side of a page: a half of the league, or one half of the only table there is. What it
     /// is, who is in it, and how many are ahead of them.
-    pub(super) fn part_of(&self, l: &League, h: usize) -> (&'static str, Vec<Row>, usize) {
-        let t = &self.known.table;
+    /// (Those who would play on come first, in their order.)
+    pub(super) fn part_of(&self, l: &League, h: usize) -> (String, Vec<Row>, usize) {
+        let sorted = |half: usize| -> Vec<Row> {
+            let seeds = &self.known.seeds[half];
+            let mut t: Vec<Row> = self.known.table.iter().filter(|r| l.half(r.club) == half).copied().collect();
+            t.sort_by_key(|r| seeds.iter().position(|c| *c == r.club).unwrap_or(99));
+            t
+        };
         if l.rules.halves == 1 {
+            let t = sorted(0);
             let n = t.len().div_ceil(2);
-            return (["THE TABLE", "AND BELOW"][h.min(1)], t.iter().skip(h * n).take(n).copied().collect(), h * n);
+            return (["THE TABLE", "AND BELOW"][h.min(1)].into(), t.into_iter().skip(h * n).take(n).collect(), h * n);
         }
-        (HALVES[h], t.iter().filter(|r| half(r.club) == h).copied().collect(), 0)
+        (l.called(h, None), sorted(h), 0)
     }
 
     /// The weeks without games.
@@ -393,35 +417,44 @@ impl Office {
 
     // ---- Rankings ----
     fn rankings(&mut self, p: &mut P, l: &League, y0: f32) {
-        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        let one = ((p.h - 72.0 - y0) / 8.0).min(110.0);
+        let (x0, all) = (EDGE, p.w - 2.0 * EDGE);
+        let n = self.known.ranks.len();
+        let cols = if n > 16 { 2 } else { 1 };
+        let rows = n.div_ceil(cols);
+        let one = ((p.h - 72.0 - y0) / rows.max(8) as f32).min(110.0);
+        let gap = if one < 70.0 { 5.0 } else { 8.0 };
+        let w = (all - 24.0 * (cols - 1) as f32) / cols as f32;
         let best = self.known.ranks.first().map_or(80.0, |r| r.1);
         for (i, (c, s)) in self.known.ranks.clone().into_iter().enumerate() {
-            let y = y0 + i as f32 * one;
+            let (x, y) = (x0 + (i / rows) as f32 * (w + 24.0), y0 + (i % rows) as f32 * one);
             let from = p.out.len();
-            let lit = p.place(Do::Open(Page::Team(c)), x, y, w, one - 8.0);
-            p.rect(x, y, w, one - 8.0, if lit { ROW } else { PANEL }, 1.0);
-            p.rect(x, y, 10.0, one - 8.0, color(c), 1.0);
-            let m = y + (one - 8.0) * 0.5;
-            p.center(Face::Big, 44.0, &(i + 1).to_string(), x + 56.0, m, if i == 0 { LIME } else { BONE });
-            p.logo(c, x + 136.0, m, one * 0.68);
-            p.t(Face::Wide, 20.0, name(c), x + 196.0, m - 14.0, if lit { LIME } else { BONE });
+            let h = one - gap;
+            let lit = p.place(Do::Open(Page::Team(c)), x, y, w, h);
+            p.rect(x, y, w, h, if lit { ROW } else { PANEL }, 1.0);
+            p.rect(x, y, 10.0, h, color(c), 1.0);
+            let m = y + h * 0.5;
+            let u = (h / 102.0).max(0.62);
+            p.center(Face::Big, 44.0 * u, &(i + 1).to_string(), x + 56.0, m, if i == 0 { LIME } else { BONE });
+            p.logo(c, x + 136.0, m, h * 0.84);
+            p.fit(Face::Wide, 20.0 * u.max(0.75), name(c), x + 196.0, m - 14.0 * u, w * 0.44 - 206.0, if lit { LIME } else { BONE });
             let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
-            p.t(Face::Mono, 12.0, &format!("{} / {} FOR, {} AGAINST", r.text(), r.made, r.allowed), x + 196.0, m + 16.0, DIM);
-            let bx = x + w * 0.40;
-            let bw = w * 0.22;
-            p.t(Face::Mono, 11.0, "STRENGTH, AS SCOUTED", bx, m - 16.0, DIM);
-            p.cells(bx, m, bw, 14.0, 34, ((s - best + 22.0) / 22.0).clamp(0.05, 1.0), if i == 0 { LIME } else { BONE });
+            p.fit(Face::Mono, 12.0, &if cols > 1 { r.text() } else { format!("{} / {} FOR, {} AGAINST", r.text(), r.made, r.allowed) }, x + 196.0, m + 16.0 * u, w * 0.44 - 206.0, DIM);
+            let bx = x + w * 0.45;
+            let bw = w * 0.18;
+            p.fit(Face::Mono, 11.0, if cols > 1 { "AS SCOUTED" } else { "STRENGTH, AS SCOUTED" }, bx, m - 16.0 * u, bw, DIM);
+            p.cells(bx, m, bw, 14.0 * u, if cols > 1 { 17 } else { 34 }, ((s - best + 22.0) / 22.0).clamp(0.05, 1.0), if i == 0 { LIME } else { BONE });
             // Whom it rests on.
             let mut men: Vec<&Person> = l.men(c).collect();
-            men.sort_by_key(|q| std::cmp::Reverse(worth(l, q)));
-            for (j, q) in men.iter().take(3).enumerate() {
-                let px = x + w * 0.66 + j as f32 * w * 0.112;
-                p.t(Face::Big, 26.0, &worth(l, q).to_string(), px, m, tint(worth(l, q) as f32));
-                p.fit(Face::Bold, 11.0, &q.last.to_uppercase(), px + 40.0, m - 8.0, w * 0.075, BONE);
+            men.sort_by_cached_key(|q| std::cmp::Reverse(worth(l, q)));
+            let many = if cols > 1 { 2 } else { 3 };
+            let each = w * 0.336 / many as f32;
+            for (j, q) in men.iter().take(many).enumerate() {
+                let px = x + w * 0.66 + j as f32 * each;
+                p.t(Face::Big, 26.0 * u.max(0.8), &worth(l, q).to_string(), px, m, tint(worth(l, q) as f32));
+                p.fit(Face::Bold, 11.0, &q.last.to_uppercase(), px + 40.0, m - 8.0, each - 48.0, BONE);
                 p.t(Face::Mono, 10.0, q.pos.short(), px + 40.0, m + 10.0, DIM);
             }
-            p.comes(from, x, y, w, one - 8.0, 0.03 * i as f32, LIME);
+            p.comes(from, x, y, w, h, 0.03 * (i % rows) as f32, LIME);
         }
     }
 
@@ -448,12 +481,63 @@ impl Office {
         if games.is_empty() {
             p.t(Face::Mono, 14.0, if self.week > l.week { "WHO PLAYS THESE IS STILL TO BE SETTLED." } else { "NOTHING WAS PLAYED." }, gx, y0 + 24.0, DIM);
         }
+        if games.len() > 5 {
+            // (Many of them: your own first, then day by day.)
+            let mut games = games;
+            games.sort_by_key(|g| (!l.you.is_some_and(|c| g.has(c)), g.day, g.id));
+            let rows = games.len().div_ceil(2).max(5);
+            let (high, wide) = ((p.h - 72.0 - y0) / rows as f32, (gw - 16.0) * 0.5);
+            for (i, g) in games.into_iter().enumerate() {
+                let (cx, y) = (gx + (i % 2) as f32 * (wide + 16.0), y0 + (i / 2) as f32 * high);
+                let from = p.out.len();
+                self.plate(p, l, g, cx, y, wide, high - 8.0);
+                p.comes(from, cx, y, wide, high - 8.0, 0.02 * i as f32, LIME);
+            }
+            return;
+        }
         let high = ((p.h - 72.0 - y0) / 4.0).min(210.0);
         for (i, g) in games.into_iter().enumerate() {
             let y = y0 + i as f32 * high;
             let from = p.out.len();
             self.fixture(p, l, g, gx, y, gw, high - 14.0);
             p.comes(from, gx, y, gw, high - 14.0, 0.05 * i as f32, LIME);
+        }
+    }
+
+    /// A game as a small plate, of many: who, how they stand, how it went or when it is.
+    #[allow(clippy::too_many_arguments)]
+    fn plate(&self, p: &mut P, l: &League, g: &Game, x: f32, y: f32, w: f32, h: f32) {
+        let lit = p.place(Do::Open(Page::Game(g.id)), x, y, w, h);
+        let yours = l.you.is_some_and(|c| g.has(c));
+        p.rect(x, y, w, h, if lit { ROW } else { PANEL }, 1.0);
+        for (i, c) in g.clubs().into_iter().enumerate() {
+            let m = y + h * (0.27 + 0.46 * i as f32);
+            p.rect(x, y + h * 0.5 * i as f32, 8.0, h * 0.5, color(c), 1.0);
+            p.logo(c, x + 42.0, m, (h * 0.40).min(48.0));
+            let won = g.winner() == Some(c);
+            let ink = if g.played.is_none() || won { BONE } else { DIM };
+            p.fit(Face::Wide, 15.0, name(c), x + 78.0, m, w * 0.40, ink);
+            let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
+            p.t(Face::Mono, 11.0, &r.text(), x + w * 0.54, m, DIM);
+            if let Some(q) = &g.played {
+                p.right(Face::Big, (h * 0.32).min(28.0), &q.score[i].to_string(), x + w * 0.76, m, if won { LIME } else { ink });
+            }
+        }
+        let tx = x + w - 16.0;
+        let m = y + h * 0.5;
+        p.right(Face::Bold, 12.0, DAYS[g.day as usize % 7], tx, m - 10.0, if yours { LIME } else { BONE });
+        let what = match &g.played {
+            Some(q) if q.real => "ON THE FIELD".to_string(),
+            Some(_) => "FINAL".into(),
+            None => {
+                let o = l.odds(g.home, g.away).home;
+                let (c, o) = if o >= 0.5 { (g.home, o) } else { (g.away, 1.0 - o) };
+                format!("{} {}%", short(c), (o * 100.0).round())
+            }
+        };
+        p.right(Face::Mono, 11.0, &what, tx, m + 12.0, DIM);
+        if yours {
+            p.frame(x, y, w, h, 2.0, LIME);
         }
     }
 
@@ -507,35 +591,54 @@ impl Office {
 
     // ---- Teams ----
     fn teams(&mut self, p: &mut P, l: &League) {
-        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        let gap = 16.0;
-        let cw = (w - 3.0 * gap) / 4.0;
-        let ch = ((p.h - 72.0 - TOP - 2.0 * 40.0) / 2.0 - gap).min(400.0);
-        for c in 0..8u8 {
-            let (cx, cy) = (x + (c % 4) as f32 * (cw + gap), TOP + 34.0 + (c / 4) as f32 * (ch + 44.0 + gap));
-            if c % 4 == 0 {
-                p.head(HALVES[half(c)], x, cy - 24.0, w);
+        let (x0, w) = (EDGE, p.w - 2.0 * EDGE);
+        // By half, or by division where there are any: two of those beside each other, if they are small.
+        let parts: Vec<(String, Vec<u8>)> = (0..l.rules.halves as usize).flat_map(|h| (0..l.rules.divisions as usize).map(move |d| (h, d))).map(|(h, d)| {
+            (l.called(h, Some(d)), (0..l.clubs.len() as u8).filter(|c| l.half(*c) == h && l.division(*c) == d).collect())
+        }).collect();
+        let s = parts[0].1.len();
+        let beside = if parts.len() > 2 && s <= 5 { 2 } else { 1 };
+        let rows = s.div_ceil(8);
+        let cols = if rows == 1 { s } else { s.div_ceil(rows) };
+        let lines = parts.len().div_ceil(beside);
+        let gap = if parts.len() * rows > 2 { 10.0 } else { 16.0 };
+        let pw = (w - 28.0 * (beside - 1) as f32) / beside as f32;
+        let cw = (pw - (cols - 1) as f32 * gap) / cols as f32;
+        let head = 36.0;
+        let each = (p.h - 72.0 - TOP) / lines as f32;
+        let ch = ((each - head - 6.0) / rows as f32 - gap).min(400.0);
+        // (Its name under its sign, on as much as there is room for.)
+        let u = (ch / 300.0).clamp(0.55, 1.0);
+        let foot = 96.0 * u;
+        crate::kit::ahead(0..l.clubs.len() as u8, ((ch - foot) * 0.88).min(cw * 0.7) * p.k);
+        for (k, (what, clubs)) in parts.into_iter().enumerate() {
+            let x = x0 + (k % beside) as f32 * (pw + 28.0);
+            let y = TOP + (k / beside) as f32 * (ch * rows as f32 + gap * rows as f32 + head + if lines > 2 { 0.0 } else { 6.0 });
+            p.head(&what, x, y + 10.0, pw);
+            for (i, c) in clubs.into_iter().enumerate() {
+                let (cx, cy) = (x + (i % cols) as f32 * (cw + gap), y + head - 2.0 + (i / cols) as f32 * (ch + gap));
+                let from = p.out.len();
+                let lit = p.place(Do::Open(Page::Team(c)), cx, cy, cw, ch);
+                p.rect(cx, cy, cw, ch, color(c), 1.0);
+                let z = p.k;
+                let size = ((ch - foot) * 0.88).min(cw * 0.7);
+                crate::kit::logo(p.out, c, (cx + cw * 0.5) * z, (cy + (ch - foot) * 0.5) * z, size * z, 1.0);
+                p.rect(cx, cy + ch - foot, cw, foot, INK, 0.92);
+                let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
+                let pad = 20.0 * u;
+                let rw = p.wide(Face::Bold, 18.0 * u.max(0.7), &r.text());
+                p.fit(Face::Mono, 11.0 * u.max(0.85), &CLUBS[c as usize].town, cx + pad, cy + ch - foot * 0.76, cw - 2.0 * pad, DIM);
+                p.fit(Face::Big, 30.0 * u.max(0.7), name(c), cx + pad, cy + ch - foot * 0.36, cw - 2.0 * pad - rw - 8.0, if lit { LIME } else { BONE });
+                p.right(Face::Bold, 18.0 * u.max(0.7), &r.text(), cx + cw - pad, cy + ch - foot * 0.36, BONE);
+                if l.you == Some(c) {
+                    p.rect(cx, cy, 80.0, 24.0, LIME, 1.0);
+                    p.center(Face::Bold, 11.0, "YOURS", cx + 40.0, cy + 12.0, INK);
+                }
+                if lit {
+                    p.frame(cx, cy, cw, ch, 4.0, LIME);
+                }
+                p.comes(from, cx, cy, cw, ch, 0.03 * (k * 2 + i) as f32, color(c));
             }
-            let from = p.out.len();
-            let lit = p.place(Do::Open(Page::Team(c)), cx, cy, cw, ch);
-            p.rect(cx, cy, cw, ch, color(c), 1.0);
-            let ink = on(color(c));
-            let k = p.k;
-            crate::kit::logo(p.out, c, (cx + cw * 0.5) * k, (cy + ch * 0.36) * k, (ch * 0.56).min(cw * 0.7) * k, 1.0);
-            p.rect(cx, cy + ch - 96.0, cw, 96.0, INK, 0.92);
-            p.t(Face::Mono, 11.0, &CLUBS[c as usize].town, cx + 20.0, cy + ch - 74.0, DIM);
-            p.fit(Face::Big, 30.0, name(c), cx + 20.0, cy + ch - 38.0, cw - 130.0, if lit { LIME } else { BONE });
-            let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
-            p.right(Face::Bold, 18.0, &r.text(), cx + cw - 20.0, cy + ch - 38.0, BONE);
-            if l.you == Some(c) {
-                p.rect(cx, cy, 96.0, 30.0, LIME, 1.0);
-                p.center(Face::Bold, 12.0, "YOURS", cx + 48.0, cy + 15.0, INK);
-            }
-            let _ = ink;
-            if lit {
-                p.frame(cx, cy, cw, ch, 4.0, LIME);
-            }
-            p.comes(from, cx, cy, cw, ch, 0.03 * c as f32, color(c));
         }
     }
 
@@ -735,45 +838,52 @@ impl Office {
 
     // ---- People ----
     /// The clubs side by side, one of them chosen (`all`: or none, at the front).
-    fn clubs(&self, p: &mut P, own: usize, all: bool, x: f32, y: f32, w: f32) {
-        let n = 8 + all as usize;
-        let one = ((w + 8.0) / n as f32 - 8.0).min(170.0);
+    /// Returns how high that is.
+    #[allow(clippy::too_many_arguments)]
+    fn clubs(&self, p: &mut P, l: &League, own: usize, all: bool, x: f32, y: f32, w: f32) -> f32 {
+        let n = l.clubs.len() + all as usize;
+        let many = n > 13;
+        let per = if n > 20 { n.div_ceil(2) } else { n };
+        let high = if n > 20 { 42.0 } else { 56.0 };
+        let one = ((w + 8.0) / per as f32 - 8.0).min(170.0);
         for i in 0..n {
-            let cx = x + i as f32 * (one + 8.0);
-            let lit = p.place(Do::Sub(i as u8), cx, y, one, 56.0);
-            p.rect(cx, y, one, 56.0, if i == own { BONE } else if lit { LIME } else { PANEL }, 1.0);
+            let (cx, y) = (x + (i % per) as f32 * (one + 8.0), y + (i / per) as f32 * (high + 6.0));
+            let lit = p.place(Do::Sub(i as u8), cx, y, one, high);
+            p.rect(cx, y, one, high, if i == own { BONE } else if lit { LIME } else { PANEL }, 1.0);
             let ink = if i == own || lit { INK } else { BONE };
+            let m = y + high * 0.5;
             if all && i == 0 {
-                p.center(Face::Bold, 13.0, "EVERYBODY", cx + one * 0.5, y + 28.0, ink);
+                p.center(Face::Bold, 13.0, if many { "ALL" } else { "EVERYBODY" }, cx + one * 0.5, m, ink);
                 continue;
             }
             let c = (i - all as usize) as u8;
-            p.logo(c, cx + 34.0, y + 28.0, 40.0);
-            p.fit(Face::Bold, 12.0, name(c), cx + 62.0, y + 28.0, one - 70.0, ink);
+            p.logo(c, cx + if many { 24.0 } else { 34.0 }, m, high * 0.72);
+            let tx = if many { 46.0 } else { 62.0 };
+            p.fit(Face::Bold, 12.0, if many { short(c) } else { name(c) }, cx + tx, m, one - tx - 4.0, ink);
         }
+        n.div_ceil(per) as f32 * (high + 6.0) - 6.0
     }
 
     /// Whoever is under contract: of every club, or of one.
     fn rosters(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let (sub, side) = (self.sub() as usize, self.side() as usize);
-        self.clubs(p, sub, true, x, TOP, w);
-        let y = TOP + 68.0;
+        let y = TOP + self.clubs(p, l, sub, true, x, TOP, w) + 12.0;
         let mut list = vec![("EVERY POSITION", Do::Side(0))];
         list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.name(), Do::Side(i as u8 + 1))));
         p.tabs(&list, side, x, y, 38.0, 13.0);
         p.rule(x, y + 38.0, w);
         let mut men: Vec<&Person> = l.people.iter().filter(|q| q.club.is_some_and(|c| sub == 0 || c as usize == sub - 1)).filter(|q| side == 0 || q.pos == people::ALL[(side - 1).min(4)]).collect();
-        men.sort_by_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
+        men.sort_by_cached_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
         self.list(p, l, &men, false, x, y + 52.0, w, p.h - 72.0 - y - 52.0);
     }
 
     /// Who coaches where.
     fn staffs(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        let own = self.sub.get(&self.at).copied().unwrap_or(l.you.unwrap_or(0)).min(7);
-        self.clubs(p, own as usize, false, x, TOP, w);
-        self.staff(p, l, own, x, TOP + 72.0, w, (p.h - 72.0 - TOP - 72.0).min(800.0));
+        let own = self.sub.get(&self.at).copied().unwrap_or(l.you.unwrap_or(0)).min(l.clubs.len() as u8 - 1);
+        let y = TOP + self.clubs(p, l, own as usize, false, x, TOP, w) + 16.0;
+        self.staff(p, l, own, x, y, w, (p.h - 72.0 - y).min(800.0));
     }
 
     fn people(&mut self, p: &mut P, l: &League) {
@@ -792,7 +902,7 @@ impl Office {
         p.right(Face::Mono, 12.0, &t, x + w, TOP + 18.0, BONE);
         let fits = |q: &&Person| sub == 0 || q.pos == people::ALL[(sub - 1).min(4)];
         let mut men: Vec<&Person> = l.pool().filter(fits).collect();
-        men.sort_by_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
+        men.sort_by_cached_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
         self.list(p, l, &men, true, x, TOP + 52.0, w, p.h - 72.0 - TOP - 52.0);
     }
 
@@ -926,7 +1036,7 @@ impl Office {
 
     #[allow(clippy::too_many_arguments)]
     fn club_stats(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
-        let mut all: Vec<(u8, [f32; 9])> = (0..8u8).map(|c| {
+        let mut all: Vec<(u8, [f32; 9])> = (0..l.clubs.len() as u8).map(|c| {
             let mut t = [0.0f32; 9];
             for (g, q) in l.games.iter().filter(|g| g.has(c)).filter_map(|g| g.played.as_ref().map(|q| (g, q))) {
                 let s = g.side(c);
@@ -945,8 +1055,11 @@ impl Office {
         words.iter().enumerate().for_each(|(j, t)| {
             p.t(Face::Mono, 10.0, t, x + 330.0 + j as f32 * cw, y + 4.0, DIM);
         });
-        let one = ((h - 24.0) / 8.0).min(92.0);
-        for (i, (c, t)) in all.iter().enumerate() {
+        let one = ((h - 24.0) / all.len() as f32).clamp(50.0, 92.0);
+        let shown = ((h - 24.0) / one + 0.01) as usize;
+        let first = self.from(all.len(), shown);
+        self.more_(p, all.len(), first, shown, x + w + 10.0, y + 24.0, h - 24.0);
+        for (i, (c, t)) in all.iter().skip(first).take(shown).enumerate() {
             let y = y + 24.0 + i as f32 * one;
             let lit = p.row(Do::Open(Page::Team(*c)), x, y, w, one - 6.0, i % 2 == 0);
             let ink = if lit { INK } else { BONE };
@@ -964,45 +1077,73 @@ impl Office {
     fn standings(&mut self, p: &mut P, l: &League) {
         let gap = 28.0;
         let w = (p.w - 2.0 * EDGE - gap) * 0.5;
-        for h in 0..2 {
+        let bottom = p.h - 72.0;
+        let cut = l.rules.cut();
+        let seeds: Vec<u8> = self.known.seeds.iter().flatten().copied().collect();
+        // Two columns: the halves, or the only table and what is below it, or its divisions here and there.
+        let many = l.rules.divisions as usize;
+        let parts: Vec<Vec<(String, Vec<Row>, usize)>> = if many == 1 {
+            (0..2).map(|h| vec![self.part_of(l, h)]).collect()
+        } else {
+            let of = |h: usize, d: usize| (l.called(h, Some(d)), self.known.table.iter().filter(|r| l.half(r.club) == h && l.division(r.club) == d).copied().collect::<Vec<Row>>(), 0);
+            if l.rules.halves == 2 { (0..2).map(|h| (0..many).map(|d| of(h, d)).collect()).collect() } else { (0..2).map(|c| (0..many).filter(|d| (d * 2 / many) == c || many % 2 == 1 && *d == many / 2 && c == 0).filter(|d| !(many % 2 == 1 && *d == many / 2 && c == 1)).map(|d| of(0, d)).collect()).collect() }
+        };
+        let (blocks, rows) = parts.iter().map(|c| (c.len(), c.iter().map(|b| b.1.len()).sum::<usize>())).fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        let head = if blocks > 1 { 46.0 } else { 62.0 };
+        let one = ((bottom - TOP - head * blocks as f32 - 24.0) / rows as f32).min(96.0);
+        let u = (one / 96.0).max(0.62);
+        let space = if one < 70.0 { 4.0 } else { 8.0 };
+        for (h, col) in parts.into_iter().enumerate() {
             let x = EDGE + h as f32 * (w + gap);
-            let (what, rows, first) = self.part_of(l, h);
-            p.head(what, x, TOP + 10.0, w);
-            let at = [0.44, 0.51, 0.58, 0.635, 0.745, 0.835, 0.93].map(|u| x + u * w);
-            for (i, word) in ["W", "L", "T", "PCT", "FOR", "AGST", "RUN"].into_iter().enumerate() {
-                p.t(Face::Mono, 11.0, word, at[i], TOP + 44.0, DIM);
-            }
-            let cut = l.rules.cut();
-            let one = 96.0;
-            for (i, r) in rows.iter().enumerate() {
-                let y = TOP + 62.0 + i as f32 * one + if first < cut && first + i >= cut { 22.0 } else { 0.0 };
-                let from = p.out.len();
-                let lit = p.place(Do::Open(Page::Team(r.club)), x, y, w, one - 8.0);
-                p.rect(x, y, w, one - 8.0, if lit { ROW } else { PANEL }, 1.0);
-                p.rect(x, y, 8.0, one - 8.0, color(r.club), 1.0);
-                let m = y + (one - 8.0) * 0.5;
-                p.t(Face::Big, 30.0, &(first + i + 1).to_string(), x + 26.0, m, if first + i < cut { LIME } else { DIM });
-                p.logo(r.club, x + 94.0, m, 66.0);
-                p.fit(Face::Wide, 17.0, name(r.club), x + 142.0, m - 10.0, w * 0.44 - 160.0, if lit { LIME } else { BONE });
-                let word = match l.fate(r.club) { Some(true) => "CLINCHED", Some(false) => "OUT", None => "STILL OPEN" };
-                p.t(Face::Mono, 11.0, word, x + 142.0, m + 16.0, DIM);
-                let run = if r.streak == 0 { "-".into() } else { format!("{}{}", if r.streak > 0 { "W" } else { "L" }, r.streak.abs()) };
-                for (j, t) in [r.won.to_string(), r.lost.to_string(), r.tied.to_string(), format!("{:.3}", r.rate()), r.made.to_string(), r.allowed.to_string(), run].into_iter().enumerate() {
-                    p.t(if j < 2 { Face::Big } else { Face::Mono }, if j < 2 { 26.0 } else { 13.0 }, &t, at[j], m, BONE);
+            let mut top = TOP;
+            for (b, (what, rows, first)) in col.into_iter().enumerate() {
+                p.head(&what, x, top + 10.0, w);
+                let at = [0.44, 0.51, 0.58, 0.635, 0.745, 0.835, 0.93].map(|u| x + u * w);
+                for (i, word) in ["W", "L", "T", "PCT", "FOR", "AGST", "RUN"].into_iter().enumerate() {
+                    p.t(Face::Mono, 11.0, word, at[i], top + head - 16.0, DIM);
                 }
-                p.comes(from, x, y, w, one - 8.0, 0.04 * (i + 4 * h) as f32, LIME);
-                if first + i + 1 == cut && i + 1 < rows.len() {
-                    let y = y + one + 3.0;
-                    p.rect(x, y, w, 2.0, LIME, 1.0);
-                    let t = "EVERYBODY ABOVE THIS LINE PLAYS ON";
-                    let tw = p.wide(Face::Bold, 10.0, t) + 24.0;
-                    p.rect(x + w - tw, y - 7.0, tw, 16.0, INK, 1.0);
-                    p.right(Face::Bold, 10.0, t, x + w - 6.0, y + 1.0, LIME);
+                top += head;
+                for (i, r) in rows.iter().enumerate() {
+                    let y = top + i as f32 * one + if many == 1 && first < cut && first + i >= cut { 22.0 } else { 0.0 };
+                    let from = p.out.len();
+                    let high = one - space;
+                    let lit = p.place(Do::Open(Page::Team(r.club)), x, y, w, high);
+                    p.rect(x, y, w, high, if lit { ROW } else if l.you == Some(r.club) { LINE } else { PANEL }, 1.0);
+                    p.rect(x, y, 8.0, high, color(r.club), 1.0);
+                    let m = y + high * 0.5;
+                    let inside = seeds.contains(&r.club);
+                    p.t(Face::Big, 30.0 * u, &(first + i + 1).to_string(), x + 26.0, m, if inside { LIME } else { DIM });
+                    p.logo(r.club, x + 94.0, m, high * if one < 70.0 { 0.88 } else { 0.75 });
+                    let word = match self.known.fates[r.club as usize] { Some(true) if one < 60.0 => "IN", Some(true) => "CLINCHED", Some(false) => "OUT", None if one < 60.0 => "", None => "STILL OPEN" };
+                    if one < 60.0 {
+                        p.fit(Face::Wide, 14.0, name(r.club), x + 142.0, m, w * 0.44 - if word.is_empty() { 152.0 } else { 184.0 }, if lit { LIME } else { BONE });
+                        p.right(Face::Bold, 10.0, word, at[0] - 14.0, m, if word == "IN" { LIME } else { DIM });
+                    } else {
+                        p.fit(Face::Wide, 17.0, name(r.club), x + 142.0, m - 10.0, w * 0.44 - 160.0, if lit { LIME } else { BONE });
+                        p.t(Face::Mono, 11.0, word, x + 142.0, m + 16.0, DIM);
+                    }
+                    let run = if r.streak == 0 { "-".into() } else { format!("{}{}", if r.streak > 0 { "W" } else { "L" }, r.streak.abs()) };
+                    for (j, t) in [r.won.to_string(), r.lost.to_string(), r.tied.to_string(), format!("{:.3}", r.rate()), r.made.to_string(), r.allowed.to_string(), run].into_iter().enumerate() {
+                        p.t(if j < 2 { Face::Big } else { Face::Mono }, if j < 2 { 26.0 * u.max(0.75) } else { 13.0 }, &t, at[j], m, BONE);
+                    }
+                    p.comes(from, x, y, w, high, 0.03 * (i + b * 4 + 4 * h) as f32, LIME);
+                    if many == 1 && first + i + 1 == cut && i + 1 < rows.len() {
+                        let y = y + one + 11.0 - space;
+                        p.rect(x, y, w, 2.0, LIME, 1.0);
+                        let t = "EVERYBODY ABOVE THIS LINE PLAYS ON";
+                        let tw = p.wide(Face::Bold, 10.0, t) + 24.0;
+                        p.rect(x + w - tw, y - 7.0, tw, 16.0, INK, 1.0);
+                        p.right(Face::Bold, 10.0, t, x + w - 6.0, y + 1.0, LIME);
+                    }
                 }
+                top += rows.len() as f32 * one;
             }
         }
-        // Who has won it before.
-        let y = TOP + 62.0 + 4.0 * 96.0 + 60.0;
+        // Who has won it before, if there is room for them (else they are in the record books alone).
+        let y = TOP + head * blocks as f32 + rows as f32 * one + 60.0;
+        if y + 172.0 > bottom {
+            return;
+        }
         p.head("CHAMPIONS", EDGE, y, p.w - 2.0 * EDGE);
         if l.past.is_empty() {
             p.t(Face::Mono, 13.0, "NOBODY HAS WON ANYTHING YET.", EDGE, y + 40.0, DIM);
@@ -1138,18 +1279,21 @@ impl Office {
                 self.clock_row(p, l, x, y + 130.0, cw);
                 p.head("WHICH CLUB IS YOURS", x, y + 230.0, cw);
                 p.para(Face::Mono, 13.0, "None has to be. Take one over at any time, change to another, or give it back and only watch.", x, y + 264.0, cw, 3, DIM);
-                let one = (cw - 30.0) / 4.0;
-                for c in 0..8u8 {
-                    let (cx, cy) = (x + (c % 4) as f32 * (one + 10.0), y + 316.0 + (c / 4) as f32 * 128.0);
+                let n = l.clubs.len();
+                let cols = if n > 8 { 8 } else { 4 };
+                let one = (cw - 10.0 * (cols - 1) as f32) / cols as f32;
+                let tall = if n > 16 { 88.0 } else { 118.0 };
+                for c in 0..n as u8 {
+                    let (cx, cy) = (x + (c as usize % cols) as f32 * (one + 10.0), y + 316.0 + (c as usize / cols) as f32 * (tall + 10.0));
                     let own = l.you == Some(c);
-                    let lit = p.place(if own { Do::Open(Page::Team(c)) } else { Do::Take(c) }, cx, cy, one, 118.0);
-                    p.rect(cx, cy, one, 118.0, if lit { LIME } else if own { BONE } else { PANEL }, 1.0);
-                    p.logo(c, cx + one * 0.5, cy + 48.0, 72.0);
-                    p.center(Face::Bold, 11.0, name(c), cx + one * 0.5, cy + 100.0, if lit || own { INK } else { BONE });
+                    let lit = p.place(if own { Do::Open(Page::Team(c)) } else { Do::Take(c) }, cx, cy, one, tall);
+                    p.rect(cx, cy, one, tall, if lit { LIME } else if own { BONE } else { PANEL }, 1.0);
+                    p.logo(c, cx + one * 0.5, cy + tall * 0.41, tall * 0.61);
+                    p.center(Face::Bold, 11.0, name(c), cx + one * 0.5, cy + tall - 16.0, if lit || own { INK } else { BONE });
                 }
                 if l.you.is_some() {
                     let d = Do::Leave;
-                    p.button(d, if self.sure == Some(d) { "SURE?" } else { "ONLY WATCH AGAIN" }, x, y + 584.0, 300.0, 44.0, false);
+                    p.button(d, if self.sure == Some(d) { "SURE?" } else { "ONLY WATCH AGAIN" }, x, y + 328.0 + n.div_ceil(cols) as f32 * (tall + 10.0), 300.0, 44.0, false);
                 }
             }
             _ => {
@@ -1297,7 +1441,7 @@ impl Office {
             p.head("WHO TO WATCH", rx, y + 6.0, rw);
             for (i, c) in g.clubs().into_iter().enumerate() {
                 let mut men: Vec<&Person> = l.club(c).fifteen.iter().map(|u| l.p(*u)).collect();
-                men.sort_by_key(|q| std::cmp::Reverse(worth(l, q)));
+                men.sort_by_cached_key(|q| std::cmp::Reverse(worth(l, q)));
                 let cx = rx + i as f32 * (rw * 0.5 + 6.0);
                 let cw = rw * 0.5 - 6.0;
                 for (j, m) in men.iter().take(5).enumerate() {
@@ -1529,7 +1673,7 @@ impl Office {
             let m = yy + (one - 4.0) * 0.5;
             p.rect(cx, yy, cw, one - 4.0, if i == r.taken.len() { ROW } else { PANEL }, 1.0);
             p.rect(cx, yy, 5.0, one - 4.0, color(k.owner), 1.0);
-            p.t(Face::Mono, 11.0, &format!("{}.{}", k.round, i % 8 + 1), cx + 14.0, m, DIM);
+            p.t(Face::Mono, 11.0, &format!("{}.{}", k.round, i % l.clubs.len() + 1), cx + 14.0, m, DIM);
             p.logo(k.owner, cx + 70.0, m, 28.0);
             match r.taken.get(i) {
                 Some(u) => {

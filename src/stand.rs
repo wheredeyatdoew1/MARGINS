@@ -160,7 +160,7 @@ impl Man {
     /// Their head alone: where the neck is, how it is turned, and which face; `shut`: their eyes are.
     pub fn on(&self, model: u32, neck: Vec3, turn: Quat, face: usize, shut: bool) -> [Piece; 2] {
         let base = Piece { model, at: neck - turn * self.f.neck, turn, ..Default::default() };
-        let cell = face % 8 * 2 + shut as usize;
+        let cell = if face < 8 { face * 2 } else { 17 } + shut as usize;
         let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
         [Piece { part: self.f.skull, ..base }, Piece { part: self.f.face, cells: [c, c], facing: 0.10, ..base }]
     }

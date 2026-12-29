@@ -87,7 +87,7 @@ struct Letter {
 
 /// So wide is the sheet, and so high it may get.
 const WIDE: usize = 2048;
-const HIGH: usize = 4096;
+const HIGH: usize = 8192;
 
 struct Sheet {
     fonts: [(FontRef<'static>, f32); 4],
@@ -181,10 +181,41 @@ impl Sheet {
         if let Some(l) = self.logos.get(&(club, n)) {
             return l.clone();
         }
-        let all: Vec<(C, Letter)> = margins::logos::flat(club, n as usize).into_iter().filter_map(|(c, dots)| Some((c, Letter { cut: self.put(&dots, n as usize, n as usize)?, off: [0.0; 2], step: n as f32 }))).collect();
+        self.keeps(club, n, inked(club, n))
+    }
+    fn keeps(&mut self, club: usize, n: u32, all: Vec<Inked>) -> Vec<(C, Letter)> {
+        let all: Vec<(C, Letter)> = all.into_iter().filter_map(|(c, dots, [x, y, w, h])| Some((c, Letter { cut: self.put(&dots, w, h)?, off: [x as f32, y as f32], step: n as f32 }))).collect();
         self.logos.insert((club, n), all.clone());
         all
     }
+}
+
+/// One color of a logo: which dots have it, and where they are (from the left, from above, how wide and high).
+type Inked = (C, Vec<u8>, [usize; 4]);
+
+/// A logo of `n` dots each way, color by color, without the empty edges of any.
+fn inked(club: usize, n: u32) -> Vec<Inked> {
+    let n = n as usize;
+    margins::logos::flat(club, n).into_iter().filter_map(|(c, dots)| {
+        let there = |r: &[u8]| r.iter().any(|d| *d > 0);
+        let top = dots.chunks(n).position(there)?;
+        let end = dots.chunks(n).rposition(there)? + 1;
+        let across = |x: usize| (top..end).any(|y| dots[y * n + x] > 0);
+        let (left, right) = ((0..n).find(|x| across(*x))?, (0..n).rfind(|x| across(*x))? + 1);
+        Some((c, (top..end).flat_map(|y| dots[y * n + left..y * n + right].iter().copied()).collect(), [left, top, right - left, end - top]))
+    }).collect()
+}
+
+/// Draws the logos of all these clubs in one size, all at the same time: for a page that is about to show them.
+pub fn ahead(clubs: std::ops::Range<u8>, size: f32) {
+    use rayon::prelude::*;
+    let n = (size.round() as u32).clamp(8, 512);
+    let gone: Vec<usize> = SHEET.with_borrow(|s| clubs.map(|c| c as usize).filter(|c| !s.logos.contains_key(&(*c, n))).collect());
+    if gone.len() < 4 {
+        return;
+    }
+    let done: Vec<(usize, Vec<Inked>)> = gone.into_par_iter().map(|c| (c, inked(c, n))).collect();
+    SHEET.with_borrow_mut(|s| done.into_iter().for_each(|(c, all)| drop(s.keeps(c, n, all))));
 }
 
 /// What is left of a letter without its inside.
@@ -228,7 +259,7 @@ pub fn write(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) 
 pub fn logo(out: &mut Out, club: u8, x: f32, y: f32, size: f32, show: f32) {
     let n = (size.round() as u32).clamp(8, 512);
     for (c, l) in SHEET.with_borrow_mut(|s| s.logo(club as usize, n)) {
-        out.push(UiShape { letter: l.cut, ..UiShape::panel((x - n as f32 * 0.5).round(), (y - n as f32 * 0.5).round(), n as f32, n as f32, 0.0, see(c, show)) });
+        out.push(UiShape { letter: l.cut, ..UiShape::panel((x - n as f32 * 0.5).round() + l.off[0], (y - n as f32 * 0.5).round() + l.off[1], l.cut[2] as f32, l.cut[3] as f32, 0.0, see(c, show)) });
     }
 }
 
