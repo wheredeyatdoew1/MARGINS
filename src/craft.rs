@@ -34,6 +34,11 @@ pub fn settles(a: &crate::Athlete, from: f32) -> bool {
 
 /// Runs its route, and gets loose on the way.
 pub fn route(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, dt: f32) -> Order {
+    let o = runs_it(men, i, p, rng, dt);
+    Order { go: crate::mind::threads(men, i, o.go), ..o }
+}
+
+fn runs_it(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, dt: f32) -> Order {
     let near = closest(men, i);
     leaks(men, i, p, rng, dt);
     let m = &mut men[i];

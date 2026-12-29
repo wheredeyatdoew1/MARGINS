@@ -72,12 +72,16 @@ pub fn arm(a: &Athlete) -> f32 {
     14.0 + 13.0 * a.live[POWER] / 99.0
 }
 
+/// A pass takes at least this long, and a little more for every metre (s).
+pub const SOONEST: f32 = 0.34;
+
 /// How long a pass over `far` metres is in the air: `zip` 0 is a lob, 1 as hard as it goes.
 pub fn time(a: &Athlete, far: f32, zip: f32) -> f32 {
     let most = arm(a);
     let lob = 0.45 + far / (0.72 * most);
     let hard = far / (0.95 * most);
-    (lob + (hard - lob) * zip).max(0.22)
+    // (Nobody can take one that is there at once: however short, there is a little air under it.)
+    (lob + (hard - lob) * zip).max(SOONEST + 0.022 * far)
 }
 
 /// The speed a throw is to leave the hand with: from `p` for `q` in `t` seconds, by an arm of which there is as much as
