@@ -161,7 +161,7 @@ fn a_match_of_eleven_plays_on() {
             .map(|k| {
                 s.spawn(move || {
                     let mut app = field(40 + k, 1);
-                    let (mut n, mut last, mut gains) = (0, 0, Vec::new());
+                    let (mut n, mut last, mut gains) = (0u32, 0, Vec::new());
                     while n < 6 {
                         frames(&mut app, 1);
                         let (e, mut p) = seat(&app);
@@ -169,7 +169,8 @@ fn a_match_of_eleven_plays_on() {
                             assert!(p.clock < 40.0, "it never ends");
                         }
                         if p.phase == play::OVER && last == play::LIVE {
-                            n += 1;
+                            // (Kicks are plays of their own.)
+                            n += (p.kick == 0) as u32;
                             if p.given != 0 {
                                 gains.push(p.gain);
                             }

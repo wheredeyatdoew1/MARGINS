@@ -1328,9 +1328,11 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         }
         // Caught: it goes with the hands, and nobody else has a say.
         // (How soon, their hands decide ([`grip::takes`]): the best have it as soon as it is in them.)
-        let calm = (pig.v.lin - m.vel).length() < 3.5 + 5.0 * ((m.a.live[traits::HANDS] - 85.0) / 10.0).clamp(0.0, 1.0);
+        // (A kick comes down hard: that has to be out of it before it goes under the arm.)
+        let kicked = p.kick != 0 && m.a.team == 1 && pig.b.state == THROWN && m.is(pig.b.to);
+        let calm = (pig.v.lin - m.vel).length() < if kicked { 2.8 } else { 3.5 } + if kicked { 0.0 } else { 5.0 } * ((m.a.live[traits::HANDS] - 85.0) / 10.0).clamp(0.0, 1.0);
         // (Put right into the arms it is theirs much sooner than out of the air.)
-        let put = if p.given != 0 && p.lost == 0 && m.a.slot == seven::RUNNER { 3.0 } else if p.kick != 0 && m.a.team == 1 && pig.b.state == THROWN && m.is(pig.b.to) { 2.4 } else { 1.0 };
+        let put = if p.given != 0 && p.lost == 0 && m.a.slot == seven::RUNNER { 3.0 } else if kicked { 2.4 } else { 1.0 };
         m.a.secure = if n > 0 && calm && !others { m.a.secure + dt * n as f32 * put } else { 0.0 };
         // (With somebody else's hands in it, it takes longer, and a knock starts it over.)
         if m.o.crowd > 0.0 && m.a.jolt > 1.2 {

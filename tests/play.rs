@@ -1348,9 +1348,14 @@ fn kicked(seed: u64, kick: u32, at: f32) -> (f32, f32, Play) {
     app.world.insert(e, p);
     let (mut near, mut fast) = (9.0f32, 0.0f32);
     for _ in 0..60 * 24 {
-        let p = seat(&app).1;
+        let (e, mut p) = seat(&app);
         if p.phase == play::OVER {
             break;
+        }
+        // (From there the person goes with whoever is near where it falls: not standing still, they play on.)
+        if p.struck != 0 && p.auto == 0 {
+            p.auto = 1;
+            app.world.insert(e, p);
         }
         let holds = p.struck == 0 && p.loaded == 0 && p.load < 0.95 && (p.phase == play::LIVE || p.clock > 1.2);
         hold(&mut app, Pad { look: [1.0, 0.0], buttons: if holds { SNAP } else { 0 }, ..Default::default() });
