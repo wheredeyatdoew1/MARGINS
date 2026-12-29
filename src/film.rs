@@ -328,8 +328,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let px = (size.0 as f32, size.1 as f32);
     for (n, list) in all.into_iter().enumerate() {
         if list == [Do::Speed(2)] {
-            // (Long enough that some picks wait for the show.)
-            (0..260).for_each(|_| o.step(0.1));
+            // (Until picks wait for the show.)
+            (0..4000).any(|_| { o.step(0.1); o.waiting() > 1 });
         }
         for d in list {
             if let Event::Quit = o.act(d) {

@@ -250,6 +250,15 @@ impl Draft {
     pub fn has(&self) -> bool {
         self.casts[self.n].who.is_some()
     }
+    /// Their name has been called.
+    pub fn named(&self) -> bool {
+        let Some(w) = self.who() else { return false };
+        self.over || (self.at > 0 || self.t > 0.0) && self.shots.get(self.at).is_some_and(|s| match s.0 {
+            Hall => false,
+            Call(k) => k + 1 >= w.night.calls.len(),
+            _ => true,
+        })
+    }
     pub fn forgets(&mut self) {
         self.casts.iter_mut().for_each(|c| c.who = None);
         (self.over, self.ready, self.said) = (false, false, None);

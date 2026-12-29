@@ -1519,4 +1519,29 @@ mod tests {
         p.mood = [20.0, 90.0, 50.0];
         assert!(p.usual(crate::traits::SPEED) < good && p.top == top);
     }
+
+    /// Who sits in the room decides how soon a card goes in: whoever acts first and thinks later against whoever is never sure.
+    #[test]
+    fn some_clubs_choose_sooner_than_others() {
+        crate::plug_in();
+        let mean = |nature: usize| {
+            let mut v = Vec::new();
+            for seed in 0..6 {
+                let mut l = League::found(80 + seed);
+                while l.week < DRAFT {
+                    l.advance();
+                }
+                l.clubs.iter_mut().for_each(|c| c.staff[..2].iter_mut().for_each(|k| k.nature = nature as u8));
+                while l.draft_goes_on() {
+                    v.push(l.ponders());
+                    l.draft_pick(None);
+                }
+            }
+            assert!(v.iter().all(|x| (0.05..=0.985).contains(x)));
+            v.iter().sum::<f32>() / v.len() as f32
+        };
+        let all: Vec<f32> = (0..staff::TEMPERAMENTS.len()).map(mean).collect();
+        println!("{:?}", staff::TEMPERAMENTS.iter().zip(&all).map(|(t, x)| format!("{} {x:.2}", t.name)).collect::<Vec<_>>());
+        assert!(all[3] < 0.5 * all[6] && all[5] < all[2]);
+    }
 }
