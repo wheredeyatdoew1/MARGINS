@@ -106,7 +106,7 @@ pub fn clapping(base: &Act, clock: f32) -> Act {
 /// Speaking at a desk whose top is `top` above their feet: hands flat on it, one of them up now and then. `reach`: how
 /// long their hands are.
 pub fn speaking(clock: f32, top: f32, reach: f32) -> Act {
-    let mut a = Act { chest: v(0.0, 2.0 * (clock * 0.8).sin(), -7.0), hands: two([v(0.285, top + 0.187 * reach, 0.205), v(-0.55, 0.15, 1.0), v(0.94, 0.045, -0.30), v(-0.045, 1.0, 0.0)]), grip: [OPEN; 2], ..STAND };
+    let mut a = Act { chest: v(0.0, 2.0 * (clock * 0.8).sin(), -7.0), hands: two([v(0.285, top + 0.192 * reach, 0.205), v(-0.55, 0.15, 1.0), v(0.94, 0.028, -0.30), v(-0.028, 1.0, 0.0)]), grip: [OPEN; 2], ..STAND };
     let up = (((clock * 0.9).sin() - 0.25) * 1.8).clamp(0.0, 1.0);
     let h = [v(0.300, 1.075, 0.190 + 0.02 * (clock * 5.0).sin()), v(-0.3, -0.8, 1.0), v(0.80, 0.45, -0.10), v(0.0, -0.9, 0.55)];
     a.hands[0] = std::array::from_fn(|k| a.hands[0][k].lerp(h[k], up * up * (3.0 - 2.0 * up)));

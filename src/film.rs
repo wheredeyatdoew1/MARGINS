@@ -293,6 +293,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         // (Until everything has come in.)
         let mut shapes = Vec::new();
         let mut insets = Vec::new();
+        let mut drawn = 0.0f32;
         for i in 0..400 {
             o.step(1.0 / 60.0);
             let t = std::time::Instant::now();
@@ -300,10 +301,17 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             if i < 2 {
                 eprintln!("[margins] page {n}, picture {i}: {:?}", t.elapsed());
             }
+            let t = std::time::Instant::now();
             shapes = o.draw(px, true);
+            if i > 0 {
+                drawn = drawn.max(t.elapsed().as_secs_f32());
+            } else {
+                eprintln!("[margins] page {n} worked out in {:?}", t.elapsed());
+            }
             insets = o.portraits(&mut shapes, &mut crew, px, 1.0 / 60.0);
             crew.take(&mut r, true);
             if i > if n == end { 5 } else { 90 } {
+                eprintln!("[margins] page {n} drawn in {:.2} ms at the most", drawn * 1000.0);
                 break;
             }
         }

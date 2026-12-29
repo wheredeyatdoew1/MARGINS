@@ -407,6 +407,7 @@ impl Menu {
                 // (Everybody who is in it.)
                 let one = (tw - 2.0 * p) / 8.0;
                 let rows = CLUBS.len().div_ceil(8);
+                kit::ahead(0..CLUBS.len() as u8, one * 0.84);
                 for c in 0..CLUBS.len() {
                     kit::logo(out, c as u8, tx + p + (c % 8) as f32 * one + one * 0.5, foot - 40.0 * k - one * (rows as f32 - 0.5 - (c / 8) as f32), one * 0.84, 1.0);
                 }
@@ -591,7 +592,7 @@ mod tests {
         for by in [1, -1] {
             for k in [0, 1] {
                 let from = m.clubs();
-                for _ in 0..7 {
+                for _ in 0..CLUBS.len() - 1 {
                     m.act(Act::Club(k, by));
                     assert_ne!(m.clubs()[0], m.clubs()[1]);
                 }

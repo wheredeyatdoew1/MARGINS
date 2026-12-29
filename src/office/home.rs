@@ -265,7 +265,7 @@ impl Office {
         p.rect(sx, by, side, bh, INK, 1.0);
         p.center(Face::Wide, 14.0, "ON BYE", sx + side * 0.5, by + 30.0, BONE);
         // (After the season: of those who are still in it, where there are many.)
-        let still = |c: &u8| l.clubs.len() <= 8 || l.week <= l.rules.weeks() || l.seeds().iter().flatten().any(|s| s == c) && l.games.iter().filter(|g| g.week > l.rules.weeks() && g.has(*c)).all(|g| g.winner().is_none_or(|w| w == *c));
+        let still = |c: &u8| l.clubs.len() <= 8 || l.week <= l.rules.weeks() || self.known.seeds.iter().flatten().any(|s| s == c) && l.games.iter().filter(|g| g.week > l.rules.weeks() && g.has(*c)).all(|g| g.winner().is_none_or(|w| w == *c));
         let idle: Vec<u8> = (0..l.clubs.len() as u8).filter(|c| !l.games.iter().any(|g| g.week == l.week && g.has(*c))).filter(still).collect();
         if idle.is_empty() {
             p.center(Face::Mono, 12.0, "NOBODY", sx + side * 0.5, by + 76.0, DIM);

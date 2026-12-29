@@ -189,8 +189,8 @@ impl Office {
             p.rect(x, y, 8.0, one, color(r.club), 1.0);
             let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
             // (What that is worth just now.)
-            let (word, c) = match l.fate(r.club) {
-                _ if l.week > l.rules.weeks() && l.week <= FINAL => if l.seeds().iter().flatten().any(|c| *c == r.club) && !l.games.iter().any(|g| g.week > l.rules.weeks() && g.has(r.club) && g.winner().is_some_and(|w| w != r.club)) { ("STILL IN IT", LIME) } else { ("OUT", DIM) },
+            let (word, c) = match self.known.fates[r.club as usize] {
+                _ if l.week > l.rules.weeks() && l.week <= FINAL => if self.known.seeds.iter().flatten().any(|c| *c == r.club) && !l.games.iter().any(|g| g.week > l.rules.weeks() && g.has(r.club) && g.winner().is_some_and(|w| w != r.club)) { ("STILL IN IT", LIME) } else { ("OUT", DIM) },
                 _ if l.week > FINAL => (if l.past.last().is_some_and(|y| y.champion == r.club) { "CHAMPIONS" } else { "SEASON OVER" }, DIM),
                 Some(true) => ("CLINCHED", LIME),
                 Some(false) => ("OUT", DIM),
@@ -236,7 +236,7 @@ impl Office {
     /// (Those who would play on come first, in their order.)
     pub(super) fn part_of(&self, l: &League, h: usize) -> (String, Vec<Row>, usize) {
         let sorted = |half: usize| -> Vec<Row> {
-            let seeds = &l.seeds()[half];
+            let seeds = &self.known.seeds[half];
             let mut t: Vec<Row> = self.known.table.iter().filter(|r| l.half(r.club) == half).copied().collect();
             t.sort_by_key(|r| seeds.iter().position(|c| *c == r.club).unwrap_or(99));
             t
@@ -445,7 +445,7 @@ impl Office {
             p.cells(bx, m, bw, 14.0 * u, if cols > 1 { 17 } else { 34 }, ((s - best + 22.0) / 22.0).clamp(0.05, 1.0), if i == 0 { LIME } else { BONE });
             // Whom it rests on.
             let mut men: Vec<&Person> = l.men(c).collect();
-            men.sort_by_key(|q| std::cmp::Reverse(worth(l, q)));
+            men.sort_by_cached_key(|q| std::cmp::Reverse(worth(l, q)));
             let many = if cols > 1 { 2 } else { 3 };
             let each = w * 0.336 / many as f32;
             for (j, q) in men.iter().take(many).enumerate() {
@@ -610,6 +610,7 @@ impl Office {
         // (Its name under its sign, on as much as there is room for.)
         let u = (ch / 300.0).clamp(0.55, 1.0);
         let foot = 96.0 * u;
+        crate::kit::ahead(0..l.clubs.len() as u8, ((ch - foot) * 0.88).min(cw * 0.7) * p.k);
         for (k, (what, clubs)) in parts.into_iter().enumerate() {
             let x = x0 + (k % beside) as f32 * (pw + 28.0);
             let y = TOP + (k / beside) as f32 * (ch * rows as f32 + gap * rows as f32 + head + if lines > 2 { 0.0 } else { 6.0 });
@@ -873,7 +874,7 @@ impl Office {
         p.tabs(&list, side, x, y, 38.0, 13.0);
         p.rule(x, y + 38.0, w);
         let mut men: Vec<&Person> = l.people.iter().filter(|q| q.club.is_some_and(|c| sub == 0 || c as usize == sub - 1)).filter(|q| side == 0 || q.pos == people::ALL[(side - 1).min(4)]).collect();
-        men.sort_by_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
+        men.sort_by_cached_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
         self.list(p, l, &men, false, x, y + 52.0, w, p.h - 72.0 - y - 52.0);
     }
 
@@ -901,7 +902,7 @@ impl Office {
         p.right(Face::Mono, 12.0, &t, x + w, TOP + 18.0, BONE);
         let fits = |q: &&Person| sub == 0 || q.pos == people::ALL[(sub - 1).min(4)];
         let mut men: Vec<&Person> = l.pool().filter(fits).collect();
-        men.sort_by_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
+        men.sort_by_cached_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
         self.list(p, l, &men, true, x, TOP + 52.0, w, p.h - 72.0 - TOP - 52.0);
     }
 
@@ -1078,7 +1079,7 @@ impl Office {
         let w = (p.w - 2.0 * EDGE - gap) * 0.5;
         let bottom = p.h - 72.0;
         let cut = l.rules.cut();
-        let seeds: Vec<u8> = l.seeds().into_iter().flatten().collect();
+        let seeds: Vec<u8> = self.known.seeds.iter().flatten().copied().collect();
         // Two columns: the halves, or the only table and what is below it, or its divisions here and there.
         let many = l.rules.divisions as usize;
         let parts: Vec<Vec<(String, Vec<Row>, usize)>> = if many == 1 {
@@ -1113,7 +1114,7 @@ impl Office {
                     let inside = seeds.contains(&r.club);
                     p.t(Face::Big, 30.0 * u, &(first + i + 1).to_string(), x + 26.0, m, if inside { LIME } else { DIM });
                     p.logo(r.club, x + 94.0, m, high * if one < 70.0 { 0.88 } else { 0.75 });
-                    let word = match l.fate(r.club) { Some(true) if one < 60.0 => "IN", Some(true) => "CLINCHED", Some(false) => "OUT", None if one < 60.0 => "", None => "STILL OPEN" };
+                    let word = match self.known.fates[r.club as usize] { Some(true) if one < 60.0 => "IN", Some(true) => "CLINCHED", Some(false) => "OUT", None if one < 60.0 => "", None => "STILL OPEN" };
                     if one < 60.0 {
                         p.fit(Face::Wide, 14.0, name(r.club), x + 142.0, m, w * 0.44 - if word.is_empty() { 152.0 } else { 184.0 }, if lit { LIME } else { BONE });
                         p.right(Face::Bold, 10.0, word, at[0] - 14.0, m, if word == "IN" { LIME } else { DIM });
@@ -1440,7 +1441,7 @@ impl Office {
             p.head("WHO TO WATCH", rx, y + 6.0, rw);
             for (i, c) in g.clubs().into_iter().enumerate() {
                 let mut men: Vec<&Person> = l.club(c).fifteen.iter().map(|u| l.p(*u)).collect();
-                men.sort_by_key(|q| std::cmp::Reverse(worth(l, q)));
+                men.sort_by_cached_key(|q| std::cmp::Reverse(worth(l, q)));
                 let cx = rx + i as f32 * (rw * 0.5 + 6.0);
                 let cw = rw * 0.5 - 6.0;
                 for (j, m) in men.iter().take(5).enumerate() {

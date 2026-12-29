@@ -208,7 +208,8 @@ fn numbers(snaps: &[margins::league::record::Snap], n: f64) -> serde_json::Map<S
 fn years(a: &Args) -> Result<serde_json::Value, String> {
     use margins::league::League;
     let t = std::time::Instant::now();
-    let mut l = League::found(a.seed);
+    // (MARGINS_SHAPE: which of the shapes to start from it is.)
+    let mut l = League::with(a.seed, margins::league::shape::shaped(std::env::var("MARGINS_SHAPE").ok().and_then(|s| s.parse().ok()).unwrap_or(0)), false);
     let mut list = Vec::new();
     let (mut snaps, mut games, mut home, mut points) = (Vec::new(), 0.0, 0.0, 0.0);
     for _ in 0..a.plays {

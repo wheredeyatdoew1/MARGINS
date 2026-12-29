@@ -159,6 +159,9 @@ struct Known {
     stamp: u64,
     table: Vec<Row>,
     ranks: Vec<(u8, f32)>,
+    /// Who would play on, by table, and who is sure to or sure not to.
+    seeds: Vec<Vec<u8>>,
+    fates: Vec<Option<bool>>,
     news: Vec<Story>,
     loud: Vec<Story>,
     said: Vec<Session>,
@@ -980,9 +983,11 @@ impl Office {
         let k = &mut self.known;
         k.stamp = self.changed;
         k.table = l.table();
+        k.seeds = l.seeds();
+        k.fates = (0..l.clubs.len() as u8).map(|c| l.fate(c)).collect();
         if l.founding.is_some() {
             // (Nobody writes about clubs with nobody in them.)
-            *k = Known { stamp: k.stamp, table: std::mem::take(&mut k.table), ranks: (0..l.clubs.len() as u8).map(|c| (c, 0.0)).collect(), ..Default::default() };
+            *k = Known { stamp: k.stamp, table: std::mem::take(&mut k.table), seeds: std::mem::take(&mut k.seeds), fates: std::mem::take(&mut k.fates), ranks: (0..l.clubs.len() as u8).map(|c| (c, 0.0)).collect(), ..Default::default() };
             return;
         }
         k.ranks = l.rankings();

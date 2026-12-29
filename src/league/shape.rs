@@ -216,10 +216,6 @@ impl League {
             None => h.into(),
         }
     }
-    /// How a division stands.
-    pub fn table_in(&self, half: usize, division: usize) -> Vec<super::Row> {
-        self.table_of(half).into_iter().filter(|r| self.division(r.club) == division).collect()
-    }
 
     /// How many weeks a year has, with everything after the season.
     pub fn year_long(&self) -> u32 {
