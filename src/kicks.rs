@@ -499,9 +499,10 @@ fn way(p: &Play) -> Vec3 {
     Vec3::new(cs, 0.0, sn)
 }
 
-/// With which one of them somebody kicks: the right, unless that is no good any more.
+/// With which one of them somebody kicks: that on the side of their better hand, unless it is no good any more.
 fn side(a: &Athlete) -> usize {
-    (a.worn[crate::wear::a_leg(0)] > a.worn[crate::wear::a_leg(1)] + 0.35) as usize
+    let own = a.left.min(1) as usize;
+    if a.worn[crate::wear::a_leg(own)] > a.worn[crate::wear::a_leg(1 - own)] + 0.35 { 1 - own } else { own }
 }
 
 /// How long the swing takes to get to the ball.

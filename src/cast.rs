@@ -19,8 +19,16 @@ pub struct One {
     pub form: f32,
     pub temper: u32,
     pub woman: u32,
+    /// Left-handed ([`lefty`]).
+    pub left: u32,
     /// Their number in the league.
     pub uid: u32,
+}
+
+/// About one in nine is left-handed: whether whoever has this number is.
+pub fn lefty(n: u32) -> bool {
+    let n = (n ^ n >> 15).wrapping_mul(0x85eb_ca6b);
+    (n ^ n >> 13).wrapping_mul(0xc2b2_ae35) >> 8 & 0xffff < 7300
 }
 
 /// What the coaches of a club like to do (0 to 1): whether the head coach lets the others call the plays, and what they
@@ -78,4 +86,4 @@ pub fn of(w: &World) -> Option<Cast> {
     w.query_ref::<&Cast>().next().copied()
 }
 
-const _: () = assert!(std::mem::size_of::<One>() == 4 * (2 * COUNT + ZONES + 4));
+const _: () = assert!(std::mem::size_of::<One>() == 4 * (2 * COUNT + ZONES + 5));

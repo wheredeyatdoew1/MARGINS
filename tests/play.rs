@@ -1371,8 +1371,9 @@ fn kicked(seed: u64, kick: u32, at: f32) -> (f32, f32, Play) {
         hold(&mut app, Pad { look: [1.0, 0.0], buttons: if holds { SNAP } else { 0 }, ..Default::default() });
         if p.swing > 0.05 && p.struck == 0 {
             let ball = app.world.query_ref::<(&margins::flight::Ball, &Transform)>().next().unwrap().1.pos;
-            let who = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.team == 0 && x.1.slot == 0).map(|x| [x.0.index, x.0.generation]).unwrap();
-            let foot = app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &Velocity)>().find(|x| x.0.of == who && x.0.limb == margins::body::foot(0) as u32).map(|x| (x.1.pos, x.2.lin)).unwrap();
+            // (The better one of the two.)
+            let (who, own) = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.team == 0 && x.1.slot == 0).map(|x| ([x.0.index, x.0.generation], x.1.left as usize)).unwrap();
+            let foot = app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &Velocity)>().find(|x| x.0.of == who && x.0.limb == margins::body::foot(own) as u32).map(|x| (x.1.pos, x.2.lin)).unwrap();
             (near, fast) = (near.min(foot.0.distance(ball)), fast.max(foot.1.length()));
         }
         frames(&mut app, 1);

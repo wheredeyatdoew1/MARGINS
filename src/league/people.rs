@@ -488,6 +488,12 @@ impl Person {
     pub fn brief(&self) -> String {
         format!("{}. {}", &self.first[..1], self.last).to_uppercase()
     }
+    /// Which hand they throw and carry with, and which foot they kick with: theirs from the day they were born. (Out of
+    /// what never changes about them, so that those in older leagues have one as well.)
+    pub fn lefty(&self) -> bool {
+        let from = self.town.bytes().chain(self.school.bytes()).fold(self.uid, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+        crate::cast::lefty(from)
+    }
     pub fn nature(&self) -> &'static Character {
         &CHARACTERS[self.character as usize % CHARACTERS.len()]
     }

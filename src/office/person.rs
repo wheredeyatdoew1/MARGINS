@@ -243,8 +243,8 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn overview(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         // Who they are in figures.
-        let facts = [("HEIGHT", height(q.tall)), ("WEIGHT", format!("{} LB", q.heavy)), ("AGE", q.age.to_string()), ("YEARS IN", if q.exp == 0 { "ROOKIE".into() } else { q.exp.to_string() })];
-        let one = w / 4.0;
+        let facts = [("HEIGHT", height(q.tall)), ("WEIGHT", format!("{} LB", q.heavy)), ("AGE", q.age.to_string()), ("HAND", if q.lefty() { "LEFT" } else { "RIGHT" }.into()), ("YEARS IN", if q.exp == 0 { "ROOKIE".into() } else { q.exp.to_string() })];
+        let one = w / 5.0;
         for (i, (word, v)) in facts.iter().enumerate() {
             p.t(Face::Mono, 11.0, word, x + i as f32 * one, y + 6.0, DIM);
             p.fit(Face::Big, 28.0, v, x + i as f32 * one, y + 36.0, one - 14.0, BONE);
@@ -315,7 +315,7 @@ impl Office {
     fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let sets = l.step_is(margins::league::founding::Step::Setup);
         let b = l.eyes(q);
-        p.fit(Face::Mono, 11.0, "WORST DAY TO BEST DAY, AND THE USUAL ONE", x, y + 6.0, w * 0.52, DIM);
+        p.fit(Face::Mono, 11.0, "+ STEADIES IT, - SHAKES IT", x, y + 6.0, w * 0.52, DIM);
         p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIME } else if b > 6.5 { RED } else { BONE });
         let weights = q.pos.weights();
         let mut main: Vec<(usize, f32)> = weights.to_vec();
@@ -382,8 +382,8 @@ impl Office {
             // What steadies it and what shakes it, and which of the two they have more of.
             let (less, more) = WIRED[k];
             let up = |i: usize| q.mood[i] > 56.0;
-            p.fit(Face::Mono, 9.0, &format!("{}{} STEADIES", if up(less) { "+ " } else { "" }, MOODS[less]), x + 14.0, y + h * 0.60, w * 0.30, if lit { INK } else if up(less) { LIME } else { DIM });
-            p.fit(Face::Mono, 9.0, &format!("{}{} SHAKES", if up(more) { "+ " } else { "" }, MOODS[more]), x + 14.0, y + h * 0.82, w * 0.30, if lit { INK } else if up(more) { RED } else { DIM });
+            p.fit(Face::Mono, 9.0, &format!("+ {}", MOODS[less]), x + 14.0, y + h * 0.60, w * 0.30, if lit { INK } else if up(less) { LIME } else { DIM });
+            p.fit(Face::Mono, 9.0, &format!("- {}", MOODS[more]), x + 14.0, y + h * 0.82, w * 0.30, if lit { INK } else if up(more) { RED } else { DIM });
         }
         // The picture.
         let (bx, bw) = (x + w * 0.34, w * 0.41);

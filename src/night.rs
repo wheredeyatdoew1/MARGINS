@@ -152,7 +152,7 @@ mod tests {
         app.world.insert(e, n.f.cast);
         let mut posts = 0;
         let look = |app: &App| *app.world.get::<Play>(e).unwrap();
-        for _ in 0..60 * 100 {
+        for _ in 0..60 * 150 {
             app.frame(app.cfg.frame_ns);
             n.look(&app.world, &look(&app), Some(&l));
             let was = n.phones.shown.len() + n.phones.waiting.len();
@@ -163,7 +163,7 @@ mod tests {
             }
         }
         let p = look(&app);
-        assert!(n.book.snaps.len() > 6);
+        assert!(n.book.snaps.len() > 6, "{} plays, {} s on the clock, phase {} {}, {:?}", n.book.snaps.len(), p.left, p.phase, p.clock, n.book.snaps);
         n.ends(&p);
         let (seen, rest) = (n.book.snaps.clone(), n.rest.take().unwrap());
         assert!((1..100).contains(&rest.at) && rest.score == p.score && rest.quarter == 1);

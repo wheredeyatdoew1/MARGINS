@@ -79,6 +79,8 @@ pub struct Athlete {
     pub slot: u32,
     pub job: u32,
     pub woman: u32,
+    /// Their left hand (and foot) is the better one.
+    pub left: u32,
     pub mass: f32,
     /// What its body makes of its strength ([`body::heft`]): flat out, pushing off, against somebody.
     pub pace: f32,

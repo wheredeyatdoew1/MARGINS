@@ -36,6 +36,8 @@ pub struct Who {
     paint: Paint,
     suit: Suit,
     year: u32,
+    /// Left-handed.
+    left: bool,
 }
 
 impl Who {
@@ -43,7 +45,7 @@ impl Who {
         let (p, kit) = (l.p(night.uid), l.kit(Some(night.club)));
         // (What they came in is their own, not a club's yet.)
         let c = |k: u64| { const OWN: [Rgb; 10] = [[36, 38, 58], [196, 60, 78], [232, 224, 206], [58, 112, 156], [226, 166, 70], [92, 70, 130], [66, 130, 110], [214, 118, 150], [120, 124, 146], [44, 78, 70]]; OWN[((night.seed ^ night.uid as u64 * 2654435761) >> k) as usize % 10] };
-        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, number: p.number.max(1), paint: kit.paint, suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, night }
+        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, number: p.number.max(1), paint: kit.paint, suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, left: p.lefty(), night }
     }
     fn color(&self) -> Rgb {
         self.paint.base
@@ -345,6 +347,9 @@ impl Draft {
         let Some(w) = cast.who.clone() else { return };
         let n = &w.night;
         let color = w.color();
+        // (Whoever is left-handed does it all the other way round.)
+        let left = w.left;
+        let own_way = |a: Act| if left { a.mirrored() } else { a };
         let u = (t / long).clamp(0.0, 1.0);
         let mut s = Stage { acts: Vec::new(), pieces: Vec::new() };
         let mut said: Option<(usize, String, String, String)> = None;
@@ -391,7 +396,7 @@ impl Draft {
                 }
                 let list = acting::reacts(n.feel, if n.feel == Feel::Cool { &acting::LOUNGE } else { &acting::WAIT });
                 let b = plays(&list, t);
-                s.put(&cast.chosen, Beat { act: acting::alive(&b.act, clock), at: b.at + v(SOFA, 0.0, 0.0), ..b });
+                s.put(&cast.chosen, Beat { act: acting::alive(&own_way(b.act), clock), at: b.at + v(SOFA, 0.0, 0.0), ..b });
                 for (k, f) in cast.friends.iter().take(n.friends.len()).enumerate() {
                     // (Two beside them, one behind the sofa.)
                     let b = acting::cheers(k, if k < 2 { &acting::SIT } else { &acting::STAND }, t, clock);
@@ -426,6 +431,7 @@ impl Draft {
                     let wave = acting::HIGH.hands[0];
                     act.hands[0] = std::array::from_fn(|k| act.hands[0][k].lerp(wave[k] + if k == 0 { v(0.0, 0.0, 0.05 * (clock * 9.0).sin()) } else { Vec3::ZERO }, up));
                 }
+                let act = own_way(act);
                 let face = match n.feel { Feel::Fist | Feel::Still => FIRM, Feel::Cool => SMIRK, _ => GRIN };
                 s.put(&cast.chosen, Beat { t, act: acting::alive(&act, clock), at: v(-0.02, 0.0, z), yaw: QUARTER, face });
                 let mid = v(0.30, 0.985, 0.0);
@@ -445,7 +451,7 @@ impl Draft {
                 let lift = ((t - 2.5) / 0.6).clamp(0.0, 1.0) * if matches!(n.feel, Feel::Still | Feel::Tears) { 0.0 } else { 1.0 };
                 let lift = lift * lift * (3.0 - 2.0 * lift);
                 let yaw = QUARTER * (1.0 - front);
-                let own = v(0.300, 0.985, 0.0).lerp(v(0.200, 1.335, 0.375), lift);
+                let own = v(0.300, 0.985, 0.0).lerp(v(0.200, 1.335, if left { -0.375 } else { 0.375 }), lift);
                 let from = a + turned(-QUARTER) * v(0.300, 0.985, 0.0);
                 let to = b + turned(yaw) * own;
                 let p = from.lerp(to, given) + v(0.0, 0.03 * (given * std::f32::consts::PI).sin(), 0.0);
@@ -459,8 +465,9 @@ impl Draft {
                 let mut there = reach(b, yaw, (t / 0.45).clamp(0.0, 1.0), &acting::STAND);
                 // (Up on one hand, the other one in the air.)
                 let mid = turned(-yaw) * (p - b);
+                let mid = if left { v(mid.x, mid.y, -mid.z) } else { mid };
                 let shown = Act { hands: [[mid + v(-0.02, -0.165, -0.02), v(-0.5, -0.8, 0.6), v(0.45, 0.15, 0.85), v(0.15, -1.0, 0.0)], acting::FIST.hands[0].map(|h| v(h.x, h.y, -h.z))], grip: [margins::actor::OPEN, margins::actor::SHUT], chest: v(5.0, 6.0, 4.0), ..there };
-                there = there.mix(&shown, lift);
+                there = there.mix(&own_way(shown), lift);
                 there.head = v(0.0, 0.0, -14.0 * (1.0 - front) - 6.0 * (1.0 - lift) + 8.0 * lift);
                 let face = if t < 1.7 { CALM } else { match n.feel { Feel::Still => CALM, Feel::Cool => SMIRK, Feel::Tears | Feel::Shock => acting::SAD, Feel::Fist => FIRM, _ => acting::LAUGH } };
                 s.put(&cast.chosen, Beat { t, act: acting::alive(&there, clock), at: b, yaw, face });
@@ -493,16 +500,18 @@ impl Draft {
             Says(k) if !n.home => {
                 hall(&mut s, 1);
                 let root = v(0.10, 0.0, 1.32);
+                let side = if left { -1.0 } else { 1.0 };
                 let mid = v(0.275, 0.900, 0.050);
                 let mut act = acting::talking(&acting::STAND, clock, 0.0);
                 // (Its head under one arm; the other hand talks.)
                 act = acting::holding(&act, mid, 0.16);
                 act.hands[0] = [mid + v(-0.02, 0.055, 0.175), v(-0.4, -0.7, 1.0), v(0.80, -0.35, -0.35), v(0.20, 0.55, 0.9)];
                 act.hands[1] = [mid + v(-0.02, -0.150, -0.070), v(-0.5, -0.6, -1.0), v(0.85, 0.05, 0.35), v(0.05, -1.0, -0.2)];
+                act = own_way(act);
                 let looks = ((clock * 0.35).sin() - 0.55).max(0.0) * 2.2;
                 act.head += v(0.0, 0.0, -16.0 * looks);
                 s.put(&cast.chosen, stand_(act, root, -0.10, says_face(n.feel, k, n.says.len())));
-                head = Some((root + turned(-0.10) * (mid + v(0.0, 0.0, 0.03)), turned(-0.10 + 0.22)));
+                head = Some((root + turned(-0.10) * v(mid.x, mid.y, side * (mid.z + 0.03)), turned(-0.10 + 0.22)));
                 said = Some((0, w.name.clone(), w.what.clone(), n.says[k].clone()));
                 if k % 2 == 0 { (v(2.75 - 0.2 * u, 1.18, 1.00), v(0.0, 1.13, 0.83), 32.0) } else { (v(2.35 - 0.12 * u, 1.06, 1.75), v(0.0, 1.17, 0.88), 32.0) }
             }
@@ -612,6 +621,8 @@ impl Draft {
             *unit = Some(places[2].0 + places[2].1 * v(0.0, 0.10, 0.0));
         }
         let own = v(SOFA, 0.0, -0.22);
+        let left = cast.who.as_ref().is_some_and(|w| w.left);
+        let own_way = |a: Act| if left { a.mirrored() } else { a };
         let sits = if n.feel == Feel::Cool { acting::LOUNGE } else if n.seed >> 13 & 1 == 1 { acting::PHONES } else { acting::WAIT };
         let b = match (says, *unit) {
             // (They have got up to stand beside it and look down at it.)
@@ -631,9 +642,10 @@ impl Draft {
             }
             (None, _) => {
                 let b = plays(&acting::reacts(n.feel, &sits), t);
-                Beat { act: acting::alive(&b.act, clock), at: b.at + own, ..b }
+                let act = if sits == acting::PHONES { b.act } else { own_way(b.act) };
+                Beat { act: acting::alive(&act, clock), at: b.at + own, ..b }
             }
-            (Some(k), _) => Beat { t, act: acting::alive(&acting::talking(&acting::SIT, clock, 0.85), clock), at: own, yaw: if k % 2 == 1 { -0.10 } else { -0.02 }, face: says_face(n.feel, k, n.says.len()) },
+            (Some(k), _) => Beat { t, act: acting::alive(&own_way(acting::talking(&acting::SIT, clock, 0.85)), clock), at: own, yaw: if k % 2 == 1 { -0.10 } else { -0.02 }, face: says_face(n.feel, k, n.says.len()) },
         };
         s.put(&cast.chosen, b);
         if says.is_none() && sits == acting::PHONES && t < 1.0 && let Some((m, p)) = self.props.get() {

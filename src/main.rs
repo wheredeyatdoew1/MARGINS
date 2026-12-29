@@ -205,7 +205,7 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
                 let (_, p) = game(&app);
                 let ball = app.world.query_ref::<(&Ball, &Transform)>().next().map(|b| (*b.0, b.1.pos)).unwrap_or_default();
                 let limb = |slot: u32, k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &russet_core::components::Velocity)>().find(|(l, _, _)| l.limb == k as u32 && app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).is_some_and(|a| a.slot == slot)).map(|(_, t, v)| (t.pos, v.lin));
-                if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(0)) {
+                if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(app.world.query_ref::<&Athlete>().any(|m| m.team == 0 && m.slot == 0 && m.left != 0) as usize)) {
                     foot = foot.max(v.length());
                     near = near.min(x.distance(ball.1));
                 }
@@ -887,7 +887,8 @@ fn filmed(a: &Args) -> Result<(), String> {
             pad.buttons = if snap { margins::SNAP } else if p.phase == play::LIVE && (tap..tap + 0.06).contains(&p.clock) { play::TO[a.side as usize % 4].0 } else { 0 };
             let now = p.tally[play::THROWS] + 10 * p.tally[play::CATCHES] + if p.phase == play::OVER { 100 } else { 0 };
             if now != std::mem::replace(&mut told, now) {
-                println!("{n}: thrown {}, caught {}{}", p.tally[play::THROWS], p.tally[play::CATCHES], if p.phase == play::OVER { ", over" } else { "" });
+                let left = app.world.query_ref::<&Athlete>().any(|m| m.team == 0 && m.slot == 0 && m.left != 0);
+                println!("{n}: thrown {}, caught {}{}{}", p.tally[play::THROWS], p.tally[play::CATCHES], if p.phase == play::OVER { ", over" } else { "" }, if left { " (with the left)" } else { "" });
             }
         }
         if a.hand && !lane && a.moves < 10 && let Some(pad) = app.world.query::<&mut margins::Pad>().next() {

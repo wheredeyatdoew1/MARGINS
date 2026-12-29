@@ -901,7 +901,7 @@ impl Office {
             } else {
                 bars(p, &mut yy, &SPINE.iter().copied().zip(s.is).collect::<Vec<_>>());
                 bars(p, &mut yy, &dials(r).iter().copied().zip(s.dials).collect::<Vec<_>>());
-                p.fit(Face::Mono, 9.0, "NOBODY GETS STEADIER THAN", ix, yy, iw, DIM);
+                p.fit(Face::Mono, 9.0, "AT MOST THEY GET THEM", ix, yy, iw, DIM);
                 p.fit(Face::Bold, 11.0, people::sure(s.least()), ix, yy + 15.0 * z, iw, BONE);
                 yy += 36.0 * z;
                 // What they put first; a person who runs the club can change that, and they won't like it.
@@ -944,7 +944,7 @@ impl Office {
             let fires = yours;
             let my = end - if fires { 60.0 } else { 24.0 } * z;
             p.rect(ix, my - 15.0 * z, iw, 1.0, LINE, 1.0);
-            p.t(Face::Mono, 10.0, "WITH THE MANAGER", ix, my, DIM);
+            p.t(Face::Mono, 10.0, "MANAGER", ix, my, DIM);
             p.right(Face::Bold, 12.0, bond(s.stands), ix + iw, my, if risk { RED } else if s.stands > 0.68 { LIME } else { BONE });
             if fires {
                 let d = Do::Fire(i as u8);
@@ -1707,6 +1707,10 @@ impl Office {
 
 /// A play in a line.
 pub fn tells(l: &League, s: &margins::league::record::Snap) -> String {
+    // (And when the head coach would not have what the other one called.)
+    if s.caller == 2 { format!("{} / THE HEAD COACH'S CALL", told(l, s)) } else { told(l, s) }
+}
+fn told(l: &League, s: &margins::league::record::Snap) -> String {
     use margins::league::record::End;
     use margins::kicks;
     let n = |u: u32| if u == 0 { "SOMEBODY".to_string() } else { l.p(u).last.to_uppercase() };

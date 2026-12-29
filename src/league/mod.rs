@@ -1423,6 +1423,70 @@ mod tests {
         sound(&l);
     }
 
+    /// Coaches make somebody dependable, never better: no best day moves, and nobody gets steadier with them than they
+    /// can make anybody.
+    #[test]
+    fn coaching_never_raises_a_ceiling() {
+        let mut l = League::found(8);
+        let was: Vec<_> = l.people.iter().map(|p| (p.top, p.gap)).collect();
+        let mut worked = std::collections::BTreeSet::new();
+        for week in 0..60 {
+            l.week = 1 + week;
+            for c in 0..l.clubs.len() as u8 {
+                l.coaching(c);
+                worked.extend(l.club(c).worked.iter().map(|w| w.uid));
+            }
+        }
+        assert!(worked.len() > 40, "{}", worked.len());
+        let mut much = 0;
+        for (p, (top, gap)) in l.people.iter().zip(&was) {
+            assert!(p.top == *top, "{}", p.name());
+            let least = p.club.map_or(0.0, |c| l.club(c).staff[1..].iter().map(|s| s.least()).fold(99.0, f32::min));
+            for k in 0..crate::traits::COUNT {
+                assert!(p.gap[k] <= gap[k] + 1e-4 && p.gap[k] >= gap[k].min(least) - 1e-4, "{} {k}: {} to {}, {least} at the least", p.name(), gap[k], p.gap[k]);
+            }
+            much += (0..crate::traits::COUNT).any(|k| p.gap[k] < gap[k] - 4.0) as u32;
+        }
+        assert!(much > 20, "{much}");
+    }
+
+    /// Coaches from before they had a temperament get one, once and for all, and keep all else they had.
+    #[test]
+    fn older_coaches_settle_in() {
+        let l = League::found(8);
+        let mut raw = serde_json::to_value(&l).unwrap();
+        for c in raw["clubs"].as_array_mut().unwrap().iter_mut().flat_map(|c| c["staff"].as_array_mut().unwrap()) {
+            for k in ["nature", "values", "regard", "hands_on", "builds", "works", "projects"] {
+                c.as_object_mut().unwrap().remove(k);
+            }
+        }
+        let kept = |v: &serde_json::Value| miniz_oxide::deflate::compress_to_vec_zlib(&serde_json::to_vec(v).unwrap(), 6);
+        let (a, b) = (League::read(&kept(&raw)).unwrap(), League::read(&kept(&raw)).unwrap());
+        assert_eq!(serde_json::to_string(&a.clubs).unwrap(), serde_json::to_string(&b.clubs).unwrap());
+        for (new, old) in a.clubs.iter().zip(&l.clubs) {
+            for (r, (n, o)) in new.staff.iter().zip(&old.staff).enumerate() {
+                // (What a temperament settles comes after the first three.)
+                assert_eq!((n.name(), &n.is[..3]), (o.name(), &o.is[..3]));
+                assert!(r < 2 || n.works.len() == 3 && n.works.iter().all(|k| n.beat().contains(&(*k as usize))), "{:?}", n.works);
+            }
+        }
+        // And once it has been kept with them, it stays as it is.
+        let again = League::read(&kept(&serde_json::to_value(&a).unwrap())).unwrap();
+        assert_eq!(serde_json::to_string(&again.clubs).unwrap(), serde_json::to_string(&a.clubs).unwrap());
+    }
+
+    /// Some are left-handed, some in every league and not the same ones, and they stay that way.
+    #[test]
+    fn some_are_left_handed() {
+        let who = |seed| League::found(seed).people.iter().map(|p| p.lefty()).collect::<Vec<_>>();
+        let (a, b) = (who(3), who(4));
+        assert!(a == who(3) && a != b);
+        for all in [a, b] {
+            let share = all.iter().filter(|x| **x).count() as f32 / all.len() as f32;
+            assert!((0.06..0.17).contains(&share), "{share}");
+        }
+    }
+
     #[test]
     fn a_mood_moves_the_gap_and_never_the_ceiling() {
         let mut p = League::found(4).people[0].clone();

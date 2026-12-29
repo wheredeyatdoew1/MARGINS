@@ -221,6 +221,11 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
     }
 }
 
+/// Whether whoever has place `which` in a club's squad is left-handed.
+pub fn lefty(p: &Play, cast: Option<&Cast>, club: usize, which: usize) -> bool {
+    cast.map_or_else(|| crate::cast::lefty(p.seed.wrapping_mul(128) ^ (club as u32) << 6 ^ which as u32), |c| c.one(club, which).left != 0)
+}
+
 /// What a player of a club is like: the same all through a match, whatever they play. In a league they are who they are.
 pub fn drawn(p: &Play, cast: Option<&Cast>, club: u32, which: usize, full: bool) -> (bool, Row, Row) {
     if let Some(c) = cast {

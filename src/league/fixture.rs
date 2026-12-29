@@ -59,7 +59,7 @@ impl Fixture {
         let who = [0, 1].map(|side| {
             l.club(clubs[side]).sheet.iter().take(DRESSED).enumerate().map(|(k, u)| {
                 let p = l.p(*u);
-                cast.club[side][k] = One { top: p.top, gap: std::array::from_fn(|t| p.gap_now(t)), worn: p.worn, form: p.form, temper: p.temper, woman: p.woman as u32, uid: *u };
+                cast.club[side][k] = One { top: p.top, gap: std::array::from_fn(|t| p.gap_now(t)), worn: p.worn, form: p.form, temper: p.temper, woman: p.woman as u32, left: p.lefty() as u32, uid: *u };
                 Dressed::of(l, *u)
             }).collect::<Vec<_>>()
         });
