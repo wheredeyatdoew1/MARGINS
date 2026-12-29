@@ -318,10 +318,10 @@ impl Office {
         }
         match &g.played {
             Some(q) => {
-                p.center(Face::Big, 26.0, &format!("{} - {}", q.score[0], q.score[1]), x + w * 0.5, m - 4.0, ink);
+                p.center(Face::Big, (w * 0.10).min(26.0), &format!("{} - {}", q.score[0], q.score[1]), x + w * 0.5, m - 4.0, ink);
                 p.center(Face::Mono, 10.0, "FINAL", x + w * 0.5, m + 26.0, if own || lit { INK } else { DIM });
             }
-            None => p.center(Face::Big, 30.0, "VS", x + w * 0.5, m, ink),
+            None => p.center(Face::Big, (w * 0.115).min(30.0), "VS", x + w * 0.5, m, ink),
         }
     }
 
