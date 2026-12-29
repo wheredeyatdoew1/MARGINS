@@ -550,10 +550,13 @@ fn knocks(w: &mut World, game: Entity, men: &mut [Man], p: &mut Play, ball: Enti
         }
     }
     let mut own = Rng::stream(apart(p, w), "wear");
+    // (Where others defend than attack, nobody is out there for more than half of it, and each knock counts for more: a match
+    // leaves about as much on somebody either way.)
+    let by = if p.eleven == 0 { 1.0 } else if men.iter().any(|m| m.a.which >= 15) { 1.45 } else { 0.80 };
     for (i, z, fast, heavy, at) in on {
         let was = men[i].a.zaps[z];
         // (On a line somebody is hit on every play: with eleven a side each of those does less.)
-        let broke = wear::knock(&mut men[i].a, z, fast, if p.eleven != 0 { 0.80 * heavy } else { heavy }, &mut own);
+        let broke = wear::knock(&mut men[i].a, z, fast, by * heavy, &mut own);
         // (The harder, and the more worn it is there, the more of it flies.)
         let hard = men[i].a.zaps[z];
         if hard > was && hard > 0.22 && let Some(fx) = w.try_resource_mut::<Fx>() {

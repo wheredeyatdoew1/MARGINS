@@ -156,7 +156,8 @@ fn a_dead_arm_drops_the_ball() {
 /// and whom somebody puts in plays.
 #[test]
 fn plays_cost_and_breaks_give_back() {
-    let mut app = field(9, MATCH, false);
+    // (A match in which nobody knocks the ball forward out of his hand: that counts as a throw, too, but costs no arm.)
+    let mut app = field(10, MATCH, false);
     frames(&mut app, 2);
     let first = shop(&app);
     let (e, p) = seat(&app);
