@@ -6,7 +6,6 @@ use glam::{Quat, Vec3};
 use margins::decor::{self, Garage, PILOT, STAND, UNIT};
 use margins::forge::SHOWN;
 use margins::league::fixture::Dressed;
-use margins::unit::Bent;
 use russet_render::inset::Inset;
 use russet_render::{Renderer, View};
 
@@ -52,8 +51,8 @@ impl Bay {
             let (g, m) = decor::garage(club, &paint, margins::forge::Spec::whole(0, 0));
             (m, g)
         });
-        let number = d.number;
-        self.unit_.ask(key((spec, paint, number)), move || stand::bot(spec, &paint, number, DOT));
+        let (number, worn) = (d.number, stand::steps(&d.worn));
+        self.unit_.ask(key((spec, paint, number, worn)), move || stand::bot_worn(spec, &paint, number, DOT, worn));
         let (look, suit, temper, at) = (d.look, d.suit, d.temper, d.club as usize);
         self.pilot.ask(key((look, suit, temper, at)), move || stand::man(&look, &suit, temper, at, &[0]));
     }
@@ -114,8 +113,7 @@ impl Bay {
         let (room, g) = self.room.get()?;
         let mut pieces = g.pieces(room, self.clock);
         if let Some((m, b)) = self.unit_.get() {
-            let bent = Bent::posed(&b.kit, &SHOWN, self.clock);
-            let places = b.unit.places(&bent, UNIT + Vec3::Y * STAND, Quat::from_rotation_y(0.14 + 0.16 * self.lean + self.turn[1]));
+            let places = b.stands(&SHOWN, self.clock, UNIT + Vec3::Y * STAND, Quat::from_rotation_y(0.14 + 0.16 * self.lean + self.turn[1]));
             pieces.extend(b.unit.pieces(m, &places));
         }
         if let Some((m, p)) = self.pilot.get() {

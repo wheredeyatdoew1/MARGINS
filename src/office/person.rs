@@ -48,7 +48,7 @@ struct Choice {
     set: fn(&mut Look, u8),
 }
 const CHOICES: [Choice; 23] = [
-    Choice { what: "BODY", names: &["man", "woman"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
+    Choice { what: "BODY", names: &["type 1", "type 2"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
     Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
     Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
     Choice { what: "SHAPE", names: &FACES, inks: &[], get: |l| l.face, set: |l, v| l.face = v },
@@ -86,12 +86,19 @@ fn goals(q: &Person) -> Vec<(String, f32, f32)> {
     let k = 0.75 + 0.5 * ((q.overall() - 66.0) / 24.0).clamp(0.0, 1.0);
     let n = |x: f32| (x * k / 5.0).round().max(1.0) * 5.0;
     use margins::league::people::Pos::*;
+    let starts = || ("GAMES FROM THE START".to_string(), q.days.iter().filter(|d| d.started && q.days.last().is_some_and(|l| l.year == d.year)).count() as f32, 10.0);
+    let few = |x: f32| (x * k).round().max(1.0);
     match q.pos {
         Passer => vec![("PASSING YARDS".into(), s.pass as f32, n(2800.0)), ("THROWN FOR A SCORE".into(), s.pass_td as f32, n(30.0)), ("RATING OF 90 OR MORE".into(), rating(s), 90.0)],
-        Runner => vec![("RUSHING YARDS".into(), s.rush as f32, n(650.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, n(8.0)), ("TACKLES".into(), s.tackles as f32, n(40.0))],
-        Receiver => vec![("RECEIVING YARDS".into(), s.recv as f32, n(800.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, n(8.0)), ("TAKEN FROM THE OTHERS".into(), s.ints as f32, (2.0 * k).round())],
-        Tight => vec![("RECEIVING YARDS".into(), s.recv as f32, n(500.0)), ("CATCHES".into(), s.rec as f32, n(35.0)), ("TACKLES".into(), s.tackles as f32, n(35.0))],
-        Line => vec![("SACKS".into(), s.sacks as f32, n(10.0)), ("TACKLES".into(), s.tackles as f32, n(45.0)), ("GAMES FROM THE START".into(), q.days.iter().filter(|d| d.started && q.days.last().is_some_and(|l| l.year == d.year)).count() as f32, 10.0)],
+        Runner => vec![("RUSHING YARDS".into(), s.rush as f32, n(650.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, n(8.0)), ("CARRIES".into(), s.car as f32, n(150.0))],
+        Receiver => vec![("RECEIVING YARDS".into(), s.recv as f32, n(800.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, n(8.0)), ("CATCHES".into(), s.rec as f32, n(50.0))],
+        Tight => vec![("RECEIVING YARDS".into(), s.recv as f32, n(500.0)), ("CATCHES".into(), s.rec as f32, n(35.0)), ("TOUCHDOWNS".into(), s.touchdowns() as f32, few(4.0))],
+        Full | Tackle | Guard | Center => vec![starts(), ("NO FUMBLES".into(), if s.fum == 0 { 1.0 } else { 0.0 }, 1.0)],
+        End | Nose | Outside => vec![("SACKS".into(), s.sacks as f32, few(if q.pos == Outside { 5.0 } else { 9.0 })), ("TACKLES".into(), s.tackles as f32, n(45.0)), starts()],
+        Middle | Strong => vec![("TACKLES".into(), s.tackles as f32, n(80.0)), ("FORCED FUMBLES".into(), s.forced as f32, few(2.0)), starts()],
+        Corner | Free => vec![("INTERCEPTIONS".into(), s.ints as f32, few(4.0)), ("BROKEN UP".into(), s.broke_up as f32, few(10.0)), ("TACKLES".into(), s.tackles as f32, n(35.0))],
+        Kicker => vec![("FIELD GOALS".into(), s.goals[0] as f32, few(18.0)), ("LONGEST".into(), s.far as f32, 50.0), ("EXTRA POINTS".into(), s.points[0] as f32, n(30.0))],
+        Punter => vec![("YARDS A PUNT".into(), s.punted as f32 / s.punts.max(1) as f32, 44.0), ("PUNTS".into(), s.punts as f32, n(30.0))],
     }
 }
 
@@ -164,6 +171,14 @@ impl Office {
         }
         let sure = |d: Do, a: &str| if self.sure == Some(d) { "SURE?".to_string() } else { a.to_string() };
         if yours {
+            if l.trains(u) {
+                let up = q.club.is_some_and(|c| l.club(c).called.contains(&u));
+                list.push((Do::Call(u), if up { "SEND BACK TO PRACTICE" } else { "CALL UP FOR THE NEXT GAME" }.into()));
+                list.push((Do::Promote(u), "PUT ON THE ROSTER".into()));
+                list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
+            }
+        }
+        if yours && !l.trains(u) {
             list.push((Do::Captain(u), if q.captain { "IS THE CAPTAIN" } else { "SET AS CAPTAIN" }.into()));
             list.push((Do::Block(u), if q.block { "OFF THE TRADE BLOCK" } else { "ON THE TRADE BLOCK" }.into()));
             list.push((Do::Shop(u), "TRADE AWAY".into()));
@@ -171,12 +186,15 @@ impl Office {
                 list.push((Do::Longer(u, 1), format!("1 YEAR AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
                 list.push((Do::Longer(u, 3), format!("3 YEARS AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
             }
+            list.push((Do::Trains(u), "TO THE PRACTICE SQUAD".into()));
             list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
+        } else if yours {
         } else if q.club.is_some() && l.you.is_some() {
             list.push((Do::Shop(u), "TRY TO GET THEM".into()));
         } else if let (Some(c), false, false, false) = (l.you, q.prospect, q.retired, l.founding.is_some()) {
             let out = l.bids.iter().any(|b| b.0 == u);
             list.push((Do::Sign(u), if out { "TAKE THE OFFER BACK".into() } else { format!("{} {:.1}M", if l.week == FREE { "OFFER" } else { "SIGN FOR" }, l.asks(u, c)) }));
+            list.push((Do::Trains(u), "TO THE PRACTICE SQUAD".into()));
         }
         let mut y = TOP;
         for (i, (d, word)) in list.iter().enumerate() {
@@ -407,7 +425,7 @@ impl Office {
         yy += 14.0;
         p.head("WHAT MOVES THEM", x, yy, w);
         yy += 28.0;
-        let on = q.club.is_some_and(|c| l.club(c).fifteen.iter().take(11).any(|u| *u == q.uid));
+        let on = q.club.is_some_and(|c| l.club(c).sheet.iter().take(margins::league::STARTS).any(|u| *u == q.uid));
         let fair = q.deal.pay / q.value().max(0.7);
         let mut tags: Vec<(String, bool)> = Vec::new();
         if let Some(c) = q.club {

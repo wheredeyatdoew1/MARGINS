@@ -4,6 +4,7 @@
 
 use crate::canvas::{Canvas, Mask, bow, color, path};
 use crate::forge::Rgb;
+use crate::stage::CLUBS;
 use glam::{Affine2, Vec2};
 use std::sync::LazyLock;
 
@@ -40,7 +41,7 @@ static LOGOS: LazyLock<Vec<Logo>> = LazyLock::new(|| {
         }).collect::<Vec<_>>();
         if layers.is_empty() {
             let id = c["id"].as_str().unwrap_or("");
-            return crest(of("primary"), of("secondary"), of("light"), of("dark"), c["short"].as_str().unwrap_or("?"), id.bytes().fold(7, |h, b| h * 31 % 9973 + b as usize));
+            return crest(of("primary"), of("secondary"), of("light"), of("dark"), c["short"].as_str().unwrap_or("?"), shape(id));
         }
         Logo { turn: c["logo"]["turn"].as_f64().unwrap_or(0.0) as f32, light: of("light"), dark: of("dark"), layers }
     }).collect()
@@ -87,6 +88,17 @@ const SHIELDS: [&str; 6] = [
     "M100 4C120 22 146 28 178 24V112C178 152 150 176 100 196",
 ];
 
+/// How far the letters of a crest stay from its outline: its rim, their own edge and a little air.
+const EDGE: f32 = 6.5 + 4.5 + 3.0;
+
+/// How far a shield reaches to its side at a height.
+fn shield_half(ring: &[Vec2], y: f32) -> f32 {
+    (0..ring.len()).filter_map(|i| {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        ((a.y > y) != (b.y > y)).then(|| (a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) - 100.0).abs())
+    }).fold(0.0, f32::max)
+}
+
 /// What a club without a logo has: `k` says which shield it is, and how it is divided.
 pub fn crest(first: Rgb, second: Rgb, light: Rgb, dark: Rgb, text: &str, k: usize) -> Logo {
     let mut shield = path(SHIELDS[k % SHIELDS.len()])[0].0.clone();
@@ -105,8 +117,15 @@ pub fn crest(first: Rgb, second: Rgb, light: Rgb, dark: Rgb, text: &str, k: usiz
     ][k / SHIELDS.len() % 7]);
     let whole = Layer { color: first, line: 0.0, ways: vec![(shield.clone(), true)], within: false };
     let rim = Layer { color: second, line: 13.0, ways: vec![(shield, true)], within: true };
-    let short = word(text, 96.0, 186.0);
-    let back = Layer { color: dark, line: 13.0, ways: short.clone(), within: false };
+    // (All of the word lies inside, clear of the rim: as large as that allows.)
+    let half = |y: f32| shield_half(&whole.ways[0].0, y);
+    let short = (0..40).map(|i| 78.0 - i as f32 * 1.5).find_map(|high| {
+        let room = 2.0 * ((0..=8).map(|k| half(100.0 + high * (k as f32 / 8.0 - 0.5))).fold(f32::MAX, f32::min) - EDGE);
+        let w = word(text, high, 999.0);
+        let wide = w.iter().flat_map(|w| &w.0).map(|p| (p.x - 100.0).abs()).fold(0.0, f32::max) * 2.0;
+        (wide <= room).then_some(w)
+    }).unwrap_or_else(|| word(text, 24.0, 90.0));
+    let back = Layer { color: dark, line: 9.0, ways: short.clone(), within: false };
     let front = Layer { color: light, line: 0.0, ways: short, within: false };
     Logo { turn: 0.0, light, dark, layers: vec![whole, parts, rim, back, front] }
 }
@@ -140,8 +159,24 @@ fn layers(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) -> Vec<(Rgb, Mask)> {
     out
 }
 
+/// The sign of a club, whichever it has now ([`crate::brand`]).
 pub fn draw(c: &mut Canvas, club: usize, at: Vec2, size: f32) {
-    paints(c, &LOGOS[club % LOGOS.len()], at, size);
+    if !crate::brand::draw(c, club % LOGOS.len(), at, size) {
+        paints(c, &LOGOS[club % LOGOS.len()], at, size);
+    }
+}
+/// The light and the dark colour around a club's sign.
+pub fn edges(club: usize) -> (Rgb, Rgb) {
+    let l = &LOGOS[club % LOGOS.len()];
+    (l.light, l.dark)
+}
+/// The sign a club has from the start.
+pub fn came_with(club: usize) -> &'static Logo {
+    &LOGOS[club % LOGOS.len()]
+}
+/// Which shield a club has from the start.
+pub fn shape(id: &str) -> usize {
+    id.bytes().fold(7, |h, b| h * 31 % 9973 + b as usize)
 }
 pub fn paints(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) {
     for (hue, m) in layers(c, l, at, size) {
@@ -152,9 +187,12 @@ pub fn paints(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) {
 /// The logo in flat colours: how much of each dot of a box of `n` by `n` is which. Laid over each other in this order
 /// they are the logo.
 pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
+    crate::brand::flat(club % LOGOS.len(), n).unwrap_or_else(|| flat_of(&LOGOS[club % LOGOS.len()], n))
+}
+pub fn flat_of(l: &Logo, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     let mut c = Canvas::new(n, n);
     let mut out: Vec<(Rgb, Vec<u8>)> = Vec::new();
-    for (hue, m) in layers(&mut c, &LOGOS[club % LOGOS.len()], Vec2::ZERO, n as f32) {
+    for (hue, m) in layers(&mut c, l, Vec2::ZERO, n as f32) {
         let mut one = Canvas::new(n, n);
         one.paint(&m, [1.0; 3]);
         let a: Vec<u8> = one.rgba().as_chunks::<4>().0.iter().map(|p| p[3]).collect();
@@ -169,16 +207,19 @@ pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
 /// The second image of figures and signs (`forge::SHEETS`): the figures out of the first one, then the signs of the clubs
 /// from the ninth on and their short names, written like the figures: red where they are filled, less so in their edge.
 pub fn sheet(first: &[u8], n: usize) -> Vec<u8> {
+    sheet_of(first, n, (8..LOGOS.len()).map(|club| (club, 2 + club, 26 + club)))
+}
+/// The same with these clubs on it: each with the cells its sign and its letters go to.
+pub fn sheet_of(first: &[u8], n: usize, clubs: impl Iterator<Item = (usize, usize, usize)>) -> Vec<u8> {
     const HUGE: f32 = 200.0;
     let one = n / 8;
     let mut c = Canvas::new(n, n);
     let corner = |k: usize| Vec2::new((k % 8 * one) as f32, (k / 8 * one) as f32);
-    for club in 8..LOGOS.len() {
-        let (_, sign, name) = crate::forge::cells(club as u8);
+    for (club, sign, name) in clubs {
         // (A little smaller than its cell: nothing of it reaches the next one.)
         draw(&mut c, club, corner(sign) + one as f32 * 0.02, one as f32 * 0.96);
         c.to = Affine2::from_translation(corner(name)) * Affine2::from_scale(Vec2::splat(one as f32 / HUGE));
-        let ways = word(&crate::stage::CLUBS[club].short, 82.0, 176.0);
+        let ways = word(&CLUBS[club].short, 82.0, 176.0);
         for (w, _) in &ways {
             let m = c.wire(w, 9.0, true);
             c.paint(&m, [0.0; 3]);
@@ -201,6 +242,20 @@ pub fn sheet(first: &[u8], n: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The letters of every crest lie inside its shield, whichever shield it is and however wide they are.
+    #[test]
+    fn letters_stay_inside_their_crest() {
+        for text in ["OWL", "CRN", "MMW", "WWWW", "A", "IL"] {
+            for k in 0..SHIELDS.len() {
+                let l = crest([1; 3], [2; 3], [3; 3], [4; 3], text, k);
+                let ring = &l.layers[0].ways[0].0;
+                for p in l.layers[4].ways.iter().flat_map(|w| &w.0) {
+                    assert!((p.x - 100.0).abs() + 10.0 < shield_half(ring, p.y), "{text} on {k}: {p}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_logo_in_layers_is_the_logo() {

@@ -11,6 +11,7 @@ use crate::mind::{self, Order, ahead_of};
 use crate::play::{LIVE, Man, Pig, Play, SET, WIDE};
 use crate::seven::{self, BACKER, COVERS, END, GOAL, Place, RUNNER, RUSHERS, YARD};
 use crate::traits::{TACKLING, AGILITY, AWARENESS, BLOCKING, INTELLIGENCE, Job, RUSH, VISION};
+use crate::wear::{HOLDS, LEADS, SAM};
 use crate::{Athlete, DOWN, NOBODY, UP, runner};
 use glam::Vec3;
 use russet_core::components::Rng;
@@ -29,7 +30,9 @@ const SPREAD: u32 = 0;
 const TRIPS: u32 = 1;
 const PISTOL: u32 = 2;
 const ACE: u32 = 3;
-pub const FORMATIONS: [&str; 4] = ["GUN SPREAD", "GUN TRIPS", "PISTOL", "ACE"];
+/// Both of them behind him: the fullback in front of the halfback.
+const HEAVY: u32 = 4;
+pub const FORMATIONS: [&str; 5] = ["GUN SPREAD", "GUN TRIPS", "PISTOL", "ACE", "I FORM"];
 
 /// What a play is: the ball goes to the runner; it may, or to a receiver, or he keeps it; he throws; he throws after it
 /// looked as if the runner had it.
@@ -76,7 +79,7 @@ const fn pass(name: &'static str, from: u32, routes: [Route; 5]) -> Call {
     Call { name, from, kind: Kind::Pass, block: Block::Inside, to: 1.0, routes }
 }
 
-pub const PLAYS: [Call; 18] = [
+pub const PLAYS: [Call; 23] = [
     run("INSIDE ZONE", PISTOL, Block::Inside, 1.0),
     run("OUTSIDE ZONE", ACE, Block::Outside, 1.0),
     run("POWER", PISTOL, Block::Power, 1.0),
@@ -95,6 +98,12 @@ pub const PLAYS: [Call; 18] = [
     pass("SCREEN", SPREAD, [&[[24.0, 3.0]], &[[24.0, 0.0]], &[[9.0, 4.0]], &[[-1.6, -6.0], [-1.0, -9.0]], &[[12.0, 3.0]]]),
     Call { name: "ACTION POST", from: ACE, kind: Kind::Fake, block: Block::Outside, to: 1.0, routes: [&[[13.0, 0.0], [34.0, 11.0]], &[[42.0, 0.0]], &[[4.0, 2.0], [7.0, 16.0]], &[[2.0, -6.0]], &[[8.0, 0.0], [9.0, -9.0]]] },
     Call { name: "ACTION CROSS", from: PISTOL, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[42.0, 0.0]], &[[14.0, 0.0], [12.0, 1.4]], &[[7.0, 2.0], [11.0, 20.0]], &[[1.5, -6.0]], &[[2.0, -2.0], [3.5, -9.0]]] },
+    // (With a fullback: in front of the runner, or out into the flat where nobody looks for him.)
+    run("LEAD", HEAVY, Block::Inside, 1.0),
+    run("LEAD WEAK", HEAVY, Block::Inside, -1.0),
+    run("POWER I", HEAVY, Block::Power, 1.0),
+    run("LEAD TOSS", HEAVY, Block::Outside, 1.0),
+    Call { name: "ACTION FLAT", from: HEAVY, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[13.0, 0.0], [34.0, 11.0]], &[[42.0, 0.0]], &[[1.5, -5.0], [3.0, -11.0]], &[[2.0, -4.0]], &[[8.0, 0.0], [9.5, 9.0]]] },
 ];
 
 /// A play that is thrown, whatever else (for those that are none: [`crate::kicks`]).
@@ -112,6 +121,15 @@ pub fn formation(p: &Play) -> &'static str {
 /// A run and nothing else: nobody goes out for a pass.
 pub fn only_runs(p: &Play) -> bool {
     p.eleven != 0 && matches!(called(p).kind, Kind::Run | Kind::Read) && p.keeps != PULLS
+}
+
+/// Whether a fullback is there ([`leads`]).
+pub fn heavy(p: &Play) -> bool {
+    p.eleven != 0 && p.kick == 0 && called(p).from == HEAVY
+}
+/// He stands where the third receiver would.
+fn leads(p: &Play, slot: u32) -> bool {
+    slot == 3 && heavy(p)
 }
 
 /// Is somebody in this slot one a pass may go to?
@@ -133,7 +151,9 @@ pub fn choose(p: &Play, rng: &mut Rng) -> u32 {
     let u = rng.f32();
     let kinds: &[Kind] = if u < runs { &[Kind::Run, Kind::Run, Kind::Read] } else if u < runs + 0.18 && need < 9.0 { &[Kind::Rpo] } else if need < 9.0 && p.down < 4 { &[Kind::Pass, Kind::Pass, Kind::Fake] } else { &[Kind::Pass] };
     let kind = kinds[(rng.next_u64() % kinds.len() as u64) as usize];
-    let all: Vec<u32> = (0..PLAYS.len() as u32).filter(|k| PLAYS[*k as usize].kind == kind).collect();
+    // (For the last yard or two with a fullback, mostly.)
+    let heavy = need < 2.5 && matches!(kind, Kind::Run | Kind::Fake) && rng.f32() < 0.65;
+    let all: Vec<u32> = (0..PLAYS.len() as u32).filter(|k| { let c = &PLAYS[*k as usize]; c.kind == kind && (!heavy || c.from == HEAVY) }).collect();
     all[(rng.next_u64() % all.len() as u64) as usize]
 }
 
@@ -171,6 +191,7 @@ pub fn line_up(p: &Play) -> Vec<Place> {
         SPREAD => ([-5.0, 0.0], [-5.2, -d * 1.9], [-1.4, s * rng.range(6.5, 7.8)], [-0.9, t * 3.55]),
         TRIPS => ([-5.0, 0.0], [-5.2, -d * 1.9], [-1.4, s * rng.range(8.6, 9.6)], [-1.0, t * 5.2]),
         PISTOL => ([-3.7, 0.0], [-6.7, 0.0], [-1.4, s * rng.range(6.5, 7.8)], [-0.9, t * 3.55]),
+        HEAVY => ([-1.55, 0.0], [-6.6, 0.0], [-4.1, s * 0.12], [-0.9, t * 3.55]),
         _ => ([-1.55, 0.0], [-6.4, 0.0], [-1.6, s * 5.0], [-0.9, t * 3.55]),
     };
     add(0, 0, Job::Passer, 3, quarter, None);
@@ -179,7 +200,8 @@ pub fn line_up(p: &Play) -> Vec<Place> {
         zs[k as usize - 1] = side * wide[k as usize - 1];
         add(k, 0, Job::Receiver, 7 - k as usize, [-0.7, side * wide[k as usize - 1]], None);
     }
-    add(3, 0, Job::Receiver, 4, slot, None);
+    let heavy = c.from == HEAVY;
+    add(3, 0, Job::Receiver, if heavy { LEADS } else { 4 }, slot, None);
     add(RUNNER, 0, Job::Runner, 2, runner, None);
     for (slot, which, x, z) in [(GUARDS[0], 0, -0.75, -1.15), (GUARDS[1], 1, -0.75, 1.15), (CENTER, 7, -0.55, 0.0), (TACKLES[0], 8, -0.95, -2.35), (TACKLES[1], 9, -0.95, 2.35)] {
         add(slot, 0, Job::Blocker, which, [x, z], None);
@@ -191,18 +213,23 @@ pub fn line_up(p: &Play) -> Vec<Place> {
     let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.35 } else { 0.0 };
     for (k, z) in zs.into_iter().enumerate() {
         let off = if press || near_goal { rng.range(1.6, 2.2) } else { rng.range(4.5, 6.5) };
-        add(COVERS[k], 1, Job::Cover, 6 - k, [off, z * 0.96], Some(1 + k as u32));
+        add(COVERS[k], 1, Job::Cover, HOLDS + 6 - k, [off, z * 0.96], Some(1 + k as u32));
     }
-    add(COVERS[2], 1, Job::Cover, 4, [rng.range(3.5, 5.0), slot[1] * 0.95], Some(3));
-    add(seven::DEEP, 1, Job::Deep, 3, [rng.range(12.0, 14.5), -s * 1.5], None);
-    add(RUSHERS[0], 1, Job::Rusher, 0, [0.85, t * 1.75], None);
-    add(RUSHERS[1], 1, Job::Rusher, 1, [0.85, -t * 0.50], None);
-    add(ENDS[0], 1, Job::Rusher, 7, [0.90, t * 2.95], None);
-    add(ENDS[1], 1, Job::Rusher, 8, [0.90, -t * 3.05], None);
+    // (Against a fullback a third linebacker comes on for the third corner, and stands where the tight end isn't.)
+    if heavy {
+        add(COVERS[2], 1, Job::Cover, SAM, [rng.range(3.4, 4.2), -t * 4.0], Some(3));
+    } else {
+        add(COVERS[2], 1, Job::Cover, HOLDS + 4, [rng.range(3.5, 5.0), slot[1] * 0.95], Some(3));
+    }
+    add(seven::DEEP, 1, Job::Deep, HOLDS + 3, [rng.range(12.0, 14.5), -s * 1.5], None);
+    add(RUSHERS[0], 1, Job::Rusher, HOLDS, [0.85, t * 1.75], None);
+    add(RUSHERS[1], 1, Job::Rusher, HOLDS + 1, [0.85, -t * 0.50], None);
+    add(ENDS[0], 1, Job::Rusher, HOLDS + 7, [0.90, t * 2.95], None);
+    add(ENDS[1], 1, Job::Rusher, HOLDS + 8, [0.90, -t * 3.05], None);
     let up = if blitz { 3.0 } else { rng.range(4.2, 5.0) };
-    add(BACKER, 1, if blitz { Job::Rusher } else { Job::Backer }, 2, [up, t * 1.0], None);
-    add(WILL, 1, if blitz { Job::Rusher } else { Job::Backer }, 9, [up, -t * 2.2], (!blitz).then_some(RUNNER));
-    add(STRONG, 1, Job::Deep, 10, [if near_goal { 4.0 } else { rng.range(6.0, 7.5) }, (tight[1].abs() + 0.9) * t], Some(TIGHT));
+    add(BACKER, 1, if blitz { Job::Rusher } else { Job::Backer }, HOLDS + 2, [up, t * 1.0], None);
+    add(WILL, 1, if blitz { Job::Rusher } else { Job::Backer }, HOLDS + 9, [up, -t * 2.2], (!blitz).then_some(RUNNER));
+    add(STRONG, 1, Job::Deep, HOLDS + 10, [if near_goal { 4.0 } else { rng.range(6.0, 7.5) }, (tight[1].abs() + 0.9) * t], Some(TIGHT));
     covers(p, &mut out, s, t);
     let (_, by) = mesh(p);
     for l in out.iter_mut().filter(|l| eligible(l.slot)) {
@@ -495,7 +522,7 @@ fn carry(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng, aim: f32) -> Order 
 /// Who blocks whom: worked out at the snap, and again for whoever has nobody any more.
 pub fn marks(men: &mut [Man], p: &Play) {
     let run = runs(p) || meets(p) && called(p).kind == Kind::Fake && false;
-    let blocks = |m: &Man| m.a.team == 0 && (m.a.job == Job::Blocker as u32 || run && m.a.slot == TIGHT);
+    let blocks = |m: &Man| m.a.team == 0 && (m.a.job == Job::Blocker as u32 || run && (m.a.slot == TIGHT || leads(p, m.a.slot)));
     let fresh = p.clock < 0.02;
     let gone = |men: &[Man], m: &Man| men.iter().find(|x| x.is(m.a.mark)).is_none_or(|x| x.a.mode == DOWN || level(x.com - m.com).length() > 6.5 || x.com.x < m.com.x - 1.6 && run);
     if !fresh && !men.iter().any(|m| blocks(m) && m.a.mode == UP && gone(men, m)) {
@@ -814,6 +841,7 @@ fn fills(men: &mut [Man], i: usize, c: usize, p: &Play, rng: &mut Rng, dt: f32) 
     let (deep, own) = match m.a.slot {
         BACKER | WILL => (0.9, gap(p, m.a.slot)),
         STRONG if m.a.duty != DEEP => (1.6, gap(p, STRONG)),
+        s if s == COVERS[2] && heavy(p) => (1.2, -sides(p).1 * 3.9),
         // (The others only so far that nobody gets round them.)
         _ if m.a.duty == DEEP => (5.5, m.com.z),
         _ => (3.0, m.com.z),
@@ -877,6 +905,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
             }
             _ if job == Job::Blocker as u32 => Some(if run { digs(men, i, p, by) } else { protects(men, i, p) }),
             TIGHT if run => Some(digs(men, i, p, by)),
+            _ if run && leads(p, slot) => Some(digs(men, i, p, by)),
             _ if run && called(p).kind != Kind::Rpo && eligible(slot) => Some(stalks(men, i, p, by)),
             // (Five come and only four are there: he stays.)
             RUNNER if called(p).kind == Kind::Pass || p.keeps == PULLS => stays_in(men, i, p),
@@ -963,7 +992,14 @@ mod tests {
                         assert_eq!(all.iter().filter(|l| l.team == team).count(), 11, "{what}");
                         let mut who: Vec<usize> = all.iter().filter(|l| l.team == team).map(|l| l.which).collect();
                         who.sort();
-                        assert_eq!(who, (0..11).collect::<Vec<_>>(), "{what}: nobody twice");
+                        // (A fullback for the third receiver, and a third linebacker for the third corner.)
+                        let first = if team == 0 { 0 } else { HOLDS };
+                        let mut asks: Vec<usize> = (first..first + 11).collect();
+                        if heavy(&p) {
+                            asks.remove(4);
+                            asks.push(if team == 0 { LEADS } else { SAM });
+                        }
+                        assert_eq!(who, asks, "{what}: nobody twice, and nobody on both sides");
                     }
                     let mut slots: Vec<u32> = all.iter().map(|l| l.slot).collect();
                     slots.sort();

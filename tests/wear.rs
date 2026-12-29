@@ -13,7 +13,7 @@ use std::path::Path;
 fn field(seed: u64, drill: u32, eleven: bool) -> App {
     margins::plug_in();
     let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    let mut s = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &stage::field(&scenes, stage::FIRST, eleven).unwrap()).unwrap();
+    let mut s = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &stage::field(&scenes, stage::FIRST).unwrap()).unwrap();
     s.seed = seed;
     let mut app = App::from_scene(s).unwrap();
     let (e, mut p) = seat(&app);
@@ -95,8 +95,10 @@ fn a_head_is_the_end_of_the_match() {
     let (e, a) = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.team == 0 && x.1.slot == 5).map(|x| (x.0, *x.1)).unwrap();
     // (Everybody of that club has a bad left arm, and one of them no head.)
     let (club, k) = (wear::club(&p, &a), a.which as usize);
+    let mut bad = Vec::new();
     for a in app.world.query::<&mut Athlete>().filter(|a| a.team == 0) {
         a.worn[3] = 0.6;
+        bad.push(a.which);
     }
     let one = app.world.get_mut::<Athlete>(e).unwrap();
     one.worn[0] = 1.0;
@@ -119,11 +121,13 @@ fn a_head_is_the_end_of_the_match() {
     }
     let s = shop(&app);
     assert_eq!(s.worn[club][k][0], 1.0);
-    assert!(!s.plays(club, k, 7) && s.fills[club][..7].iter().any(|f| *f >= 11), "{:?}", s.fills[club]);
+    assert!(!s.plays(club, k, wear::Size::of(false, wear::MOST)), "{:?}", s.fills[club]);
     assert_ne!(s.news[club], [0; 2]);
     let p = seat(&app).1;
-    for a in app.world.query_ref::<&Athlete>().filter(|a| wear::club(&p, a) == club && a.which < 11) {
-        assert!(a.worn[3] > 0.5 && a.worn[3] < 0.7, "{:?}", a.worn);
+    for k in bad {
+        assert!((0.5..0.7).contains(&s.worn[club][k as usize][3]), "{:?}", s.worn[club][k as usize]);
+    }
+    for a in app.world.query_ref::<&Athlete>().filter(|a| wear::club(&p, a) == club) {
         assert_eq!(a.worn, s.worn[club][a.which as usize]);
     }
 }
@@ -158,7 +162,7 @@ fn plays_cost_and_breaks_give_back() {
     let (e, p) = seat(&app);
     // Somebody from the bench for one of the person's receivers.
     let mut s = first;
-    assert!(s.swap(p.mine as usize, 5, 14) && s.swap(p.mine as usize, 5, 14));
+    assert!(s.swap(p.mine as usize, 5, 28) && s.swap(p.mine as usize, 5, 28));
     app.world.insert(e, s);
     let (mut lowest, mut throws) = (1.0f32, 0);
     let mut plays = p.count;
@@ -166,7 +170,7 @@ fn plays_cost_and_breaks_give_back() {
         frames(&mut app, 1);
         let p = seat(&app).1;
         // (Kept sound: here the computer looks after both clubs, and would take out whoever isn't.)
-        for a in app.world.query::<&mut Athlete>().filter(|a| wear::club(&p, a) == p.mine as usize && a.which == 14) {
+        for a in app.world.query::<&mut Athlete>().filter(|a| wear::club(&p, a) == p.mine as usize && a.which == 28) {
             (a.wind, a.worn) = (1.0, [0.0; wear::ZONES]);
         }
         for a in app.world.query_ref::<&Athlete>() {
@@ -175,7 +179,8 @@ fn plays_cost_and_breaks_give_back() {
         if p.count != plays {
             plays = p.count;
             let men: Vec<Athlete> = app.world.query_ref::<&Athlete>().copied().collect();
-            assert_eq!(men.iter().filter(|a| wear::club(&p, a) == p.mine as usize && a.which == 14).count(), 1, "play {plays}");
+            // (He plays whenever they have the ball, unless it is kicked.)
+            assert!(p.kick != 0 || men.iter().filter(|a| wear::club(&p, a) == p.mine as usize && a.which == 28).count() == (p.club == p.mine) as usize, "play {plays}");
             assert!(men.iter().all(|a| a.wind > 0.35), "{:?}", men.iter().map(|a| a.wind).collect::<Vec<_>>());
             throws = p.tally[play::THROWS];
         }

@@ -2,7 +2,7 @@
 //! jobs handed out one after the other.
 
 use super::pages::{EDGE, P, TOP, color, name};
-use super::{AGENCY, CLASS, Do, Office, Page, SLOTS};
+use super::{AGENCY, about, CLASS, Do, Office, Page, SLOTS};
 use crate::kit::{BONE, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, on};
 use margins::league::founding::Step;
 use margins::league::shape::{DIALS, Dial, SET, SHAPES, When, shaped};
@@ -30,7 +30,7 @@ impl Slot {
             games: l.past.iter().map(|y| y.games.len()).sum::<usize>() + if l.week > margins::league::FINAL { 0 } else { l.games.iter().filter(|g| g.played.is_some()).count() },
             name: called(&l.name, k),
             step: l.founding.as_ref().map(|f| f.step),
-            past: l.past.iter().rev().take(3).map(|y| format!("SEASON {}: {}", y.year, name(y.champion))).collect(),
+            past: l.past.iter().rev().take(3).map(|y| format!("SEASON {}: {}", y.year, l.nick(y.champion))).collect(),
             when: League::kept(k),
         })
     }
@@ -100,7 +100,8 @@ impl Office {
                 '\u{1b}' => return,
                 '\r' | '\n' | '\t' => return self.named(k, t.trim().to_string()),
                 '\u{8}' => drop(t.pop()),
-                c if (c.is_ascii_alphanumeric() || " '-.&!#".contains(c)) && t.len() < LONG => t.push(c.to_ascii_uppercase()),
+                c if (c.is_ascii_alphanumeric() || " '-.&!#".contains(c)) && t.len() < about::long(k).0 && about::long(k).1 => t.push(c.to_ascii_uppercase()),
+                c if c.is_ascii() && !c.is_ascii_control() && !about::long(k).1 && t.len() < about::long(k).0 => t.push(c),
                 _ => {}
             }
         }
@@ -109,7 +110,9 @@ impl Office {
     /// It is called that now.
     pub(super) fn named(&mut self, k: u8, t: String) {
         self.typing = None;
-        if self.at == Page::Found {
+        if k >= about::WRITES {
+            self.rewritten(k, t);
+        } else if self.at == Page::Found {
             self.plan.name = t;
         } else if let Some(mut l) = League::load(k as usize) {
             l.name = t;
@@ -122,7 +125,7 @@ impl Office {
 
     /// A line somebody can write in.
     #[allow(clippy::too_many_arguments)]
-    fn field(&self, p: &mut P, k: u8, what: &str, x: f32, y: f32, w: f32, h: f32) {
+    pub(super) fn field(&self, p: &mut P, k: u8, what: &str, x: f32, y: f32, w: f32, h: f32) {
         let d = Do::Named(k);
         let lit = p.place(d, x, y, w, h);
         let writes = self.typing.as_ref().filter(|t| t.0 == k);
@@ -403,7 +406,7 @@ impl Office {
         let size = (104.0 * (p.w - 2.0 * EDGE - 80.0) / p.wide(Face::Big, 104.0, &name_).max(1.0)).min(104.0);
         let x0 = mid - p.wide(Face::Big, size, &name_) * 0.5;
         p.t(Face::Big, size, &long, x0, y + r + 116.0, BONE);
-        p.center(Face::Mono, 15.0, &format!("{} / {} / {}", if s.woman { "WOMAN" } else { "MAN" }, s.age, s.town.to_uppercase()), mid, y + r + 190.0, DIM);
+        p.center(Face::Mono, 15.0, &format!("{} / {} / {}", if s.woman { "TYPE 2" } else { "TYPE 1" }, s.age, s.town.to_uppercase()), mid, y + r + 190.0, DIM);
         let chips = [s.belief().name.to_string(), format!("{} YEARS IN THE GAME", s.years), format!("WAS {}", s.before.to_uppercase())];
         let ws = chips.each_ref().map(|t| p.wide(Face::Bold, 13.0, t) + 36.0);
         let mut x = mid - (ws.iter().sum::<f32>() + 24.0) * 0.5;

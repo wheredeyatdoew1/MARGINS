@@ -6,6 +6,7 @@
 
 use crate::body::top_speed;
 use crate::cast::Cast;
+use crate::wear::HOLDS;
 use crate::flight::{self, LOOSE, THROWN};
 use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
@@ -63,7 +64,8 @@ pub struct Place {
     pub slot: u32,
     pub team: u32,
     pub job: Job,
-    /// Which of its club's seven, from the heaviest to the lightest; from the eighth on those who are only there with eleven.
+    /// Which place of its club's it is: those who attack from 0 on, those who defend from [`HOLDS`] on, then whoever is only
+    /// there for some plays ([`crate::league::SHEET`]).
     pub which: usize,
     pub at: Vec3,
     pub path: Vec<[f32; 2]>,
@@ -135,14 +137,14 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.35 } else { 0.0 };
     for k in 0..3u32 {
         let off = if press { rng.range(1.6, 2.2) } else { rng.range(4.0, 6.5) };
-        add(COVERS[k as usize], 1, Job::Cover, 6 - k as usize, [off, zs[k as usize] * 0.96], Some(1 + k));
+        add(COVERS[k as usize], 1, Job::Cover, HOLDS + 6 - k as usize, [off, zs[k as usize] * 0.96], Some(1 + k));
     }
     // Now and then the one in the middle comes too.
     let blitz = p.cover == cover::BLITZ;
-    add(BACKER, 1, if blitz { Job::Rusher } else { Job::Backer }, 2, [if blitz { 2.5 } else { 5.0 }, zs[3] * 0.8], Some(RUNNER));
-    add(DEEP, 1, Job::Deep, 3, [rng.range(12.0, 15.0), s * 2.0], None);
-    add(RUSHERS[0], 1, Job::Rusher, 0, [0.95, -1.5], None);
-    add(RUSHERS[1], 1, Job::Rusher, 1, [0.95, 1.5], None);
+    add(BACKER, 1, if blitz { Job::Rusher } else { Job::Backer }, HOLDS + 2, [if blitz { 2.5 } else { 5.0 }, zs[3] * 0.8], Some(RUNNER));
+    add(DEEP, 1, Job::Deep, HOLDS + 3, [rng.range(12.0, 15.0), s * 2.0], None);
+    add(RUSHERS[0], 1, Job::Rusher, HOLDS, [0.95, -1.5], None);
+    add(RUSHERS[1], 1, Job::Rusher, HOLDS + 1, [0.95, 1.5], None);
     cover::assign(p, &mut out);
     routes(p, &mut out);
     out
@@ -220,13 +222,17 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
 }
 
 /// What a player of a club is like: the same all through a match, whatever they play. In a league they are who they are.
-pub fn drawn(p: &Play, cast: Option<&Cast>, club: u32, which: usize) -> (bool, Row, Row) {
+pub fn drawn(p: &Play, cast: Option<&Cast>, club: u32, which: usize, full: bool) -> (bool, Row, Row) {
     if let Some(c) = cast {
         let o = c.one(club as usize, which);
         return (o.woman != 0, o.top, o.gap);
     }
-    let mut rng = Rng::stream(((p.seed as u64) << 8) | (club as u64) << 4 | which as u64, "roster");
+    let mut rng = Rng::stream(((p.seed as u64) << 8) | (club as u64) << if full { 7 } else { 4 } | which as u64, "roster");
     let woman = rng.next_u64() >> 63 == 1;
+    if full {
+        let (top, gap) = traits::draw_for(&mut rng, woman, crate::league::SHEET[which % crate::wear::MOST].jobs());
+        return (woman, top, gap);
+    }
     let (attack, defend) = [(Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Runner, Job::Backer), (Job::Passer, Job::Deep), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Receiver, Job::Cover), (Job::Blocker, Job::Rusher), (Job::Blocker, Job::Rusher), (Job::Blocker, Job::Backer), (Job::Receiver, Job::Deep)][which % 11];
     let (top, gap) = traits::draw_for(&mut rng, woman, &[attack, defend]);
     (woman, top, gap)

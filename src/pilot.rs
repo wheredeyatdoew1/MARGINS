@@ -447,21 +447,14 @@ mod tests {
 
     #[test]
     fn every_robot_has_a_pilot() {
-        let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
         let all: Vec<Sitter> = (0..CLUBS.len()).flat_map(Sitter::regulars).collect();
-        assert_eq!(all.len(), 15 * CLUBS.len());
+        assert_eq!(all.len(), margins::wear::MOST * CLUBS.len());
         let mut looks = HashSet::new();
         for s in &all {
-            // (Seven for every kind of match, four who only come for eleven a side, and four on the bench.)
-            // (Clubs from the ninth on have nobody on file: `any_two_clubs_can_play` builds theirs.)
-            if s.club < margins::stage::FILED as usize {
-                let club: String = ["", "_more", "_bench"].map(|x| std::fs::read_to_string(scenes.join("clubs").join(format!("{}{x}.ron", CLUBS[s.club].id))).unwrap()).concat();
-                assert!(club.contains(&format!("(name: \"SIDE_{}\"", s.id)), "{} has no robot", s.id);
-            }
             assert!(looks.insert(s.look), "two look the same");
         }
-        assert!((120..360).contains(&all.iter().filter(|s| s.look.woman).count()));
-        for s in all.iter().step_by(17) {
+        assert!((288..864).contains(&all.iter().filter(|s| s.look.woman).count()));
+        for s in all.iter().step_by(41) {
             let r = drawn(s);
             assert!(r.model.idx.iter().all(|i| (*i as usize) < r.model.points.len()));
             assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0 && r.parts.lamps.len() == 18);

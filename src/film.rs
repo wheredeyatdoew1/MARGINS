@@ -230,6 +230,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     l.you = Some(1);
     let star = l.people.iter().filter(|q| q.club.is_some()).max_by_key(|q| q.season.pass).map_or(1, |q| q.uid);
     let foot = l.people.iter().max_by_key(|q| q.season.goals[0]).map_or(1, |q| q.uid);
+    let battered: Vec<u32> = l.club(3).men[..4].to_vec();
+    for (u, worn) in battered.iter().zip([[0.2, 0.3, 0.1, 0.25, 0.2, 0.1], [0.1, 0.62, 1.0, 0.4, 0.5, 0.2], [0.75, 0.5, 0.2, 0.9, 0.3, 1.0], [0.6, 0.8, 0.3, 1.0, 1.0, 1.0]]) {
+        if weeks > 0 { l.p_mut(*u).worn = worn; }
+    }
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
@@ -266,6 +270,17 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     // (A game that goes by, some of the way.)
     all.push(vec![Do::Open(Page::Tab(0)), Do::Sim(coming)]);
     all.push(vec![Do::Skip]);
+    // (Who a club is; then another one as somebody has changed it, on every page it is on.)
+    all.extend((0..6).map(|k| on(Page::About(1), k)));
+    all.push(on(Page::Tab(5), 2));
+    all.push(vec![Do::Open(Page::About(5)), Do::Sub(1), Do::Logo(1), Do::Shield(1, 1), Do::Shield(0, 1)]);
+    all.push(vec![Do::Logo(2)]);
+    all.push(vec![Do::Sub(0)]);
+    all.push(vec![Do::Open(Page::Team(5)), Do::Sub(0)]);
+    all.push(vec![Do::Open(Page::Kit(5))]);
+    all.push(vec![Do::Back, Do::Open(Page::Tab(7))]);
+    // (Whoever has been hit the most, with their unit in the middle; the last of them has nothing left to stand on.)
+    all.extend((2..6).map(|k| on(Page::Person(battered[k - 2]), 2)));
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
     if weeks == 0 {
@@ -333,6 +348,15 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     (0..4).for_each(|_| drop(l.advance_week()));
     let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
     l.lines_up(id);
+    // (MARGINS_BRAND: both clubs have changed their logo, to a crest and to the first picture there is.)
+    if std::env::var_os("MARGINS_BRAND").is_some() {
+        use margins::brand::{Brand, Sign};
+        let [a, b] = l.game(id).map_or([0; 2], |g| g.clubs()).map(|c| c as usize);
+        l.clubs[a].brand = Brand { name: "ZEPPELINS".into(), short: "ZPL".into(), sign: Sign::Crest(8), ..Default::default() };
+        l.clubs[b].brand.sign = margins::brand::pictures().first().map_or(Sign::Crest(3), |p| Sign::Picture(p.clone()));
+    }
+    margins::brand::wears(&l);
+    margins::unit::reads(&scenes);
     let f = margins::league::fixture::Fixture::new(&l, id).ok_or("no such game")?;
     let mut scene = russet_core::scene::Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &f.text(&scenes)?)?;
     scene.seed = seed;

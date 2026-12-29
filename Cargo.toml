@@ -19,7 +19,7 @@ russet_ecs = { path = "../../crates/russet_ecs" }
 russet_render = { path = "../../crates/russet_render" }
 russet_audio = { path = "../../crates/russet_audio" }
 glam = { version = "0.30", features = ["serde", "bytemuck", "libm"] }
-bytemuck = { version = "1", features = ["derive"] }
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libm = "0.2"
@@ -33,7 +33,7 @@ ab_glyph = "0.2"
 [target.'cfg(windows)'.dependencies]
 gilrs = "0.11"
 # (Where threads stand when it freezes, for the log.)
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
 
 [workspace]
 

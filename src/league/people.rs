@@ -12,55 +12,142 @@ use serde::{Deserialize, Serialize};
 
 pub type Uid = u32;
 
-/// What somebody plays, attacking and defending: everybody is on the field for both.
+/// What somebody plays. (Before there were seventeen of them there were five: those are read as the first that fits, and
+/// [`super::League::load`] sees to the rest.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Pos {
     Passer,
     Runner,
+    Full,
     Receiver,
     Tight,
-    Line,
+    #[serde(alias = "Line")]
+    Tackle,
+    Guard,
+    Center,
+    End,
+    Nose,
+    Outside,
+    Middle,
+    Corner,
+    Free,
+    Strong,
+    Kicker,
+    Punter,
 }
 
-pub const ALL: [Pos; 5] = [Pos::Passer, Pos::Runner, Pos::Receiver, Pos::Tight, Pos::Line];
+pub const ALL: [Pos; 17] = [
+    Pos::Passer, Pos::Runner, Pos::Full, Pos::Receiver, Pos::Tight, Pos::Tackle, Pos::Guard, Pos::Center, Pos::End, Pos::Nose, Pos::Outside, Pos::Middle, Pos::Corner, Pos::Free, Pos::Strong, Pos::Kicker, Pos::Punter,
+];
+/// The five who block for the others.
+pub const LINE: [Pos; 3] = [Pos::Tackle, Pos::Guard, Pos::Center];
+/// And those across from them.
+pub const FRONT: [Pos; 2] = [Pos::End, Pos::Nose];
+
+/// The three parts of a squad.
+pub const UNITS: [&str; 3] = ["OFFENSE", "DEFENSE", "SPECIAL TEAMS"];
 
 impl Pos {
     pub fn short(self) -> &'static str {
-        ["QB", "RB", "WR", "TE", "OL"][self as usize]
-    }
-    /// And without the ball.
-    pub fn other(self) -> &'static str {
-        ["FS", "LB", "CB", "SS", "DL"][self as usize]
+        ["QB", "HB", "FB", "WR", "TE", "OT", "OG", "C", "DE", "DT", "OLB", "MLB", "CB", "FS", "SS", "K", "P"][self as usize]
     }
     pub fn name(self) -> &'static str {
-        ["QUARTERBACK", "RUNNING BACK", "RECEIVER", "TIGHT END", "LINEMAN"][self as usize]
+        [
+            "QUARTERBACK", "HALFBACK", "FULLBACK", "RECEIVER", "TIGHT END", "OFFENSIVE TACKLE", "GUARD", "CENTER", "DEFENSIVE END", "DEFENSIVE TACKLE", "OUTSIDE LINEBACKER", "MIDDLE LINEBACKER", "CORNERBACK", "FREE SAFETY", "STRONG SAFETY", "KICKER",
+            "PUNTER",
+        ][self as usize]
+    }
+    /// Which part of the squad it belongs to ([`UNITS`]).
+    pub fn unit(self) -> usize {
+        match self {
+            Pos::Kicker | Pos::Punter => 2,
+            p if p >= Pos::End => 1,
+            _ => 0,
+        }
     }
     /// What that asks for, in the game's own terms.
-    pub fn jobs(self) -> [Job; 2] {
-        [[Job::Passer, Job::Deep], [Job::Runner, Job::Backer], [Job::Receiver, Job::Cover], [Job::Receiver, Job::Blocker], [Job::Blocker, Job::Rusher]][self as usize]
+    pub fn jobs(self) -> &'static [Job] {
+        match self {
+            Pos::Passer => &[Job::Passer],
+            Pos::Runner => &[Job::Runner],
+            Pos::Full => &[Job::Runner, Job::Blocker],
+            Pos::Receiver => &[Job::Receiver],
+            Pos::Tight => &[Job::Receiver, Job::Blocker],
+            Pos::Tackle | Pos::Guard | Pos::Center => &[Job::Blocker],
+            Pos::End | Pos::Nose => &[Job::Rusher],
+            Pos::Outside => &[Job::Backer, Job::Rusher],
+            Pos::Middle => &[Job::Backer, Job::Tackler],
+            Pos::Corner => &[Job::Cover],
+            Pos::Free => &[Job::Deep, Job::Cover],
+            Pos::Strong => &[Job::Deep, Job::Backer],
+            Pos::Kicker | Pos::Punter => &[Job::Kicker],
+        }
     }
     /// What makes somebody good at it: traits and how much each counts.
     pub fn weights(self) -> &'static [(usize, f32)] {
         match self {
-            Pos::Passer => &[(ACCURACY, 5.0), (POWER, 3.5), (RELEASE, 2.5), (AWARENESS, 3.0), (VISION, 2.0), (INTELLIGENCE, 2.0), (TUP, 2.5), (ARM_STAMINA, 1.0), (COVERAGE, 1.0), (SPEED, 1.0)],
-            Pos::Runner => &[(SPEED, 3.5), (AGILITY, 3.0), (VISION, 2.5), (STRENGTH, 2.5), (SECURITY, 2.0), (TACKLING, 2.5), (STAMINA, 1.0), (HANDS, 1.0), (AWARENESS, 1.0)],
-            Pos::Receiver => &[(SPEED, 3.5), (HANDS, 3.5), (ROUTES, 3.0), (AGILITY, 2.5), (COVERAGE, 3.0), (AWARENESS, 1.0), (STAMINA, 1.0)],
-            Pos::Tight => &[(HANDS, 3.0), (BLOCKING, 3.0), (STRENGTH, 2.5), (ROUTES, 2.0), (SPEED, 1.5), (TACKLING, 2.5), (COVERAGE, 1.5)],
-            Pos::Line => &[(BLOCKING, 4.0), (STRENGTH, 4.0), (RUSH, 3.5), (TACKLING, 2.0), (TOUGHNESS, 1.0), (AWARENESS, 1.0)],
+            Pos::Passer => &[(ACCURACY, 5.0), (POWER, 3.5), (RELEASE, 2.5), (AWARENESS, 3.0), (VISION, 2.0), (INTELLIGENCE, 2.0), (TUP, 2.5), (ARM_STAMINA, 1.0), (SPEED, 1.0)],
+            Pos::Runner => &[(SPEED, 3.5), (AGILITY, 3.0), (VISION, 3.0), (STRENGTH, 2.0), (SECURITY, 2.0), (STAMINA, 1.0), (HANDS, 1.0), (AWARENESS, 0.5)],
+            Pos::Full => &[(BLOCKING, 4.0), (STRENGTH, 3.5), (SECURITY, 1.5), (TOUGHNESS, 1.5), (VISION, 1.0), (HANDS, 1.0), (SPEED, 1.0)],
+            Pos::Receiver => &[(SPEED, 3.5), (HANDS, 4.0), (ROUTES, 3.5), (AGILITY, 2.5), (AWARENESS, 1.0), (STAMINA, 1.0)],
+            Pos::Tight => &[(HANDS, 3.0), (BLOCKING, 3.0), (STRENGTH, 2.5), (ROUTES, 2.0), (SPEED, 1.5)],
+            Pos::Tackle => &[(BLOCKING, 5.0), (STRENGTH, 3.0), (AGILITY, 1.5), (AWARENESS, 1.0), (TOUGHNESS, 0.5)],
+            Pos::Guard => &[(BLOCKING, 4.0), (STRENGTH, 4.5), (TOUGHNESS, 1.0), (AWARENESS, 0.5)],
+            Pos::Center => &[(BLOCKING, 4.5), (STRENGTH, 3.0), (AWARENESS, 2.0), (INTELLIGENCE, 1.5)],
+            Pos::End => &[(RUSH, 5.0), (SPEED, 1.5), (STRENGTH, 2.5), (AGILITY, 1.5), (TACKLING, 2.0)],
+            Pos::Nose => &[(STRENGTH, 5.0), (RUSH, 4.0), (TACKLING, 2.0), (TOUGHNESS, 1.0)],
+            Pos::Outside => &[(TACKLING, 3.0), (SPEED, 2.0), (RUSH, 2.0), (COVERAGE, 2.0), (AWARENESS, 1.5), (AGILITY, 1.0)],
+            Pos::Middle => &[(TACKLING, 4.0), (AWARENESS, 3.0), (STRENGTH, 2.0), (INTELLIGENCE, 1.5), (COVERAGE, 1.5), (SPEED, 1.0)],
+            Pos::Corner => &[(COVERAGE, 5.0), (SPEED, 3.5), (AGILITY, 2.5), (HANDS, 1.0), (AWARENESS, 1.5)],
+            Pos::Free => &[(COVERAGE, 3.5), (SPEED, 3.0), (AWARENESS, 3.0), (HANDS, 1.5), (INTELLIGENCE, 1.0), (TACKLING, 1.0)],
+            Pos::Strong => &[(TACKLING, 3.5), (COVERAGE, 2.5), (AWARENESS, 2.0), (SPEED, 2.0), (STRENGTH, 1.5)],
+            Pos::Kicker => &[(KICK_ACCURACY, 6.0), (KICK_POWER, 4.5), (TUP, 0.5)],
+            Pos::Punter => &[(KICK_POWER, 6.0), (KICK_ACCURACY, 3.5), (HANDS, 0.5)],
         }
     }
     /// How many of them a club keeps.
     pub fn wanted(self) -> usize {
-        [2, 3, 5, 2, 6][self as usize]
+        [2, 2, 1, 5, 2, 3, 3, 1, 3, 3, 3, 2, 4, 2, 2, 1, 1][self as usize]
+    }
+    /// Who else can be put there before it hurts.
+    pub fn near(self) -> &'static [Pos] {
+        match self {
+            Pos::Passer | Pos::Receiver => &[],
+            Pos::Runner => &[Pos::Full],
+            Pos::Full => &[Pos::Runner, Pos::Tight],
+            Pos::Tight => &[Pos::Full],
+            Pos::Tackle => &[Pos::Guard, Pos::Center],
+            Pos::Guard => &[Pos::Center, Pos::Tackle],
+            Pos::Center => &[Pos::Guard, Pos::Tackle],
+            Pos::End => &[Pos::Outside, Pos::Nose],
+            Pos::Nose => &[Pos::End],
+            Pos::Outside => &[Pos::Middle, Pos::End],
+            Pos::Middle => &[Pos::Outside],
+            Pos::Corner => &[Pos::Free, Pos::Strong],
+            Pos::Free => &[Pos::Strong, Pos::Corner],
+            Pos::Strong => &[Pos::Free, Pos::Corner],
+            Pos::Kicker => &[Pos::Punter],
+            Pos::Punter => &[Pos::Kicker],
+        }
     }
     /// The kinds each comes in: a name and what they lean on.
     pub fn kinds(self) -> [(&'static str, [usize; 3]); 3] {
         match self {
             Pos::Passer => [("FIELD GENERAL", [ACCURACY, AWARENESS, INTELLIGENCE]), ("CANNON", [POWER, RELEASE, ARM_STAMINA]), ("IMPROVISER", [TUP, SPEED, VISION])],
-            Pos::Runner => [("WORKHORSE", [STRENGTH, SECURITY, STAMINA]), ("SLASHER", [SPEED, VISION, AGILITY]), ("THUMPER", [TACKLING, STRENGTH, AWARENESS])],
-            Pos::Receiver => [("BURNER", [SPEED, STAMINA, AGILITY]), ("TECHNICIAN", [ROUTES, HANDS, AGILITY]), ("SHUTDOWN", [COVERAGE, AWARENESS, SPEED])],
-            Pos::Tight => [("SAFETY VALVE", [HANDS, ROUTES, AWARENESS]), ("SIXTH LINEMAN", [BLOCKING, STRENGTH, TOUGHNESS]), ("ENFORCER", [TACKLING, STRENGTH, COVERAGE])],
-            Pos::Line => [("ROAD GRADER", [STRENGTH, BLOCKING, TOUGHNESS]), ("WALL", [BLOCKING, AWARENESS, STAMINA]), ("HUNTER", [RUSH, TACKLING, STRENGTH])],
+            Pos::Runner => [("WORKHORSE", [STRENGTH, SECURITY, STAMINA]), ("SLASHER", [SPEED, VISION, AGILITY]), ("OUTLET", [HANDS, ROUTES, AGILITY])],
+            Pos::Full => [("BATTERING RAM", [STRENGTH, BLOCKING, TOUGHNESS]), ("SHORT YARDAGE", [STRENGTH, SECURITY, VISION]), ("SAFE HANDS", [HANDS, SECURITY, AWARENESS])],
+            Pos::Receiver => [("BURNER", [SPEED, STAMINA, AGILITY]), ("TECHNICIAN", [ROUTES, HANDS, AGILITY]), ("CHAIN MOVER", [HANDS, STRENGTH, AWARENESS])],
+            Pos::Tight => [("SAFETY VALVE", [HANDS, ROUTES, AWARENESS]), ("SIXTH LINEMAN", [BLOCKING, STRENGTH, TOUGHNESS]), ("SEAM RUNNER", [SPEED, HANDS, AGILITY])],
+            Pos::Tackle | Pos::Guard | Pos::Center => [("ROAD GRADER", [STRENGTH, BLOCKING, TOUGHNESS]), ("WALL", [BLOCKING, AWARENESS, STAMINA]), ("PULLER", [AGILITY, SPEED, BLOCKING])],
+            Pos::End => [("HUNTER", [RUSH, SPEED, AGILITY]), ("ANVIL", [STRENGTH, RUSH, TOUGHNESS]), ("EDGE SETTER", [TACKLING, STRENGTH, AWARENESS])],
+            Pos::Nose => [("PLUG", [STRENGTH, TOUGHNESS, STAMINA]), ("BULLDOZER", [STRENGTH, RUSH, TACKLING]), ("GAP SHOOTER", [RUSH, AGILITY, AWARENESS])],
+            Pos::Outside => [("BLITZER", [RUSH, SPEED, STRENGTH]), ("ROAMER", [COVERAGE, SPEED, AWARENESS]), ("THUMPER", [TACKLING, STRENGTH, TOUGHNESS])],
+            Pos::Middle => [("THUMPER", [TACKLING, STRENGTH, TOUGHNESS]), ("SIGNAL CALLER", [AWARENESS, INTELLIGENCE, COVERAGE]), ("ROAMER", [SPEED, TACKLING, COVERAGE])],
+            Pos::Corner => [("SHUTDOWN", [COVERAGE, SPEED, AGILITY]), ("BALL HAWK", [HANDS, AWARENESS, COVERAGE]), ("PRESS", [STRENGTH, COVERAGE, TACKLING])],
+            Pos::Free => [("CENTER FIELDER", [SPEED, COVERAGE, AWARENESS]), ("BALL HAWK", [HANDS, AWARENESS, SPEED]), ("PROFESSOR", [INTELLIGENCE, AWARENESS, COVERAGE])],
+            Pos::Strong => [("ENFORCER", [TACKLING, STRENGTH, SPEED]), ("EIGHTH MAN", [TACKLING, AWARENESS, RUSH]), ("COVER MAN", [COVERAGE, SPEED, AWARENESS])],
+            Pos::Kicker => [("SNIPER", [KICK_ACCURACY, AWARENESS, TUP]), ("BIG LEG", [KICK_POWER, STRENGTH, TOUGHNESS]), ("ICE", [TUP, INTELLIGENCE, KICK_ACCURACY])],
+            Pos::Punter => [("BOOMER", [KICK_POWER, STRENGTH, STAMINA]), ("COFFIN CORNER", [KICK_ACCURACY, INTELLIGENCE, AWARENESS]), ("LAST LINE", [TACKLING, SPEED, AWARENESS])],
         }
     }
 }
@@ -157,43 +244,82 @@ pub const GROWTH: [&str; 4] = ["STEADY", "RISING", "STAR", "PHENOM"];
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Line {
+    #[serde(skip_serializing_if = "nothing")]
     pub games: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub snaps: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub att: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub cmp: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub pass: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub pass_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub picked: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub sacked: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub car: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub rush: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub rush_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub tgt: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub rec: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub recv: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub recv_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub drops: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub fum: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub tackles: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub sacks: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub ints: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub broke_up: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub forced: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub fell_on: u32,
     /// The longest one (yards): run, catch, throw.
+    #[serde(skip_serializing_if = "nothing")]
     pub long: [i32; 3],
     /// Kicks at the posts: made and tried, and the farthest; extra points the same; punts, and how far in all.
+    #[serde(skip_serializing_if = "nothing")]
     pub goals: [u32; 2],
+    #[serde(skip_serializing_if = "nothing")]
     pub far: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub points: [u32; 2],
+    #[serde(skip_serializing_if = "nothing")]
     pub punts: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub punted: i32,
     /// Kicks brought back: how many, how far in all, and all the way; kicks blocked; and tries for two that worked.
+    #[serde(skip_serializing_if = "nothing")]
     pub backs: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub brought: i32,
+    #[serde(skip_serializing_if = "nothing")]
     pub back_td: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub blocks: u32,
+    #[serde(skip_serializing_if = "nothing")]
     pub twos: u32,
+}
+
+/// (Left out of what is kept: most of a line is, and there are very many of them.)
+fn nothing<T: Default + PartialEq>(t: &T) -> bool {
+    *t == T::default()
 }
 
 impl Line {
@@ -404,7 +530,10 @@ impl Person {
         (self.gap_now(k) * (1.0 + (u * 2.0 - 1.0) * blur * 0.05)).clamp(3.0, 45.0)
     }
     pub fn seen_overall(&self, blur: f32) -> f32 {
-        let w = self.pos.weights();
+        self.seen_at(self.pos, blur)
+    }
+    pub fn seen_at(&self, pos: Pos, blur: f32) -> f32 {
+        let w = pos.weights();
         w.iter().map(|(k, x)| self.seen(*k, blur) * x).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>()
     }
 
@@ -444,7 +573,7 @@ impl Person {
     /// What somebody is worth in a year (millions), at their age.
     pub fn value(&self) -> f32 {
         let q = ((self.overall() - 62.0) / 24.0).clamp(0.0, 1.3);
-        let place = [1.55, 0.95, 1.05, 0.85, 1.0][self.pos as usize];
+        let place = [1.55, 0.90, 0.45, 1.05, 0.80, 1.05, 0.80, 0.80, 1.10, 0.90, 0.85, 0.85, 1.00, 0.85, 0.80, 0.35, 0.30][self.pos as usize];
         let old = if self.age > 30 { 1.0 - 0.10 * (self.age - 30) as f32 } else { 1.0 };
         (0.7 + 17.0 * q * q * place) * old.max(0.25)
     }
@@ -461,11 +590,14 @@ pub const BARE: Paint = Paint { base: [120, 126, 134], second: [62, 66, 74], thi
 pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
     // (Stock, slab, blade, curve: how often each.)
     let odds: [f32; 4] = match pos {
-        Pos::Passer => [0.60, 0.04, 0.10, 0.26],
+        Pos::Passer | Pos::Kicker | Pos::Punter => [0.60, 0.04, 0.10, 0.26],
         Pos::Runner => [0.34, 0.10, 0.12, 0.44],
-        Pos::Receiver => [0.10, 0.00, 0.52, 0.38],
-        Pos::Tight => [0.62, 0.22, 0.04, 0.12],
-        Pos::Line => [0.16, 0.84, 0.00, 0.00],
+        Pos::Receiver | Pos::Corner => [0.10, 0.00, 0.52, 0.38],
+        Pos::Free => [0.24, 0.00, 0.40, 0.36],
+        Pos::Tight | Pos::Strong | Pos::Outside => [0.62, 0.22, 0.04, 0.12],
+        Pos::Full | Pos::Middle => [0.48, 0.44, 0.00, 0.08],
+        Pos::End => [0.34, 0.62, 0.00, 0.04],
+        Pos::Tackle | Pos::Guard | Pos::Center | Pos::Nose => [0.16, 0.84, 0.00, 0.00],
     };
     let draw = |rng: &mut Rng| {
         let mut u = rng.f32();
@@ -490,7 +622,11 @@ pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
 
 pub fn look(rng: &mut Rng, woman: bool, pos: Pos) -> Look {
     let n = |rng: &mut Rng, n: usize| (rng.next_u64() % n as u64) as u8;
-    let build = match pos { Pos::Line => [1, 2, 2][n(rng, 3) as usize], Pos::Receiver => [0, 0, 1][n(rng, 3) as usize], _ => n(rng, 3) };
+    let build = match pos {
+        Pos::Tackle | Pos::Guard | Pos::Center | Pos::Nose => [1, 2, 2][n(rng, 3) as usize],
+        Pos::Receiver | Pos::Corner | Pos::Free => [0, 0, 1][n(rng, 3) as usize],
+        _ => n(rng, 3),
+    };
     let skin = n(rng, crew::SKIN.len());
     Look::fresh(rng.next_u64(), woman, build, skin)
 }
@@ -499,7 +635,7 @@ pub fn look(rng: &mut Rng, woman: bool, pos: Pos) -> Look {
 pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
     let woman = rng.next_u64() >> 63 == 1;
     let (first, last) = names::person(rng, woman);
-    let (mut top, mut gap) = traits::draw_for(rng, woman, &pos.jobs());
+    let (mut top, mut gap) = traits::draw_for(rng, woman, pos.jobs());
     let young = ((25.0 - age as f32) / 4.0).clamp(-1.0, 1.0);
     for k in 0..COUNT {
         top[k] = (top[k] - 5.0 + 5.5 * good + rng.range(-3.0, 3.0)).clamp(28.0, PEAK);
@@ -529,7 +665,7 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
 
 /// A number nobody in `taken` has, out of those their position usually wears.
 pub fn number(pos: Pos, taken: &[u32], rng: &mut Rng) -> u32 {
-    let (lo, hi) = [(1, 19), (20, 49), (10, 39), (80, 89), (50, 79)][pos as usize];
+    let (lo, hi) = [(1, 19), (20, 39), (30, 49), (10, 19), (80, 89), (70, 79), (60, 69), (50, 64), (90, 99), (90, 99), (40, 59), (50, 59), (20, 39), (20, 39), (30, 49), (1, 9), (1, 9)][pos as usize];
     let mut n = lo + (rng.next_u64() % (hi - lo + 1) as u64) as u32;
     for _ in 0..99 {
         if !taken.contains(&n) {

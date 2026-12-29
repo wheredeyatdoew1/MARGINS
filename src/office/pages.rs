@@ -8,7 +8,7 @@ use margins::league::people::{self, Line, Person, Pos, rating};
 use margins::league::press::{Story, Tone, nick};
 use margins::league::record::{Kick, quarters, spot};
 use margins::league::staff::{MANAGER, ROLES, SPINE, dials};
-use margins::league::{BENCH, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, PLACES, Row, week_name};
+use margins::league::{CALLS, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, Row, SHEET, week_name};
 use margins::stage::CLUBS;
 use margins::traits;
 use margins::wear;
@@ -37,6 +37,11 @@ fn room(l: &League, c: u8) -> String {
 /// How good somebody looks from outside, as one number: what scouts say, not what is.
 pub fn worth(l: &League, p: &Person) -> u32 {
     p.seen_overall(l.eyes()).round() as u32
+}
+
+/// And at a place that may not be theirs.
+fn place_worth(l: &League, p: &Person, pos: Pos) -> u32 {
+    p.seen_at(pos, l.eyes()).round() as u32
 }
 
 pub fn tint(x: f32) -> C {
@@ -89,6 +94,7 @@ impl Office {
                     Page::Tab(_) => o.media(p, l),
                     Page::Game(id) => o.game(p, l, id),
                     Page::Team(c) => o.team(p, l, c),
+                    Page::About(c) => o.about(p, l, c),
                     _ => {}
                 }
             }),
@@ -676,7 +682,8 @@ impl Office {
         } else {
             p.button(Do::Take(c), if l.you.is_some() { "RUN THESE INSTEAD" } else { "TAKE THEM OVER" }, x + w - 290.0, y, 290.0, 34.0, true);
         }
-        p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 178.0, y, 170.0, 34.0, false);
+        p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 138.0, y, 130.0, 34.0, false);
+        p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
             0 => {
@@ -688,7 +695,7 @@ impl Office {
             2 => self.staff(p, l, c, x, y, w, h),
             3 => {
                 let games: Vec<&Game> = l.games.iter().filter(|g| g.has(c)).collect();
-                let one = (h / 12.0).min(48.0);
+                let one = (h / games.len().max(12) as f32).min(48.0);
                 for (i, g) in games.iter().enumerate() {
                     let y = y + i as f32 * one;
                     let lit = p.row(Do::Open(Page::Game(g.id)), x, y, w, one - 4.0, i % 2 == 0);
@@ -739,10 +746,11 @@ impl Office {
     fn chart(&mut self, p: &mut P, l: &League, c: u8, x: f32, y: f32, w: f32, h: f32) {
         let all = chart(l, c);
         let yours = l.you == Some(c);
-        let cols = 3;
+        // Those who attack, those who defend, who kicks and who sits there, and whoever isn't dressed; twelve of each fit.
         let gap = 14.0;
-        let cw = (w - gap * 2.0) / cols as f32;
-        let one = 58.0;
+        let cw = (w - gap * 3.0) / 4.0;
+        let one = ((h - 62.0) / 12.0 - 6.0).clamp(30.0, 58.0);
+        let trains = l.club(c).practice.len();
         if yours {
             p.t(Face::Mono, 12.0, if self.placing.is_some() { "NOW CHOOSE WHO TAKES THAT PLACE" } else { "CHOOSE A PLACE, THEN WHO IS TO HAVE IT" }, x, y + 12.0, if self.placing.is_some() { LIME } else { DIM });
             if l.club(c).own {
@@ -750,13 +758,30 @@ impl Office {
             }
         }
         for (i, u) in all.iter().enumerate() {
-            let (col, row, word) = if i < PLACES.len() { (i / 6, i % 6, PLACES[i].short()) } else if i < DRESSED { (2, i - PLACES.len(), BENCH[i - PLACES.len()].short()) } else { (2, i - PLACES.len() + 1, "") };
-            let (cx, cy) = (x + col as f32 * (cw + gap), y + 58.0 + row as f32 * (one + 8.0));
-            if cy + one > y + h {
+            let (col, row) = match i {
+                0..=10 => (0, [6, 7, 1, 0, 4, 2, 3, 8, 5, 9, 10][i]),
+                22 => (0, 11),
+                11..=21 => (1, [2, 3, 5, 9, 11, 7, 8, 0, 1, 4, 10][i - 11]),
+                25 => (1, 6),
+                23 | 24 => (2, i - 23),
+                26.. if i < DRESSED => (2, i - 24),
+                _ => (3, i - DRESSED + (i >= all.len() - trains) as usize),
+            };
+            let word = if i < DRESSED { SHEET[i].short() } else { "" };
+            let (cx, cy) = (x + col as f32 * (cw + gap), y + 58.0 + row as f32 * (one + 6.0));
+            if cy + one > y + h + 4.0 {
                 continue;
             }
-            if row == 0 && col < 3 {
-                p.t(Face::Bold, 12.0, ["ON THE FIELD", "", "ON THE BENCH"][col], cx, y + 40.0, BONE);
+            if row == 0 {
+                p.t(Face::Bold, 12.0, ["OFFENSE", "DEFENSE", "KICKERS AND BENCH", "NOT DRESSED"][col], cx, y + 40.0, BONE);
+            }
+            if i + trains == all.len() {
+                p.t(Face::Bold, 12.0, "PRACTICE SQUAD", cx, cy - one * 0.4, BONE);
+                p.right(Face::Mono, 11.0, &format!("{} OF {CALLS} CALLED UP", l.club(c).called.len()), cx + cw, cy - one * 0.4, DIM);
+            }
+            if i + trains >= all.len() {
+                self.trains(p, l, *u, yours, [cx, cy, cw, one]);
+                continue;
             }
             let q = l.p(*u);
             let d = if yours { Do::Place(i as u8) } else { Do::Open(Page::Person(*u)) };
@@ -765,16 +790,39 @@ impl Office {
             p.rect(cx, cy, cw, one, if own { BONE } else if lit { LIME } else { PANEL }, 1.0);
             let (ink, dim) = if own || lit { (INK, INK) } else { (BONE, DIM) };
             let m = cy + one * 0.5;
-            p.t(Face::Wide, 15.0, if word.is_empty() { "--" } else { word }, cx + 16.0, m, ink);
-            p.t(Face::Mono, 12.0, &format!("#{}", q.number), cx + 72.0, m - 12.0, dim);
-            p.fit(Face::Bold, 15.0, &q.name(), cx + 72.0, m + 10.0, cw - 230.0, ink);
-            p.right(Face::Mono, 11.0, &format!("{}{}", q.pos.short(), if q.captain { " / C" } else { "" }), cx + cw - 80.0, m - 12.0, dim);
+            // (Whoever stands in where they don't belong.)
+            let odd = i < DRESSED && q.pos != SHEET[i];
+            p.fit(Face::Wide, 15.0, if word.is_empty() { "--" } else { word }, cx + 14.0, m, 48.0, ink);
+            let half = one * 0.21;
+            p.t(Face::Mono, 11.0, &format!("#{}{}", q.number, if l.club(c).called.contains(u) { " / CALLED UP" } else { "" }), cx + 72.0, m - half, dim);
+            p.fit(Face::Bold, 14.0, &q.name(), cx + 72.0, m + half * 0.9, cw - 188.0, ink);
+            p.right(if odd { Face::Bold } else { Face::Mono }, 11.0, &format!("{}{}", q.pos.short(), if q.captain { " / C" } else { "" }), cx + cw - 64.0, m - half, if odd && !own && !lit { LIME } else { dim });
             if !q.can_play() {
-                p.right(Face::Bold, 11.0, "OUT", cx + cw - 80.0, m + 10.0, if own || lit { INK } else { RED });
+                p.right(Face::Bold, 11.0, "OUT", cx + cw - 64.0, m + half * 0.9, if own || lit { INK } else { RED });
             } else if q.form.abs() > 0.4 {
-                p.right(Face::Bold, 11.0, if q.form > 0.0 { "HOT" } else { "COLD" }, cx + cw - 80.0, m + 10.0, dim);
+                p.right(Face::Bold, 11.0, if q.form > 0.0 { "HOT" } else { "COLD" }, cx + cw - 64.0, m + half * 0.9, dim);
             }
-            p.right(Face::Big, 28.0, &worth(l, q).to_string(), cx + cw - 16.0, m, ink);
+            let now = if i < DRESSED { place_worth(l, q, SHEET[i]) } else { worth(l, q) };
+            p.right(Face::Big, 26.0, &now.to_string(), cx + cw - 12.0, m, ink);
+        }
+    }
+
+    /// One who only trains with the club.
+    fn trains(&mut self, p: &mut P, l: &League, u: u32, yours: bool, [x, y, w, h]: [f32; 4]) {
+        let q = l.p(u);
+        let up = q.club.is_some_and(|c| l.club(c).called.contains(&u));
+        let wide = if yours { w - 132.0 } else { w };
+        let lit = p.place(Do::Open(Page::Person(u)), x, y, wide, h);
+        p.rect(x, y, wide, h, if lit { LIME } else { PANEL }, 1.0);
+        let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+        let m = y + h * 0.5;
+        p.fit(Face::Wide, 14.0, q.pos.short(), x + 12.0, m, 42.0, ink);
+        p.t(Face::Mono, 11.0, &format!("#{}{}", q.number, if up { " / CALLED UP" } else if !q.can_play() { " / OUT" } else { "" }), x + 62.0, m - h * 0.21, dim);
+        p.fit(Face::Bold, 13.0, &q.brief(), x + 62.0, m + h * 0.19, wide - 112.0, ink);
+        p.right(Face::Big, 22.0, &worth(l, q).to_string(), x + wide - 10.0, m, ink);
+        if yours {
+            p.button(Do::Call(u), if up { "SEND BACK" } else { "CALL UP" }, x + w - 126.0, y, 126.0, h * 0.5 - 1.0, up);
+            p.button(Do::Promote(u), "TO ROSTER", x + w - 126.0, y + h * 0.5 + 1.0, 126.0, h * 0.5 - 1.0, false);
         }
     }
 
@@ -870,10 +918,10 @@ impl Office {
         let (sub, side) = (self.sub() as usize, self.side() as usize);
         let y = TOP + self.clubs(p, l, sub, true, x, TOP, w) + 12.0;
         let mut list = vec![("EVERY POSITION", Do::Side(0))];
-        list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.name(), Do::Side(i as u8 + 1))));
+        list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.short(), Do::Side(i as u8 + 1))));
         p.tabs(&list, side, x, y, 38.0, 13.0);
         p.rule(x, y + 38.0, w);
-        let mut men: Vec<&Person> = l.people.iter().filter(|q| q.club.is_some_and(|c| sub == 0 || c as usize == sub - 1)).filter(|q| side == 0 || q.pos == people::ALL[(side - 1).min(4)]).collect();
+        let mut men: Vec<&Person> = l.people.iter().filter(|q| q.club.is_some_and(|c| sub == 0 || c as usize == sub - 1)).filter(|q| side == 0 || q.pos == people::ALL[(side - 1).min(16)]).collect();
         men.sort_by_cached_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
         self.list(p, l, &men, false, x, y + 52.0, w, p.h - 72.0 - y - 52.0);
     }
@@ -890,7 +938,7 @@ impl Office {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
         let mut list = vec![("EVERYBODY", Do::Sub(0))];
-        list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.name(), Do::Sub(i as u8 + 1))));
+        list.extend(people::ALL.iter().enumerate().map(|(i, q)| (q.short(), Do::Sub(i as u8 + 1))));
         p.tabs(&list, sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let t = match (l.you, l.week) {
@@ -900,7 +948,7 @@ impl Office {
             _ => "RUN A CLUB TO SIGN SOMEBODY".into(),
         };
         p.right(Face::Mono, 12.0, &t, x + w, TOP + 18.0, BONE);
-        let fits = |q: &&Person| sub == 0 || q.pos == people::ALL[(sub - 1).min(4)];
+        let fits = |q: &&Person| sub == 0 || q.pos == people::ALL[(sub - 1).min(16)];
         let mut men: Vec<&Person> = l.pool().filter(fits).collect();
         men.sort_by_cached_key(|q| (std::cmp::Reverse(worth(l, q)), q.uid));
         self.list(p, l, &men, true, x, TOP + 52.0, w, p.h - 72.0 - TOP - 52.0);
@@ -1318,7 +1366,7 @@ impl Office {
     fn history(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("GAMES", Do::Sub(0)), ("SEASONS", Do::Sub(1))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("GAMES", Do::Sub(0)), ("SEASONS", Do::Sub(1)), ("HALL OF FAME", Do::Sub(2))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let y = TOP + 64.0;
         if sub == 0 {
@@ -1352,6 +1400,9 @@ impl Office {
             self.more_(p, all.len(), first, shown, x + w, y, p.h - 72.0 - y);
             return;
         }
+            if sub == 2 {
+                return self.fame(p, l, None, x, y, w, p.h - 72.0 - y);
+            }
             p.head("EVERY SEASON", x, y, w);
             let one = 74.0;
             let shown = ((p.h - 72.0 - y - 26.0) / one) as usize;
@@ -1441,7 +1492,7 @@ impl Office {
             let (rx, rw) = (x + left + 28.0, w - left - 28.0);
             p.head("WHO TO WATCH", rx, y + 6.0, rw);
             for (i, c) in g.clubs().into_iter().enumerate() {
-                let mut men: Vec<&Person> = l.club(c).fifteen.iter().map(|u| l.p(*u)).collect();
+                let mut men: Vec<&Person> = l.club(c).sheet.iter().map(|u| l.p(*u)).collect();
                 men.sort_by_cached_key(|q| std::cmp::Reverse(worth(l, q)));
                 let cx = rx + i as f32 * (rw * 0.5 + 6.0);
                 let cw = rw * 0.5 - 6.0;
@@ -1685,7 +1736,6 @@ impl Office {
                 None => drop(p.t(Face::Mono, 12.0, if i == r.taken.len() { "ON THE CLOCK" } else { short(k.owner) }, cx + 96.0, m, if i == r.taken.len() { LIME } else { LINE })),
             }
         }
-        let _ = Pos::Line;
         let _ = nick;
     }
 }

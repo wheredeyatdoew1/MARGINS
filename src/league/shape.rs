@@ -15,6 +15,8 @@ pub struct Rules {
     pub cap: f32,
     pub least: f32,
     pub roster: u32,
+    /// How many more may train with a club.
+    pub practice: u32,
     /// Until the end of which week trades are allowed.
     pub deadline: u32,
     pub rounds: u32,
@@ -40,7 +42,7 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { cap: 100.0, least: 0.7, roster: 18, deadline: 7, rounds: 3, games: 10, byes: 0, halves: 2, places: 4, minutes: 5, ties: false, money: true, longest: 4, clubs: 8, divisions: 1 }
+        Rules { cap: 200.0, least: 0.7, roster: 42, practice: 6, deadline: 7, rounds: 3, games: 10, byes: 0, halves: 2, places: 4, minutes: 5, ties: false, money: true, longest: 4, clubs: 8, divisions: 1 }
     }
 }
 
@@ -78,7 +80,7 @@ fn yes(b: bool) -> String {
     if b { "YES" } else { "NO" }.into()
 }
 
-pub const DIALS: [Dial; 16] = [
+pub const DIALS: [Dial; 17] = [
     Dial { name: "CLUBS", about: "How many clubs play. The rest is set to fit when it changes.", when: When::Never, head: Some(("THE LEAGUE", "How many clubs, and how they are divided.")), get: |r| r.clubs.to_string(), turn: |r, by| r.grows(by), yes: false },
     Dial { name: "HALVES", about: "Two halves with a table each, or one table for everybody.", when: When::Never, head: None, get: |r| r.halves.to_string(), turn: |r, by| r.halves = step(r.halves, by, 1, 2), yes: false },
     Dial { name: "DIVISIONS", about: "In each half. Whoever wins one is sure to play on.", when: When::Never, head: None, get: |r| if r.divisions < 2 { "NONE".into() } else { r.divisions.to_string() }, turn: |r, by| r.divides(by), yes: false },
@@ -89,15 +91,18 @@ pub const DIALS: [Dial; 16] = [
     Dial { name: "CLUBS THAT PLAY ON", about: "As many from each half. The best wait a round if there is no foe for them.", when: When::Between, head: Some(("AFTER THE SEASON", "Who goes on when the season is over.")), get: |r| r.places.to_string(), turn: |r, by| r.places = step(r.places, by * 2, 2, 16), yes: false },
     Dial { name: "TRADE DEADLINE", about: "The last week of the season in which clubs may trade.", when: When::Between, head: None, get: |r| format!("WEEK {}", r.deadline), turn: |r, by| r.deadline = step(r.deadline, by, 1, r.weeks()), yes: false },
     Dial { name: "CONTRACTS AND A CAP", about: "Without them money never matters and no contract runs out.", when: When::Never, head: Some(("MONEY AND SQUADS", "What a club can spend, and how many it may keep.")), get: |r| yes(r.money), turn: |r, _| r.money = !r.money, yes: true },
-    Dial { name: "SALARY CAP", about: "What a club may spend on its squad.", when: When::Between, head: None, get: |r| if r.cap <= 0.0 { "FITS ALL".into() } else { format!("{:.0}M", r.cap) }, turn: |r, by| r.cap = if r.cap <= 0.0 { if by > 0 { 100.0 } else { 0.0 } } else { let c = r.cap + 5.0 * by as f32; if c < 80.0 { 80.0 } else { c.min(300.0) } }, yes: false },
-    Dial { name: "SQUAD LIMIT", about: "How many a club may keep. Enforced at training camp.", when: When::Between, head: None, get: |r| r.roster.to_string(), turn: |r, by| r.roster = step(r.roster, by, 16, 22), yes: false },
+    Dial { name: "SALARY CAP", about: "What a club may spend on its squad.", when: When::Between, head: None, get: |r| if r.cap <= 0.0 { "FITS ALL".into() } else { format!("{:.0}M", r.cap) }, turn: |r, by| r.cap = if r.cap <= 0.0 { if by > 0 { 200.0 } else { 0.0 } } else { let c = r.cap + 5.0 * by as f32; if c < 160.0 { 160.0 } else { c.min(600.0) } }, yes: false },
+    Dial { name: "SQUAD LIMIT", about: "How many a club may keep. Enforced at training camp.", when: When::Between, head: None, get: |r| r.roster.to_string(), turn: |r, by| r.roster = step(r.roster, by, SQUADS[0], SQUADS[1]), yes: false },
+    Dial { name: "PRACTICE SQUAD", about: "How many more train with a club, to be called up when somebody is missing.", when: When::Between, head: None, get: |r| r.practice.to_string(), turn: |r, by| r.practice = step(r.practice, by, 0, 10), yes: false },
     Dial { name: "DRAFT ROUNDS", about: "Picks are dealt three years ahead, so this can't change later.", when: When::Never, head: None, get: |r| r.rounds.to_string(), turn: |r, by| r.rounds = step(r.rounds, by, 1, 7), yes: false },
     Dial { name: "LONGEST DEAL", about: "The most years a club may offer at once.", when: When::Between, head: None, get: |r| r.longest.to_string(), turn: |r, by| r.longest = step(r.longest, by, 1, 6), yes: false },
     Dial { name: "MINIMUM WAGE", about: "What somebody at the end of a bench costs.", when: When::Between, head: None, get: |r| format!("{:.1}M", r.least), turn: |r, by| r.least = ((r.least * 10.0).round() + by as f32).clamp(1.0, 20.0) / 10.0, yes: false },
     Dial { name: "", about: "", when: When::Never, head: None, get: |_| String::new(), turn: |_, _| {}, yes: false },
 ];
+/// The fewest and the most a squad may be limited to.
+pub const SQUADS: [u32; 2] = [39, 53];
 /// How many of them there are.
-pub const SET: usize = 15;
+pub const SET: usize = 16;
 
 /// Leagues to start from.
 pub const SHAPES: [(&str, &str); 4] = [
@@ -191,7 +196,8 @@ impl Rules {
         // (Whoever wins a division plays on.)
         self.places = (self.places.clamp(2.max(self.halves * self.divisions), 16.min(self.clubs)) / 2) * 2;
         self.minutes = self.minutes.clamp(1, 15);
-        (self.roster, self.rounds, self.longest) = (self.roster.clamp(16, 22), self.rounds.clamp(1, 7), self.longest.clamp(1, 6));
+        (self.roster, self.rounds, self.longest) = (self.roster.clamp(SQUADS[0], SQUADS[1]), self.rounds.clamp(1, 7), self.longest.clamp(1, 6));
+        self.practice = self.practice.min(10);
         self.deadline = self.deadline.clamp(1, self.weeks());
     }
 }
@@ -467,7 +473,7 @@ mod tests {
     #[test]
     fn a_league_of_any_shape_goes_on() {
         let base = shaped(0);
-        let big = Rules { roster: 17, rounds: 2, ..base.clone() };
+        let big = Rules { roster: 40, rounds: 2, ..base.clone() };
         let all = [shaped(0), shaped(1), shaped(3), shaped(2), Rules { clubs: 12, divisions: 2, places: 6, byes: 1, ..big.clone() }, Rules { clubs: 20, divisions: 2, places: 10, games: 9, byes: 2, ..big.clone() }, Rules { clubs: 28, halves: 1, divisions: 7, places: 16, games: 6, ..big.clone() }, Rules { clubs: 16, halves: 1, games: 15, places: 12, ..big }, Rules { games: 5, byes: 2, places: 8, ..base.clone() }, Rules { halves: 1, games: 9, byes: 1, places: 6, minutes: 1, ..base.clone() }, Rules { games: 12, places: 6, rounds: 7, longest: 1, roster: 22, ..base.clone() }, Rules { games: 21, byes: 3, places: 2, money: false, minutes: 15, ties: true, roster: 16, ..base }];
         std::thread::scope(|s| {
             for (k, r) in all.into_iter().enumerate() {

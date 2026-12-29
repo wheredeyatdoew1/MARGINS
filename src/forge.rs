@@ -5,6 +5,8 @@
 //! its own shape, so also its own width, reach and weight. +x is ahead, +y up, +z its right, metres. (The blocks of
 //! each part are in `forge_slots.rs`, taken over from the tool line by line; a test holds the two against each other.)
 
+use crate::league::SHEET;
+use crate::league::people::{body_for, number};
 use crate::stage::CLUBS;
 use glam::{DMat3, DVec3};
 use russet_core::components::Rng;
@@ -100,16 +102,32 @@ impl Paint {
     }
 }
 
-/// The robots every club starts with: their numbers and parts, the seven for every match first, then four more, then the
-/// bench (`robots/squads.json`, from `tools/gen_field.py`).
+/// The robots every club starts with: their numbers and parts, in the order of the sheet ([`crate::league::SHEET`]). Fifteen
+/// of a club are on file (`robots/squads.json`, from `tools/gen_field.py`): the seven for every match, four more, and one each
+/// behind the line, the runner, the passer and those who catch. The others are always the same ones.
 pub static SQUADS: LazyLock<Vec<Vec<(u32, Spec)>>> = LazyLock::new(|| {
     let v: serde_json::Value = serde_json::from_str(include_str!("../robots/squads.json")).unwrap_or_default();
     let spec = |m: &serde_json::Value| Spec(std::array::from_fn(|k| Spec::choices(k).iter().position(|n| m[SLOTS[k]] == **n).unwrap_or(0) as u8));
-    CLUBS.iter().enumerate().map(|(k, c)| match v[&c.id].as_array() {
-        Some(a) => a.iter().map(|m| (m["number"].as_u64().unwrap_or(0) as u32, spec(m))).collect(),
-        None => given(k),
+    CLUBS.iter().enumerate().map(|(k, c)| {
+        let old = match v[&c.id].as_array() {
+            Some(a) => a.iter().map(|m| (m["number"].as_u64().unwrap_or(0) as u32, spec(m))).collect(),
+            None => given(k),
+        };
+        let mut taken: Vec<u32> = old.iter().map(|m| m.0).collect();
+        let mut rng = Rng::stream(k as u64, "the others");
+        SHEET.iter().enumerate().map(|(i, pos)| {
+            if let Some(m) = FILED.iter().position(|f| *f == i).and_then(|f| old.get(f)) {
+                return *m;
+            }
+            let n = number(*pos, &taken, &mut rng);
+            taken.push(n);
+            (n, body_for(*pos, &mut rng))
+        }).collect()
     }).collect()
 });
+
+/// Where the fifteen on file stand in it.
+pub const FILED: [usize; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 30, 27, 26, 28];
 
 /// The robots of a club that has none on file: always the same ones, each fit for its place.
 fn given(club: usize) -> Vec<(u32, Spec)> {
@@ -409,9 +427,15 @@ pub fn cells(logo: u8) -> (usize, usize, usize) {
 }
 pub const SHEETS: [&str; 2] = ["tex/robots.png", "tex/robots_more.png"];
 
+/// The same as things are now: the image a club's sign and letters are in, and the cells.
+pub fn signs(logo: u8) -> (String, usize, usize) {
+    crate::brand::cells(logo as usize % CLUBS.len()).unwrap_or_else(|| { let (s, a, b) = cells(logo); (SHEETS[s].into(), a, b) })
+}
+
 /// The material of a robot with this number on it.
 pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
     let j = &k.j;
+    let (sheet, sign, letters) = signs(paint.logo);
     let spec = k.spec.unwrap_or(Spec([0; 7]));
     let f = |x: f64| format!("{x:.4}");
     let ink: Rgb = hex("#1c1b26");
@@ -470,11 +494,11 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
         digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y)", f(j.shoulder - 0.24)), &mut var);
     }
     let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.150, -0.030, 0.070)][spec.0[0] as usize % 8];
-    var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), cells(paint.logo).1));
+    var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), sign));
     marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)), "lo.rgb".into()));
     // (Written up the shin's outer side, as on the side of a car.)
     let ty = j.ankle + 0.52 * j.shin;
-    var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), cells(paint.logo).2));
+    var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), letters));
     marks.push(("wo".into(), format!("step(0.6, n.z * sg) * (1.0 - arm) * step(y0, {}) * step({}, y0)", f(j.knee), f(j.ankle)), format!("mix({edge}, {num}, wo.r)")));
     let mut skin = "body".to_string();
     for (v, when, c) in &marks {
@@ -497,7 +521,7 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
     let lit = "mix(mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, #4a3a6e, 0.30), dn), #ffffff, on)";
     let shade = "mix(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, #ffffff, on)";
     let vars: Vec<String> = vars.iter().map(|(n, e)| format!("(\"{n}\", \"{e}\")")).collect();
-    format!("(name: \"{name}\", image: \"{}\", vars: [{}], color: \"{lit}\", glow: \"0.9 * on\", cel: Some((shade: \"{shade}\", ink: \"1.0 + floor(base.g * 60.0 + 0.5)\"))),", SHEETS[cells(paint.logo).0], vars.join(", "))
+    format!("(name: \"{name}\", image: \"{}\", vars: [{}], color: \"{lit}\", glow: \"0.9 * on\", cel: Some((shade: \"{shade}\", ink: \"1.0 + floor(base.g * 60.0 + 0.5)\"))),", sheet, vars.join(", "))
 }
 
 // ---- Text ----
@@ -788,7 +812,7 @@ mod tests {
         let (mut mean, mut all) = (0.0, 0.0);
         for (c, club) in CLUBS.iter().enumerate().take(8) {
             let text = ["", "_more", "_bench"].map(|x| std::fs::read_to_string(dir.join(format!("{}{x}.ron", club.id))).unwrap()).concat();
-            for (number, spec) in &SQUADS[c] {
+            for (number, spec) in FILED.iter().map(|k| &SQUADS[c][*k]) {
                 let name = format!("SIDE_{}_{number}", club.id);
                 let k = build(*spec);
                 let m = material(&name, &k, &Paint::club(c, false), *number);
@@ -830,7 +854,7 @@ mod tests {
             assert!((75.0..230.0).contains(&z.mass) && (1.5..2.4).contains(&z.tall) && z.wide > 0.4, "{s:?} {z:?}");
             // Shown somewhere it has all its corners, its feet on the ground and its paint.
             let shape = crate::unit::shape(&k, [0.02; 2]);
-            let m = shape.painted(&Paint::club(2, false), 38);
+            let m = shape.painted(&Paint::club(2, false), 38, &[0.0; crate::wear::ZONES]);
             let (w, h, px) = m.image.as_ref().unwrap();
             assert!(px.len() == (w * h * 4) as usize && m.idx.iter().all(|i| (*i as usize) < m.points.len()));
             assert_eq!(shape.unit.part.iter().map(|p| p[1]).sum::<u32>() as usize, m.idx.len());

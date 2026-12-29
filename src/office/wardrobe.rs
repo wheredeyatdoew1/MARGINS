@@ -11,7 +11,6 @@ use margins::crew::Suit;
 use margins::decor::{self, PAIR};
 use margins::forge::{FIGURES, PATTERNS, POISE};
 use margins::league::{Kit, League};
-use margins::unit::Bent;
 use russet_render::inset::{Inset, Piece};
 use russet_render::{Renderer, UiShape, View};
 
@@ -65,7 +64,8 @@ impl Wardrobe {
         self.back.ask(key((club, paint.base)), move || decor::mark(club as usize, paint.base));
         let Some(q) = l.men(club).max_by_key(|q| (q.captain, worth(l, q), q.uid)) else { return };
         let (spec, number, look, temper) = (q.spec, q.number, q.look, q.temper);
-        self.bot.ask(key((spec, number, paint)), move || stand::bot(spec, &paint, number, DOT));
+        let worn = stand::steps(&q.worn);
+        self.bot.ask(key((spec, number, paint, worn)), move || stand::bot_worn(spec, &paint, number, DOT, worn));
         self.man.ask(key((look, suit, temper, club)), move || stand::posed(&look, &Suit(suit.0), temper, club as usize, &[0], STANCE));
     }
 
@@ -117,7 +117,7 @@ impl Wardrobe {
         }
         let turn = Quat::from_rotation_y(self.turn);
         if let Some((m, b)) = self.bot.get() {
-            let places = b.unit.places(&Bent::posed(&b.kit, &POISE, self.clock), PAIR[1], turn);
+            let places = b.stands(&POISE, self.clock, PAIR[1], turn);
             pieces.extend(b.unit.pieces(m, &places));
         }
         if let Some((m, p)) = self.man.get() {

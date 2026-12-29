@@ -4,8 +4,7 @@
 use super::founding::Step;
 use super::people::{self, Deal, Person, Pos, Uid};
 use super::staff::{Coach, DEALS, EYE, FRESH, PATIENCE, Role, beliefs};
-use super::{Club, DRESSED, DraftRoom, Kind, League, Offer, Pick, shuffle};
-use crate::stage::CLUBS;
+use super::{Club, DRESSED, DraftRoom, Kind, League, Offer, Pick, SHEET, STARTS, shuffle};
 use russet_core::components::Rng;
 
 /// What a pick is worth, in the same money as somebody ([`League::worth`]).
@@ -18,10 +17,6 @@ fn money(x: f32) -> f32 {
 }
 
 impl League {
-    fn nick(&self, c: u8) -> String {
-        CLUBS[c as usize].name.clone()
-    }
-
     /// How short a club is of somebody at a place (0: it has enough).
     pub fn need(&self, c: u8, pos: Pos) -> f32 {
         let mut own: Vec<f32> = self.men(c).filter(|p| p.pos == pos && p.deal.years > 0).map(|p| p.overall()).collect();
@@ -59,11 +54,20 @@ impl League {
 
     // ---- Moves ----
     fn number_for(&mut self, c: u8, u: Uid) {
-        let taken: Vec<u32> = self.men(c).filter(|p| p.uid != u).map(|p| p.number).collect();
+        let taken: Vec<u32> = self.men(c).chain(self.club(c).practice.iter().map(|k| self.p(*k))).filter(|p| p.uid != u).map(|p| p.number).collect();
         let (pos, now) = (self.p(u).pos, self.p(u).number);
         if now == 0 || taken.contains(&now) {
             let mut rng = self.dice("number", u as u64);
             self.p_mut(u).number = people::number(pos, &taken, &mut rng);
+        }
+    }
+
+    /// Somebody is in no club's lists any more.
+    fn leaves(&mut self, u: Uid) {
+        for k in &mut self.clubs {
+            for l in [&mut k.men, &mut k.sheet, &mut k.practice, &mut k.called] {
+                l.retain(|x| *x != u);
+            }
         }
     }
 
@@ -72,10 +76,7 @@ impl League {
         let was = self.p(u);
         let (kind, from) = (if was.prospect { Kind::Drafted } else if was.club.is_some_and(|k| k != c) { Kind::Trade } else { Kind::Signed }, was.club.or(was.last_club));
         self.went(kind, u, from, Some(c));
-        for k in &mut self.clubs {
-            k.men.retain(|x| *x != u);
-            k.fifteen.retain(|x| *x != u);
-        }
+        self.leaves(u);
         self.clubs[c as usize].men.push(u);
         let (y, w, name) = (self.year, self.week, self.nick(c));
         let p = self.p_mut(u);
@@ -88,8 +89,7 @@ impl League {
     /// Somebody is let go, into the pool.
     pub fn release(&mut self, u: Uid, why: &str) {
         let Some(c) = self.p(u).club else { return };
-        self.clubs[c as usize].men.retain(|x| *x != u);
-        self.clubs[c as usize].fifteen.retain(|x| *x != u);
+        self.leaves(u);
         let (y, w, nick) = (self.year, self.week, self.nick(c));
         let name = self.p(u).name();
         let p = self.p_mut(u);
@@ -98,7 +98,7 @@ impl League {
         p.note(y, w, format!("RELEASED BY THE {nick}"));
         self.went(Kind::Cut, u, Some(c), None);
         self.tell(Kind::Cut, Some(c), u, format!("THE {nick} RELEASE {name}. {why}"));
-        self.set_fifteen(c);
+        self.set_sheet(c);
     }
 
     /// Somebody out of the pool signs. False: there is no room for them, or no money.
@@ -145,8 +145,8 @@ impl League {
         let text = format!("THE {} SEND {} TO THE {} FOR {}.", self.nick(a), say(self, from_a, picks_a), self.nick(b), say(self, from_b, picks_b));
         let u = from_a.first().or(from_b.first()).copied().unwrap_or(0);
         self.tell(Kind::Trade, Some(a), u, text);
-        self.set_fifteen(a);
-        self.set_fifteen(b);
+        self.set_sheet(a);
+        self.set_sheet(b);
     }
 
     // ---- Every day of the season ----
@@ -164,10 +164,13 @@ impl League {
                 self.fills_up(c, 1);
             }
             if cut < 0.085 * appetite && self.club(c).men.len() > DRESSED + 1 {
-                let dear = self.men(c).filter(|p| !p.captain && p.deal.pay > 1.35 * p.value() && self.men(c).filter(|q| q.pos == p.pos).count() > 1).max_by(|a, b| (a.deal.pay - a.value()).total_cmp(&(b.deal.pay - b.value()))).map(|p| p.uid);
+                let dear = self.men(c).filter(|p| !p.captain && p.deal.pay > 1.35 * p.value() && self.men(c).filter(|q| q.pos == p.pos).count() > SHEET.iter().filter(|q| **q == p.pos).count()).max_by(|a, b| (a.deal.pay - a.value()).total_cmp(&(b.deal.pay - b.value()))).map(|p| p.uid);
                 if let Some(u) = dear {
                     self.release(u, "PAID MORE THAN THEY WERE WORTH.");
                 }
+            }
+            if self.day == 0 {
+                self.fills_practice(c);
             }
             if self.week <= self.rules.deadline && deal < 0.02 + 0.05 * self.club(c).staff[0].is[DEALS] * appetite {
                 self.looks_for_trade(c, &mut rng);
@@ -226,6 +229,7 @@ impl League {
     /// A year comes off every contract the moment the season is over; some stop playing; the offices are gone through;
     /// and the league may change something about itself.
     pub(super) fn drama(&mut self) {
+        self.votes();
         let mut rng = self.dice("drama", 0);
         if self.rules.money {
             for p in self.people.iter_mut().filter(|p| p.club.is_some()) {
@@ -235,14 +239,12 @@ impl League {
         let done: Vec<Uid> = self.people.iter().filter(|p| !p.retired && !p.prospect && p.age >= 32 && (p.club.is_some() || p.age >= 34)).map(|p| (p.uid, 0.07 * (p.age - 31) as f32 + if p.overall() < 72.0 { 0.15 } else { 0.0 })).filter(|x| rng.f32() < x.1).map(|x| x.0).collect();
         for u in done {
             let (c, name, n) = (self.p(u).club, self.p(u).name(), self.p(u).career.len());
-            for k in &mut self.clubs {
-                k.men.retain(|x| *x != u);
-                k.fifteen.retain(|x| *x != u);
-            }
+            self.leaves(u);
             let (y, w) = (self.year, self.week);
             let p = self.p_mut(u);
             (p.club, p.retired, p.captain) = (None, true, false);
             p.note(y, w, "RETIRED");
+            self.may_be_famous(u);
             self.tell(Kind::Retired, c, u, format!("{name} RETIRES AFTER {} SEASON{} IN THE LEAGUE.", n.max(1), if n > 1 { "S" } else { "" }));
         }
         for c in 0..self.clubs.len() as u8 {
@@ -307,7 +309,7 @@ impl League {
             let was = r.cap;
             r.cap = (r.cap * rng.range(1.03, 1.10) / 1.0).round();
             format!("THE CAP GOES FROM {was:.0}M TO {:.0}M.", r.cap)
-        } else if u < 0.52 && r.roster < 20 {
+        } else if u < 0.52 && r.roster < 48 {
             r.roster += 1;
             format!("ROSTERS GROW TO {}.", r.roster)
         } else if u < 0.62 {
@@ -327,6 +329,12 @@ impl League {
     /// Everybody whose contract is over is out of their club, and remembers which it was. A club may keep its own first.
     pub(super) fn opens_market(&mut self) {
         for c in 0..self.clubs.len() as u8 {
+            // (Whoever only trained with them is free to go, too.)
+            for u in self.club(c).practice.clone() {
+                self.leaves(u);
+                let p = self.p_mut(u);
+                (p.club, p.deal) = (None, Deal::default());
+            }
             let mut over: Vec<Uid> = self.men(c).filter(|p| p.deal.years == 0).map(|p| p.uid).collect();
             over.sort_by(|a, b| self.p(*b).overall().total_cmp(&self.p(*a).overall()));
             let mut rng = self.dice("keeps", c as u64);
@@ -339,8 +347,7 @@ impl League {
                     let (name, nick) = (self.p(u).name(), self.nick(c));
                     self.tell(Kind::Signed, Some(c), u, format!("{name} STAYS WITH THE {nick}: {years} YEAR{}, {asks:.1}M A YEAR.", if years == 1 { "" } else { "S" }));
                 } else {
-                    self.clubs[c as usize].men.retain(|x| *x != u);
-                    self.clubs[c as usize].fifteen.retain(|x| *x != u);
+                    self.leaves(u);
                     let (y, w) = (self.year, self.week);
                     let p = self.p_mut(u);
                     (p.club, p.deal, p.captain) = (None, Deal::default(), false);
@@ -434,7 +441,7 @@ impl League {
             // (The first fifteen as they always were.)
             let who = c.map_or(15, |c| if c < 15 { c as u64 } else { (c as u64 + 1) << 40 });
             let u = Rng::stream((p.uid as u64) << 4 | who, "board").range(-1.0, 1.0);
-            (p.uid, 0.55 * p.seen_overall(b) + 0.45 * (top + u * b) - 0.5 * (p.age as f32 - 22.0) - if p.pos == Pos::Passer { -1.5 } else { 0.0 })
+            (p.uid, 0.55 * p.seen_overall(b) + 0.45 * (top + u * b) - 0.5 * (p.age as f32 - 22.0) - match p.pos { Pos::Passer => -1.5, Pos::Full => 5.0, Pos::Kicker | Pos::Punter => 11.0, _ => 0.0 })
         }).collect();
         all.sort_by(|a, b| b.1.total_cmp(&a.1));
         all
@@ -495,7 +502,7 @@ impl League {
         for c in 0..self.clubs.len() as u8 {
             while self.club(c).men.len() > self.rules.roster as usize || self.space(c) < 0.0 && self.club(c).men.len() > DRESSED {
                 let b = self.blur(Some(c));
-                let out = self.men(c).filter(|p| self.men(c).filter(|q| q.pos == p.pos).count() > 1).min_by(|x, y| {
+                let out = self.men(c).filter(|p| self.men(c).filter(|q| q.pos == p.pos).count() > SHEET.iter().filter(|q| **q == p.pos).count()).min_by(|x, y| {
                     let worth = |p: &Person| p.seen_overall(b) + 1.2 * p.growth as f32 * (26.0 - p.age as f32).max(0.0) * 0.4 - 0.6 * (p.deal.pay - p.value()).max(0.0) + if p.drafted[0] == self.year { 6.0 } else { 0.0 };
                     worth(x).total_cmp(&worth(y))
                 }).map(|p| p.uid);
@@ -503,7 +510,7 @@ impl League {
                 self.release(u, "DIDN'T MAKE IT THROUGH CAMP.");
             }
         }
-        for _ in 0..self.rules.roster {
+        for _ in 0..self.rules.roster * self.rules.clubs {
             // (Whoever is shortest, first.)
             let short = (0..self.clubs.len() as u8).filter(|c| self.club(*c).men.len() < self.rules.roster as usize - 1).min_by_key(|c| self.club(*c).men.len());
             let Some(c) = short else { break };
@@ -519,10 +526,24 @@ impl League {
                 self.joins(u, c, Deal { pay: least, years: 1 });
             }
         }
+        for c in 0..self.clubs.len() as u8 {
+            self.fills_practice(c);
+        }
     }
 
     /// A club never goes into a game with too few: whoever is missing comes out of the pool.
     pub fn enough(&mut self, c: u8) {
+        // (Somebody for a place that nobody of its own can fill, first.)
+        for (pos, _) in self.short_of(c) {
+            let near = self.club(c).men.iter().chain(&self.club(c).called).filter(|u| self.p(**u).can_play() && (self.p(**u).pos == pos || pos.near().contains(&self.p(**u).pos))).count() > SHEET[..STARTS].iter().filter(|p| **p == pos || pos.near().contains(p)).count();
+            if near || self.club(c).men.len() >= self.rules.roster as usize + 2 {
+                continue;
+            }
+            if let Some(u) = self.pool().filter(|p| p.pos == pos && p.can_play()).max_by(|a, b| a.overall().total_cmp(&b.overall())).map(|p| p.uid) {
+                let least = self.rules.least;
+                self.joins(u, c, Deal { pay: least, years: 1 });
+            }
+        }
         while self.club(c).men.len() < DRESSED {
             let Some(u) = self.pool().max_by(|a, b| a.overall().total_cmp(&b.overall())).map(|p| p.uid) else { return };
             let least = self.rules.least;

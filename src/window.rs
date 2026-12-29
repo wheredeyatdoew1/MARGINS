@@ -143,7 +143,7 @@ fn notes() -> Option<PathBuf> {
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
 fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    stage_of(scenes, &margins::stage::field(scenes, clubs, eleven)?, clubs, eleven, seed, set)
+    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, set)
 }
 
 /// The same with whoever stands in this text.
@@ -701,7 +701,7 @@ impl Game {
         // (A game of a league: its result, or the rest of it worked out, and back to its page.)
         if let Some(n) = self.night.take() {
             let p = self.app.world.get::<Play>(self.seat).copied().unwrap_or_default();
-            let worn = self.app.world.get::<margins::wear::Shop>(self.seat).map_or(Default::default(), |s| s.worn);
+            let worn = self.app.world.get::<margins::wear::Shop>(self.seat).copied().unwrap_or_default().worn;
             self.office.over(&n.f, n.book.snaps, &worn, n.rest);
             let _ = p;
             self.ui.watches = false;
@@ -1161,6 +1161,7 @@ impl ApplicationHandler for Game {
                     }
                 }
             }
+            WindowEvent::DroppedFile(f) if self.menu.at == Screen::Office => self.office.imports(&f),
             WindowEvent::RedrawRequested => self.tick(el),
             _ => {}
         }

@@ -12,6 +12,7 @@
 pub mod actor;
 pub mod body;
 pub mod cast;
+pub mod brand;
 pub mod canvas;
 pub mod catch;
 pub mod cover;

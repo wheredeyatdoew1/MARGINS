@@ -12,6 +12,7 @@ mod duel;
 mod eye;
 mod figure;
 mod film;
+mod finder;
 mod lineup;
 mod lane;
 mod lens;
@@ -245,10 +246,10 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
 fn alone(seed: u64, drill: u32, robots: [u32; 2], clubs: [u32; 2]) -> Result<App, String> {
     margins::plug_in();
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    // (A match with eleven on each side.)
+    // (A match with eleven on each side. For one everybody is there who is dressed, and two are enough for anything else.)
     let eleven = drill == ELEVEN;
     let drill = if eleven { play::MATCH } else { drill };
-    let text = if clubs == margins::stage::FIRST && !eleven { include_str!("../scenes/field.ron").into() } else { margins::stage::field(&scenes, clubs, eleven)? };
+    let text = if clubs == margins::stage::FIRST && drill != play::MATCH { include_str!("../scenes/field.ron").into() } else { margins::stage::field(&scenes, clubs)? };
     let mut s = russet_core::scene::Scene::load_text("scenes/field.ron", &text)?;
     s.seed = seed;
     let mut app = App::from_scene(s)?;

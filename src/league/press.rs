@@ -3,7 +3,7 @@
 //! same way for the same person) and by the box score. So they disagree with one another, they are wrong often, and
 //! nothing they write changes anything. An outlet with nothing to say about a game says nothing.
 
-use super::people::{Line, Person, Pos, Uid, rating};
+use super::people::{FRONT, LINE, Line, Person, Pos, Uid, rating};
 use super::record::{End, Snap, Totals, quarters};
 use super::{Game, League, Stage};
 use crate::stage::CLUBS;
@@ -109,11 +109,11 @@ impl<'a> Ctx<'a> {
     }
 
     fn men(&self, c: u8) -> Vec<&'a Person> {
-        self.l.club(c).fifteen.iter().map(|u| self.l.p(*u)).collect()
+        self.l.club(c).sheet.iter().map(|u| self.l.p(*u)).collect()
     }
     /// The best at a place, as far as anybody can tell from outside.
     fn best(&self, c: u8, pos: Pos) -> &'a Person {
-        self.men(c).into_iter().filter(|p| p.pos == pos).max_by(|a, b| a.seen_overall(BLUR).total_cmp(&b.seen_overall(BLUR))).unwrap_or_else(|| self.l.p(self.l.club(c).fifteen[0]))
+        self.men(c).into_iter().filter(|p| p.pos == pos).max_by(|a, b| a.seen_overall(BLUR).total_cmp(&b.seen_overall(BLUR))).unwrap_or_else(|| self.l.p(self.l.club(c).sheet[0]))
     }
     /// Their best three.
     fn stars(&self, c: u8) -> Vec<&'a Person> {
@@ -282,28 +282,28 @@ fn chalk(c: &Ctx, _: &mut Rng) -> Out {
         return None;
     }
     let (r, foe) = if x >= y { (a, c.dog) } else { (b, c.fav) };
-    let front = c.group(foe, &[Pos::Line], &[STRENGTH, TACKLING]);
+    let front = c.group(foe, &FRONT, &[STRENGTH, TACKLING]);
     Some((
         format!("{} AGAINST THE {} FRONT", r.last, nick(foe)),
         format!("Everything the ground game does starts with {}, {}. The {} front grades {} against the run. If the first four carries go for three, look for the counter. If they go for six, there won't be a counter, because nobody will need one.", full(r), a_an(r.kind()), nick(foe), word(front)),
     ))
 }
 fn second(c: &Ctx, _: &mut Rng) -> Out {
-    let (a, b) = (c.group(c.fav, &[Pos::Line], &[BLOCKING, RUSH]), c.group(c.dog, &[Pos::Line], &[BLOCKING, RUSH]));
+    let (a, b) = ([c.fav, c.dog].map(|k| 0.5 * (c.group(k, &LINE, &[BLOCKING]) + c.group(k, &FRONT, &[RUSH])))).into();
     if (a - b).abs() < 2.0 {
         return None;
     }
     let (up, down) = if a > b { (c.fav, c.dog) } else { (c.dog, c.fav) };
     Some((
         format!("THE {} OWN THE LINE", nick(up)),
-        format!("Nobody tunes in for it, so here it is in one sentence: the {} are {:.0} points better where the chassis meet, and the {} will feel that on every third down. Watch the hands of {}, not the ball.", nick(up), (a - b).abs(), nick(down), full(c.best(up, Pos::Line))),
+        format!("Nobody tunes in for it, so here it is in one sentence: the {} are {:.0} points better where the chassis meet, and the {} will feel that on every third down. Watch the hands of {}, not the ball.", nick(up), (a - b).abs(), nick(down), full(c.best(up, Pos::Tackle))),
     ))
 }
 fn coverage(c: &Ctx, _: &mut Rng) -> Out {
     let w = c.best(c.fav, Pos::Receiver);
     let x = c.best(c.dog, Pos::Receiver);
     let (w, foe) = if w.seen_overall(BLUR) >= x.seen_overall(BLUR) { (w, c.dog) } else { (x, c.fav) };
-    let cb = c.men(foe).into_iter().filter(|p| p.pos == Pos::Receiver).max_by(|a, b| a.seen(COVERAGE, BLUR).total_cmp(&b.seen(COVERAGE, BLUR)))?;
+    let cb = c.men(foe).into_iter().filter(|p| p.pos == Pos::Corner).max_by(|a, b| a.seen(COVERAGE, BLUR).total_cmp(&b.seen(COVERAGE, BLUR)))?;
     Some((
         format!("WHO TAKES {}?", w.last),
         format!("Probably {}, whose coverage reads {}. {} runs {} routes and has {} speed. That is a long afternoon for one person. If the {} send help over the top, somebody else is alone, and that is the whole game in one decision.", full(cb), word(cb.seen(COVERAGE, BLUR)), w.last, word(w.seen(ROUTES, BLUR)), word(w.seen(SPEED, BLUR)), nick(foe)),
@@ -577,7 +577,7 @@ fn viral(c: &Ctx, who: usize) -> Option<String> {
     Some(match (&c.done, who) {
         (None, 0) => format!("can smell a {g} win from here. it smells like coolant"),
         (None, 1) => format!("{f} vs {g}. over/under on punts is six. i have ironed my jersey"),
-        (None, 2) => format!("it will be won by the {} line and nobody will say so on tv", if c.group(c.fav, &[Pos::Line], &[STRENGTH]) >= c.group(c.dog, &[Pos::Line], &[STRENGTH]) { &f } else { &g }),
+        (None, 2) => format!("it will be won by the {} line and nobody will say so on tv", if c.group(c.fav, &LINE, &[STRENGTH]) >= c.group(c.dog, &LINE, &[STRENGTH]) { &f } else { &g }),
         (None, 3) => format!("watched 9 hours of {} tape (i watched a trailer) and i'm worried about the eyes", qb.last),
         (None, 4) => format!("{} percent. {} percent they said. i'm not going to sleep", pct(c.odds), pct(c.odds)),
         (None, _) => format!("which ones are the {f}? asking so i can nod at the right time"),

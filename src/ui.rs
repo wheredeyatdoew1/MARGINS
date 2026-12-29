@@ -134,10 +134,10 @@ impl Ui {
         let Some(s) = w.query_ref::<&wear::Shop>().next() else { return };
         let now = (p.count, s.broke, s.news);
         let was = std::mem::replace(&mut self.known, now);
-        let places = if p.eleven != 0 { 11 } else { 7 };
         let number = |club: u32, k: u32| {
             let parts = &w.resource::<russet_core::grunge::Parts>().0;
-            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, places).and_then(|i| parts[i].name.rsplit('_').next()).map_or(String::new(), |n| last(&self.crew.names, &format!("{}_{n}", margins::stage::CLUBS[p.clubs[club as usize & 1] as usize].id)).unwrap_or(n).to_string())
+            let size = wear::Size::of(p.eleven != 0, play::squad(parts, club).count());
+            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, size).and_then(|i| parts[i].name.rsplit('_').next()).map_or(String::new(), |n| last(&self.crew.names, &format!("{}_{n}", margins::stage::CLUBS[p.clubs[club as usize & 1] as usize].id)).unwrap_or(n).to_string())
         };
         if s.broke != was.1 && s.broke[0] != 0 {
             let [club, k, z] = s.broke;
