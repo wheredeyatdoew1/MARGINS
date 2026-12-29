@@ -395,7 +395,7 @@ impl Ui {
     /// What hangs in the field itself: whom a button throws to, and where a pass comes down.
     #[allow(clippy::too_many_arguments)]
     fn places(&self, out: &mut Out, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
-        if a.job == Job::Passer as u32 && a.carries != 0 && play::passes(p) && p.phase != play::OVER && !eleven::only_runs(p) {
+        if a.job == Job::Passer as u32 && a.carries != 0 && p.kick == 0 && play::passes(p) && p.phase != play::OVER && !eleven::only_runs(p) {
             for (i, (button, slot)) in play::TO.into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
                 let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
