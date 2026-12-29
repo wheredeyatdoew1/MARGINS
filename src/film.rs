@@ -348,6 +348,15 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     (0..4).for_each(|_| drop(l.advance_week()));
     let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
     l.lines_up(id);
+    // (MARGINS_BRAND: both clubs have changed their logo, to a crest and to the first picture there is.)
+    if std::env::var_os("MARGINS_BRAND").is_some() {
+        use margins::brand::{Brand, Sign};
+        let [a, b] = l.game(id).map_or([0; 2], |g| g.clubs()).map(|c| c as usize);
+        l.clubs[a].brand = Brand { name: "ZEPPELINS".into(), short: "ZPL".into(), sign: Sign::Crest(8), ..Default::default() };
+        l.clubs[b].brand.sign = margins::brand::pictures().first().map_or(Sign::Crest(3), |p| Sign::Picture(p.clone()));
+    }
+    margins::brand::wears(&l);
+    margins::unit::reads(&scenes);
     let f = margins::league::fixture::Fixture::new(&l, id).ok_or("no such game")?;
     let mut scene = russet_core::scene::Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &f.text(&scenes)?)?;
     scene.seed = seed;
