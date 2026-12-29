@@ -503,7 +503,11 @@ fn seven_against_seven_line_up() {
     let mut app = field(1, MATCH, 0, 0);
     frames(&mut app, 30);
     let (_, p) = seat(&app);
-    assert_eq!((p.phase, p.side, p.down, p.quarter), (play::SET, 0, 1, 1), "seed 1: the person's club begins");
+    assert_eq!((p.phase, p.kick, p.quarter), (play::SET, kicks::OFF, 1), "a match begins with a kick");
+    from(&mut app, 0, 25.0);
+    frames(&mut app, 30);
+    let (_, p) = seat(&app);
+    assert_eq!((p.phase, p.side, p.down, p.quarter, p.kick), (play::SET, 0, 1, 1, 0));
     let men: Vec<Athlete> = app.world.query_ref::<&Athlete>().copied().collect();
     assert_eq!([0, 1].map(|t| men.iter().filter(|a| a.team == t).count()), [7, 7]);
     for (e, a) in app.world.query_ref::<(Entity, &Athlete)>() {
