@@ -11,7 +11,7 @@ use crate::replay::Replay;
 use glam::Vec3;
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, MATCH, OPEN_FIELD, Play};
-use margins::{eleven, seven};
+use margins::{eleven, kicks, seven};
 use margins::stage::CLUBS;
 use margins::traits::{self, Job};
 use margins::{Athlete, Id, NOBODY, body, temper, wear};
@@ -184,6 +184,9 @@ impl Ui {
                 self.places(&mut out, w, p, a, eye, size, k);
             }
             self.cards(&mut out, w, p, eye, size, k, dt);
+            if let Some(a) = me.as_ref().filter(|a| p.auto == 0 && p.side == 0 && kicks::ready(p) && a.slot == 0 && a.team == 0) {
+                self.leg(&mut out, w, p, a, eye, size, k);
+            }
         }
         self.button = [0.0; 4];
         (self.left, self.posts) = (0.0, EDGE * k);
@@ -433,6 +436,65 @@ impl Ui {
         }
     }
 
+    /// What a leg has in it, and where that would take the ball: the bar fills while the button is down, and the margin
+    /// where it is met clean lies just below all there is, wider for those who kick true. On the field the way it goes
+    /// sways with the leg.
+    #[allow(clippy::too_many_arguments)]
+    fn leg(&self, out: &mut Out, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
+        let Some((_, ball)) = w.query_ref::<(&Ball, &Transform)>().next() else { return };
+        let load = if p.load > 0.0 { p.load } else { 1.0 };
+        let (to, v) = kicks::aimed(a, p, ball.pos, load);
+        let line = |a: Vec3, b: Vec3, thick: f32, c: [u8; 4], out: &mut Out| {
+            if let (Some(a), Some(b)) = (eye.on_screen(a, size), eye.on_screen(b, size)) {
+                out.push(UiShape { round: 0.0, ..UiShape::line(a, b, thick, c) });
+            }
+        };
+        let hot = p.load > 0.0;
+        // Along the way it would fly, a dash at a time.
+        let from = ball.pos;
+        let t = if v.x > 0.1 { (to.x - from.x) / v.x } else { 0.0 };
+        let at = |u: f32| margins::flight::at(from, v, t * u, 1.0 / 120.0).max(Vec3::new(f32::MIN, 0.03, f32::MIN));
+        let n = 22;
+        for i in 1..n {
+            let (u, q) = (i as f32 / n as f32, (i as f32 + 0.5) / n as f32);
+            line(at(u), at(q), (3.4 - 2.0 * u) * k, see(if hot { LIME } else { BONE }, 0.30 + 0.55 * (1.0 - u)), out);
+        }
+        if p.kick == kicks::GOAL {
+            // Between the posts: a frame that hangs where it would come through.
+            let good = to.z.abs() < kicks::APART && to.y > kicks::BAR;
+            if let Some(s) = eye.on_screen(to, size) {
+                let d = 15.0 * k;
+                corners(out, s[0] - d, s[1] - d, 2.0 * d, 2.0 * d, 9.0 * k, 3.0 * k, see(if good { LIME } else { RED }, 1.0));
+                rect(out, s[0] - 2.0 * k, s[1] - 2.0 * k, 4.0 * k, 4.0 * k, see(BONE, 1.0));
+            }
+        } else {
+            for (half, turn, thick) in [(0.9, self.clock * 0.6, 3.0), (0.35, 0.0, 2.0)] {
+                for [a, b, c_] in corners_on(Vec3::new(to.x, 0.02, to.z), half, turn) {
+                    line(a, b, thick * k, see(if hot { LIME } else { BONE }, 1.0), out);
+                    line(b, c_, thick * k, see(if hot { LIME } else { BONE }, 1.0), out);
+                }
+            }
+        }
+        // The bar.
+        let (w_, h) = (520.0 * k, 26.0 * k);
+        let (x, y) = ((size.0 - w_) * 0.5, size.1 - 128.0 * k);
+        let small = Face::Mono.at(11.0 * k);
+        plate(out, x - 14.0 * k, y - 26.0 * k, w_ + 28.0 * k, h + 40.0 * k, k, 1.0);
+        mid(out, small, "LEG", x, y - 12.0 * k, see(DIM, 1.0));
+        let yards = if p.kick == kicks::GOAL { format!("{} YD TO GO, {} IN IT", kicks::yards(p), kicks::longest(a.live[traits::KICK_POWER])) } else { format!("{:.0} YD", (to.x - p.line) / seven::YARD) };
+        right(out, small, &yards, x + w_, y - 12.0 * k, see(BONE, 1.0));
+        let all = 1.15;
+        let on = |v: f32| x + w_ * (v / all).clamp(0.0, 1.0);
+        let clean = kicks::margin(a.live[traits::KICK_ACCURACY]);
+        rect(out, x, y, w_, h, see(ROW, 1.0));
+        rect(out, on(1.0 - clean), y, on(1.02) - on(1.0 - clean), h, see(LIME, 0.38));
+        rect(out, on(1.02), y, x + w_ - on(1.02), h, see(RED, 0.45));
+        let c = if p.load > 1.02 { RED } else if p.load > 1.0 - clean { LIME } else { BONE };
+        rect(out, x, y + 6.0 * k, on(p.load) - x, h - 12.0 * k, see(c, 1.0));
+        ruler(out, x, y, w_, h, 23, fine(k), see(INK, 0.55));
+        rect(out, on(1.0) - k, y - 5.0 * k, 3.0 * k, h + 10.0 * k, see(BONE, 1.0));
+    }
+
     /// The routes of the play that is called, dotted on the grass until the ball is on its way: only for whose play it is.
     fn routes(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
         let show = match p.phase {
@@ -491,7 +553,7 @@ impl Ui {
         let to_go = ((p.first - p.line) / seven::YARD).round().max(1.0) as i32;
         let nth = ["1ST", "2ND", "3RD", "4TH"][(p.down.max(1) - 1).min(3) as usize];
         // (While the ball is dead: what comes next is not known to everyone yet, so it stays as it was.)
-        let down = if p.first >= seven::GOAL - 0.1 { format!("{nth} & GOAL") } else { format!("{nth} & {to_go}") };
+        let down = if kicks::off(p) { "KICKOFF".into() } else if p.tries != 0 { "TRY".into() } else if p.first >= seven::GOAL - 0.1 { format!("{nth} & GOAL") } else { format!("{nth} & {to_go}") };
         let mut at = x;
         for i in 0..2 {
             let (short, c) = club_of(p, i as u32);
@@ -568,7 +630,13 @@ impl Ui {
         }
         if p.phase == play::SET && p.side == 0 {
             let call = seven::name(p);
-            let from = if p.eleven != 0 { eleven::formation(p) } else { "" };
+            let from = match p.kick {
+                0 if p.eleven != 0 => eleven::formation(p).to_string(),
+                kicks::GOAL => format!("{} YD, LEG {}", kicks::yards(p), kicks::longest(p.legs[p.club as usize & 1][0])),
+                0 if p.tries != 0 => "FOR TWO".into(),
+                _ => String::new(),
+            };
+            let from = from.as_str();
             let since = self.watch.since("call", call.bytes().fold(p.count as u64, |h, b| h.wrapping_mul(31) + b as u64)).min(p.clock);
             let (y, h) = (fy + 28.0 * k, 44.0 * k);
             let gap = if from.is_empty() { 0.0 } else { 18.0 * k };
@@ -622,10 +690,19 @@ impl Ui {
         }
         let (word, big) = match p.result {
             _ if p.over != 0 => ("FULL TIME", true),
+            seven::TOUCHDOWN if p.tries != 0 => ("TWO POINTS", true),
             seven::TOUCHDOWN | seven::RETURNED => ("TOUCHDOWN", true),
+            _ if p.tries != 0 && !matches!(p.result, kicks::GOOD | kicks::MISSED) => ("NO GOOD", false),
             seven::SAFETY => ("SAFETY", true),
             _ if p.news == seven::FLAGGED && p.drill == MATCH => ("PASS INTERFERENCE", false),
             _ if p.news == seven::STOPPED && p.drill == MATCH => ("TURNOVER ON DOWNS", true),
+            kicks::GOOD => (if p.tries != 0 { "EXTRA POINT" } else { "IT IS GOOD" }, p.tries == 0),
+            kicks::MISSED => (match p.how { kicks::BLOCKED => "BLOCKED", kicks::POST => "OFF THE POST", kicks::SHORT => "SHORT", _ => "WIDE" }, p.tries == 0),
+            kicks::KEPT => (if kicks::off(p) { "THEY GOT IT BACK" } else { "MUFFED" }, true),
+            kicks::TOUCHBACK => ("TOUCHBACK", false),
+            kicks::ASTRAY => ("KICKED OUT OF BOUNDS", false),
+            kicks::RETURN => (match p.how { kicks::FAIR => "FAIR CATCH", kicks::DEAD_THERE => "DOWNED", _ if p.fielded != 0 => "RETURNED", _ => "DOWN THERE" }, false),
+            _ if p.how == kicks::BLOCKED => ("BLOCKED", true),
             _ if p.news == seven::NEW_SET && p.drill == MATCH => ("FIRST DOWN", false),
             play::TACKLED => ("TACKLED", false),
             play::AWAY_CLEAN => ("CLEAN AWAY", false),
@@ -643,7 +720,11 @@ impl Ui {
         } else if p.news == seven::FLAGGED && p.drill == MATCH && !matches!(p.result, seven::TOUCHDOWN | seven::RETURNED | seven::SAFETY) {
             // (Whose it was.)
             if p.flag == 1 { club_of(p, p.club).0.into() } else { them.into() }
-        } else if matches!(p.result, seven::TOUCHDOWN) {
+        } else if matches!(p.result, kicks::GOOD | kicks::MISSED) && p.tries == 0 {
+            format!("{} YD", kicks::yards(p))
+        } else if let Some(y) = kicks::back(p).filter(|_| p.result == kicks::RETURN && p.how == 0) {
+            format!("{}{y} YD", if y >= 0 { "+" } else { "" })
+        } else if matches!(p.result, seven::TOUCHDOWN | kicks::KEPT) {
             club_of(p, p.club).0.into()
         } else if matches!(p.result, seven::RETURNED | seven::SAFETY) {
             them.into()
@@ -691,6 +772,12 @@ impl Ui {
         let seven = p.drill == MATCH;
         let list: &[(&str, &str, &str)] = if p.auto != 0 {
             &[]
+        } else if kicks::ready(p) && p.side == 0 && a.slot == 0 && p.kick == kicks::PUNT && p.load == 0.0 && p.phase == play::LIVE {
+            &[("A", "SPACE", "HOLD TO LOAD, LET GO TO PUNT"), ("RT", "SHIFT", "RUN WITH IT")]
+        } else if kicks::ready(p) && p.side == 0 && a.slot == 0 {
+            &[("A", "SPACE", "HOLD TO LOAD, LET GO TO KICK"), ("RS", "MOUSE", "AIM"), ("LB RB", "Q E", "ANOTHER CALL")]
+        } else if p.kick != 0 && p.struck != 0 && a.team == 1 && p.phase == play::LIVE && p.hands_on == 0 && p.kick != kicks::GOAL {
+            &[("LS", "WASD", "RUN UNDER IT"), ("RB", "F", "FAIR CATCH")]
         } else if p.phase == play::OVER {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")] }
         } else if pocket && p.phase == play::SET && seven {

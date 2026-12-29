@@ -79,7 +79,7 @@ impl Lens {
     /// High above the sideline, level with the ball, as on television.
     pub fn broadcast(&mut self, w: &World, who: Id, live: bool, dt: f32) -> Option<View> {
         let (mid, apart) = Lens::both(w, who, live)?;
-        let to = Vec3::new(mid.x, 1.0 + 0.10 * (mid.y - 1.0).max(0.0), mid.z * 0.80);
+        let to = Vec3::new(mid.x, 1.0 + 0.10 * (mid.y - 1.0).max(0.0) + 0.50 * (mid.y - 5.0).max(0.0), mid.z * 0.80);
         let at = Vec3::new(mid.x * 0.94, 14.5, WIDE + 17.0);
         Some(self.go(at, to, 18.5 + 0.72 * apart, [2.6, 3.4], dt))
     }
