@@ -30,6 +30,7 @@ mod replay;
 mod stand;
 mod steps;
 mod theater;
+mod throws;
 mod ui;
 mod window;
 
@@ -50,6 +51,9 @@ margins trials [--drill 0|1|4|9] [--plays N] [--seed S] [--threads T] [--runner 
                                            N plays by themselves: how they end, and whether bodies stay whole
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
                                            heaviest, 2 the lightest, 0 whoever it falls to)
+margins throws [--drill 4|9] [--plays N] [--tap 8 [--side 1]] [--tell 1]
+                                           N passes, one after the other: how many are caught, by how far they went, and why not
+                                           (--tap 8: by a person who throws eight tenths of a second after the snap; --side 1: always to the nearest)
 margins pile [--plays N] [--threads T]     fourteen players in one heap: milliseconds a frame
 margins lane [--robots R,0]                how a robot starts, stops, cuts and steps (0: all seven)
 margins stick [--plays N]                  twenty seconds of a stick thrown about, N times: who falls over by themselves
@@ -100,6 +104,8 @@ struct Args {
     worn: Vec<u64>,
     /// Every play of a match in a line.
     tell: bool,
+    /// When a person throws (s after the snap).
+    tap: Option<f32>,
     /// A kick to film: which kind, and from which yard line.
     kick: [u32; 2],
     /// What went into a match, from the log.
@@ -109,7 +115,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" | "--kick" = x.as_str() {
@@ -143,6 +149,7 @@ fn args() -> Result<Args, String> {
             "--side" => number(&mut v).map(|_| a.side = v as u32)?,
             "--runner" => number(&mut v).map(|_| a.runner = Some(v as f32))?,
             "--tackler" => number(&mut v).map(|_| a.tackler = Some(v as f32))?,
+            "--tap" => number(&mut v).map(|_| a.tap = Some(v as f32 * 0.1))?,
             "--plays" => number(&mut v).map(|_| a.plays = v as u32)?,
             "--seed" => number(&mut a.seed).map(|_| a.seeded = true)?,
             "--threads" => number(&mut v).map(|_| a.threads = v as usize)?,
@@ -198,7 +205,7 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
                 let (_, p) = game(&app);
                 let ball = app.world.query_ref::<(&Ball, &Transform)>().next().map(|b| (*b.0, b.1.pos)).unwrap_or_default();
                 let limb = |slot: u32, k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &russet_core::components::Velocity)>().find(|(l, _, _)| l.limb == k as u32 && app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).is_some_and(|a| a.slot == slot)).map(|(_, t, v)| (t.pos, v.lin));
-                if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(0)) {
+                if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(app.world.query_ref::<&Athlete>().any(|m| m.team == 0 && m.slot == 0 && m.left != 0) as usize)) {
                     foot = foot.max(v.length());
                     near = near.min(x.distance(ball.1));
                 }
@@ -240,6 +247,14 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
     }
     let mean = |k: &str| { let l: Vec<f64> = all.iter().filter_map(|v| v[k].as_f64()).collect(); l.iter().sum::<f64>() / l.len().max(1) as f64 };
     Ok(json!({ "ends": ends, "struck_at": mean("struck_at"), "foot_speed": mean("foot_speed"), "foot_gap": mean("foot_gap"), "clean": mean("clean"), "hang": mean("hang"), "landed": mean("landed"), "back": mean("back"), "at": mean("at") }))
+}
+
+/// Passes and nothing else, `--plays` of them; `--tap S`: a person throws, S seconds after the snap.
+fn throws(a: &Args) -> Result<serde_json::Value, String> {
+    use rayon::prelude::*;
+    let runs: Vec<u64> = (0..a.plays.div_ceil(12) as u64).collect();
+    let all = runs.par_iter().map(|r| throws::passes(a.seed + r, a.drill, a.clubs, 12, a.tap, a.side == 1, a.tell)).collect::<Result<Vec<_>, _>>()?;
+    Ok(throws::sums(&all.concat()))
 }
 
 /// A field on which nobody but the players themselves plays.
@@ -334,6 +349,7 @@ fn years(a: &Args) -> Result<serde_json::Value, String> {
         list.push(json!({"year": l.year, "champion": margins::stage::CLUBS[l.past.last().map_or(0, |p| p.champion) as usize].name, "table": l.table().iter().map(|r| format!("{} {}", margins::stage::CLUBS[r.club as usize].short, r.text())).collect::<Vec<_>>().join(", "),
             "overall": mean(&|p| p.overall()), "best": best, "age": mean(&|p| p.age as f32), "gap": mean(&|p| p.gap.iter().sum::<f32>() / 22.0), "mood": mean(&|p| p.mood.iter().sum::<f32>() / 3.0), "out": on.iter().filter(|p| !p.can_play()).count(),
             "pay": (0..l.clubs.len() as u8).map(|c| format!("{:.0}", l.payroll(c))).collect::<Vec<_>>().join(" "), "cap": l.rules.cap, "men": (0..l.clubs.len() as u8).map(|c| l.club(c).men.len().to_string()).collect::<Vec<_>>().join(" "),
+            "stands": (1..5).map(|k| (l.clubs.iter().map(|c| c.staff[k].stands).sum::<f32>() / l.clubs.len() as f32 * 100.0).round() / 100.0).collect::<Vec<_>>(), "worst": l.clubs.iter().flat_map(|c| c.staff[1..].iter().map(|s| s.stands)).fold(1.0, f32::min), "gap_own": mean(&|p| p.pos.weights().iter().map(|w| p.gap[w.0]).sum::<f32>() / p.pos.weights().len() as f32), "off": mean(&|p| l.off(Some(0), p)), "office": of(Office),
             "signed": of(Signed), "cut": of(Cut), "trades": of(Trade), "hurt": of(Hurt), "fired": l.wire.iter().filter(|w| w.year == l.year && w.kind == Fired).count(), "honors": l.past.last().map(|p| p.honors.iter().map(|(w, u)| format!("{w}: {} {} {:.0}", l.p(*u).pos.short(), l.p(*u).name(), l.p(*u).overall())).collect::<Vec<_>>())}));
         while l.week > margins::league::FINAL {
             l.advance();
@@ -486,7 +502,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "triangles", "bodies", "one_hand", "slides", "scoops", "handed", "toes", "breaks", "c_triangle", "c_body", "c_one_hand", "c_high", "c_back", "c_shoe", "c_layout"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "c_side", "c_clap", "c_basket", "slides", "scoops", "handed", "toes", "breaks", "c_triangle", "c_body", "c_one_hand", "c_high", "c_back", "c_shoe", "c_layout"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
@@ -842,6 +858,14 @@ fn filmed(a: &Args) -> Result<(), String> {
         app.world.insert(e, p);
     }
     let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, cam: a.cam as usize, theater: a.theater };
+    if a.tap.is_some() {
+        // A pass and nothing else: the `--plays`th play, to the one `--side` says (from 0).
+        app.frame(app.cfg.frame_ns);
+        asks(&mut app, 0, 40);
+        let (e, p) = game(&app);
+        app.world.insert(e, Play { wants: 1 + a.plays, then_down: 1, auto: 0, side: 0, ..p });
+    }
+    let mut told = 0;
     let lane = a.drill == play::LANE;
     if a.moves > 9 && !lane {
         let (e, p) = game(&app);
@@ -857,6 +881,16 @@ fn filmed(a: &Args) -> Result<(), String> {
         // (A person looks where their view points, and has the ball snapped after a moment.)
         let p = game(app).1;
         let snap = p.phase == play::SET && p.clock > 0.8 && n % 2 == 0;
+        if let Some(tap) = a.tap
+            && let Some(pad) = app.world.query::<&mut margins::Pad>().next()
+        {
+            pad.buttons = if snap { margins::SNAP } else if p.phase == play::LIVE && (tap..tap + 0.06).contains(&p.clock) { play::TO[a.side as usize % 4].0 } else { 0 };
+            let now = p.tally[play::THROWS] + 10 * p.tally[play::CATCHES] + if p.phase == play::OVER { 100 } else { 0 };
+            if now != std::mem::replace(&mut told, now) {
+                let left = app.world.query_ref::<&Athlete>().any(|m| m.team == 0 && m.slot == 0 && m.left != 0);
+                println!("{n}: thrown {}, caught {}{}{}", p.tally[play::THROWS], p.tally[play::CATCHES], if p.phase == play::OVER { ", over" } else { "" }, if left { " (with the left)" } else { "" });
+            }
+        }
         if a.hand && !lane && a.moves < 10 && let Some(pad) = app.world.query::<&mut margins::Pad>().next() {
             (pad.look, pad.buttons) = (eye.looks(), if snap || a.kick[0] > 0 && (p.phase == play::SET && p.clock > 1.2 || p.phase == play::LIVE) && p.side == 0 && p.load < 0.95 && p.loaded == 0 { margins::SNAP } else { 0 });
         }
@@ -901,6 +935,7 @@ fn main() -> ExitCode {
         match a.what.as_str() {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
             "kicks" => kicks(&a).map(|v| println!("{v:#}")),
+            "throws" => throws(&a).map(|v| println!("{v:#}")),
             "league" => years(&a).map(|v| println!("{v:#}")),
             "books" => books(&a).map(|v| println!("{v:#}")),
             "pile" => pile(&a).map(|v| println!("{v:#}")),

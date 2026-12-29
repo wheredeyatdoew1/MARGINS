@@ -354,7 +354,7 @@ impl Office {
         let list: &[(Do, &str)] = match f.step {
             Step::Setup => &[(Do::ToHirings, "TO THE HIRINGS"), (Do::Open(AGENCY), "LOOK AT EVERYBODY")],
             Step::Hirings => &[(Do::Open(Page::Hirings), "WATCH THEM BE HANDED OUT"), (Do::HandOut, "HAND OUT THE JOBS")],
-            Step::Draft => &[(Do::See, "WATCH IT"), (Do::All, "SIM THE DRAFT"), (Do::Open(CLASS), "THE DRAFT ROOM")],
+            Step::Draft => &[(Do::Open(CLASS), "THE DRAFT ROOM"), (Do::See, "FULL SCREEN"), (Do::All, "SIM THE DRAFT")],
         };
         let one = ((w - 54.0 - 12.0 * list.len() as f32) / list.len() as f32).min(360.0);
         for (i, (d, word)) in list.iter().enumerate() {
@@ -443,8 +443,12 @@ impl Office {
         let k = p.k;
         // (Anywhere: on to the next shot.)
         p.place(Do::Cut, 0.0, 0.0, p.w, p.h);
-        self.night.over_it((p.w * k, p.h * k), k, p.out);
-        if let Some(w) = self.night.who() {
+        self.nobody_yet(p, l);
+        let shows = self.night.has() && !self.night.over;
+        if shows {
+            self.night.over_it((p.w * k, p.h * k), k, p.out);
+        }
+        if let Some(w) = self.night.who().filter(|_| shows) {
             // Whose pick it is, in a corner.
             let c = w.night.club;
             let t = format!("ROUND {} / PICK {} OF {}", w.night.pick.round, w.night.n, l.draft.order.len().max(w.night.n as usize));

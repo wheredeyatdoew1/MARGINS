@@ -31,13 +31,12 @@ impl League {
     /// what they cost.
     pub fn worth(&self, c: u8, u: Uid) -> f32 {
         let p = self.p(u);
-        let b = self.blur(Some(c));
-        let seen = p.seen_overall(b) + 0.25 * (p.growth as f32) * (27.0 - p.age as f32).max(0.0);
+        let seen = p.seen_overall(self.off(Some(c), p)) + 0.25 * (p.growth as f32) * (27.0 - p.age as f32).max(0.0);
         let q = ((seen - 62.0) / 24.0).clamp(0.0, 1.3);
         let long = 1.0 + 0.06 * (28.0 - p.age as f32).clamp(-6.0, 6.0);
-        let likes = self.club(c).staff[0].belief().likes.contains(&p.pos);
+        let likes = self.club(c).staff[0].value(p.pos);
         let hurt = if p.can_play() { 1.0 } else { 0.8 };
-        (0.5 + 17.0 * q * q * long * hurt * if likes { 1.15 } else { 1.0 } + 0.35 * (p.value() - p.deal.pay)).max(0.1)
+        (0.5 + 17.0 * q * q * long * hurt * (0.85 + 0.30 * likes) + 0.35 * (p.value() - p.deal.pay)).max(0.1)
     }
 
     /// What somebody would sign for with a club (millions a year).
@@ -184,9 +183,9 @@ impl League {
             if self.club(c).men.len() >= self.rules.roster as usize || self.space(c) < self.rules.least {
                 return;
             }
-            let b = self.blur(Some(c));
+            let seen = |p: &Person| p.seen_overall(self.off(Some(c), p));
             let thin = people::ALL.into_iter().map(|p| (p, self.need(c, p))).max_by(|a, b| a.1.total_cmp(&b.1)).filter(|x| x.1 > 0.6).map(|x| x.0);
-            let best = |pos: Option<Pos>| self.pool().filter(|p| pos.is_none_or(|q| p.pos == q)).max_by(|x, y| x.seen_overall(b).total_cmp(&y.seen_overall(b))).map(|p| p.uid);
+            let best = |pos: Option<Pos>| self.pool().filter(|p| pos.is_none_or(|q| p.pos == q)).max_by(|x, y| seen(x).total_cmp(&seen(y))).map(|p| p.uid);
             let Some(u) = thin.and_then(|p| best(Some(p))).or_else(|| best(None)) else { return };
             self.sign(u, c, Deal { pay: self.rules.least, years: 1 });
         }
@@ -258,19 +257,15 @@ impl League {
         let mut rng = self.dice("review", c as u64);
         let r = self.record(c);
         let gm = self.club(c).staff[0].clone();
-        let year = self.year;
         for k in 1..5 {
-            let coach = self.club(c).staff[k].clone();
-            let stays = coach.stands + 0.35 * (r.rate() - 0.5) + 0.15 * gm.is[PATIENCE] + if coach.since == year { 0.10 } else { 0.0 };
-            if stays >= 0.36 || self.you == Some(c) {
-                continue;
+            if let Some(why) = self.club(c).staff[k].is_out(&gm, r.rate()).filter(|_| self.you != Some(c)) {
+                self.fires(c, k, why, &mut rng);
             }
-            let why = if r.rate() < 0.35 { "THE RESULTS WEREN'T THERE" } else if coach.overruled > 2 { "THEY COULDN'T AGREE ON ANYTHING" } else { "THE MANAGER HAD LOST FAITH" };
-            self.fires(c, k, why, &mut rng);
         }
         let gm = &mut self.clubs[c as usize].staff[0];
-        if rng.f32() < 0.30 * gm.is[super::staff::CHANGES] && r.rate() < 0.5 {
+        if rng.f32() < 0.50 * gm.is[super::staff::CHANGES] && r.rate() < 0.5 {
             gm.belief = (rng.next_u64() % beliefs(Role::Manager).len() as u64) as u8;
+            gm.values_again(&mut rng);
             let (name, what, nick) = (gm.name(), gm.belief().name, self.nick(c));
             self.tell(Kind::Hired, Some(c), 0, format!("{nick} MANAGER {name} HAS THOUGHT IT OVER: FROM NOW ON IT IS {what}."));
         }
@@ -372,7 +367,7 @@ impl League {
                     match self.bids.iter().find(|b| b.0 == u) { Some(b) => b.1, None => continue }
                 } else {
                     let wants = self.need(c, pos);
-                    let bid = money(asks * rng.range(0.84, 1.06) * (1.0 + 0.07 * wants.min(3.0)) * if self.club(c).staff[0].belief().likes.contains(&pos) { 1.08 } else { 1.0 });
+                    let bid = money(asks * rng.range(0.84, 1.06) * (1.0 + 0.07 * wants.min(3.0)) * (0.92 + 0.16 * self.club(c).staff[0].value(pos)));
                     if wants < 0.3 && rng.f32() < 0.7 {
                         continue;
                     }
@@ -433,8 +428,8 @@ impl League {
 
     /// Those who can be chosen, the best first, as a club sees them.
     pub fn board(&self, c: Option<u8>) -> Vec<(Uid, f32)> {
-        let b = self.blur(c) * 1.4;
         let mut all: Vec<(Uid, f32)> = self.candidates().map(|p| {
+            let b = self.off(c, p) * 1.2;
             // (What could become of them counts as much as what they are.)
             let w = p.pos.weights();
             let top = w.iter().map(|(k, x)| p.top[*k] * x).sum::<f32>() / w.iter().map(|x| x.1).sum::<f32>();
@@ -453,13 +448,13 @@ impl League {
         let c = pick.owner;
         let board = self.board(Some(c));
         let mut rng = self.dice("pick", self.draft.taken.len() as u64);
-        let likes = self.club(c).staff[0].belief().likes;
+        let gm = self.club(c).staff[0].clone();
         let first = self.founding.is_some();
         let must = if first { self.must_take(c) } else { None };
         let u = who.filter(|u| board.iter().any(|b| b.0 == *u)).or_else(|| {
             board.iter().filter(|(u, _)| must.as_ref().is_none_or(|m| m.contains(&self.p(*u).pos))).take(if first { 24 } else { 9 }).map(|(u, s)| {
                 let pos = self.p(*u).pos;
-                (*u, s - if first { 7.0 * self.full_of(c, pos) } else { 0.0 } + 2.2 * self.need(c, pos).min(3.0) + if likes.contains(&pos) { 2.0 } else { 0.0 } + rng.range(-1.0, 1.0))
+                (*u, s - if first { 7.0 * self.full_of(c, pos) } else { 0.0 } + 2.2 * self.need(c, pos).min(3.0) + 5.0 * (gm.value(pos) - 0.5) + rng.range(-1.0, 1.0))
             }).max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
         })?;
         let n = self.draft.taken.len() as u32;
@@ -501,9 +496,8 @@ impl League {
         }
         for c in 0..self.clubs.len() as u8 {
             while self.club(c).men.len() > self.rules.roster as usize || self.space(c) < 0.0 && self.club(c).men.len() > DRESSED {
-                let b = self.blur(Some(c));
                 let out = self.men(c).filter(|p| self.men(c).filter(|q| q.pos == p.pos).count() > SHEET.iter().filter(|q| **q == p.pos).count()).min_by(|x, y| {
-                    let worth = |p: &Person| p.seen_overall(b) + 1.2 * p.growth as f32 * (26.0 - p.age as f32).max(0.0) * 0.4 - 0.6 * (p.deal.pay - p.value()).max(0.0) + if p.drafted[0] == self.year { 6.0 } else { 0.0 };
+                    let worth = |p: &Person| p.seen_overall(self.off(Some(c), p)) + 1.2 * p.growth as f32 * (26.0 - p.age as f32).max(0.0) * 0.4 - 0.6 * (p.deal.pay - p.value()).max(0.0) + if p.drafted[0] == self.year { 6.0 } else { 0.0 };
                     worth(x).total_cmp(&worth(y))
                 }).map(|p| p.uid);
                 let Some(u) = out else { break };

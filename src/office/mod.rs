@@ -6,6 +6,7 @@ mod bay;
 mod home;
 mod pages;
 mod person;
+mod room;
 mod setup;
 mod wardrobe;
 
@@ -18,9 +19,7 @@ use margins::league::people::{Deal, Uid};
 use margins::league::press::{self, Story, Tone};
 use margins::league::record::Snap;
 use margins::league::sim;
-use margins::league::speech;
 use margins::league::talk::{self, Session};
-use crate::draft::Who;
 use margins::league::{CAMP, DRAFT, FINAL, FREE, League, Pick, Row};
 use std::collections::HashMap;
 
@@ -105,9 +104,12 @@ pub enum Do {
     Promote(Uid),
     Trains(Uid),
     Fire(u8),
+    /// Which coordinator puts which trait first; and somebody their coordinator has to work with, or no longer.
     Focus(u8, i8),
+    Project(Uid),
+    /// The traits that don't matter much where somebody plays, shown or folded away.
+    Rest,
     // ---- The draft ----
-    One,
     Mine,
     All,
     Choose(Uid),
@@ -131,6 +133,9 @@ pub enum Do {
     See,
     Cut,
     After,
+    /// The small window of it: back to the room, and closed.
+    Room,
+    Shut,
     // ---- The garage ----
     Shape,
     Who(bool),
@@ -231,8 +236,10 @@ pub struct Office {
     pub plan: setup::Plan,
     hire: setup::Hire,
     night: crate::draft::Draft,
-    /// Somebody watches the draft, and has a pick of their own just now.
-    watching: bool,
+    /// All traits of somebody are shown, not only those that count.
+    rest: bool,
+    /// The draft that goes on whatever page this is.
+    air: room::Air,
     /// For which of the league's changes somebody has been sent for.
     sent: u64,
     /// The window's width for its height.
@@ -257,7 +264,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), watching: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
         }
     }
 
@@ -307,6 +314,8 @@ impl Office {
         self.show(to);
     }
     fn show(&mut self, to: Page) {
+        // (Whoever leaves the hall takes it along.)
+        self.air.shut &= !matches!(self.at, CLASS | Page::Night);
         (self.at, self.since, self.on, self.sure, self.story, self.placing, self.typing) = (to, 0.0, None, None, None, None, None);
         self.hire = setup::Hire { speed: self.hire.speed, ..Default::default() };
         if !matches!(to, Page::Person(_)) {
@@ -337,7 +346,6 @@ impl Office {
             return true;
         }
         if self.at == Page::Night {
-            self.watching = false;
             self.show(CLASS);
             return true;
         }
@@ -359,6 +367,8 @@ impl Office {
             self.save();
             self.done();
             self.l = None;
+            self.air = Default::default();
+            self.night.forgets();
             margins::brand::nobody();
             self.opens();
             self.show(Page::Start);
@@ -532,6 +542,11 @@ impl Office {
                 self.night.cut();
                 return Event::Tick;
             }
+            Do::Room => {
+                self.go(CLASS);
+                return Event::Loud;
+            }
+            Do::Shut => self.air.shut = true,
             Do::Skip => self.quick = self.quick.take().map(|q| q.ends()),
             Do::Look(id) => self.look = Some(id),
             Do::Ask(week) => {
@@ -556,6 +571,7 @@ impl Office {
                 return Event::Loud;
             }
             Do::Pace(k) => self.pace = k,
+            Do::Rest => self.rest = !self.rest,
             Do::WeekOf(w) => self.week = w,
             Do::Story(k) => self.story = if self.story == Some(k) { None } else { Some(k) },
             Do::Old(k) => self.old = k as usize,
@@ -617,6 +633,8 @@ impl Office {
     fn starts(&mut self) {
         self.scroll.clear();
         self.before.clear();
+        self.air = Default::default();
+        self.night.forgets();
         self.touched();
         self.show(HOME);
     }
@@ -807,18 +825,28 @@ impl Office {
                     l.fires(c, k as usize, "A CHANGE WAS NEEDED", &mut rng);
                 }
             }
-            Do::Focus(k, by) => {
-                if let Some(c) = you {
-                    let club = &mut l.clubs[c as usize];
-                    let gm = club.staff[0].clone();
-                    let n = margins::traits::COUNT as i32;
-                    let now = club.staff[k as usize].focus.map_or(if by > 0 { -1 } else { n }, |f| f as i32) + by as i32;
-                    if (0..n).contains(&now) {
-                        club.staff[k as usize].told(now as u8);
-                    } else {
-                        club.staff[k as usize].focus = None;
+            Do::Focus(k, t) => {
+                if let Some(c) = you && (2..5).contains(&k) {
+                    let (gm, rest) = l.clubs[c as usize].staff.split_at_mut(1);
+                    let coach = &mut rest[k as usize - 1];
+                    // (Nobody likes to be told how to do their job; to be told to do less of it is no trouble.)
+                    if coach.puts_first(t as u8) {
+                        coach.overrule(&gm[0], 0.0);
                     }
-                    let _ = gm;
+                }
+            }
+            Do::Project(u) => {
+                let pos = l.p(u).pos;
+                if let Some(c) = you.filter(|c| l.p(u).club == Some(*c)) {
+                    let (gm, rest) = l.clubs[c as usize].staff.split_at_mut(1);
+                    let coach = &mut rest[1 + pos.unit()];
+                    if let Some(i) = coach.projects.iter().position(|q| q.uid == u) {
+                        coach.projects.remove(i);
+                    } else {
+                        coach.projects.insert(0, margins::league::staff::Project { uid: u, weeks: 0 });
+                        coach.projects.truncate(coach.at_once.max(1) as usize);
+                    }
+                    coach.overrule(&gm[0], 0.3);
                 }
             }
             Do::Dial(k, by) => {
@@ -829,13 +857,14 @@ impl Office {
                 }
             }
             Do::See => {
-                self.watching = true;
-                self.on_with(l);
+                if !self.air.on && l.draft_goes_on() {
+                    self.begins(l);
+                }
+                self.show(if self.air.on { Page::Night } else { CLASS });
                 return Event::Loud;
             }
             Do::After => {
-                self.night.ends();
-                self.on_with(l);
+                self.hurries(l);
                 return Event::Loud;
             }
             Do::ToHirings => {
@@ -857,41 +886,33 @@ impl Office {
                     *t = (*t + 3.0 * by as f32).clamp(20.0, 99.0);
                 }
             }
-            Do::One => drop(l.draft_pick(None)),
             Do::Mine => {
-                while l.draft_goes_on() && l.on_the_clock().is_some_and(|p| Some(p.owner) != you) {
-                    l.draft_pick(None);
-                }
+                self.hurries_to_yours(l);
+                return Event::Loud;
             }
             Do::All => {
-                self.watching = false;
                 while l.draft_goes_on() {
                     l.draft_pick(None);
                 }
-                if l.week != DRAFT {
-                    // (That was a league's first one: it begins.)
-                    self.before.clear();
+                self.closes(l);
+                if l.week != DRAFT && self.at != HOME {
                     self.show(HOME);
-                    self.say("EVERY SQUAD IS FULL");
-                } else if self.at == Page::Night {
-                    self.show(CLASS);
                 }
-                self.save_of(l);
                 return Event::Loud;
             }
             Do::Choose(u) => {
-                if l.on_the_clock().is_some_and(|p| Some(p.owner) == you) {
-                    // (Whoever still presses their way through what they watched hasn't chosen anybody.)
-                    if self.since < 0.8 {
-                        return Event::Tick;
+                if l.draft_goes_on() && l.on_the_clock().is_some_and(|p| Some(p.owner) == you) {
+                    // (The clock may have started just as somebody only wanted to look: so it takes two.)
+                    if self.asked(d) {
+                        self.air.on = true;
+                        self.picks(l, Some(u));
+                        if !matches!(self.at, CLASS | Page::Night) {
+                            self.show(CLASS);
+                        }
+                        return Event::Loud;
                     }
-                    let n = l.draft.taken.len() as u32 + 1;
-                    if let Some((pick, u)) = l.draft_pick(Some(u)) && (self.watching || l.week == DRAFT) {
-                        // (And that is seen, also by somebody who doesn't watch the others.)
-                        self.night.shows(Who::of(l, speech::night(l, u, pick, n)), true);
-                        self.show(Page::Night);
-                    }
-                    return Event::Loud;
+                    self.until = self.clock + 3.0;
+                    return Event::Tick;
                 }
                 self.go(Page::Person(u));
             }
@@ -941,18 +962,9 @@ impl Office {
         if self.at == Page::Hirings {
             self.hires(dt);
         }
-        if self.at == Page::Night {
-            self.night.step(dt * setup::SPEEDS[self.hire.speed as usize % 3]);
-            if self.night.over && let Some(mut l) = self.l.take() {
-                self.on_with(&mut l);
-                self.l = Some(l);
-                self.touched();
-            } else if self.sent != self.changed && self.night.started() && let Some(l) = self.l.take() {
-                self.sends_for(&l);
-                (self.l, self.sent) = (Some(l), self.changed);
-            }
-        }
-        if self.runs && self.l.is_some() {
+        self.airs(dt);
+        // (No day goes by while the draft is on.)
+        if self.runs && self.l.is_some() && !self.air.on {
             self.left += dt * PACES[self.pace as usize % 4].1;
             // (No more than a few in a picture.)
             let n = (self.left as u32).min(4);
@@ -971,44 +983,6 @@ impl Office {
         if let Some(l) = self.l.take() {
             self.knows(&l);
             self.l = Some(l);
-        }
-    }
-
-    /// The next pick of the draft, for whoever watches it: straight on the stage, or on the clock if it is their own.
-    fn on_with(&mut self, l: &mut League) {
-        if !self.watching && l.draft_goes_on() {
-            self.show(CLASS);
-            return;
-        }
-        if !l.draft_goes_on() {
-            self.watching = false;
-            self.night.forgets();
-            self.save_of(l);
-            self.show(if l.week == DRAFT { CLASS } else { HOME });
-            self.say(if l.week == DRAFT { "THAT WAS THE LAST PICK OF THE NIGHT" } else { "EVERY SQUAD IS FULL" });
-            return;
-        }
-        if l.on_the_clock().is_some_and(|p| Some(p.owner) == l.you) {
-            self.show(CLASS);
-            self.say("YOUR PICK: CHOOSE SOMEBODY");
-            return;
-        }
-        let n = l.draft.taken.len() as u32 + 1;
-        if let Some((pick, u)) = l.draft_pick(None) {
-            self.night.shows(Who::of(l, speech::night(l, u, pick, n)), true);
-            self.show(Page::Night);
-        }
-    }
-    /// Whoever comes after this one is sent for while everybody still looks at this one.
-    fn sends_for(&mut self, l: &League) {
-        if !l.draft_goes_on() || l.on_the_clock().is_none_or(|p| Some(p.owner) == l.you) {
-            return;
-        }
-        // (The same dice, so the same pick.)
-        let mut then = l.clone();
-        let n = then.draft.taken.len() as u32 + 1;
-        if let Some((pick, u)) = then.draft_pick(None) {
-            self.night.shows(Who::of(&then, speech::night(&then, u, pick, n)), false);
         }
     }
 
@@ -1107,6 +1081,7 @@ impl Office {
         }
         let mut places = Vec::new();
         self.faces.clear();
+        self.air.box_ = None;
         self.more = 0;
         let l = self.l.take();
         let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
@@ -1137,6 +1112,9 @@ impl Office {
     /// The mouse moves on: it may hold what is behind the page.
     pub fn drags(&mut self, m: Option<[f32; 2]>) {
         let Some(m) = m else { return };
+        if self.pulled(m) {
+            return;
+        }
         match self.at {
             Page::Person(_) => self.bay.dragged(m[0]),
             Page::Kit(_) => self.wardrobe.dragged(m[0]),
@@ -1155,6 +1133,9 @@ impl Office {
 
     /// Has made what stands behind the page, and hands over what has come in (`all`: waits for it).
     pub fn stage(&mut self, r: &mut russet_render::Renderer, all: bool) {
+        if let Some(b) = self.air.box_.filter(|_| self.air.on && self.at != Page::Night) {
+            self.night.take(r, all, b[2] / b[3].max(1.0));
+        }
         match self.at {
             Page::Person(_) => {
                 if let Some((d, club)) = self.who() {
@@ -1194,6 +1175,14 @@ impl Office {
                 s.picture = 0;
                 if let Some(at) = self.wardrobe.box_ {
                     insets.push(self.wardrobe.picture([at[2], at[3]]));
+                    s.picture = insets.len() as u32;
+                }
+                return s.picture != 0;
+            }
+            if was == room::LIVE_ as usize {
+                s.picture = 0;
+                if let Some(i) = self.air.box_.and_then(|b| self.night.picture((b[2], b[3]))) {
+                    insets.push(i);
                     s.picture = insets.len() as u32;
                 }
                 return s.picture != 0;

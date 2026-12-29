@@ -1118,8 +1118,17 @@ impl ApplicationHandler for Game {
             WindowEvent::MouseInput { state, button, .. } if self.replay.theater.is_some() => self.keys.mouse(button, state == ElementState::Pressed),
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if self.menu.at == Screen::Office => {
                 self.ui.keys = true;
+                let pressed = state == ElementState::Pressed;
+                if pressed && self.office.grabs(self.ui.mouse) {
+                    return;
+                }
                 match self.office.under(self.ui.mouse) {
-                    _ if state == ElementState::Released => self.office.holds(None),
+                    _ if !pressed => {
+                        self.office.holds(None);
+                        if self.office.lets_go() {
+                            self.officed(Do::Room);
+                        }
+                    }
                     Some(d) => self.officed(d),
                     // (Beside everything: whoever stands there is turned round.)
                     None => self.office.holds(self.ui.mouse),

@@ -54,7 +54,7 @@ impl Book {
         let yards = |x: f32| (x / YARD).round() as i32;
         if p.phase == LIVE && (self.phase != LIVE || self.count != p.count) {
             let side = p.club.min(1) as u8;
-            self.start = Some(Snap { quarter: p.quarter as u8, left: p.left, side, down: p.down as u8, togo: yards(p.first - p.line).max(1), at: yards(p.line) + 50, yards: 0, pass: false, passer: NONE, ball: NONE, stop: NONE, other: NONE, end: End::Tackled, score: p.score, first: false, stopped: false, kick: Kick::No, far: 0, off: 0 });
+            self.start = Some(Snap { quarter: p.quarter as u8, left: p.left, side, down: p.down as u8, togo: yards(p.first - p.line).max(1), at: yards(p.line) + 50, yards: 0, pass: false, passer: NONE, ball: NONE, stop: NONE, other: NONE, end: End::Tackled, score: p.score, first: false, stopped: false, kick: Kick::No, far: 0, off: 0, caller: 0 });
             (self.thrown, self.had, self.slapped, self.lost, self.held) = (None, None, None, None, None);
             self.kicks = w.query_ref::<&Athlete>().find(|a| a.team == 0 && a.slot == 0).map(|a| (wear::club(p, a), a.which as usize)).filter(|_| p.kick != 0);
             self.grabs.clear();
@@ -217,6 +217,7 @@ impl Book {
                 (s.other, s.stop, s.yards) = (NONE, NONE, 0);
             }
         }
+        s.caller = if s.kick == Kick::No { p.caller as u8 } else { 0 };
         if s.kick == Kick::No && (s.first || s.end == End::Touchdown) {
             s.first = true;
         }

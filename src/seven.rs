@@ -50,12 +50,12 @@ pub(crate) type Route = &'static [[f32; 2]];
 /// other side, the slot, the runner.
 pub const PLAYS: [(&str, [Route; 4]); 8] = [
     ("FOUR VERTS", [&[[42.0, 0.0]], &[[42.0, 0.0]], &[[42.0, 1.5]], &[[3.0, -5.0], [4.0, -6.0]]]),
-    ("SLANTS", [&[[3.0, 0.0], [15.0, 10.0]], &[[3.0, 0.0], [15.0, 10.0]], &[[2.5, 0.0], [3.5, -8.0]], &[[5.0, 0.0], [4.2, 1.0]]]),
+    ("SLANTS", [&[[3.0, 0.0], [15.0, 10.0]], &[[3.0, 0.0], [15.0, 10.0]], &[[2.5, 0.0], [3.5, -8.0]], &[[-0.4, -2.6], [4.6, -2.2]]]),
     ("CURLS", [&[[11.5, 0.0], [9.0, 1.2]], &[[11.5, 0.0], [9.0, 1.2]], &[[7.0, 0.0], [5.4, 0.8]], &[[1.5, -7.0]]]),
     ("FLOOD", [&[[42.0, 0.0]], &[[12.0, 0.0], [32.0, 12.0]], &[[9.0, 0.0], [10.5, -11.0]], &[[2.0, -9.0], [3.0, -12.0]]]),
     ("MESH", [&[[13.0, 0.0], [28.0, 10.0]], &[[2.5, 1.0], [4.0, 24.0]], &[[4.0, 1.0], [5.5, 19.0]], &[[1.0, -7.0]]]),
-    ("CORNERS", [&[[6.0, 0.0], [4.8, 0.8]], &[[13.0, 0.0], [13.8, 14.0]], &[[11.0, 0.0], [27.0, -11.0]], &[[4.0, 0.0], [3.2, 0.8]]]),
-    ("OUTS", [&[[8.5, 0.0], [9.2, -8.0]], &[[8.5, 0.0], [9.2, -8.0]], &[[11.0, 0.0], [32.0, 6.0]], &[[4.0, 1.0]]]),
+    ("CORNERS", [&[[6.0, 0.0], [4.8, 0.8]], &[[13.0, 0.0], [13.8, 14.0]], &[[11.0, 0.0], [27.0, -11.0]], &[[-0.4, -2.6], [3.8, -1.8]]]),
+    ("OUTS", [&[[8.5, 0.0], [9.2, -8.0]], &[[8.5, 0.0], [9.2, -8.0]], &[[11.0, 0.0], [32.0, 6.0]], &[[-0.4, -2.6], [4.0, -2.4]]]),
     ("SCREEN", [&[[24.0, 3.0]], &[[24.0, 0.0]], &[[9.0, 4.0]], &[[-1.6, -6.0], [-1.0, -9.0]]]),
 ];
 
@@ -108,7 +108,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
     p.cover = cover::pick(p, rng);
-    (p.keeps, p.given) = (0, 0);
+    (p.keeps, p.given, p.caller) = (0, 0, 0);
     if p.kick != 0 {
         // (Nobody is to take it for a run.)
         p.call = if p.eleven != 0 { crate::eleven::THROWS } else { 0 };
@@ -134,7 +134,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     add(BLOCKERS[0], 0, Job::Blocker, 0, [-0.8, -1.05], None);
     add(BLOCKERS[1], 0, Job::Blocker, 1, [-0.8, 1.05], None);
     // Now and then they play right up on them.
-    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.35 } else { 0.0 };
+    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.10 + 0.50 * p.likes(1 - p.club.min(1))[crate::cast::PRESS] } else { 0.0 };
     for k in 0..3u32 {
         let off = if press { rng.range(1.6, 2.2) } else { rng.range(4.0, 6.5) };
         add(COVERS[k as usize], 1, Job::Cover, HOLDS + 6 - k as usize, [off, zs[k as usize] * 0.96], Some(1 + k));
@@ -219,6 +219,11 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
         m.a.places = way.len() as u32;
         m.a.path[..way.len()].copy_from_slice(&way);
     }
+}
+
+/// Whether whoever has place `which` in a club's squad is left-handed.
+pub fn lefty(p: &Play, cast: Option<&Cast>, club: usize, which: usize) -> bool {
+    cast.map_or_else(|| crate::cast::lefty(p.seed.wrapping_mul(128) ^ (club as u32) << 6 ^ which as u32), |c| c.one(club, which).left != 0)
 }
 
 /// What a player of a club is like: the same all through a match, whatever they play. In a league they are who they are.
@@ -592,7 +597,7 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
             let (mut o, there, [t, up]) = mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0)), first);
             // The others have it before that, whatever is done: then nobody is to have it.
             o.swats = first.is_some_and(|f| f < t - 0.22) && t < 0.6;
-            if up > fight::STANDS {
+            if up > m.size.stands() {
                 fight::hop(&mut o, fight::goes_up(m, t, up));
             }
             (o, there)
@@ -602,7 +607,7 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
     // With somebody at them they go up for whatever is over their heads, running or not; alone, only for what they don't
     // get otherwise.
     let fought = other.is_some_and(|x| x.0 < 1.6);
-    if o.hop.is_none() && up > if fought { 1.92 } else { fight::STANDS } && (fought || !there) {
+    if o.hop.is_none() && up > if fought { m.size.stands() - 0.18 } else { m.size.stands() } && (fought || !there) {
         fight::hop(&mut o, fight::goes_up(m, t, up));
     }
     // Out of reach of legs: off them.

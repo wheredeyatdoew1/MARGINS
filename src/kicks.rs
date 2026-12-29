@@ -7,6 +7,7 @@
 //!
 //! Those who kick are team 0 and go towards +x, as whoever has the ball always does; those who bring it back are team 1.
 
+use crate::cast;
 use crate::body::{G, PELVIS, top_speed};
 use crate::flight::{self, Ball, DROPPED, LOOSE, PLACED, THROWN};
 use crate::grip::{self, Held, ON_PLAYER, id};
@@ -201,8 +202,12 @@ pub fn from_there(at: i32) -> i32 {
     110 - at + (HOLDS / YARD).round() as i32
 }
 
-/// What the computer's club does on a fourth down (or before a half ends): 0: goes for it. `u`: a die, 0 to 1.
-pub fn fourth(s: &Stands, u: f32) -> u32 {
+/// What the computer's club does on a fourth down (or before a half ends): 0: goes for it. `u`: a die, 0 to 1; `bold`:
+/// how much whoever decides likes to go for it (0.5: like anybody).
+pub fn fourth(s: &Stands, u: f32, bold: f32) -> u32 {
+    let u = u * (1.6 - 1.2 * bold);
+    // (The boldest go for it with two or three to go.)
+    let few = 1 + (bold > 0.62) as i32 + (bold > 0.85) as i32;
     let good = chance(s.leg[0], s.leg[1], from_there(s.at));
     let ends = s.left < 9.0 && (s.quarter == 2 || s.quarter == 4 && (0..=3).contains(&s.behind));
     if ends && good > 0.12 {
@@ -216,23 +221,28 @@ pub fn fourth(s: &Stands, u: f32) -> u32 {
         return if s.behind <= 3 && good > 0.35 { GOAL } else if s.left > 110.0 && s.at < 40 && s.togo > 8 { PUNT } else { 0 };
     }
     if good > 0.46 {
-        return if s.togo <= 1 && u < 0.28 || s.at >= 98 && u < 0.4 { 0 } else { GOAL };
+        return if s.togo <= few && u < 0.28 || s.at >= 98 && u < 0.4 { 0 } else { GOAL };
     }
     if s.at >= 58 {
         // Too far for the posts, too near for a punt.
         return if s.togo <= 4 || u < 0.35 { 0 } else { PUNT };
     }
-    if s.togo <= 1 && s.at > 42 && u < 0.35 { 0 } else { PUNT }
+    if s.togo <= few && s.at > 42 && u < 0.35 { 0 } else { PUNT }
 }
 
-/// Whether they go for two, so far ahead after the touchdown.
-pub fn two(quarter: u32, lead: i32) -> bool {
-    quarter == 4 && matches!(lead, -10 | -5 | -2 | 1 | 5) || quarter == 3 && matches!(lead, -2 | 5)
+/// Whether they go for two, so far ahead after the touchdown; some like to, whatever the score (`want`, 0 to 1; `u`: a die).
+pub fn two(quarter: u32, lead: i32, u: f32, want: f32) -> bool {
+    u < 0.30 * (want - 0.25).max(0.0) || quarter == 4 && matches!(lead, -10 | -5 | -2 | 1 | 5) || quarter == 3 && matches!(lead, -2 | 5)
 }
 
-/// Whether they kick it short, so far behind.
-pub fn short(quarter: u32, left: f32, behind: i32) -> bool {
-    quarter == 4 && (1..=16).contains(&behind) && left < if behind > 8 { 240.0 } else { 130.0 }
+/// Whether they kick it short, so far behind; or because nobody expects it.
+pub fn short(quarter: u32, left: f32, behind: i32, u: f32, want: f32) -> bool {
+    u < 0.12 * (want - 0.3).max(0.0) || quarter == 4 && (1..=16).contains(&behind) && left < if behind > 8 { 240.0 } else { 130.0 }
+}
+
+/// How often they only look as if they would punt.
+pub fn fakes(l: &cast::Likes) -> f32 {
+    0.16 * (l[cast::FAKE] - 0.2).max(0.0)
 }
 
 fn behind(p: &Play) -> i32 {
@@ -249,19 +259,24 @@ pub fn decide(p: &mut Play, rng: &mut Rng) {
     let _ = rng;
     if p.then_kick != 0 {
         let behind = behind(p);
-        let short = p.line > FREE_FROM + 1.0 && short(p.quarter, p.left, behind);
+        let short = p.line > FREE_FROM + 1.0 && short(p.quarter, p.left, behind, own.f32(), p.likes(p.club)[cast::ONSIDE]);
         p.kick = if asked == 2 || asked == 0 && short { ONSIDE } else { OFF };
         return;
     }
     if p.tries != 0 {
-        let kicks = if asked > 0 { asked == n + 1 } else { !two(p.quarter, -behind(p)) };
+        let kicks = if asked > 0 { asked == n + 1 } else { !two(p.quarter, -behind(p), own.f32(), p.likes(p.club)[cast::TWO]) };
         (p.line, p.first) = (if kicks { TRY_AT } else { TWO_AT }, LINE);
         p.kick = if kicks { GOAL } else { 0 };
     } else if asked > n {
         p.kick = if asked == n + 1 { PUNT } else { GOAL };
     } else if asked == 0 {
         let at = Stands { leg: p.legs[p.club.min(1) as usize], at: (p.line / YARD).round() as i32 + 50, down: p.down, togo: ((p.first - p.line) / YARD).ceil() as i32, quarter: p.quarter, left: p.left, behind: behind(p) };
-        p.kick = fourth(&at, own.f32());
+        let l = p.likes(p.club);
+        p.kick = fourth(&at, own.f32(), l[cast::HEAD_BOLD]);
+        // (A punt that never was one: they stay on the field.)
+        if p.kick == PUNT && at.togo <= 6 && at.at > 30 && own.f32() < fakes(&l) {
+            p.kick = 0;
+        }
     }
     p.start = p.line;
 }
@@ -484,9 +499,10 @@ fn way(p: &Play) -> Vec3 {
     Vec3::new(cs, 0.0, sn)
 }
 
-/// With which one of them somebody kicks: the right, unless that is no good any more.
+/// With which one of them somebody kicks: that on the side of their better hand, unless it is no good any more.
 fn side(a: &Athlete) -> usize {
-    (a.worn[crate::wear::a_leg(0)] > a.worn[crate::wear::a_leg(1)] + 0.35) as usize
+    let own = a.left.min(1) as usize;
+    if a.worn[crate::wear::a_leg(own)] > a.worn[crate::wear::a_leg(1 - own)] + 0.35 { 1 - own } else { own }
 }
 
 /// How long the swing takes to get to the ball.
@@ -822,7 +838,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
         if c == i && m.com.x > LINE {
             // In their own end zone with it: out, if there is room; else he stays there.
             let near = seven::foes(men, 1, m.com).map_or(99.0, |x| x.0);
-            if p.fair != 0 || near < 15.0 || m.com.x > LINE + 3.5 {
+            if p.fair != 0 || near < 25.0 - 20.0 * p.likes(1 - p.club.min(1))[cast::OUT] || m.com.x > LINE + 3.5 {
                 return Some(Order { protect: true, ..Default::default() });
             }
         }
@@ -947,7 +963,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
             let sees = 0.75 + 0.35 * m.a.live[AWARENESS] / 99.0;
             let near = men.iter().filter(|x| x.a.team == 0 && x.a.mode == UP).map(|x| (level(x.com - falls).length() - 1.0) / top_speed(&x.a)).fold(9.0, f32::min);
             // (Those who like to be looked at never do.)
-            if near < (left - 0.10) * sees && p.kick != ONSIDE && m.a.temper != crate::temper::SHOWY {
+            if near < (left - 0.10) * sees * (1.25 - 0.5 * p.likes(1 - p.club.min(1))[cast::OUT]) && p.kick != ONSIDE && m.a.temper != crate::temper::SHOWY {
                 (p.fair, p.waved) = (1, 0.0);
             }
         }
@@ -1296,16 +1312,16 @@ mod tests {
     #[test]
     fn they_know_when_to_kick() {
         let s = Stands { leg: [84.0, 84.0], at: 30, down: 4, togo: 7, quarter: 2, left: 200.0, behind: 0 };
-        assert_eq!(fourth(&s, 0.9), PUNT);
-        assert_eq!(fourth(&Stands { down: 3, ..s }, 0.9), 0);
-        assert_eq!(fourth(&Stands { at: 80, ..s }, 0.9), GOAL);
+        assert_eq!(fourth(&s, 0.9, 0.5), PUNT);
+        assert_eq!(fourth(&Stands { down: 3, ..s }, 0.9, 0.5), 0);
+        assert_eq!(fourth(&Stands { at: 80, ..s }, 0.9, 0.5), GOAL);
         // Three points down with nothing left: from anywhere that can be reached, on any down.
-        assert_eq!(fourth(&Stands { at: 72, down: 1, quarter: 4, left: 4.0, behind: 3, ..s }, 0.9), GOAL);
-        assert_eq!(fourth(&Stands { at: 80, quarter: 4, left: 60.0, behind: 6, ..s }, 0.9), 0, "three are no use");
+        assert_eq!(fourth(&Stands { at: 72, down: 1, quarter: 4, left: 4.0, behind: 3, ..s }, 0.9, 0.5), GOAL);
+        assert_eq!(fourth(&Stands { at: 80, quarter: 4, left: 60.0, behind: 6, ..s }, 0.9, 0.5), 0, "three are no use");
         // The better the leg, the farther; and the farther, the harder.
         assert!(longest(95.0) > longest(75.0) + 4);
         assert!(chance(84.0, 84.0, 30) > chance(84.0, 84.0, 45) && chance(84.0, 95.0, 45) > chance(84.0, 70.0, 45));
         assert_eq!(chance(70.0, 90.0, 70), 0.0);
-        assert!(two(4, -2) && !two(1, -2) && short(4, 60.0, 5) && !short(2, 60.0, 5));
+        assert!(two(4, -2, 0.5, 0.0) && !two(1, -2, 0.0, 0.0) && short(4, 60.0, 5, 0.5, 0.0) && !short(2, 60.0, 5, 0.0, 0.0));
     }
 }

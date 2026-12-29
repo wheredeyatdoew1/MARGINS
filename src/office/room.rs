@@ -1,0 +1,538 @@
+//! The draft, live. Once somebody opens the room it goes on by itself, whatever page they are on: the club on the clock
+//! has its time, the pick is made, and whoever was chosen is seen in the window of the room, over the whole screen, or in
+//! a small one that lies over every other page, can be pushed about and closed.
+
+use super::pages::{EDGE, P, TOP, color, name, short, tint};
+use super::setup::SPEEDS;
+use super::{CLASS, Do, HOME, Office, Page};
+use crate::draft::Who;
+use crate::kit::{self, BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, ROW, on, rect, see};
+use margins::league::{DRAFT, League, speech};
+use russet_render::UiShape;
+
+/// The shape on a page that the live picture goes into.
+pub const LIVE_: u32 = 998;
+/// So long the first club has once the room is open (s), and whoever runs a club themselves, by a clock no speed hurries.
+const FIRST: f32 = 15.0;
+const OWN: f32 = 60.0;
+/// The small window (without its strip), and the strip.
+const MINI: [f32; 2] = [448.0, 252.0];
+const STRIP: f32 = 48.0;
+
+#[derive(Default)]
+pub struct Air {
+    /// It has begun, and nothing but its end stops it.
+    pub on: bool,
+    /// What the club on the clock has left while nobody is on the stage, or while it is somebody's own (s).
+    left: f32,
+    /// Where the live picture is on this page (pixels).
+    pub box_: Option<[f32; 4]>,
+    /// The small window: how far across and down the room there is for it, and whether it was closed.
+    at: Option<[f32; 2]>,
+    pub shut: bool,
+    /// Its whole box, and the room it has (pixels); somebody holds it: where the mouse took it, where it was, and whether it was moved.
+    small: Option<([f32; 4], [f32; 2])>,
+    holds: Option<([f32; 2], [f32; 2], bool)>,
+}
+
+/// A time as a clock shows it.
+pub fn clock(s: f32) -> String {
+    let s = s.max(0.0);
+    if s >= 59.95 { format!("{}:{:02}", s as u32 / 60, s as u32 % 60) } else { format!("{s:.1}") }
+}
+
+impl Office {
+    /// Whether the draft is on, and it is somebody's own pick.
+    fn yours(l: &League) -> bool {
+        l.draft_goes_on() && l.you.is_some() && l.on_the_clock().map(|p| p.owner) == l.you
+    }
+    /// How long the club on the clock still has.
+    pub(super) fn time_left(&self, l: &League) -> f32 {
+        if !Self::yours(l) && self.night.has() && !self.night.over { self.night.left() } else { self.air.left }
+    }
+    /// The small window is there.
+    fn small(&self) -> bool {
+        self.air.on && !self.air.shut && self.quick.is_none() && !matches!(self.at, CLASS | Page::Night | Page::Start | Page::Found | Page::Hirings)
+    }
+
+    /// Time goes by in the hall.
+    pub(super) fn airs(&mut self, dt: f32) {
+        // (However long a picture took.)
+        let dt = dt.min(0.1);
+        let Some(mut l) = self.l.take() else { return };
+        if !self.air.on && matches!(self.at, CLASS | Page::Night) && l.draft_goes_on() {
+            self.begins(&l);
+        }
+        if self.air.on {
+            self.goes_on(&mut l, dt);
+        }
+        self.l = Some(l);
+    }
+
+    pub(super) fn begins(&mut self, l: &League) {
+        self.air = Air { on: true, left: if Self::yours(l) { OWN } else { FIRST }, at: self.air.at, ..Default::default() };
+        self.night.forgets();
+    }
+
+    fn goes_on(&mut self, l: &mut League, dt: f32) {
+        let fast = dt * SPEEDS[self.hire.speed as usize % SPEEDS.len()];
+        let seen = matches!(self.at, CLASS | Page::Night) || self.small();
+        let shows = self.night.has() && !self.night.over;
+        if shows {
+            self.night.step(fast, seen);
+        }
+        if !l.draft_goes_on() {
+            // (The last one is seen to the end, unless the week is over.)
+            if !shows || l.week != DRAFT && l.founding.is_none() && self.at != Page::Night {
+                self.closes(l);
+            }
+            return;
+        }
+        if Self::yours(l) {
+            // (Who is still on the stage has theirs, and then there is only the board.)
+            self.air.left -= dt;
+            if !shows && self.at == Page::Night {
+                self.show(CLASS);
+                self.say("YOUR PICK: CHOOSE SOMEBODY");
+            }
+            if self.air.left <= 0.0 {
+                self.picks(l, None);
+                self.say("TIME IS UP: YOUR ROOM HAS CHOSEN");
+            }
+        } else if !shows {
+            self.air.left -= fast;
+            if self.air.left <= 0.0 {
+                self.picks(l, None);
+            }
+        } else if self.sent != self.changed && self.night.started() {
+            self.sends_for(l);
+            self.sent = self.changed;
+        }
+    }
+
+    /// The club on the clock has chosen (`who`: somebody has for it), and everybody sees it.
+    pub(super) fn picks(&mut self, l: &mut League, who: Option<u32>) {
+        let n = l.draft.taken.len() as u32 + 1;
+        if let Some((pick, u)) = l.draft_pick(who) {
+            self.night.shows(Who::of(l, speech::night(l, u, pick, n)), true);
+            self.sure = None;
+        }
+        self.air.left = 0.0;
+        self.touched();
+        self.calls(l);
+    }
+
+    /// Whoever comes next runs their club themselves: they are told, wherever they are.
+    pub(super) fn calls(&mut self, l: &League) {
+        if Self::yours(l) {
+            (self.air.left, self.air.shut) = (OWN, false);
+            if self.at != Page::Night {
+                self.say(if self.at == CLASS { "YOUR PICK: CHOOSE SOMEBODY" } else { "YOU ARE ON THE CLOCK" });
+            }
+        }
+    }
+
+    /// Straight to the next pick.
+    pub(super) fn hurries(&mut self, l: &mut League) {
+        self.air.on = true;
+        if !l.draft_goes_on() {
+            self.night.ends();
+        } else if Self::yours(l) {
+            if self.at != CLASS {
+                self.show(CLASS);
+            }
+            self.night.ends();
+            self.say("YOUR PICK: CHOOSE SOMEBODY");
+        } else {
+            self.picks(l, None);
+        }
+    }
+
+    /// As far as one's own next pick.
+    pub(super) fn hurries_to_yours(&mut self, l: &mut League) {
+        while l.draft_goes_on() && !Self::yours(l) {
+            l.draft_pick(None);
+        }
+        self.night.forgets();
+        self.air.on = true;
+        self.calls(l);
+    }
+
+    /// That was the last one.
+    pub(super) fn closes(&mut self, l: &League) {
+        self.air.on = false;
+        self.night.forgets();
+        self.save_of(l);
+        if l.week == DRAFT {
+            if self.at == Page::Night {
+                self.show(CLASS);
+            }
+            self.say("THAT WAS THE LAST PICK OF THE NIGHT");
+        } else if matches!(self.at, CLASS | Page::Night) {
+            // (That was a league's first one: it begins.)
+            self.before.clear();
+            self.show(HOME);
+            self.say("EVERY SQUAD IS FULL");
+        }
+    }
+
+    /// Whoever comes after this one is sent for while everybody still looks at this one.
+    fn sends_for(&mut self, l: &League) {
+        if !l.draft_goes_on() || Self::yours(l) {
+            return;
+        }
+        // (The same dice, so the same pick.)
+        let mut then = l.clone();
+        let n = then.draft.taken.len() as u32 + 1;
+        if let Some((pick, u)) = then.draft_pick(None) {
+            self.night.shows(Who::of(&then, speech::night(&then, u, pick, n)), false);
+        }
+    }
+
+    // ---- The small window in the hand ----
+    /// The mouse takes hold of it there: nothing else does anything with that press.
+    pub fn grabs(&mut self, m: Option<[f32; 2]>) -> bool {
+        let (Some(m), Some((b, _))) = (m, self.air.small) else { return false };
+        let inside = (b[0]..b[0] + b[2]).contains(&m[0]) && (b[1]..b[1] + b[3]).contains(&m[1]);
+        if !inside || self.under(Some(m)) != Some(Do::Room) {
+            return false;
+        }
+        self.air.holds = Some((m, [b[0], b[1]], false));
+        true
+    }
+    /// It goes along.
+    pub(super) fn pulled(&mut self, m: [f32; 2]) -> bool {
+        let (Some((from, was, moved)), Some((_, room))) = (&mut self.air.holds, self.air.small) else { return false };
+        let by = [m[0] - from[0], m[1] - from[1]];
+        *moved |= by[0].abs().max(by[1].abs()) > 5.0;
+        if *moved {
+            self.air.at = Some(std::array::from_fn(|i| ((was[i] + by[i]) / room[i].max(1.0)).clamp(0.0, 1.0)));
+        }
+        true
+    }
+    /// It is let go of. True: it was only pressed, so somebody wants to go there.
+    pub fn lets_go(&mut self) -> bool {
+        self.air.holds.take().is_some_and(|h| !h.2)
+    }
+
+    pub(super) fn small_window(&mut self, p: &mut P, l: &League) {
+        self.air.small = None;
+        if !self.small() {
+            return;
+        }
+        let k = p.k;
+        let [w, h] = [MINI[0], MINI[1] + STRIP];
+        let room = [p.w - w, p.h - h];
+        let at = self.air.at.unwrap_or([1.0 - 22.0 / room[0].max(1.0), 1.0 - 74.0 / room[1].max(1.0)]);
+        let (x, y) = ((at[0] * room[0]).max(0.0), (at[1] * room[1]).max(0.0));
+        let yours = Self::yours(l);
+        // (Dark round it, so that it lies over the page.)
+        p.out.push(UiShape { soft: 26.0 * k, ..UiShape::panel((x - 10.0) * k, (y - 6.0) * k, (w + 20.0) * k, (h + 22.0) * k, 0.0, see(INK, 0.80)) });
+        let lit = p.place(Do::Room, x, y, w, h);
+        self.window(p, l, [x, y, MINI[0], MINI[1]], 1.75);
+        let c = l.on_the_clock().filter(|_| l.draft_goes_on()).map(|q| q.owner);
+        let sy = y + MINI[1];
+        let ground = if yours { LIME } else { PANEL };
+        p.rect(x, sy, w, STRIP, ground, 1.0);
+        let ink = if yours { INK } else { BONE };
+        match c {
+            Some(c) => {
+                p.rect(x, sy, 6.0, STRIP, color(c), 1.0);
+                p.logo(c, x + 34.0, sy + STRIP * 0.5, 36.0);
+                p.fit(Face::Bold, 14.0, if yours { "YOUR PICK" } else { name(c) }, x + 62.0, sy + 16.0, w - 190.0, ink);
+                p.t(Face::Mono, 11.0, &format!("PICK {} OF {}", l.draft.taken.len() + 1, l.draft.order.len()), x + 62.0, sy + 34.0, if yours { INK } else { DIM });
+                p.right(Face::Big, 30.0, &clock(self.time_left(l)), x + w - 14.0, sy + STRIP * 0.5, ink);
+            }
+            None => drop(p.t(Face::Bold, 14.0, "THE LAST PICK", x + 18.0, sy + STRIP * 0.5, ink)),
+        }
+        let edge = if lit || yours { LIME } else { LINE };
+        kit::frame(p.out, x * k, y * k, w * k, h * k, kit::fine(k) * 2.0, see(edge, 1.0));
+        // Closed by its corner.
+        let s = 34.0;
+        let (cx, cy) = (x + w - s, y);
+        let lit = p.place(Do::Shut, cx, cy, s, s);
+        p.rect(cx, cy, s, s, if lit { LIME } else { INK }, if lit { 1.0 } else { 0.86 });
+        let (mx, my, r, t) = ((cx + s * 0.5) * k, (cy + s * 0.5) * k, 6.5 * k, (2.4 * k).max(1.5));
+        for q in [1.0f32, -1.0] {
+            p.out.push(UiShape::line([mx - r, my - r * q], [mx + r, my + r * q], t, see(if lit { INK } else { BONE }, 1.0)));
+        }
+        self.air.small = Some(([x * k, y * k, w * k, h * k], [room[0] * k, room[1] * k]));
+    }
+
+    /// The live picture in a box of a page: whoever was chosen last, or who is on the clock. `more`: how much larger the
+    /// words are than they would be if the whole screen were made smaller.
+    fn window(&mut self, p: &mut P, l: &League, [x, y, w, h]: [f32; 4], more: f32) {
+        let b = [x * p.k, y * p.k, w * p.k, h * p.k].map(f32::round);
+        let size = (b[2], b[3]);
+        let k = (size.1 / 1080.0).min(size.0 / 1900.0) * more;
+        self.air.box_ = Some(b);
+        rect(p.out, b[0], b[1], b[2], b[3], see([9, 9, 14], 1.0));
+        let shows = self.night.has() && !self.night.over;
+        if shows {
+            p.out.push(UiShape { picture: LIVE_, ..UiShape::panel(b[0], b[1], b[2], b[3], 0.0, [255; 4]) });
+        }
+        let from = p.out.len();
+        if shows {
+            self.night.over_it(size, k, p.out);
+        } else if let Some(c) = l.on_the_clock().filter(|_| l.draft_goes_on()).map(|q| q.owner) {
+            waits(p.out, size, k, c, Self::yours(l), self.air.left, self.clock);
+        }
+        p.out[from..].iter_mut().for_each(|s| s.at = [s.at[0] + b[0], s.at[1] + b[1]]);
+        kit::clip(p.out, from, [b[0], b[1], b[0] + b[2], b[1] + b[3]]);
+    }
+
+    /// While nobody is on the stage, over the whole screen.
+    pub(super) fn nobody_yet(&self, p: &mut P, l: &League) {
+        if !(self.night.has() && !self.night.over)
+            && let Some(q) = l.on_the_clock().filter(|_| l.draft_goes_on())
+        {
+            waits(p.out, (p.w * p.k, p.h * p.k), p.k, q.owner, Self::yours(l), self.air.left, self.clock);
+        }
+    }
+
+    // ---- The room ----
+    pub(super) fn draft(&mut self, p: &mut P, l: &League) {
+        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
+        let bottom = p.h - 72.0;
+        let r = &l.draft;
+        let left = w * 0.28;
+        let live = self.air.on;
+        // Who is on the clock, and for how long.
+        let h = 210.0;
+        let now = l.on_the_clock().filter(|_| l.draft_goes_on());
+        let yours = Self::yours(l);
+        match now {
+            Some(k) => {
+                let c = k.owner;
+                let ink = on(color(c));
+                p.rect(x, TOP, left, h, color(c), 1.0);
+                p.t(Face::Mono, 12.0, &format!("ROUND {}, PICK {}", k.round, r.taken.len() + 1), x + 22.0, TOP + 28.0, ink);
+                p.logo(c, x + 72.0, TOP + 100.0, 96.0);
+                let time = clock(self.time_left(l));
+                // (As wide as it ever gets, so that nothing beside it jumps about.)
+                let tw = p.wide(Face::Big, 76.0, "88.8");
+                let end = x + left - 20.0;
+                p.right(Face::Big, 76.0, &time, end, TOP + 100.0, ink);
+                let room = left - 128.0 - tw - 36.0;
+                p.fit(Face::Big, 34.0, name(c), x + 128.0, TOP + 88.0, room, ink);
+                p.fit(Face::Bold, 13.0, if yours { "YOUR PICK" } else { "ON THE CLOCK" }, x + 128.0, TOP + 124.0, room, ink);
+                if k.from != c {
+                    p.t(Face::Mono, 11.0, &format!("CAME FROM THE {}", name(k.from)), x + 22.0, TOP + 176.0, ink);
+                }
+            }
+            None => {
+                p.panel(x, TOP, left, h);
+                p.t(Face::Big, 40.0, if l.founding.is_some() { "SOON" } else if l.week == DRAFT { "IT IS DONE" } else { "NOT YET" }, x + 24.0, TOP + 70.0, BONE);
+                p.para(Face::Mono, 13.0, if l.founding.is_some() { "First the jobs are handed out. Then every club chooses its whole squad." } else if l.week == DRAFT { "Whoever wasn't chosen goes into the pool when camp begins." } else { "The draft is held after free agency. Here are those who will be in it." }, x + 24.0, TOP + 124.0, left - 48.0, 3, DIM);
+            }
+        }
+        let mut y = TOP + h + 12.0;
+        if live {
+            // How fast it goes, and how to get past some of it.
+            let gap = 8.0;
+            let one = (left - 5.0 * gap) / 6.0;
+            for (i, s) in SPEEDS.iter().enumerate() {
+                p.button(Do::Speed(i as u8), &format!("{s}X"), x + i as f32 * (one + gap), y, one, 42.0, self.hire.speed as usize == i);
+            }
+            p.button(Do::See, "FULL SCREEN", x + 3.0 * (one + gap), y, 3.0 * one + 2.0 * gap, 42.0, false);
+            y += 50.0;
+            let mut list = Vec::new();
+            if !yours {
+                list.push((Do::After, "NEXT PICK"));
+                if l.you.is_some() {
+                    list.push((Do::Mine, "MY PICK"));
+                }
+            }
+            list.push((Do::All, "SIM THE REST"));
+            let one = (left - gap * (list.len() - 1) as f32) / list.len() as f32;
+            for (i, (d, word)) in list.into_iter().enumerate() {
+                p.button(d, word, x + i as f32 * (one + gap), y, one, 42.0, false);
+            }
+            y += 42.0;
+        }
+        // What the rooms say.
+        let y = y + 30.0;
+        p.head("FROM THE ROOMS", x, y, left);
+        let mut yy = y + 30.0;
+        for (c, t) in r.talk.iter().rev() {
+            if yy + 40.0 > bottom {
+                break;
+            }
+            p.rect(x, yy - 10.0, 5.0, 34.0, color(*c), 1.0);
+            p.t(Face::Bold, 11.0, short(*c), x + 16.0, yy, DIM);
+            yy = p.para(Face::Mono, 12.0, t, x + 16.0, yy + 18.0, left - 30.0, 2, BONE) + 12.0;
+        }
+        // The hall, live.
+        let bx = x + left + 28.0;
+        let bw = w * 0.45;
+        let mut y1 = TOP;
+        if live {
+            let wh = (bw * 9.0 / 16.0).min((bottom - TOP) * 0.52).round();
+            p.place(Do::See, bx, TOP, bw, wh);
+            self.window(p, l, [bx, TOP, bw, wh], 1.35);
+            y1 += wh + 20.0;
+        }
+        // Everybody who can be chosen, as this club (or yours) sees them.
+        let eyes = l.you.or(now.map(|k| k.owner));
+        p.head(if yours { "YOUR PICK: PRESS SOMEBODY TWICE" } else { "THE BOARD: WHAT THEY COULD BECOME" }, bx, y1 + 10.0, bw);
+        let board = l.board(eyes);
+        let one = if live { 38.0 } else { 44.0 };
+        let y0 = y1 + 32.0;
+        let shown = ((bottom - y0) / one) as usize;
+        let first = self.from(board.len(), shown);
+        let looks = if yours { 74.0 } else { 0.0 };
+        for (i, (u, v)) in board.iter().enumerate().skip(first).take(shown) {
+            let yy = y0 + (i - first) as f32 * one;
+            let q = l.p(*u);
+            let rw = bw - 14.0 - looks;
+            let sure = self.sure == Some(Do::Choose(*u));
+            let lit = p.row(Do::Choose(*u), bx, yy, rw, one - 4.0, i % 2 == 0) || sure;
+            if sure {
+                p.rect(bx, yy, rw, one - 4.0, LIME, 1.0);
+            }
+            let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+            let m = yy + (one - 4.0) * 0.5;
+            p.right(Face::Mono, 12.0, &(i + 1).to_string(), bx + 32.0, m, dim);
+            p.t(Face::Bold, 12.0, q.pos.short(), bx + 46.0, m, dim);
+            p.fit(Face::Bold, 14.0, &q.name(), bx + 84.0, m, rw * 0.34, ink);
+            p.fit(Face::Mono, 11.0, &if sure { "PRESS AGAIN".into() } else { q.school.to_uppercase() }, bx + 84.0 + rw * 0.36, m, rw * 0.24, dim);
+            p.t(Face::Mono, 12.0, &q.age.to_string(), bx + rw * 0.82, m, dim);
+            p.right(Face::Big, 22.0, &format!("{v:.0}"), bx + rw - 14.0, m, if lit { INK } else { tint(*v) });
+            if yours {
+                p.button(Do::Open(Page::Person(*u)), "LOOK", bx + rw + 4.0, yy, looks - 4.0, one - 4.0, false);
+            }
+        }
+        self.more_(p, board.len(), first, shown, bx + bw, y0, bottom - y0);
+        if board.is_empty() {
+            p.t(Face::Mono, 13.0, "NOBODY IS LEFT.", bx, y0 + 20.0, DIM);
+        }
+        // What has been chosen, and what is to come.
+        let (cx, cw) = (bx + bw + 28.0, w - left - bw - 56.0);
+        p.head("PICKS", cx, TOP + 10.0, cw);
+        let y0 = TOP + 32.0;
+        let n = r.order.len();
+        let one = 40.0;
+        let shown = ((bottom - y0) / one) as usize;
+        let first = r.taken.len().saturating_sub(shown / 2).min(n.saturating_sub(shown));
+        for (i, k) in r.order.iter().enumerate().skip(first).take(shown) {
+            let yy = y0 + (i - first) as f32 * one;
+            let m = yy + (one - 4.0) * 0.5;
+            p.rect(cx, yy, cw, one - 4.0, if i == r.taken.len() { ROW } else { PANEL }, 1.0);
+            p.rect(cx, yy, 5.0, one - 4.0, color(k.owner), 1.0);
+            p.t(Face::Mono, 11.0, &format!("{}.{}", k.round, i % l.clubs.len() + 1), cx + 14.0, m, DIM);
+            p.logo(k.owner, cx + 70.0, m, 28.0);
+            match r.taken.get(i) {
+                Some(u) => {
+                    let q = l.p(*u);
+                    let lit = p.place(Do::Open(Page::Person(*u)), cx, yy, cw, one - 4.0);
+                    p.fit(Face::Bold, 13.0, &format!("{} {}", q.pos.short(), q.brief()), cx + 96.0, m, cw - 106.0, if lit { LIME } else { BONE });
+                }
+                None => drop(p.t(Face::Mono, 12.0, if i == r.taken.len() { "ON THE CLOCK" } else { short(k.owner) }, cx + 96.0, m, if i == r.taken.len() { LIME } else { LINE })),
+            }
+        }
+    }
+}
+
+/// A club that still thinks: its colours, and its time.
+fn waits(out: &mut Out, size: (f32, f32), k: f32, club: u8, yours: bool, left: f32, clock_: f32) {
+    let c = color(club);
+    let ink = on(c);
+    rect(out, 0.0, 0.0, size.0, size.1, see(c, 1.0));
+    kit::slants(out, size, c, 0.08, clock_ * 40.0 * k);
+    let (mx, my) = (size.0 * 0.5, size.1 * 0.5);
+    let logo = (300.0 * k).min(size.0 * 0.34);
+    kit::logo(out, club, mx - logo * 0.72, my, logo, 1.0);
+    let x = mx + logo * 0.02;
+    let room = size.0 - x - 24.0 * k;
+    let line = |out: &mut Out, face: Face, high: f32, t: &str, y: f32| kit::mid(out, kit::fit(face.at(high * k), t, room), t, x, my + y * k, see(ink, 1.0));
+    line(out, Face::Wide, 30.0, name(club), -92.0);
+    line(out, Face::Big, 130.0, &clock(left), 0.0);
+    line(out, Face::Bold, 24.0, if yours { "YOUR PICK" } else { "ON THE CLOCK" }, 92.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It goes on whatever page somebody is on, their own time runs out like anybody's, and it ends by itself.
+    #[test]
+    fn the_draft_never_stops() {
+        margins::plug_in();
+        let mut l = League::found(61);
+        while l.week < DRAFT {
+            l.advance();
+        }
+        let mine = l.draft.order[2].owner;
+        l.you = Some(mine);
+        let all = l.draft.order.len();
+        let mut o = Office::new();
+        (o.slot, o.l) = (super::super::SLOTS, Some(l));
+        let taken = |o: &Office| o.l.as_ref().unwrap().draft.taken.len();
+        // (Nothing begins before somebody goes there.)
+        (0..100).for_each(|_| o.step(0.5));
+        assert_eq!(taken(&o), 0);
+        o.act(Do::Open(CLASS));
+        o.step(0.1);
+        assert!(o.air.on && o.time_left(o.l.as_ref().unwrap()) > 10.0);
+        // Away from there it goes on, in the small window; closed, it goes on too, until it is their turn.
+        o.act(Do::Open(Page::Tab(3)));
+        assert!(o.small());
+        o.act(Do::Shut);
+        assert!(!o.small());
+        let mut t = 0.0;
+        while taken(&o) < 2 && t < 200.0 {
+            o.step(0.1);
+            t += 0.1;
+        }
+        assert!(taken(&o) == 2 && o.small() && Office::yours(o.l.as_ref().unwrap()), "after {t} s: {}", taken(&o));
+        // Whoever only looks on has somebody chosen for them.
+        (0..620).for_each(|_| o.step(0.1));
+        assert!(taken(&o) >= 3);
+        let theirs = o.l.as_ref().unwrap().draft.taken[2];
+        assert_eq!(o.l.as_ref().unwrap().p(theirs).club, Some(mine));
+        // The quicker, the sooner.
+        o.act(Do::Speed(2));
+        let mut t = 0.0;
+        while o.air.on && t < 60.0 * all as f32 {
+            o.step(0.1);
+            t += 0.1;
+        }
+        assert!(taken(&o) == all && !o.air.on, "{} of {all}", taken(&o));
+        assert_eq!(o.at, Page::Tab(3));
+    }
+
+    /// The small window goes where it is pulled, and never off the screen; pressed, it leads back.
+    #[test]
+    fn the_small_window_can_be_moved() {
+        margins::plug_in();
+        let mut l = League::found(61);
+        while l.week < DRAFT {
+            l.advance();
+        }
+        let mut o = Office::new();
+        (o.slot, o.l) = (super::super::SLOTS, Some(l));
+        o.act(Do::Open(CLASS));
+        o.step(0.1);
+        o.act(Do::Open(Page::Tab(3)));
+        let size = (1600.0, 900.0);
+        o.draw(size, true);
+        let b = o.air.small.unwrap().0;
+        let at = [b[0] + 60.0, b[1] + 60.0];
+        assert!(o.grabs(Some(at)));
+        o.drags(Some([at[0] - 300.0, at[1] - 200.0]));
+        assert!(!o.lets_go());
+        o.draw(size, true);
+        let c = o.air.small.unwrap().0;
+        assert!((b[0] - c[0] - 300.0).abs() < 1.5 && (b[1] - c[1] - 200.0).abs() < 1.5, "{b:?} {c:?}");
+        assert!(o.grabs(Some([c[0] + 20.0, c[1] + 60.0])));
+        o.drags(Some([-4000.0, -4000.0]));
+        o.lets_go();
+        o.draw(size, true);
+        assert_eq!(o.air.small.unwrap().0[..2], [0.0, 0.0]);
+        assert!(o.grabs(Some([20.0, 60.0])) && o.lets_go());
+        // (Its corner closes it, and isn't a place to take it by.)
+        let c = o.air.small.unwrap().0;
+        let x = [c[0] + c[2] - 8.0, c[1] + 8.0];
+        assert!(!o.grabs(Some(x)) && o.under(Some(x)) == Some(Do::Shut));
+    }
+}

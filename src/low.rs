@@ -34,10 +34,10 @@ fn chance(m: &Man, pig: &Pig) -> Option<(f32, Vec3)> {
         if q.y < 0.10 {
             break;
         }
-        let near = level(q - m.com - vel * t) - ahead * 0.28;
+        let near = level(q - m.com - vel * t) - ahead * (m.size.deep + 0.13);
         // (As high as it can be had; standing still, not at the ends of the fingers.)
         let worth = q.y - 0.9 * (1.0 - vel.length() / 3.0).max(0.0) * near.length();
-        if near.length() < 0.62 && best.is_none_or(|b| worth > b.2) {
+        if near.length() < m.size.arm && best.is_none_or(|b| worth > b.2) {
             best = Some((t, q, worth));
         }
     }
@@ -72,7 +72,8 @@ pub fn down_to_it(m: &Man, pig: &Pig, o: &mut Order) {
     // Those who can bend further do without going down.
     let nimble = moves::nimble(&m.a);
     let bends = 0.62 - 0.24 * nimble;
-    if t < 0.46 {
+    // (Hips take longer than hands do.)
+    if t < 0.62 {
         o.dips = ((HANDY - q.y) / 0.62).clamp(0.0, 1.0);
     }
     if !big && flies && m.chest().distance(pig.t.pos) > 1.1 && q.y < bends && (0.12..0.34).contains(&t) && m.a.footing > 0.4 && o.dive == Vec3::ZERO {

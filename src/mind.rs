@@ -289,7 +289,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         } else if o.reach.is_some() && level(pig.t.pos - m.com).length() < 14.0 {
             // (With their hands up they go up for a high one by themselves.)
             let (t, up) = apex(m, pig);
-            if up > crate::fight::STANDS {
+            if up > m.size.stands() {
                 crate::fight::hop(&mut o, crate::fight::goes_up(m, t, up));
             }
         }
@@ -323,6 +323,80 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             o.wrap = Some(c);
         }
         hold_on(&mut o, men, i, c);
+    }
+    o
+}
+
+/// Where to put the feet among bodies that stand, wrestle or lie in the way: round our own and round the two lines, on the
+/// side there is more of. (Whoever covers them is no such thing: that is what routes are for.)
+pub(crate) fn threads(men: &[Man], i: usize, go: Vec3) -> Vec3 {
+    let m = &men[i];
+    let pace = go.length();
+    if pace < 1.2 {
+        return go;
+    }
+    let way = go / pace;
+    let across = Vec3::new(-way.z, 0.0, way.x);
+    let far = 1.3 + 0.30 * pace;
+    let mut aside = 0.0;
+    for x in men.iter().filter(|x| !x.is(id(m.e)) && (x.a.team == m.a.team || x.a.job == Job::Rusher as u32 || x.a.mode == DOWN)) {
+        let d = level(x.com - m.com) + level(x.vel) * 0.22;
+        let (on, by) = (d.dot(way), d.dot(across));
+        let room = m.size.wide + x.size.wide + if x.a.mode == DOWN { 0.45 } else { 0.22 };
+        if (-0.1..far).contains(&on) && by.abs() < room {
+            // (Right in front it goes the way it leans already.)
+            let side = if by.abs() > 0.06 { by.signum() } else { -level(m.vel).dot(across).signum() };
+            aside -= side * (1.0 - by.abs() / room).max(0.25) * (1.25 - on.max(0.0) / far);
+        }
+    }
+    (way + across * aside.clamp(-1.3, 1.3)).normalize() * pace
+}
+
+/// Out of the way of whoever of ours is about to have the ball: off the place where they take it and the way they run to it,
+/// and off the way of the ball itself, hands down. Everybody does, however little they see otherwise.
+pub fn makes_way(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
+    let m = &men[i];
+    if p.phase != LIVE || m.a.carries != 0 || m.a.mode != crate::UP {
+        return o;
+    }
+    let flies = pig.b.state == THROWN && pig.b.dead == 0;
+    let ours = |x: &Man| x.a.team == m.a.team && !matches!(x.a.mode, DOWN | crate::RISE);
+    // Whose it is: whoever it was thrown to as long as they can have it, else whoever is there first.
+    let whose = if flies {
+        let when = |x: &Man| crate::fight::soonest(x, pig).unwrap_or(9.0) - if x.is(pig.b.to) && pig.b.touched == 0 { 0.45 } else { 0.0 } - if x.a.secure > 0.0 { 2.0 } else { 0.0 };
+        (0..men.len()).filter(|k| ours(&men[*k])).map(|k| (k, when(&men[k]))).filter(|x| x.1 < 8.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+    } else {
+        carrier(men).filter(|c| men[*c].a.throws >= 0.0 && men[*c].a.team == m.a.team).and_then(|c| men.iter().position(|x| x.is(men[c].a.target)))
+    };
+    let Some(k) = whose.filter(|k| *k != i && ours(&men[*k])) else { return o };
+    let r = &men[k];
+    let left = if flies { crate::fight::soonest(r, pig).unwrap_or(1.0).min(1.5) } else { 1.0 };
+    let going = if flies { level(r.vel) } else { level(ahead_of(r, 0.6) - r.com) / 0.6 };
+    let pace = top_speed(&m.a);
+    // (Whoever keeps somebody off the passer goes on with that.)
+    let holds = o.block.is_some() && level(r.com - m.com).length() > 1.6;
+    // Where the two come nearest, if both go on: a little after it is caught as well.
+    let mine = if o.go.length() > 0.5 { 0.5 * (level(m.vel) + o.go) } else { level(m.vel) };
+    let (t, d) = (0..=10).map(|n| (left + 0.35) * n as f32 / 10.0).map(|t| (t, level(m.com + mine * t - r.com - going * t))).min_by(|a, b| a.1.length().total_cmp(&b.1.length())).unwrap_or((0.0, Vec3::X));
+    let room = m.size.wide + r.size.wide + 0.85;
+    if d.length() < room && !holds {
+        let across = Vec3::new(-going.z, 0.0, going.x).normalize_or(Vec3::Z);
+        let aside = if d.length() > 0.15 { d.normalize() } else { across * if across.dot(level(m.com - r.com)) < 0.0 { -1.0 } else { 1.0 } };
+        let much = (1.0 - d.length() / room) * (1.25 - 0.45 * t).max(0.4);
+        o.go = (o.go * (1.0 - 0.55 * much) + aside * pace * 1.3 * much).clamp_length_max(pace);
+        o.dive = Vec3::ZERO;
+    }
+    // (Half caught it is still theirs. Knocked up in the air it is anybody's.)
+    if flies && (pig.b.touched == 0 || r.a.secure > 0.0) {
+        // Off its way, if it comes by at a height they are in.
+        let near = (1..=16).map(|n| 0.05 * n as f32).filter(|t| *t < left + 0.05).map(|t| (t, flight::at(pig.t.pos, pig.v.lin, t, 0.0) - m.com - level(m.vel) * t)).filter(|x| x.1.y < 1.15).min_by(|a, b| level(a.1).length().total_cmp(&level(b.1).length()));
+        if let Some((_, q)) = near.filter(|x| level(x.1).length() < m.size.wide + 0.30) && !holds {
+            let across = Vec3::new(-pig.v.lin.z, 0.0, pig.v.lin.x).normalize_or(Vec3::Z);
+            o.go += across * if across.dot(level(q)) > 0.0 { -2.6 } else { 2.6 };
+        }
+        // (Hands off it, unless whoever it is for never gets there.)
+        (o.leaves, o.reach, o.hop, o.leap, o.swats) = (true, None, None, Vec3::ZERO, false);
+        o.look = Some(pig.t.pos);
     }
     o
 }
@@ -377,7 +451,21 @@ pub fn eyes(men: &[Man], i: usize, pig: &Pig, p: &Play, mut o: Order) -> Order {
     };
     let c = &men[c];
     if c.a.team == m.a.team {
-        // Theirs has it: whoever waits for a pass looks back at him.
+        // Theirs has it, and his arm comes through for this one: eyes and hips round to it and hands up, whatever the
+        // feet do. (Nobody has to guess: that is what they have practised.)
+        let way = level(c.com - m.com);
+        if c.a.throws >= 0.0 && m.is(c.a.target) && c.a.carries != 0 {
+            o.look = Some(pig.t.pos);
+            if way.length() < 17.0 {
+                o.reach = Some(pig.t.pos);
+            }
+            let run = o.go.normalize_or(m.vel.normalize_or_zero());
+            let to = way.normalize_or(Vec3::X);
+            let turn = libm::atan2f(run.cross(to).y, run.dot(to));
+            o.face = if o.go.length() > 3.2 { Quat::from_axis_angle(Vec3::Y, turn.clamp(-0.95, 0.95)) * run } else { to };
+            return o;
+        }
+        // Whoever waits for a pass looks back at him.
         if passes(p) && c.a.job == Job::Passer as u32 && o.face.dot(c.com - m.com) > 0.0 {
             o.look = Some(c.b[crate::body::HEAD].x.pos);
         }
@@ -410,8 +498,8 @@ pub(crate) fn under_it(m: &Man, pig: &Pig, pace: f32) -> Order {
     Order { go: d.normalize_or_zero() * need.min(pace), sprint: need > 0.7 * pace, ..Default::default() }
 }
 
-/// So far from the middle of the body one from behind has to come by, or it hits a shoulder before the hands (m).
-const PAST: f32 = 0.32;
+/// So far past the shoulder one from behind has to come by, or it hits that before the hands (m).
+const PAST: f32 = 0.15;
 
 /// Takes a pass as it comes, on the run if there is one: of all the places it goes through at a height hands can have it,
 /// to the one that asks for the least change of what they are doing anyway. The hips stay with the run and the head and
@@ -430,7 +518,8 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option
     // Where hands meet it, from the hips: in front, whichever way that is.
     let front = |u: Vec3| if u.length() > 3.2 { u.normalize() } else { to_ball };
     let mut best = (f32::MAX, Vec3::ZERO, 9.0f32, 0.0f32);
-    let high = if first.is_some() { crate::fight::jumps(m) } else { 2.20 };
+    let past = m.size.wide + PAST;
+    let high = if first.is_some() { crate::fight::jumps(m) } else { m.size.stands() + 0.10 };
     // (Those who are aware of who else is there fight harder for it.)
     let fights = 5.0 + 5.0 * m.a.live[AWARENESS] / 99.0;
     for k in 1..56 {
@@ -445,14 +534,14 @@ pub(crate) fn in_stride(m: &Man, pig: &Pig, pace: f32, crowd: f32, first: Option
         let side = if across.dot(level(p) - me) < 0.0 { -1.0 } else { 1.0 };
         let comes = by.normalize_or_zero();
         let (along, over) = (comes.dot(way), comes.dot(across).abs());
-        let aside = if runs { ((PAST - 0.30 * over) / along.max(0.3)).clamp(0.0, PAST) * ((along - 0.15) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
-        let d = level(q) - me - way * 0.30 - across * side * aside;
+        let aside = if runs { ((past - 0.30 * over) / along.max(0.3)).clamp(0.0, past) * ((along - 0.15) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
+        let d = level(q) - me - way * (m.size.deep + 0.15) - across * side * aside;
         // (Next to a line the feet stay in, and the hands go out for it.)
         let d = crate::lines::keeps_in(&m.a, me + d, level(q), want, true) - me;
         let u = (d / t).clamp_length_max(30.0);
         // (With somebody at them, sooner is better.)
         let cost = 0.30 * (u - want).length() + 1.5 * ((q.y - 1.50).abs() - 0.30).max(0.0) + 1.2 * (0.70 - q.y).max(0.0) + (0.6 + 6.0 * t) * (u.length() - pace).max(0.0) + t * (0.10 + 0.8 * crowd);
-        let cost = cost + first.map_or(0.0, |f| fights * (t + 0.10 - f).clamp(0.0, 0.7)) + if q.y > crate::fight::STANDS { 1.2 } else { 0.0 };
+        let cost = cost + first.map_or(0.0, |f| fights * (t + 0.10 - f).clamp(0.0, 0.7)) + if q.y > m.size.stands() { 1.2 } else { 0.0 };
         if cost < best.0 {
             best = (cost, u, t, q.y);
         }

@@ -1,8 +1,9 @@
 //! The front office: a general manager and four coaches to a club, what they believe in, how they get along, and what
-//! they make of the people they have. This is where gaps shrink.
+//! they make of the people they have. This is where gaps shrink: a coach makes somebody steadier, never better, and no
+//! steadier than the coach is good. Only their age moves a ceiling.
 
 use super::names;
-use super::people::{Person, Pos};
+use super::people::{MOT, Person, Pos};
 use crate::traits::*;
 use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,36 @@ impl Role {
     }
 }
 
+/// What somebody is like, for good: how far they listen, how long they hold a grudge, how soon they change their mind.
+pub struct Temperament {
+    pub name: &'static str,
+    pub is: [f32; 3],
+}
+pub const TEMPERAMENTS: [Temperament; 8] = [
+    Temperament { name: "HARDHEADED", is: [0.20, 0.85, 0.10] },
+    Temperament { name: "COLLABORATIVE", is: [0.85, 0.25, 0.55] },
+    Temperament { name: "CALCULATING", is: [0.55, 0.40, 0.30] },
+    Temperament { name: "IMPULSIVE", is: [0.60, 0.30, 0.80] },
+    Temperament { name: "LOYAL", is: [0.75, 0.15, 0.35] },
+    Temperament { name: "RUTHLESS", is: [0.45, 0.70, 0.25] },
+    Temperament { name: "INSECURE", is: [0.70, 0.60, 0.65] },
+    Temperament { name: "STEADY", is: [0.60, 0.30, 0.20] },
+];
+
+/// What a manager has an opinion about: the positions in ten groups.
+pub const GROUPS: [&str; 10] = ["QUARTERBACK", "BACKS", "RECEIVERS", "TIGHT ENDS", "OFFENSIVE LINE", "DEFENSIVE LINE", "LINEBACKERS", "CORNERS", "SAFETIES", "KICKERS"];
+pub fn group(p: Pos) -> usize {
+    [0, 1, 1, 2, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 9][p as usize]
+}
+
+/// Nine words for how two people stand. Nobody is told the number.
+pub fn bond(x: f32) -> &'static str {
+    const STEPS: [(f32, &str); 8] = [(0.92, "INSEPARABLE"), (0.80, "TRUSTED"), (0.68, "GOOD"), (0.56, "WORKING"), (0.44, "GUARDED"), (0.32, "STRAINED"), (0.20, "COLD"), (0.10, "HOSTILE")];
+    STEPS.iter().find(|s| x >= s.0).map_or("BROKEN", |s| s.1)
+}
+/// Below this a manager doesn't stand behind somebody any longer.
+pub const BREAKING_POINT: f32 = 0.20;
+
 /// What the four coaches have in common, and then what is only asked of each job.
 pub const SPINE: [&str; 5] = ["HOW GOOD THEY ARE", "JUDGE OF A PLAYER", "DEVELOPS PLAYERS", "SHRINKS A POTENTIAL GAP", "STICKS WITH A PROJECT"];
 pub const QUALITY: usize = 0;
@@ -45,7 +76,7 @@ pub const CHANGES: usize = 5;
 pub fn dials(r: Role) -> &'static [&'static str] {
     match r {
         Role::Manager => &[],
-        Role::Head => &["LETS COORDINATORS RUN IT", "AGGRESSION ON FOURTH DOWN", "PASS OR RUN", "TAKES SHOTS DEEP", "WORKS ON PLAYERS"],
+        Role::Head => &["LETS COORDINATORS RUN IT", "AGGRESSION ON FOURTH DOWN", "PASS OR RUN", "TAKES SHOTS DEEP"],
         Role::Offense => &["AGGRESSION", "PASS OR RUN", "TAKES SHOTS DEEP"],
         Role::Defense => &["BLITZ", "PRESS"],
         Role::Special => &["TRIES A FAKE", "TRIES AN ONSIDE", "GOES FOR TWO", "BRINGS IT OUT"],
@@ -117,14 +148,49 @@ pub struct Coach {
     /// How often they have been overruled this year, and since when they are here.
     pub overruled: u32,
     pub since: u32,
-    /// What they were told to work on (a trait).
+    /// (Before there were three: what they were told to work on.)
+    #[serde(default, skip_serializing)]
     pub focus: Option<u8>,
+    /// Which of [`TEMPERAMENTS`] (255: kept before they had one).
+    #[serde(default = "unset")]
+    pub nature: u8,
+    /// Of a manager: what each group of positions is worth to them, and what they think of each of the four (0 to 1).
+    #[serde(default)]
+    pub values: [f32; 10],
+    #[serde(default)]
+    pub regard: [f32; 4],
+    /// Of a head coach: how much they have a hand in the attack, the defense and the kicks; and what they build around
+    /// ([`GROUPS`], up to three).
+    #[serde(default)]
+    pub hands_on: [f32; 3],
+    #[serde(default)]
+    pub builds: Vec<u8>,
+    /// Of a coordinator: the traits that get all of their time (up to three), and whom they work with.
+    #[serde(default)]
+    pub works: Vec<u8>,
+    #[serde(default)]
+    pub projects: Vec<Project>,
     /// Why they were hired.
     pub why: String,
 }
 
+fn unset() -> u8 {
+    255
+}
+
+/// Somebody a coordinator works with, for so many weeks now.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub uid: u32,
+    pub weeks: u32,
+}
+
 /// From nothing, not from the last one's standing.
 pub const FRESH: f32 = 0.55;
+/// How they stand when a league begins, in the order of [`ROLES`].
+pub const FIRST: [f32; 5] = [1.0, 0.60, 0.55, 0.55, 0.50];
+/// How many traits of theirs somebody can put first.
+pub const CHOSEN: usize = 3;
 
 impl Coach {
     pub fn new(rng: &mut Rng, role: Role, year: u32) -> Coach {
@@ -136,8 +202,77 @@ impl Coach {
         let is = std::array::from_fn(|_| u(rng));
         let dials = std::array::from_fn(|k| (list[belief as usize].dials[k] + rng.range(-0.12, 0.12)).clamp(0.0, 1.0));
         let age = 34 + (rng.f32() * 32.0) as u32;
-        Coach { first, last, woman, age, town: names::town(rng), years: (age - 30).min(2 + (rng.f32() * 24.0) as u32), before: names::one(rng, &BEFORE).into(), role, belief, is, at_once: 1 + (rng.next_u64() % 6) as u32, dials, stands: FRESH, overruled: 0, since: year, focus: None, why: String::new() }
+        let mut c = Coach {
+            first, last, woman, age, town: names::town(rng), years: (age - 30).min(2 + (rng.f32() * 24.0) as u32), before: names::one(rng, &BEFORE).into(), role, belief, is, at_once: 1 + (rng.next_u64() % 6) as u32, dials, stands: FRESH, overruled: 0, since: year, focus: None, why: String::new(),
+            nature: 255, values: [0.5; 10], regard: [0.5; 4], hands_on: [0.0; 3], builds: Vec::new(), works: Vec::new(), projects: Vec::new(),
+        };
+        c.settles_in(rng);
+        c
     }
+
+    /// Everything about them that hangs on what they are like, for somebody new or kept before there was any of it.
+    pub fn settles_in(&mut self, rng: &mut Rng) {
+        if self.nature != 255 {
+            return;
+        }
+        self.nature = (rng.next_u64() % TEMPERAMENTS.len() as u64) as u8;
+        let t = self.temperament().is;
+        match self.role {
+            Role::Manager => {
+                for (k, x) in [LISTENS, GRUDGE, CHANGES].into_iter().zip(t) {
+                    self.is[k] = (x + rng.range(-0.05, 0.05)).clamp(0.02, 0.98);
+                }
+                self.values_again(rng);
+                self.regard = std::array::from_fn(|_| rng.range(0.2, 0.95));
+            }
+            Role::Head => {
+                self.hands_on = std::array::from_fn(|_| (0.5 * (rng.f32() + rng.f32())).clamp(0.03, 0.97));
+                for _ in 0..3 {
+                    let g = (rng.next_u64() % GROUPS.len() as u64) as u8;
+                    if rng.f32() < 0.75 && !self.builds.contains(&g) {
+                        self.builds.push(g);
+                    }
+                }
+            }
+            r => {
+                // (Whoever changes their mind soon doesn't stay with anybody for long.)
+                self.is[STICKS] = (0.55 * self.is[STICKS] + 0.45 * (1.0 - t[2])).clamp(0.05, 0.98);
+                let all = beat(r);
+                self.works = self.focus.take().filter(|f| all.contains(&(*f as usize))).into_iter().collect();
+                while self.works.len() < CHOSEN {
+                    let k = all[(rng.next_u64() % all.len() as u64) as usize] as u8;
+                    if !self.works.contains(&k) {
+                        self.works.push(k);
+                    }
+                }
+            }
+        }
+    }
+    /// What a manager with this belief thinks positions are worth.
+    pub fn values_again(&mut self, rng: &mut Rng) {
+        const USUAL: [f32; 10] = [0.66, 0.44, 0.54, 0.44, 0.52, 0.55, 0.46, 0.54, 0.46, 0.26];
+        let likes = self.belief().likes;
+        self.values = std::array::from_fn(|g| {
+            let up = if likes.iter().any(|p| group(*p) == g) { 0.28 } else { -0.02 };
+            (USUAL[g] + up + rng.range(-0.24, 0.24)).clamp(0.02, 0.98)
+        });
+    }
+    pub fn temperament(&self) -> &'static Temperament {
+        &TEMPERAMENTS[self.nature as usize % TEMPERAMENTS.len()]
+    }
+    /// What a position is worth to a manager (0 to 1).
+    pub fn value(&self, p: Pos) -> f32 {
+        self.values[group(p)]
+    }
+    /// How small a gap can get with them, whatever they do: a bad one leaves everybody a gamble.
+    pub fn least(&self) -> f32 {
+        4.0 + 15.0 * (1.0 - self.is[QUALITY])
+    }
+    /// The traits there are for them to work on.
+    pub fn beat(&self) -> &'static [usize] {
+        beat(self.role)
+    }
+
     pub fn name(&self) -> String {
         format!("{} {}", self.first, self.last).to_uppercase()
     }
@@ -145,106 +280,165 @@ impl Coach {
         let l = beliefs(self.role);
         &l[self.belief as usize % l.len()]
     }
-    pub fn at_risk(&self, gm: &Coach) -> bool {
-        self.stands < 0.38 - 0.16 * gm.is[PATIENCE]
+    /// Whether they would lose their job if the season ended now, as far as anybody can tell.
+    pub fn at_risk(&self) -> bool {
+        self.stands < 0.35
     }
 
     // ---- What moves how they stand with the manager ----
     fn moves(&mut self, by: f32) {
         self.stands = (self.stands + by).clamp(0.0, 1.0);
     }
-    /// They were told what to work on.
-    pub fn told(&mut self, k: u8) {
-        if self.focus != Some(k) {
-            self.moves(-0.02);
-        }
-        self.focus = Some(k);
+    /// They worked with people a manager thinks this much of (0.5: all the same to them). Being ignored costs more than
+    /// agreeing earns, and somebody whose judgement isn't rated hardly moves it at all.
+    pub fn worked_with(&mut self, gm: &Coach, worth: f32) {
+        let d = worth - 0.5;
+        let by = if d > 0.0 { d * 0.22 } else { d * 0.36 };
+        self.moves(by * (0.4 + 0.6 * gm.regard[(self.role as usize).clamp(1, 4) - 1]));
     }
-    /// They were overruled; one who holds a grudge remembers, and each time it costs more.
-    pub fn overrule(&mut self, gm: &Coach) {
+    /// They were overruled, a little (0) or altogether (1). It never does any good; it costs most under somebody who
+    /// remembers everything.
+    pub fn overrule(&mut self, gm: &Coach, how: f32) {
         self.overruled += 1;
-        self.moves(-0.03 * (1.0 + 0.5 * self.overruled as f32) * (0.6 + 0.8 * gm.is[GRUDGE]));
+        self.moves(-(0.05 + 0.10 * how) * (0.5 + gm.is[GRUDGE]));
     }
     /// Their advice was taken, and it worked or it didn't.
-    pub fn advised(&mut self, gm: &Coach, worked: bool) {
-        self.moves(if worked { 0.05 } else { -0.04 } * (0.5 + gm.is[LISTENS]));
+    pub fn advised(&mut self, worked: bool) {
+        self.moves(if worked { 0.055 } else { -0.030 });
     }
-    /// The club won or lost, by so much.
-    pub fn result(&mut self, gm: &Coach, won: bool, by: f32) {
-        self.moves(if won { 0.020 + 0.0010 * by } else { -(0.024 + 0.0014 * by) * (1.35 - 0.8 * gm.is[PATIENCE]) });
+    /// How the season goes, for the one it is judged by: how many are won, out of how many.
+    pub fn results(&mut self, gm: &Coach, won: f32, played: u32) {
+        let expected = 0.38 + 0.24 * (1.0 - gm.is[PATIENCE]);
+        self.moves((won - expected) * 0.10 * (played as f32 / 8.0).min(1.4));
     }
-    /// With time it goes back to the middle; slowly, if somebody holds a grudge.
+    /// With time everything creeps back to what people can work with.
     pub fn settle(&mut self, gm: &Coach) {
-        let k = 0.05 * if self.stands < 0.5 { 1.0 - 0.7 * gm.is[GRUDGE] } else { 1.0 };
-        self.stands += (0.5 - self.stands) * k;
+        self.stands += (0.55 + 0.10 * (gm.is[LISTENS] - 0.5) - self.stands) * 0.004;
+    }
+
+    /// Whether they are let go when the season is over, and why. A head coach answers for the season; the others for how
+    /// they get along, because what they did can't be told from what the head coach did.
+    pub fn is_out(&self, gm: &Coach, won: f32) -> Option<&'static str> {
+        let faith = if self.stands < BREAKING_POINT { 0.75 } else if self.stands < 0.35 { 0.35 } else { 0.0 };
+        let season = if self.role != Role::Head { 0.0 } else if won < 0.30 { 0.45 } else if won < 0.42 { 0.22 } else if won > 0.60 { -0.40 } else { 0.0 };
+        let danger = faith + season + (0.5 - gm.is[PATIENCE]) * 0.5;
+        (danger > 0.25).then(|| if season > faith { "THE RESULTS WEREN'T THERE" } else if self.overruled > 2 { "THEY COULDN'T AGREE ON ANYTHING" } else if faith > 0.0 { "THE MANAGER HAD LOST FAITH" } else { "THE MANAGER RAN OUT OF PATIENCE" })
+    }
+
+    /// Another trait of theirs to put first, or one less; the oldest makes room.
+    pub fn puts_first(&mut self, k: u8) -> bool {
+        if let Some(i) = self.works.iter().position(|w| *w == k) {
+            self.works.remove(i);
+            return false;
+        }
+        if self.works.len() >= CHOSEN {
+            self.works.remove(0);
+        }
+        self.works.push(k);
+        true
     }
 }
 
-/// What a coordinator works on by themselves: the traits of their side of the ball.
+/// What a coordinator works on: the traits of their side of the ball.
 fn beat(r: Role) -> &'static [usize] {
     match r {
-        Role::Offense => &[ACCURACY, POWER, RELEASE, HANDS, ROUTES, VISION, BLOCKING, SECURITY, TUP],
-        Role::Defense => &[COVERAGE, RUSH, TACKLING, AWARENESS, INTELLIGENCE, STRENGTH],
-        Role::Special => &[SPEED, AGILITY, STAMINA, ARM_STAMINA, KICK_POWER, KICK_ACCURACY],
-        _ => &[AWARENESS, TOUGHNESS, STRENGTH, SPEED, AGILITY, HANDS, TACKLING],
+        Role::Offense => &[POWER, ACCURACY, RELEASE, HANDS, ROUTES, BLOCKING, AGILITY, SPEED, STRENGTH, AWARENESS, VISION, SECURITY, TUP],
+        Role::Defense => &[TACKLING, COVERAGE, RUSH, AWARENESS, INTELLIGENCE, SPEED, AGILITY, STRENGTH],
+        Role::Special => &[KICK_POWER, KICK_ACCURACY, SPEED, TACKLING, AWARENESS, TUP],
+        _ => &[],
     }
 }
 
-/// Somebody who was worked with this week: on what, and by how much their gap is smaller.
+/// Whom the kicks take away from the others now and then.
+const BORROWED: [Pos; 8] = [Pos::Receiver, Pos::Runner, Pos::Corner, Pos::Free, Pos::Strong, Pos::Outside, Pos::Middle, Pos::Tight];
+
+/// Somebody who was worked with this week: on what most, by how much their gap there is smaller, and since when.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Worked {
     pub uid: u32,
     pub trait_: u8,
     pub by: f32,
     pub role: Role,
+    #[serde(default)]
+    pub weeks: u32,
 }
 
-/// A week of coaching for one club: the coaches take whom they can move the most, as many at a time as they can.
-pub fn week(staff: &[Coach], people: &mut [&mut Person], rng: &mut Rng) -> Vec<Worked> {
+/// How much there still is to do for somebody with these traits under a coach who gets nobody below `least`.
+fn room(p: &Person, list: &[usize], least: f32) -> f32 {
+    let w = p.pos.weights();
+    let (mut sum, mut all) = (0.0, 0.0);
+    for (k, x) in w.iter().filter(|x| list.contains(&x.0)) {
+        sum += (p.gap[*k] - least).max(0.0) * x;
+        all += x;
+    }
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+/// A week of coaching for one club. Each coordinator goes on with whom they had, or looks for somebody with more to do,
+/// as many at a time as they can; then gaps shrink, from below: the bad days get better.
+pub fn week(staff: &mut [Coach], people: &mut [&mut Person], rng: &mut Rng) -> Vec<Worked> {
     let mut out = Vec::new();
-    for c in staff.iter().filter(|c| c.role != Role::Manager) {
-        // (A head coach who lets the others do it works with fewer.)
-        let n = if c.role == Role::Head { ((c.at_once as f32 * c.dials[4]).round() as usize).max(1) } else { c.at_once as usize };
-        let list = beat(c.role);
-        let mut all: Vec<(f32, usize, usize)> = people.iter().enumerate().flat_map(|(i, p)| {
-            let w = p.pos.weights();
-            let focus = c.focus;
-            list.iter().copied().chain(focus.map(|f| f as usize)).map(move |k| {
-                let use_ = w.iter().find(|x| x.0 == k).map_or(0.15, |x| x.1);
-                let told = if focus == Some(k as u8) { 2.5 } else { 1.0 };
-                let young = 1.0 + 0.08 * (27.0 - p.age as f32).max(0.0) * c.is[STICKS];
-                (p.gap[k] * use_ * told * young, i, k)
-            }).collect::<Vec<_>>()
-        }).collect();
-        all.iter_mut().for_each(|x| x.0 *= 1.0 + (0.5 - c.is[JUDGE]).max(0.0) * rng.range(-0.8, 0.8));
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut seen: Vec<usize> = Vec::new();
-        for (_, i, k) in all {
-            if seen.len() >= n {
+    let head = &staff[Role::Head as usize];
+    // (What a head coach adds by being there, for each part of the squad: nothing, if they stay away.)
+    let lift = head.hands_on.map(|h| h * head.is[DEVELOPS]);
+    let builds = head.builds.clone();
+    for r in [Role::Offense, Role::Defense, Role::Special] {
+        let unit = r as usize - Role::Offense as usize;
+        let c = &mut staff[r as usize];
+        let (list, least) = (c.beat(), c.least());
+        let extra = r == Role::Special && rng.f32() < 0.10;
+        let theirs = |p: &Person| p.pos.unit() == unit || extra && BORROWED.contains(&p.pos);
+        // Whoever is still here and has something left to learn, if they stick with it.
+        let sticks = c.is[STICKS];
+        let mut kept: Vec<Project> = Vec::new();
+        for q in std::mem::take(&mut c.projects) {
+            let goes_on = people.iter().any(|p| p.uid == q.uid && room(p, list, least) > 0.3);
+            if goes_on && rng.f32() < 0.55 + 0.45 * sticks && kept.len() < c.at_once as usize {
+                kept.push(q);
+            }
+        }
+        let mut all: Vec<(f32, u32)> = people.iter().filter(|p| theirs(p) && !kept.iter().any(|q| q.uid == p.uid)).map(|p| {
+            let around = if builds.contains(&(group(p.pos) as u8)) { 1.2 } else { 1.0 };
+            (room(p, list, least) * around * (1.0 + (1.0 - c.is[JUDGE]) * rng.range(-0.5, 0.5)), p.uid)
+        }).filter(|x| x.0 > 0.3).collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, uid) in all {
+            if kept.len() >= c.at_once as usize {
                 break;
             }
-            if seen.contains(&i) {
-                continue;
-            }
-            seen.push(i);
-            let p = &mut people[i];
-            let grows = [0.8, 1.0, 1.25, 1.55][p.growth as usize % 4];
-            let will = 0.6 + 0.8 * (p.mood[0] / 100.0);
-            let by = (0.25 + 1.1 * c.is[SHRINKS]) * (0.5 + c.is[QUALITY]) * grows * will * p.gap[k] / 22.0;
-            let by = by.min(p.gap[k] - 4.0).max(0.0);
-            p.gap[k] -= by;
-            // (Now and then the ceiling moves too, while somebody is young.)
-            if p.age <= 26 && rng.f32() < 0.10 + 0.25 * c.is[DEVELOPS] {
-                p.top[k] = (p.top[k] + 0.5 * grows).min(PEAK);
-            }
-            out.push(Worked { uid: p.uid, trait_: k as u8, by, role: c.role });
+            kept.push(Project { uid, weeks: 0 });
         }
+        let skill = 0.65 * c.is[DEVELOPS] + 0.35 * c.is[QUALITY];
+        let strength = (skill + lift[unit]).min(1.25);
+        for q in &mut kept {
+            q.weeks += 1;
+            let Some(p) = people.iter_mut().find(|p| p.uid == q.uid) else { continue };
+            let will = 0.7 + 0.6 * p.mood[MOT] / 100.0;
+            let mut most = (0.0f32, list[0]);
+            for (k, _) in p.pos.weights().iter().filter(|x| list.contains(&x.0)) {
+                let s = strength * if c.works.contains(&(*k as u8)) { 1.0 } else { 0.32 };
+                let by = (0.16 + 0.34 * s) * rng.range(0.7, 1.3) + 0.10 + 0.22 * s;
+                let by = (by * (0.6 + 0.8 * c.is[SHRINKS]) * will).min(p.gap[*k] - least).max(0.0);
+                p.gap[*k] -= by;
+                if by > most.0 {
+                    most = (by, *k);
+                }
+            }
+            out.push(Worked { uid: p.uid, trait_: most.1 as u8, by: most.0, role: r, weeks: q.weeks });
+        }
+        c.projects = kept;
     }
     out
 }
 
-/// By how much a club's scouting is off (points).
-pub fn blur(staff: &[Coach]) -> f32 {
-    let best = staff.iter().map(|c| if c.role == Role::Manager { c.is[EYE] } else { c.is[JUDGE] * 0.9 }).fold(0.0, f32::max);
-    9.0 - 6.5 * best
+/// By how much the eyes on somebody are off (points): their own coordinator's, who sees them every day, or a manager's.
+/// The more they have played, the less is left to guess; never nothing.
+pub fn blur(staff: Option<&[Coach]>, own: bool, p: &Person) -> f32 {
+    let eye = match staff {
+        None => 0.5,
+        Some(s) if own => { let c = &s[Role::Offense as usize + p.pos.unit()]; 0.5 * c.is[JUDGE] + 0.5 * c.is[QUALITY] }
+        Some(s) => s[0].is[EYE].max(0.85 * s[Role::Head as usize].is[JUDGE]),
+    };
+    let film = p.film() as f32 * if own { 1.0 } else { 0.6 };
+    (10.5 - 7.5 * eye) * (0.20 + 0.80 / (1.0 + film / 320.0))
 }

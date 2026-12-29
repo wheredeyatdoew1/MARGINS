@@ -9,14 +9,12 @@ use crate::{DOWN, UP};
 use glam::Vec3;
 use russet_core::muscle::level;
 
-/// How high hands take a ball with their feet on the ground (m).
-pub const STANDS: f32 = 2.10;
 const G: f32 = 9.81;
 
 /// How high they take one off the ground.
 pub fn jumps(m: &Man) -> f32 {
     let v = mind::jump(m);
-    STANDS + 0.85 * v * v / (2.0 * G)
+    m.size.stands() + 0.85 * v * v / (2.0 * G)
 }
 
 /// How long `m` takes to have a hand at `at` (level): whoever runs the other way has to turn first.
@@ -45,7 +43,7 @@ pub fn first(men: &[Man], team: u32, pig: &Pig) -> Option<(f32, usize)> {
 /// in how long, and how hard. `None`: no use, or no time.
 pub fn goes_up(m: &Man, t: f32, up: f32) -> Option<[f32; 2]> {
     let most = mind::jump(m);
-    let v = libm::sqrtf(2.0 * G * (up + 0.06 - STANDS).max(0.0)).clamp(0.62 * most, most);
+    let v = libm::sqrtf(2.0 * G * (up + 0.06 - m.size.stands()).max(0.0)).clamp(0.62 * most, most);
     let wait = t - v / G;
     (m.feet() && t > 0.10 && wait < 0.5 && up < jumps(m) + 0.10).then_some([wait.max(0.0), v])
 }

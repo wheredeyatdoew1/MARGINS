@@ -140,7 +140,7 @@ pub fn on_player(a: &Athlete, side: usize) -> f32 {
 /// it is in them. `crowd`: how much somebody is on them.
 pub fn takes(a: &Athlete, crowd: f32) -> f32 {
     let poor = ((95.0 - a.live[HANDS]) / 45.0).clamp(0.0, 1.1);
-    0.62 * libm::powf(poor, 1.4) * (1.0 + crowd) + 0.34 * crowd * (3.0 * poor).min(1.0)
+    0.44 * libm::powf(poor, 1.4) * (1.0 + 0.5 * crowd) + 0.18 * crowd * (3.0 * poor).min(1.0)
 }
 
 /// How much of that has gone by (1: it is theirs).

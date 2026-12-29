@@ -40,6 +40,13 @@ pub const CALLS: [&str; 5] = ["MAN FREE", "COVER 2", "COVER 3", "BLITZ", "QUARTE
 pub fn pick(p: &Play, rng: &mut Rng) -> u32 {
     let need = p.first - p.line;
     let odds = if p.down >= 3 && need > 6.5 { [0.30, 0.20, 0.34, 0.16] } else if need < 3.5 { [0.45, 0.10, 0.20, 0.25] } else { [0.40, 0.14, 0.28, 0.18] };
+    // (How often somebody more comes is up to whoever calls it; the rest is shared out as it was.)
+    let l = p.likes(1 - p.club.min(1));
+    let comes = odds[3] * (0.30 + 1.40 * l[crate::cast::BLITZ]);
+    let man = 0.80 + 0.40 * l[crate::cast::PRESS];
+    let odds = [odds[0] * man, odds[1], odds[2], 0.0];
+    let k = (1.0 - comes) / odds.iter().sum::<f32>();
+    let odds = [odds[0] * k, odds[1] * k, odds[2] * k, comes];
     let mut u = rng.f32();
     if p.eleven != 0 && u < if need > 6.5 { 0.26 } else { 0.14 } {
         return QUARTERS;

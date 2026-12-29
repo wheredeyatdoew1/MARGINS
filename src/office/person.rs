@@ -102,6 +102,17 @@ fn goals(q: &Person) -> Vec<(String, f32, f32)> {
     }
 }
 
+/// How well the scouts know somebody they may be off by so much about.
+fn knows(off: f32) -> &'static str {
+    match off {
+        x if x < 2.2 => "THE SCOUTS KNOW THEM INSIDE OUT",
+        x if x < 3.6 => "THE SCOUTS KNOW THEM WELL",
+        x if x < 5.0 => "THE SCOUTS HAVE A GOOD IDEA",
+        x if x < 6.5 => "THE SCOUTS HAVE A ROUGH IDEA",
+        _ => "THE SCOUTS ARE GUESSING",
+    }
+}
+
 impl Office {
     pub(super) fn person(&mut self, p: &mut P, l: &League, u: u32, keys: bool) {
         let q = l.p(u);
@@ -147,7 +158,7 @@ impl Office {
             match sub {
                 0 => self.overview(p, l, q, x, TOP, w, h),
                 1 => self.ratings(p, l, q, x, TOP, w, h),
-                2 => self.health(p, q, x, TOP, w, h),
+                2 => self.health(p, l, q, x, TOP, w, h),
                 3 => self.progress(p, l, q, x, TOP, w, h),
                 4 => self.minds(p, l, q, x, TOP, w, h),
                 5 => self.notes(p, l, q, x, TOP, w, h),
@@ -186,6 +197,8 @@ impl Office {
                 list.push((Do::Longer(u, 1), format!("1 YEAR AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
                 list.push((Do::Longer(u, 3), format!("3 YEARS AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
             }
+            let on = q.club.is_some_and(|c| l.club(c).staff[2 + q.pos.unit()].projects.iter().any(|g| g.uid == u));
+            list.push((Do::Project(u), if on { "NO LONGER A PROJECT" } else { "MAKE A PROJECT OF THEM" }.into()));
             list.push((Do::Trains(u), "TO THE PRACTICE SQUAD".into()));
             list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
         } else if yours {
@@ -230,8 +243,8 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn overview(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         // Who they are in figures.
-        let facts = [("HEIGHT", height(q.tall)), ("WEIGHT", format!("{} LB", q.heavy)), ("AGE", q.age.to_string()), ("YEARS IN", if q.exp == 0 { "ROOKIE".into() } else { q.exp.to_string() })];
-        let one = w / 4.0;
+        let facts = [("HEIGHT", height(q.tall)), ("WEIGHT", format!("{} LB", q.heavy)), ("AGE", q.age.to_string()), ("HAND", if q.lefty() { "LEFT" } else { "RIGHT" }.into()), ("YEARS IN", if q.exp == 0 { "ROOKIE".into() } else { q.exp.to_string() })];
+        let one = w / 5.0;
         for (i, (word, v)) in facts.iter().enumerate() {
             p.t(Face::Mono, 11.0, word, x + i as f32 * one, y + 6.0, DIM);
             p.fit(Face::Big, 28.0, v, x + i as f32 * one, y + 36.0, one - 14.0, BONE);
@@ -242,14 +255,14 @@ impl Office {
         let mut yy = y + 136.0;
         p.head("ARCHETYPES", x, yy, w);
         yy += 22.0;
-        let own = q.kind();
-        for (i, (kind, v)) in q.kinds().into_iter().enumerate() {
+        let own = q.seen_kinds(l.eyes(q)).into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |k| k.0);
+        for (i, (kind, v)) in q.seen_kinds(l.eyes(q)).into_iter().enumerate() {
             let cx = x + i as f32 * (w + 10.0) / 3.0;
             let cw = (w + 10.0) / 3.0 - 10.0;
             let it = kind == own;
             p.rect(cx, yy, cw, 84.0, if it { BONE } else { PANEL }, 1.0);
             p.fit(Face::Bold, 12.0, kind, cx + 14.0, yy + 22.0, cw - 28.0, if it { INK } else { DIM });
-            p.t(Face::Big, 32.0, &format!("{v:.0}"), cx + 14.0, yy + 56.0, if it { INK } else { BONE });
+            p.fit(Face::Big, 26.0, TIERS[tier(v)], cx + 14.0, yy + 56.0, cw - 28.0, if it { INK } else { BONE });
         }
         yy += 116.0;
         // How they grow and feel.
@@ -296,47 +309,135 @@ impl Office {
         let _ = l;
     }
 
+    /// What scouts have seen of them: for each trait everything between their worst day and their best, and an ordinary one.
+    /// Never a number, because nobody has one.
     #[allow(clippy::too_many_arguments)]
     fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
-        p.t(Face::Mono, 11.0, "WHAT SCOUTS SAY THEY CAN DO ON A GOOD DAY, AND HOW OFTEN YOU GET IT", x, y + 6.0, DIM);
         let sets = l.step_is(margins::league::founding::Step::Setup);
-        let b = l.eyes();
-        let mut list: Vec<usize> = (0..COUNT).collect();
-        let weight = |k: usize| q.pos.weights().iter().find(|w| w.0 == k).map_or(0.0, |w| w.1);
-        list.sort_by(|a, b| weight(*b).total_cmp(&weight(*a)).then(a.cmp(b)));
-        let one = ((h - 26.0) / COUNT as f32).min(38.0);
-        for (i, k) in list.into_iter().enumerate() {
-            let yy = y + 26.0 + i as f32 * one;
-            // (Looked at, it shows whose it is: the pilot's or the unit's.)
-            let lit = p.place(Do::Next(k as i8), x, yy, w, one - 3.0);
-            p.rect(x, yy, w, one - 3.0, if lit { LIME } else if i % 2 == 0 { ROW } else { INK }, if lit { 1.0 } else { 0.45 });
-            let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
-            let m = yy + (one - 3.0) * 0.5;
-            let (v, g) = (q.seen(k, b), q.seen_gap(k, b));
-            let top = (v + g * 0.42).min(99.0);
-            p.rect(x, yy, 4.0, one - 3.0, if weight(k) >= 2.5 { LIME } else { LINE }, 1.0);
-            p.t(Face::Bold, 12.0, traits::NAMES[k], x + 14.0, m, ink);
-            p.t(Face::Mono, 11.0, TIERS[tier(v)], x + w * 0.25, m, dim);
-            // The floor they never fall through, up to where they can get.
-            let (bx, bw) = (x + w * 0.44, w * 0.18);
-            let at = |v: f32| bx + bw * ((v - 20.0) / 79.0).clamp(0.0, 1.0);
-            p.rect(bx, m - 3.0, bw, 6.0, if lit { INK } else { LINE }, 0.6);
-            p.rect(at(top - g), m - 5.0, (at(top) - at(top - g)).max(3.0), 10.0, if lit { INK } else { tint(v) }, 1.0);
-            p.fit(Face::Mono, 10.0, sure(g), x + w * 0.64, m, w * 0.27 - if sets { 50.0 } else { 0.0 }, dim);
-            p.right(Face::Big, (one * 0.52).min(20.0), &format!("{v:.0}"), x + w - 10.0, m, ink);
-            if sets {
-                for (j, by) in [-1i8, 1].into_iter().enumerate() {
-                    let bx = x + w - 104.0 + j as f32 * 32.0;
-                    let on = p.place(Do::Trait(k as u8, by), bx, yy + 2.0, 28.0, one - 7.0);
-                    p.rect(bx, yy + 2.0, 28.0, one - 7.0, if on { LIME } else { LINE }, 1.0);
-                    p.center(Face::Bold, 13.0, if j == 0 { "-" } else { "+" }, bx + 14.0, m, if on { INK } else { BONE });
+        let b = l.eyes(q);
+        p.fit(Face::Mono, 11.0, "+ STEADIES IT, - SHAKES IT", x, y + 6.0, w * 0.52, DIM);
+        p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIME } else if b > 6.5 { RED } else { BONE });
+        let weights = q.pos.weights();
+        let mut main: Vec<(usize, f32)> = weights.to_vec();
+        main.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let others: Vec<usize> = (0..COUNT).filter(|k| !weights.iter().any(|w| w.0 == *k)).collect();
+        // Who works with them, at the bottom.
+        let coach = q.club.and_then(|c| l.club(c).staff.iter().find_map(|s| s.projects.iter().find(|g| g.uid == q.uid).map(|g| (s, g.weeks))));
+        let foot = 112.0;
+        let open = self.rest || sets;
+        let (small, fold) = (25.0, 38.0);
+        let room = h - 26.0 - foot - fold - if open { others.len() as f32 * small + 6.0 } else { 0.0 };
+        let one = (room / main.len() as f32).clamp(30.0, 64.0);
+        let mut yy = y + 26.0;
+        for (k, _) in &main {
+            self.trait_row(p, q, *k, b, [x, yy, w, one - 4.0], coach.map(|c| c.0), sets);
+            yy += one;
+        }
+        if !sets {
+            let lit = p.place(Do::Rest, x, yy + 2.0, w, fold - 8.0);
+            p.rect(x, yy + 2.0, w, fold - 8.0, if lit { LIME } else { PANEL }, 1.0);
+            p.t(Face::Bold, 12.0, "THE REST OF THEM", x + 14.0, yy + fold * 0.5 - 2.0, if lit { INK } else { DIM });
+            p.right(Face::Bold, 12.0, if open { "FOLD AWAY" } else { "SHOW" }, x + w - 14.0, yy + fold * 0.5 - 2.0, if lit { INK } else { BONE });
+        }
+        yy += fold;
+        if open {
+            for k in others {
+                if yy + small > y + h - foot + 4.0 {
+                    break;
                 }
+                self.trait_row(p, q, k, b, [x, yy, w, small - 3.0], coach.map(|c| c.0), sets);
+                yy += small;
+            }
+        }
+        let yy = y + h - foot + 16.0;
+        p.head("WHO WORKS WITH THEM", x, yy, w);
+        match coach {
+            Some((s, weeks)) => {
+                p.fit(Face::Wide, 16.0, &s.name(), x, yy + 28.0, w * 0.5, BONE);
+                p.right(Face::Bold, 12.0, &if weeks == 0 { "FROM THIS WEEK ON".to_string() } else { format!("{weeks} WEEK{} NOW", if weeks == 1 { "" } else { "S" }) }, x + w, yy + 28.0, LIME);
+                let list: Vec<&str> = s.works.iter().map(|t| traits::NAMES[*t as usize % COUNT]).collect();
+                p.fit(Face::Mono, 11.0, &format!("PUTS {} FIRST", list.join(", ")), x, yy + 52.0, w, DIM);
+                p.fit(Face::Mono, 11.0, &format!("{}. NOBODY GETS STEADIER THAN: {}", s.role.name(), sure(s.least())), x, yy + 74.0, w, DIM);
+            }
+            None => drop(p.para(Face::Mono, 12.0, if q.club.is_some() { "Nobody just now. How they play makes them a little surer of themselves some weeks, or less so." } else { "Nobody. They have no club." }, x, yy + 28.0, w, 3, DIM)),
+        }
+    }
+
+    /// One trait of somebody, as far as anybody knows.
+    #[allow(clippy::too_many_arguments)]
+    fn trait_row(&mut self, p: &mut P, q: &Person, k: usize, blur: f32, [x, y, w, h]: [f32; 4], coach: Option<&margins::league::staff::Coach>, sets: bool) {
+        // (Looked at, it shows whose it is: the pilot's or the unit's.)
+        let lit = p.place(Do::Next(k as i8), x, y, w, h);
+        let big = h > 34.0;
+        p.rect(x, y, w, h, if lit { LIME } else { ROW }, if lit { 1.0 } else if big { 0.75 } else { 0.40 });
+        let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
+        let first = coach.is_some_and(|c| c.works.contains(&(k as u8)));
+        p.rect(x, y, 4.0, h, if first { LIME } else { LINE }, 1.0);
+        let (v, g) = (q.seen(k, blur), q.seen_gap(k, blur));
+        let top = (v + g * 0.42).min(99.0);
+        let moods = h > 46.0;
+        let m = y + if moods { h * 0.34 } else { h * 0.5 };
+        p.fit(Face::Bold, if big { 14.0 } else { 11.0 }, traits::NAMES[k], x + 14.0, m, w * 0.30, ink);
+        if moods {
+            // What steadies it and what shakes it, and which of the two they have more of.
+            let (less, more) = WIRED[k];
+            let up = |i: usize| q.mood[i] > 56.0;
+            let short = |i: usize| MOODS[i].split(' ').next().unwrap_or("");
+            let plus = format!("+{}", short(less));
+            p.t(Face::Mono, 9.0, &plus, x + 14.0, y + h * 0.74, if lit { INK } else if up(less) { LIME } else { DIM });
+            p.t(Face::Mono, 9.0, &format!("-{}", short(more)), x + 22.0 + p.wide(Face::Mono, 9.0, &plus), y + h * 0.74, if lit { INK } else if up(more) { RED } else { DIM });
+        }
+        // The picture.
+        let (bx, bw) = (x + w * 0.34, w * 0.39);
+        let at = |v: f32| bx + bw * ((v - 15.0) / 84.0).clamp(0.0, 1.0);
+        let (mid, high) = (y + h * 0.5, if big { h * 0.44 } else { h * 0.42 });
+        p.rect(bx, mid - 1.0, bw, 2.0, if lit { INK } else { LINE }, 1.0);
+        for i in 1..6 {
+            // (Where one word ends and the next one begins.)
+            p.rect(at(margins::league::people::STEPS[i]), mid - high * 0.5, 1.0, high, if lit { INK } else { LINE }, 0.7);
+        }
+        let how = crate::kit::mix(crate::kit::mix(LIME, [255, 176, 46], ((g - 9.0) / 9.0).clamp(0.0, 1.0)), RED, ((g - 20.0) / 12.0).clamp(0.0, 1.0));
+        let c = if lit { INK } else { how };
+        let (a, e) = (at(top - g), at(top));
+        // (The less they have been seen, the less there is an edge to it.)
+        let soft = bw * blur / 84.0;
+        for i in 0..5 {
+            let (u, one) = (i as f32 / 5.0, soft / 5.0);
+            p.rect((a - soft + u * soft).max(bx), mid - high * 0.5, one, high, c, 0.42 * (u + 0.1));
+            p.rect((e + u * soft).min(bx + bw - one), mid - high * 0.5, one, high, c, 0.42 * (0.9 - u));
+        }
+        p.rect(a, mid - high * 0.5, (e - a).max(3.0), high, c, 0.42);
+        // Their days: most of them near the best, some of them far from it.
+        let days = 18;
+        for i in 0..days {
+            let u = (i as f32 + 0.5) / days as f32;
+            p.rect(e - (e - a) * u * u - 1.0, mid - high * 0.5, 2.0, high, c, 0.55);
+        }
+        let usual = at(v);
+        let wide = (soft * 0.8).max(4.0);
+        p.rect(usual - wide * 0.5, mid - high * 0.5 - 4.0, wide, high + 8.0, if lit { BONE } else { BONE }, 1.0);
+        // In words.
+        let tx = x + w * 0.745;
+        let right = w * 0.247 - if sets { 62.0 } else { 0.0 };
+        if big {
+            p.fit(Face::Bold, 13.0, TIERS[tier(v)], tx, y + h * 0.34, right, ink);
+            p.fit(Face::Mono, 9.0, sure(g), tx, y + h * 0.68, right + 8.0, dim);
+        } else {
+            p.fit(Face::Mono, 10.0, TIERS[tier(v)], tx, m, right, dim);
+        }
+        if sets {
+            // (Whoever makes them up does know.)
+            for (j, by) in [-1i8, 1].into_iter().enumerate() {
+                let bx = x + w - 60.0 + j as f32 * 30.0;
+                let on = p.place(Do::Trait(k as u8, by), bx, y + 2.0, 26.0, h - 4.0);
+                p.rect(bx, y + 2.0, 26.0, h - 4.0, if on { LIME } else { LINE }, 1.0);
+                p.center(Face::Bold, 13.0, if j == 0 { "-" } else { "+" }, bx + 13.0, y + h * 0.5, if on { INK } else { BONE });
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn health(&mut self, p: &mut P, q: &Person, x: f32, y: f32, w: f32, h: f32) {
+    fn health(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let days = q.days_out();
         p.t(Face::Big, 40.0, &if days == 0 { "CAN PLAY".to_string() } else { format!("OUT FOR {days} DAY{}", if days == 1 { "" } else { "S" }) }, x, y + 30.0, if days == 0 { LIME } else { RED });
         p.para(Face::Mono, 12.0, "What a game leaves on a unit stays there until it is mended, a little each day, faster for tough ones.", x, y + 74.0, w, 3, DIM);
@@ -352,9 +453,10 @@ impl Office {
         }
         yy += 14.0;
         if yy + 80.0 < y + h {
-            let k = q.usual(TOUGHNESS);
+            let b = l.eyes(q);
+            let k = q.seen(TOUGHNESS, b);
             p.head("WHAT THEY TAKE", x, yy, w);
-            p.t(Face::Mono, 12.0, &format!("TOUGHNESS: {}. STAMINA: {}.", TIERS[tier(k)], TIERS[tier(q.usual(STAMINA))]), x, yy + 30.0, BONE);
+            p.t(Face::Mono, 12.0, &format!("TOUGHNESS: {}. STAMINA: {}.", TIERS[tier(k)], TIERS[tier(q.seen(STAMINA, b))]), x, yy + 30.0, BONE);
             let hurt: Vec<&margins::league::people::Note> = q.notes.iter().rev().filter(|n| n.text.starts_with("HURT")).take(6).collect();
             for (i, n) in hurt.iter().enumerate() {
                 p.t(Face::Mono, 11.0, &format!("SEASON {}, {}: {}", n.year, margins::league::week_name(n.week), n.text), x, yy + 62.0 + i as f32 * 24.0, DIM);
@@ -365,19 +467,22 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn progress(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let gh = ((h - 260.0) / 2.0).clamp(120.0, 210.0);
+        let by_eye = q.seen_overall(l.eyes(q)) - q.overall();
         let mut yy = y;
         for (i, (word, lo, hi, about)) in [("HOW GOOD THEY ARE", 60.0, 95.0, "WEEK BY WEEK, THIS SEASON"), ("THE GAP", 5.0, 35.0, "HOW FAR A BAD DAY IS FROM A GOOD ONE: LOWER IS BETTER")].into_iter().enumerate() {
             p.head(word, x, yy + 6.0, w);
             p.t(Face::Mono, 11.0, about, x, yy + 30.0, DIM);
             p.panel(x, yy + 44.0, w, gh);
-            let v: Vec<f32> = q.trace.iter().map(|t| t[i]).collect();
+            // (As the scouts have it: they are off by the same all year.)
+            let v: Vec<f32> = q.trace.iter().map(|t| t[i] + if i == 0 { by_eye } else { 0.0 }).collect();
             for j in 1..4 {
                 p.rect(x, yy + 44.0 + gh * j as f32 / 4.0, w, 1.0, LINE, 0.5);
             }
             if v.len() > 1 {
                 p.graph(&v, lo, hi, x + 14.0, yy + 56.0, w - 28.0, gh - 24.0, if i == 0 { LIME } else { BONE });
                 let by = v[v.len() - 1] - v[0];
-                p.right(Face::Big, 26.0, &format!("{by:+.1}"), x + w - 16.0, yy + 70.0, if (by > 0.0) == (i == 0) { LIME } else { RED });
+                let good = (by > 0.0) == (i == 0);
+                p.right(Face::Big, 24.0, if by.abs() < 0.6 { "ABOUT THE SAME" } else if good { "BETTER" } else { "WORSE" }, x + w - 16.0, yy + 70.0, if by.abs() < 0.6 { BONE } else if good { LIME } else { RED });
             } else {
                 p.t(Face::Mono, 12.0, "NOT ENOUGH WEEKS YET.", x + 20.0, yy + 80.0, DIM);
             }
@@ -391,7 +496,7 @@ impl Office {
             }
             p.logo(c.club, x + 14.0, yy, 24.0);
             p.t(Face::Bold, 12.0, &format!("SEASON {}", c.year), x + 38.0, yy, BONE);
-            p.t(Face::Big, 18.0, &format!("{:.0}", c.overall), x + 140.0, yy, tint(c.overall));
+            p.t(Face::Big, 18.0, &format!("{:.0}", c.overall + by_eye), x + 140.0, yy, tint(c.overall + by_eye));
             p.fit(Face::Mono, 11.0, &margins::league::press::did(&c.line).to_uppercase(), x + 184.0, yy, w - 184.0, DIM);
             yy += 28.0;
         }
@@ -412,14 +517,16 @@ impl Office {
         p.right(Face::Mono, 11.0, notebook::sounds(q.voice()), x + w, y + 66.0, DIM);
         let mut yy = y + 108.0;
         for (i, word) in MOODS.iter().enumerate() {
-            p.rect(x, yy, w, 78.0, PANEL, 1.0);
+            p.rect(x, yy, w, 92.0, PANEL, 1.0);
             p.t(Face::Bold, 14.0, word, x + 20.0, yy + 22.0, BONE);
             p.right(Face::Big, 30.0, &format!("{:.0}", q.mood[i]), x + w - 18.0, yy + 30.0, tint(40.0 + q.mood[i] * 0.6));
             p.cells(x + 20.0, yy + 40.0, w - 110.0, 10.0, 40, q.mood[i] / 100.0, if q.mood[i] < 30.0 { RED } else { LIME });
             // What hangs on it.
             let good: Vec<&str> = (0..COUNT).filter(|k| WIRED[*k].0 == i).take(7).map(|k| traits::NAMES[k]).collect();
-            p.fit(Face::Mono, 10.0, &format!("STEADIES {}", good.join(", ")), x + 20.0, yy + 64.0, w - 40.0, DIM);
-            yy += 86.0;
+            let bad: Vec<&str> = (0..COUNT).filter(|k| WIRED[*k].1 == i).take(7).map(|k| traits::NAMES[k]).collect();
+            p.fit(Face::Mono, 10.0, &format!("STEADIES {}", good.join(", ")), x + 20.0, yy + 62.0, w - 40.0, DIM);
+            p.fit(Face::Mono, 10.0, &format!("SHAKES {}", bad.join(", ")), x + 20.0, yy + 78.0, w - 40.0, DIM);
+            yy += 100.0;
         }
         // What moves it.
         yy += 14.0;

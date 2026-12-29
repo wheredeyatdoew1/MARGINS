@@ -3,6 +3,7 @@
 
 use super::people::{Person, Uid};
 use super::record::{End, Kick, NONE, Snap};
+use crate::cast::{self, Likes};
 use crate::kicks;
 use super::staff::{Coach, Role};
 use crate::traits::*;
@@ -12,19 +13,19 @@ use russet_core::components::Rng;
 /// One side: everybody who is dressed, in the order of [`super::SHEET`], and what its coaches like to do.
 pub struct Side<'a> {
     pub men: Vec<&'a Person>,
-    /// How often they throw (0 to 1), and how often far; how often everybody comes, and how close they cover.
-    pub pass: f32,
-    pub deep: f32,
-    pub blitz: f32,
-    pub press: f32,
+    pub likes: Likes,
+}
+
+/// What these coaches like to do.
+pub fn likes(staff: &[Coach]) -> Likes {
+    let of = |r: Role, k: usize| staff.iter().find(|c| c.role == r).map_or(0.5, |c| c.dials[k]);
+    let (h, o, d, s) = (Role::Head, Role::Offense, Role::Defense, Role::Special);
+    [of(h, 0), of(h, 2), of(h, 3), of(h, 1), of(o, 0), of(o, 1), of(o, 2), of(d, 0), of(d, 1), of(s, 0), of(s, 1), of(s, 2), of(s, 3), 1.0]
 }
 
 impl<'a> Side<'a> {
     pub fn new(men: Vec<&'a Person>, staff: &[Coach]) -> Side<'a> {
-        let of = |r: Role, k: usize| staff.iter().find(|c| c.role == r).map_or(0.5, |c| c.dials[k]);
-        let own = of(Role::Head, 0);
-        let both = |hc: f32, oc: f32| hc * (1.0 - own) + oc * own;
-        Side { men, pass: both(of(Role::Head, 2), of(Role::Offense, 1)), deep: both(of(Role::Head, 3), of(Role::Offense, 2)), blitz: of(Role::Defense, 0), press: of(Role::Defense, 1) }
+        Side { men, likes: likes(staff) }
     }
 }
 
@@ -56,6 +57,16 @@ impl Today {
     /// Those who defend, in the places of the others.
     fn holds(&self) -> Today {
         Today(self.0.iter().skip(wear::HOLDS).take(11).copied().collect())
+    }
+    /// The same people so far into a game: legs go, sooner for those who have less in them; the break gives some of it back.
+    fn later(&self, quarter: u32) -> Today {
+        let gone = [0.0, 0.0, 0.40, 0.30, 0.80][quarter.min(4) as usize];
+        Today(self.0.iter().map(|r| {
+            let mut r = *r;
+            let less = gone * 11.0 * (1.0 - r[STAMINA] / PEAK);
+            [SPEED, AGILITY, COVERAGE, RUSH, ROUTES, BLOCKING].into_iter().for_each(|k| r[k] = (r[k] - less).max(8.0));
+            r
+        }).collect())
     }
     fn of(&self, who: usize, list: &[(usize, f32)]) -> f32 {
         let r = &self.0[who.min(self.0.len() - 1)];
@@ -149,12 +160,23 @@ fn goes_on(f: &mut From, extra: &mut bool, must: bool, long: f32, rng: &mut Rng)
 /// Plays it to its end; `must`: somebody has to win; `long`: a quarter (s). Home is favoured by a little.
 pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng) -> Vec<Snap> {
     let t = TUNED;
-    let day = [Today::roll(&sides[0], rng), Today::roll(&sides[1], rng)];
-    let hold = [day[0].holds(), day[1].holds()];
+    let fresh = [Today::roll(&sides[0], rng), Today::roll(&sides[1], rng)];
+    let mut day = fresh.clone();
+    let mut hold = [day[0].holds(), day[1].holds()];
+    // (Which quarter that is, and how often each has thrown since the last break.)
+    let (mut then, mut thrown) = (0, [0u32; 2]);
     let mut out: Vec<Snap> = Vec::new();
     let mut extra = false;
     let uid = |s: usize, k: usize| -> Uid { sides[s].men.get(k).map_or(NONE, |p| p.uid) };
     for _ in 0..2400 {
+        if then != f.quarter {
+            if f.quarter == 3 {
+                thrown = [0; 2];
+            }
+            then = f.quarter;
+            day = [fresh[0].later(then), fresh[1].later(then)];
+            hold = [day[0].holds(), day[1].holds()];
+        }
         let (o, d) = (f.side, 1 - f.side);
         let (us, them) = (&sides[o], &sides[d]);
         let (a, b) = (&day[o], &hold[d]);
@@ -167,9 +189,9 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
         let backs = [4usize, 5, 6, 27, 28, 15, 16, 17];
         let legs = backs.into_iter().max_by(|x, y| { let l = [(SPEED, 1.0), (AGILITY, 0.6), (HANDS, 0.8)]; day[d].of(*x, &l).total_cmp(&day[d].of(*y, &l)) }).unwrap_or(4);
         let lead = f.score[o] as i32 - f.score[d] as i32;
-        let mut s = Snap { quarter: f.quarter as u8, left: f.left, side: o as u8, down: f.down.clamp(1, 4) as u8, togo: f.togo, at: f.at, yards: 0, pass: false, passer: NONE, ball: uid(o, wear::KICKS), stop: NONE, other: NONE, end: End::Tackled, score: f.score, first: false, stopped: false, kick: Kick::No, far: 0, off: 0 };
+        let mut s = Snap { quarter: f.quarter as u8, left: f.left, side: o as u8, down: f.down.clamp(1, 4) as u8, togo: f.togo, at: f.at, yards: 0, pass: false, passer: NONE, ball: uid(o, wear::KICKS), stop: NONE, other: NONE, end: End::Tackled, score: f.score, first: false, stopped: false, kick: Kick::No, far: 0, off: 0, caller: 0 };
         if f.next == Kick::Two {
-            if kicks::two(f.quarter, lead) {
+            if kicks::two(f.quarter, lead, rng.f32(), us.likes[cast::TWO]) {
                 s.kick = Kick::Two;
                 (s.at, s.togo) = (98, 2);
                 s.pass = rng.f32() < 0.6;
@@ -205,7 +227,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
         let stops = |rng: &mut Rng| uid(o, wear::HOLDS + [BACK, 4, 5, 6, TIGHT, 9, 9][(rng.next_u64() % 7) as usize]);
         if f.next == Kick::Off {
             f.next = Kick::No;
-            let onside = f.at > 25 && kicks::short(f.quarter, f.left, -lead);
+            let onside = f.at > 25 && kicks::short(f.quarter, f.left, -lead, rng.f32(), us.likes[cast::ONSIDE]);
             s.kick = if onside { Kick::Onside } else { Kick::Off };
             let u = rng.f32();
             let mut to = (d, 25);
@@ -218,7 +240,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                 let there = 100 - f.at - s.far;
                 if u < 0.02 {
                     (s.end, to) = (End::Astray, (d, 40));
-                } else if there < 0 && rng.f32() < 0.7 {
+                } else if there < 0 && rng.f32() < 0.95 - 0.5 * them.likes[cast::OUT] {
                     s.end = End::Touchback;
                 } else {
                     let (y, house) = brings(rng, 16.0, 100 - there);
@@ -246,7 +268,9 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
             }
             continue;
         }
-        let what = kicks::fourth(&kicks::Stands { leg, at: f.at, down: f.down, togo: f.togo, quarter: f.quarter, left: if extra { 200.0 } else { f.left }, behind: -lead }, rng.f32());
+        let what = kicks::fourth(&kicks::Stands { leg, at: f.at, down: f.down, togo: f.togo, quarter: f.quarter, left: if extra { 200.0 } else { f.left }, behind: -lead }, rng.f32(), us.likes[cast::HEAD_BOLD]);
+        // (A punt that never was one.)
+        let what = if what == kicks::PUNT && f.togo <= 6 && f.at > 30 && rng.f32() < kicks::fakes(&us.likes) { 0 } else { what };
         if what != 0 {
             let held = (b.all(&LINE, &[(RUSH, 1.0)]) - a.all(&LINE, &[(BLOCKING, 1.0)])) * 0.001;
             let blocked = rng.f32() < 0.022 + held;
@@ -279,7 +303,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                     (s.end, s.far, to.1) = (End::Touchback, 100 - f.at, 20);
                 } else if u < 0.18 || there < 8 {
                     (s.end, to.1) = (End::Downed, there);
-                } else if u < 0.55 {
+                } else if u < 0.70 - 0.30 * them.likes[cast::OUT] {
                     (s.end, s.other, to.1) = (End::Fair, uid(d, legs), there);
                 } else {
                     let (y, house) = brings(rng, 7.0, 100 - there);
@@ -315,11 +339,18 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
         // What is called: down and distance, and what they like.
         let late = f.quarter == 4 && f.left < 150.0;
         let need = -lead;
-        let mut wants = t.passes + 0.34 * (us.pass - 0.5) + if f.togo >= 8 { 0.10 } else if f.togo <= 2 { -0.22 } else { 0.0 } + if f.down >= 3 && f.togo > 4 { 0.22 } else { 0.0 };
+        let mut wants = t.passes + if f.togo >= 8 { 0.10 } else if f.togo <= 2 { -0.22 } else { 0.0 } + if f.down >= 3 && f.togo > 4 { 0.22 } else { 0.0 };
         if late {
             wants += (need as f32 * 0.03).clamp(-0.35, 0.35);
         }
-        let pass = rng.f32() < wants.clamp(0.08, 0.94);
+        // (The one for the attack calls it, or the head coach does; and has it their way only if the other had wanted something else.)
+        let l = &us.likes;
+        let head = cast::head_calls(l, f.down >= 3 || late, rng.f32());
+        let u = rng.f32();
+        let would = [(cast::PASS, l[cast::BOLD]), (cast::HEAD_PASS, l[cast::HEAD_BOLD])].map(|(k, bold)| u < (wants + 0.34 * (l[k] - 0.5) + if f.togo <= 2 { 0.14 * (bold - 0.5) } else { 0.0 }).clamp(0.08, 0.94));
+        let pass = would[head as usize];
+        let far = l[if head { cast::HEAD_DEEP } else { cast::DEEP }];
+        s.caller = if !head { 0 } else if would[0] == would[1] { 1 } else { 2 };
         (s.pass, s.ball) = (pass, NONE);
         let room = 100 - f.at;
         // Who brings somebody down who got so far.
@@ -333,7 +364,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
         let mut yards;
         if pass {
             s.passer = uid(o, PASSER);
-            let blitz = rng.f32() < 0.10 + 0.35 * them.blitz;
+            let blitz = rng.f32() < 0.10 + 0.35 * them.likes[cast::BLITZ];
             let pressure = (rush - block) * 0.006 + if blitz { 0.05 } else { 0.0 } - home * 0.003;
             if rng.f32() < (t.sacks + pressure).clamp(0.01, 0.24) {
                 yards = -(3.0 + 6.0 * rng.f32()) as i32;
@@ -347,16 +378,20 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                     let c = [4, 5, 6, TIGHT, BACK][i];
                     let gets = a.of(*k, &[(SPEED, 1.0), (ROUTES, 1.2), (AGILITY, 0.8)]);
                     let stays = b.of(c, &[(COVERAGE, 1.6), (SPEED, 0.8), (AWARENESS, 0.6)]);
-                    let edge = gets - stays + bell(rng) * 16.0;
+                    // (Up close they are easier to throw off, and gone if they get by.)
+                    let edge = gets - stays + bell(rng) * (13.0 + 6.0 * them.likes[cast::PRESS]);
                     open.push((*k, ((edge + 22.0) * 0.07).exp() * [1.0, 1.0, 0.95, 0.60, 0.42][i]));
                     best.push((*k, c, edge));
                 }
                 let to = pick(rng, &open);
                 let (_, cover, edge) = *best.iter().find(|x| x.0 == to).unwrap_or(&best[0]);
                 s.ball = uid(o, to);
-                let arm = a.of(PASSER, &[(ACCURACY, 2.0), (RELEASE, 0.6), (AWARENESS, 0.8), (TUP, if blitz { 1.6 } else { 0.6 })]);
+                let arm = a.of(PASSER, &[(ACCURACY, 2.0), (RELEASE, 0.6), (AWARENESS, 0.6), (INTELLIGENCE, 0.5), (TUP, if blitz { 1.6 } else { 0.6 })]);
+                // (An arm that has thrown a lot since the break.)
+                let arm = arm - thrown[o] as f32 * 0.45 * (1.0 - a.of(PASSER, &[(ARM_STAMINA, 1.0)]) / PEAK);
+                thrown[o] += 1;
                 let hands = a.of(to, &[(HANDS, 1.0)]);
-                let deep = rng.f32() < 0.14 + 0.20 * us.deep;
+                let deep = rng.f32() < 0.14 + 0.20 * far;
                 let good = (t.caught + (arm - 78.0) * 0.007 + (hands - 78.0) * 0.003 + edge * 0.005 - pressure * 0.8 - if deep { 0.15 } else { 0.0 } + home * 0.004).clamp(0.12, 0.88);
                 let u = rng.f32();
                 if u < good {
@@ -371,7 +406,7 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
                     s.stop = foe(if rng.f32() < 0.5 { cover } else { tackler(rng, yards) });
                 } else {
                     yards = 0;
-                    let ball_hawk = b.of(cover, &[(COVERAGE, 1.0), (HANDS, 1.0), (AWARENESS, 0.6)]);
+                    let ball_hawk = b.of(cover, &[(COVERAGE, 1.0), (HANDS, 1.0), (AWARENESS, 0.4), (INTELLIGENCE, 0.5)]);
                     let bad = (t.picks * (1.0 + (ball_hawk - 78.0) * 0.03 - (arm - 78.0) * 0.03) + if deep { 0.02 } else { 0.0 }).clamp(0.008, 0.16);
                     if rng.f32() < bad / (1.0 - good) {
                         s.other = foe(if rng.f32() < 0.7 { cover } else { PASSER });

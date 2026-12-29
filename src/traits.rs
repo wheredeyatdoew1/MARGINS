@@ -46,6 +46,16 @@ pub const NAMES: [&str; COUNT] = [
 /// The best anyone can be, woman or man.
 pub const PEAK: f32 = 99.0;
 
+/// How soon it goes with the years, against the others.
+pub fn fades(k: usize) -> f32 {
+    match k {
+        SPEED | AGILITY | STAMINA => 1.6,
+        COVERAGE | RUSH | TOUGHNESS | STRENGTH | ROUTES => 1.2,
+        AWARENESS | INTELLIGENCE | VISION | TUP | ACCURACY | HANDS | KICK_ACCURACY => 0.4,
+        _ => 0.8,
+    }
+}
+
 /// What a player's job asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Job {

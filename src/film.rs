@@ -226,7 +226,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     while (l.year - 1) * 100 + l.week_no() < weeks {
         l.advance();
     }
-    (0..if l.week <= margins::league::FINAL { 5 } else { 3 }).for_each(|_| drop(l.advance()));
+    (0..if l.week <= margins::league::FINAL { 5 } else if l.week == margins::league::DRAFT { 0 } else { 3 }).for_each(|_| drop(l.advance()));
     l.you = Some(1);
     let star = l.people.iter().filter(|q| q.club.is_some()).max_by_key(|q| q.season.pass).map_or(1, |q| q.uid);
     let foot = l.people.iter().max_by_key(|q| q.season.goals[0]).map_or(1, |q| q.uid);
@@ -251,6 +251,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(on(Page::Game(coming), 0));
     all.extend((0..7).map(|k| on(Page::Person(star), k)));
     all.push(vec![Do::Open(Page::Person(own)), Do::Sub(0), Do::Shop(own)]);
+    all.push(vec![Do::Project(own), Do::Sub(1), Do::Rest]);
+    all.push(vec![Do::Rest, Do::Sub(0)]);
     all.push(vec![Do::Shape]);
     all.push(vec![Do::Who(true)]);
     all.extend((1..3).map(|k| vec![Do::Sub(k)]));
@@ -289,8 +291,19 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         all = vec![
             vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(shape.max(1) as u8), Do::Dial(4, 1), Do::Dial(7, 1), Do::Dial(9, 1)], vec![Do::Dial(9, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
             vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(Page::Tab(11))], vec![Do::Open(Page::Tab(12))], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
-            vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::One, Do::One], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
+            vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::After, Do::After], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
             vec![Do::Back, Do::Back],
+        ];
+    }
+    if o.l.as_ref().is_some_and(|l| l.week == margins::league::DRAFT) {
+        // (The draft, live: the room, a few shots of it, and the small window over other pages.)
+        if let Some(l) = &mut o.l {
+            l.you = l.draft.order.get(4).map(|p| p.owner);
+        }
+        let someone = o.l.as_ref().and_then(|l| l.candidates().next().map(|q| q.uid)).unwrap_or(1);
+        all = vec![
+            vec![], vec![Do::Open(Page::Tab(9))], vec![Do::After], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Open(Page::Tab(0))], vec![Do::Cut, Do::Open(Page::Tab(3))], vec![Do::Open(Page::Person(someone))], vec![Do::Room, Do::See],
+            vec![Do::Mine], vec![Do::Open(Page::Tab(2))], vec![Do::Room, Do::Choose(someone)], vec![Do::Choose(someone)], vec![Do::Cut, Do::Cut, Do::Cut], vec![Do::All], vec![],
         ];
     }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
