@@ -287,6 +287,10 @@ pub struct Intent {
     pub urge: f32,
     /// A line its feet stay inside of ([`crate::lines`]).
     pub edge: Option<crate::lines::Edge>,
+    /// A leg that kicks a ball ([`crate::kicks`]).
+    pub leg: Option<crate::kicks::Leg>,
+    /// Down on one knee, to hold one.
+    pub kneels: bool,
     /// Somebody else gets up first: it stays, and makes room that way.
     pub waits: bool,
     pub room: Vec3,
@@ -342,7 +346,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (A head that has gone: it staggers about for a while, and that is it.)
         UP | RISE | LEAP if a.fits > 0.6 * wear::FITS => FALL,
         DOWN if a.fits >= 0.0 => DOWN,
-        UP if feel < 0.05 || tilt < 0.62 - 0.45 * a.dips || spine.y < 0.40 - 0.55 * a.dips || hips.y < (0.52 - 0.12 * a.dips) * tall => FALL,
+        UP if feel < 0.05 || tilt < 0.62 - 0.45 * a.dips || spine.y < 0.40 - 0.55 * a.dips || hips.y < (if n.kneels { 0.34 } else { 0.52 - 0.12 * a.dips }) * tall => FALL,
         // Down under a ball it stays as it is until it is on the ground, and lies there no longer than it takes.
         LEAP if low::slides(a) && a.clock > 0.10 && (trunk < 0.05 || hips.y < 0.30 * tall) => DOWN,
         LEAP if low::slides(a) => if a.clock > 0.8 { FALL } else { LEAP },
@@ -464,7 +468,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (Deeper the faster it goes and the harder it pushes: legs need the room.)
         let drives = Vec3::new(a.drives[0], 0.0, a.drives[1]);
         let sink = calm * (0.020 * (level(vel).length() / 8.0).min(1.0) + 0.0022 * drives.length().min(18.0));
-        let high = tall * if a.mode == RISE { rise::high(a) } else { 0.965 - 0.30 * n.low.max(a.dips) - 0.07 * a.dips - sink };
+        let high = tall * if a.mode == RISE { rise::high(a) } else if n.kneels { 0.60 } else { 0.965 - 0.30 * n.low.max(a.dips) - 0.07 * a.dips - sink };
         // Down onto each step and up again off it, no quicker than a body falls.
         let round = core::f32::consts::TAU * if hops.is_some() { 1.0 } else { 2.0 } * st.rate;
         let (bob, at) = match hops {
@@ -786,6 +790,17 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 // (Where the step was meant to land; the shoe gets there or lets go.)
                 (a.stands[k], a.spot[k]) = (1, [ankle.x, ankle.z]);
             }
+            if n.kneels && a.mode == UP {
+                // (The knee on the side of the ball stays up.)
+                let front = k == 1;
+                ankle = under + ahead * if front { 0.34 } else { -0.40 } + Vec3::Y * (if front { 0.0 } else { 0.10 } - g.sole.y);
+                toe = if front { 0.0 } else { -1.2 };
+                a.stands[k] = front as u32 & a.stands[k];
+            }
+            if let Some(q) = n.leg.filter(|q| q.side == k && a.mode == UP) {
+                (ankle, toe) = (q.ankle, q.toe);
+                a.stands[k] = 0;
+            }
             if let Some(e) = n.edge {
                 let far = ankle.dot(e.way) - (e.at - e.reach[k]);
                 if far > 0.0 || e.drags {
@@ -838,7 +853,7 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
         }
         let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, if upright_now { ahead } else { b[PELVIS].r * Vec3::X });
         knees[k] = hip + th * (g.knee - g.hip);
-        let limp = if n.edge.is_some_and(|e| e.drags) { limp.max(2.0) } else { limp };
+        let limp = if n.edge.is_some_and(|e| e.drags) { limp.max(2.0) } else if n.leg.is_some_and(|q| q.side == k) { 3.0 } else { limp };
         want[thigh(k)] = Want { to: (b[PELVIS].r.inverse() * th).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };
         want[shin(k)] = Want { to: (th.inverse() * sh).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };
         let flat = if upright_now { upright(ahead, Vec3::Y) * turned(Vec3::Z, toe) } else { sh };

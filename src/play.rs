@@ -8,7 +8,7 @@ use crate::fingers::{self, Fingers, Hand};
 use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, CRADLE, Held, ON_BALL, ON_PLAYER, id};
 use crate::mind::{self, Order};
-use crate::{craft, eleven, lines, low, moves, seven};
+use crate::{craft, eleven, kicks, lines, low, moves, seven};
 use crate::{temper, wear};
 use crate::traits::{self, Job, Wander};
 use crate::{A, B, AGAIN, AUTO, Athlete, DOWN, DRILL, FALL, Id, LEAP, NOBODY, Pad, RISE, SIDES, SNAP, FIFTH, RB, TIME_OUT, UP, X, Y};
@@ -179,11 +179,52 @@ pub struct Play {
     pub stands: u32,
     /// How long a quarter is (s; 0: [`seven::QUARTER`]).
     pub long: f32,
+    /// A pass that was caught, but not in bounds.
+    pub wide: u32,
+    /// What kind of kick this play is ([`kicks`]; 0: none), and whether it is the try after a touchdown; the same for the
+    /// next one; and what was asked for instead (its number and 1).
+    pub kick: u32,
+    pub tries: u32,
+    pub then_kick: u32,
+    pub then_try: u32,
+    pub wants: u32,
+    /// How much of the leg is in it (1: all there is), how much the computer wants, and 1 once somebody has let go of it.
+    pub load: f32,
+    pub wish: f32,
+    pub loaded: u32,
+    /// Seconds since the leg went back (below 0: not yet); 1 once the foot has met the ball, or once that came to nothing.
+    pub swing: f32,
+    pub struck: u32,
+    pub spoilt: u32,
+    /// Which way it is aimed (rad from straight on), and how the leg sways off that.
+    pub aims: f32,
+    pub sways: f32,
+    /// Where it was kicked (x, z, and how high), and how clean (0 to 1).
+    pub spot: [f32; 2],
+    pub spot_high: f32,
+    pub clean: f32,
+    /// Whose hands were on it since (1: those who kicked it, 2: the others), whether that was right in front of the foot,
+    /// and swats counted so far.
+    pub hands_on: u32,
+    pub blocked: u32,
+    pub slaps: u32,
+    /// Somebody waved that he won't run with it, and how long ago; whether it was fielded, where (x), and how long it (or
+    /// he) has lain still.
+    pub fair: u32,
+    pub waved: f32,
+    pub fielded: u32,
+    pub fielded_at: f32,
+    pub knelt: f32,
+    /// How fast it goes for the posts, and what else there is to say about how it ended.
+    pub goes: f32,
+    pub how: u32,
+    /// The best foot each club has on the field: how far, how true.
+    pub legs: [[f32; 2]; 2],
 }
 
 impl Default for Play {
     fn default() -> Self {
-        Play { human: NOBODY, ball: NOBODY, flagged: NOBODY, unsure: NOBODY, clubs: crate::stage::FIRST, ..Zeroable::zeroed() }
+        Play { human: NOBODY, ball: NOBODY, flagged: NOBODY, unsure: NOBODY, clubs: crate::stage::FIRST, swing: -1.0, legs: [[80.0; 2]; 2], ..Zeroable::zeroed() }
     }
 }
 
@@ -270,6 +311,10 @@ pub fn step(w: &mut World, f: &mut Field) {
     if fresh & AGAIN != 0 || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
         p.phase = FRESH;
     }
+    if p.phase == SET && p.wants != 0 {
+        // Something else is called that others are on the field for.
+        p.phase = FRESH;
+    }
     if p.phase == FRESH {
         p.unsure = NOBODY;
         put_away(w, &p);
@@ -346,8 +391,11 @@ pub fn step(w: &mut World, f: &mut Field) {
             if men[i].a.carries != 0 && catch::fresh(&men[i].a, nearest(men, i).map_or(99.0, Vec3::length)) {
                 o.protect = true;
             }
-        } else if p.phase == SET && p.eleven != 0 {
+        } else if p.phase == SET && (p.eleven != 0 || p.kick != 0) {
             [o.go, o.face] = eleven::sets(men, i);
+            if let Some(h) = kicks::holder(&men[i], &pig, &p) {
+                o = h;
+            }
         }
         if men[i].a.fits >= 0.0 {
             // (Nobody is there any more to want anything.)
@@ -358,6 +406,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
     let met = pops(w, men, &mut f.grips, &mut pig, &p, &mut rng, dt);
     referee(men, &mut pig, &mut p, &f.grips, met, dt);
+    kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
     if p.phase == OVER && p.clock == 0.0 {
         temper::decide(men, &p, &mut rng);
         if p.drill == MATCH {
@@ -458,7 +507,7 @@ pub fn step(w: &mut World, f: &mut Field) {
                 }
             }
         }
-        None if pig.b.state == THROWN && pig.b.touched == 0 && pig.b.dead == 0 => {
+        None if pig.b.state == THROWN && pig.b.touched == 0 && pig.b.dead == 0 && !(kicks::kicked(&p) && p.kick != kicks::PUNT) => {
             if let Some(v) = w.get_mut::<Velocity>(ball) {
                 v.ang = flight::spiral(pig.t.rot, v.lin, pig.b.tight, pig.b.clock);
             }
@@ -673,12 +722,29 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         human = [first, t][p.side.min(1) as usize];
     } else if p.drill == MATCH {
         let rested = p.called != 0;
-        let all = seven::line_up(p, rng);
+        let anew = p.wants != 0;
+        let mut all = seven::line_up(p, rng);
         let places = if p.eleven != 0 { 11 } else { 7 };
         let bench = [0, 1].map(|c| squad(parts, c).count().saturating_sub(places)).into_iter().min().unwrap_or(0);
         let (at, mut shop) = w.query_ref::<(Entity, &Play, Option<&wear::Shop>)>().next().map(|x| (x.0, x.2.copied().unwrap_or_default())).unwrap_or((Entity { index: 0, generation: u32::MAX }, wear::Shop::default()));
         let cast = cast::of(w);
-        shop.between(p, cast.as_ref(), places, bench, rested, &mut Rng::stream(apart(p, w), "shop"));
+        if !anew {
+            shop.between(p, cast.as_ref(), places, bench, rested, &mut Rng::stream(apart(p, w), "shop"));
+        }
+        // What the one in a club's place has now, about.
+        let row = |club: u32, which: usize| {
+            let (club, k) = (club as usize & 1, shop.fills[club as usize & 1][which % wear::PLACES] as usize);
+            let (_, top, gap) = seven::drawn(p, cast.as_ref(), club as u32, k);
+            let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
+            (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
+            r
+        };
+        let legs = [0, 1].map(|c| (0..places).map(|k| row(c, k)).max_by(|a, b| kicks::foot(a).total_cmp(&kicks::foot(b))).map_or([75.0; 2], |r| [r[traits::KICK_POWER], r[traits::KICK_ACCURACY]]));
+        if p.kick != 0 {
+            let club = p.club.min(1);
+            kicks::sends(&mut all, |team, which| row(if team == 0 { club } else { 1 - club }, which));
+        }
+        p.legs = legs;
         w.insert(at, shop);
         let mut who = [Entity { index: 0, generation: u32::MAX }; 22];
         for l in &all {
@@ -696,7 +762,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             }
         }
         first = who[0];
-        human = who[if p.side == 0 { 0 } else { seven::BACKER } as usize];
+        human = who[if p.side == 0 { 0 } else if p.kick != 0 && p.kick != kicks::GOAL { seven::DEEP } else { seven::BACKER } as usize];
     } else if p.drill == PILE {
         p.start = 0.0;
         first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::ZERO, Vec3::X, robots[0]);
@@ -734,8 +800,17 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             }
         }
     }
-    // The ball goes under the first one's arm.
-    if let (Some(a), Some(s)) = (w.get::<Athlete>(first).copied(), w.get::<Shape>(first).and_then(|s| parts[s.hull_index()].doll.as_ref())) {
+    if p.drill != MATCH {
+        (p.kick, p.tries) = (0, 0);
+    }
+    // The ball goes under the first one's arm; or on the ground, for a foot.
+    if let Some((b, at)) = kicks::lies(p) {
+        w.insert(ball, b);
+        w.insert(ball, at);
+        if let Some(c) = w.get_mut::<Collider>(ball) {
+            c.mask = body::GROUND;
+        }
+    } else if let (Some(a), Some(s)) = (w.get::<Athlete>(first).copied(), w.get::<Shape>(first).and_then(|s| parts[s.hull_index()].doll.as_ref())) {
         let mut b = Vec::new();
         // (Into the right hand, if that is any good.)
         let side = loose(&a, 0) as usize;
@@ -752,6 +827,9 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
     }
     (p.phase, p.clock, p.result, p.gain, p.held, p.button, p.stuck) = (SET, 0.0, 0, 0.0, 0.0, 0, 0.0);
     (p.lost, p.flag, p.flag_at, p.flagged, p.stands) = (0, 0, 0.0, NOBODY, 0);
+    (p.load, p.wish, p.loaded, p.swing, p.struck, p.spoilt, p.sways) = (0.0, 0.0, 0, -1.0, 0, 0, 0.0);
+    (p.spot, p.spot_high, p.clean, p.hands_on, p.blocked, p.slaps) = ([0.0; 2], 0.0, 0.0, 0, 0, p.tally[SWATS]);
+    (p.fair, p.waved, p.fielded, p.fielded_at, p.knelt, p.goes, p.how, p.wide, p.aims) = (0, 0.0, 0, 0.0, 0.0, 0.0, 0, 0, 0.0);
     (p.human, p.ball) = (id(human), id(ball));
     p.count += 1;
 }
@@ -792,6 +870,8 @@ pub fn is_down(m: &Man) -> bool {
 fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bool, dt: f32) {
     let person = p.auto == 0;
     let passer = passes(p) && p.side == 0;
+    // (At a kick everybody gets a moment more to look.)
+    let waits = if p.kick != 0 && person { 1.8 } else { 0.7 };
     let end = |p: &mut Play, how: u32, at: f32| {
         (p.phase, p.clock, p.result, p.gain) = (OVER, 0.0, how, at - p.start);
     };
@@ -802,7 +882,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
             p.hike = (snap && passer && person) as u32;
             return;
         }
-        if p.clock > 0.7 && (!person || !passer || snap || p.drill == MATCH && p.clock > seven::SNAPS) {
+        if p.clock > if passer { 0.7 } else { waits } && (!person || !passer || snap || p.drill == MATCH && p.clock > seven::SNAPS) {
             (p.phase, p.clock, p.hike) = (LIVE, 0.0, 0);
             // (The button that snaps it throws nothing.)
             p.button = if passer && person { p.pressed & (A | X) } else { 0 };
@@ -813,13 +893,18 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
     if p.phase == OVER || p.drill == LANE {
         return;
     }
+    match kicks::rules(men, pig, p, grips, dt) {
+        kicks::Says::Nothing => {}
+        kicks::Says::GoesOn => return,
+        kicks::Says::Over(how, x) => return end(p, how, x),
+    }
     let carrier = men.iter().position(|m| m.a.carries != 0);
     if let Some(c) = carrier {
         let m = &mut men[c];
         if m.is(p.unsure) {
             if m.a.tread & lines::OUT != 0 {
                 // Never in with it.
-                p.unsure = NOBODY;
+                (p.unsure, p.wide) = (NOBODY, 1);
                 p.tally[CATCHES] -= p.tally[CATCHES].min(1);
                 return end(p, INCOMPLETE, p.start);
             }
@@ -855,7 +940,7 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
     } else {
         if pig.b.state == THROWN && pig.b.live == 0 && men.iter().any(|m| m.a.tread & lines::OUT != 0) {
             // Somebody has it in their hands and is out before it is theirs.
-            pig.b.dead = 1;
+            (pig.b.dead, p.wide) = (1, 1);
             return end(p, INCOMPLETE, p.start);
         }
         // (Before it can come up again: where it will be at the end of this step.)
@@ -1186,7 +1271,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             }
             // (Out of the hands of whoever holds it out to him.)
             let given = m.o.takes.is_some_and(|q| men[q].o.gives == Some(i) && men[q].a.carries != 0);
-            if (pig.b.state != HELD || given) && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), m.hands[side].as_ref(), side, (pig.e, &pig.t)) {
+            if (matches!(pig.b.state, THROWN | LOOSE) || given) && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), m.hands[side].as_ref(), side, (pig.e, &pig.t)) {
                 p.tally[TOUCHES] += 1;
                 pig.b.touched += 1;
                 on_it = true;
@@ -1657,6 +1742,11 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         let at = m.hands[k].as_ref().map_or(Vec3::ZERO, |h| h.turned(palm, along) * h.seat());
         (palm, along, at)
     };
+    n.leg = kicks::leg(m, pig, p);
+    n.kneels = o.tees.is_some();
+    if n.kneels {
+        n.lean = ahead * 0.22;
+    }
     n.look = o.look;
     m.a.ready = if o.reach.is_some() { (m.a.ready + dt).min(1.0) } else { (m.a.ready - 2.0 * dt).max(0.0) };
     for k in 0..2 {
@@ -1718,6 +1808,12 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             let at = pig.t.pos + pig.v.lin * 0.03 + r * Vec3::new(0.02, 0.03, 0.075 * z);
             (palm, n.fingers[k]) = (Some(((pig.t.pos - at).normalize_or(ahead), up(ahead))), fingers::Shape::Wide);
             Arm { at: Some(at), tone: 1.3, firm: 1.8 }
+        } else if let Some(at) = o.tees.filter(|at| (at - m.chest()).dot(right) * z > 0.0) {
+            (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, (at - from).normalize_or(ahead))), fingers::Shape::Half);
+            Arm { at: Some(at + Vec3::Y * 0.04), tone: 1.4, firm: 1.8 }
+        } else if p.kick != 0 && m.is(pig.b.to) && p.fair != 0 && p.waved < 0.7 && k == 0 && pig.b.state == THROWN {
+            // A hand up, and across: not me.
+            Arm { at: Some(from + Vec3::Y * 0.62 + right * z * 0.20 * body::wave(p.waved * 2.6)), tone: 1.4, firm: 1.6 }
         } else if let Some(h) = takes.map(|t| t[k]) {
             (palm, n.fingers[k]) = (Some((h.palm, h.along)), fingers::Shape::Wide);
             Arm { at: Some(h.at), tone: 1.2, firm: 1.8 }
