@@ -222,7 +222,7 @@ pub const WIRED: [(usize, usize); COUNT] = [
 
 /// What a scout says in place of a number, and what they say about how much to rely on it.
 pub const TIERS: [&str; 7] = ["DIRT LOW", "LOW", "NOTICEABLE", "CONSIDERABLE", "HIGH", "HIGHER", "SUPERSTAR"];
-const STEPS: [f32; 6] = [48.0, 58.0, 67.0, 76.0, 84.0, 92.0];
+pub const STEPS: [f32; 6] = [48.0, 58.0, 67.0, 76.0, 84.0, 92.0];
 pub fn tier(x: f32) -> usize {
     STEPS.iter().filter(|s| x >= **s).count()
 }
@@ -519,14 +519,22 @@ impl Person {
         self.at(self.pos)
     }
 
-    /// What a scout makes of a trait, who is off by up to `blur` points: always by the same amount for the same person.
+    /// So many plays of theirs there are to look at.
+    pub fn film(&self) -> u32 {
+        // (The season goes into the career when it is over, and stays here until the next.)
+        let now = if self.career.last().is_some_and(|y| y.line == self.season) { 0 } else { self.season.snaps };
+        self.career.iter().map(|y| y.line.snaps).sum::<u32>() + now
+    }
+
+    /// What a scout makes of a trait, who is off by up to `blur` points: the same for all of a year, and then they look
+    /// again.
     pub fn seen(&self, k: usize, blur: f32) -> f32 {
-        let u = Rng::stream(((self.uid as u64) << 8) | k as u64, "scout").f32();
+        let u = Rng::stream(((self.uid as u64) << 16) | (self.exp as u64) << 8 | k as u64, "scout").f32();
         (self.usual(k) + (u * 2.0 - 1.0) * blur).clamp(5.0, PEAK)
     }
     /// And of their gap.
     pub fn seen_gap(&self, k: usize, blur: f32) -> f32 {
-        let u = Rng::stream(((self.uid as u64) << 8) | k as u64, "scout gap").f32();
+        let u = Rng::stream(((self.uid as u64) << 16) | (self.exp as u64) << 8 | k as u64, "scout gap").f32();
         (self.gap_now(k) * (1.0 + (u * 2.0 - 1.0) * blur * 0.05)).clamp(3.0, 45.0)
     }
     pub fn seen_overall(&self, blur: f32) -> f32 {
@@ -540,6 +548,10 @@ impl Person {
     /// Which of their position's kinds they are, and how much of each.
     pub fn kinds(&self) -> [(&'static str, f32); 3] {
         self.pos.kinds().map(|(n, t)| (n, t.iter().map(|k| self.usual(*k)).sum::<f32>() / 3.0))
+    }
+    /// The same as somebody sees it who is off by up to `blur`.
+    pub fn seen_kinds(&self, blur: f32) -> [(&'static str, f32); 3] {
+        self.pos.kinds().map(|(n, t)| (n, t.iter().map(|k| self.seen(*k, blur)).sum::<f32>() / 3.0))
     }
     pub fn kind(&self) -> &'static str {
         self.kinds().into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |k| k.0)

@@ -104,7 +104,11 @@ pub enum Do {
     Promote(Uid),
     Trains(Uid),
     Fire(u8),
+    /// Which coordinator puts which trait first; and somebody their coordinator has to work with, or no longer.
     Focus(u8, i8),
+    Project(Uid),
+    /// The traits that don't matter much where somebody plays, shown or folded away.
+    Rest,
     // ---- The draft ----
     Mine,
     All,
@@ -232,6 +236,8 @@ pub struct Office {
     pub plan: setup::Plan,
     hire: setup::Hire,
     night: crate::draft::Draft,
+    /// All traits of somebody are shown, not only those that count.
+    rest: bool,
     /// The draft that goes on whatever page this is.
     air: room::Air,
     /// For which of the league's changes somebody has been sent for.
@@ -258,7 +264,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
         }
     }
 
@@ -565,6 +571,7 @@ impl Office {
                 return Event::Loud;
             }
             Do::Pace(k) => self.pace = k,
+            Do::Rest => self.rest = !self.rest,
             Do::WeekOf(w) => self.week = w,
             Do::Story(k) => self.story = if self.story == Some(k) { None } else { Some(k) },
             Do::Old(k) => self.old = k as usize,
@@ -818,18 +825,28 @@ impl Office {
                     l.fires(c, k as usize, "A CHANGE WAS NEEDED", &mut rng);
                 }
             }
-            Do::Focus(k, by) => {
-                if let Some(c) = you {
-                    let club = &mut l.clubs[c as usize];
-                    let gm = club.staff[0].clone();
-                    let n = margins::traits::COUNT as i32;
-                    let now = club.staff[k as usize].focus.map_or(if by > 0 { -1 } else { n }, |f| f as i32) + by as i32;
-                    if (0..n).contains(&now) {
-                        club.staff[k as usize].told(now as u8);
-                    } else {
-                        club.staff[k as usize].focus = None;
+            Do::Focus(k, t) => {
+                if let Some(c) = you && (2..5).contains(&k) {
+                    let (gm, rest) = l.clubs[c as usize].staff.split_at_mut(1);
+                    let coach = &mut rest[k as usize - 1];
+                    // (Nobody likes to be told how to do their job; to be told to do less of it is no trouble.)
+                    if coach.puts_first(t as u8) {
+                        coach.overrule(&gm[0], 0.0);
                     }
-                    let _ = gm;
+                }
+            }
+            Do::Project(u) => {
+                let pos = l.p(u).pos;
+                if let Some(c) = you.filter(|c| l.p(u).club == Some(*c)) {
+                    let (gm, rest) = l.clubs[c as usize].staff.split_at_mut(1);
+                    let coach = &mut rest[1 + pos.unit()];
+                    if let Some(i) = coach.projects.iter().position(|q| q.uid == u) {
+                        coach.projects.remove(i);
+                    } else {
+                        coach.projects.insert(0, margins::league::staff::Project { uid: u, weeks: 0 });
+                        coach.projects.truncate(coach.at_once.max(1) as usize);
+                    }
+                    coach.overrule(&gm[0], 0.3);
                 }
             }
             Do::Dial(k, by) => {

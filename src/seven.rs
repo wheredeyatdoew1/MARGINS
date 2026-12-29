@@ -108,7 +108,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
     p.cover = cover::pick(p, rng);
-    (p.keeps, p.given) = (0, 0);
+    (p.keeps, p.given, p.caller) = (0, 0, 0);
     if p.kick != 0 {
         // (Nobody is to take it for a run.)
         p.call = if p.eleven != 0 { crate::eleven::THROWS } else { 0 };
@@ -134,7 +134,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     add(BLOCKERS[0], 0, Job::Blocker, 0, [-0.8, -1.05], None);
     add(BLOCKERS[1], 0, Job::Blocker, 1, [-0.8, 1.05], None);
     // Now and then they play right up on them.
-    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.35 } else { 0.0 };
+    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.10 + 0.50 * p.likes(1 - p.club.min(1))[crate::cast::PRESS] } else { 0.0 };
     for k in 0..3u32 {
         let off = if press { rng.range(1.6, 2.2) } else { rng.range(4.0, 6.5) };
         add(COVERS[k as usize], 1, Job::Cover, HOLDS + 6 - k as usize, [off, zs[k as usize] * 0.96], Some(1 + k));

@@ -35,8 +35,8 @@ use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
 pub use shape::Rules;
 pub use squad::{PRACTICES, TRAINS};
-use staff::{Coach, ROLES, Worked};
-use std::collections::BTreeMap;
+use staff::{Coach, ROLES, Role, Worked};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 /// Who is dressed for a game, and what for, as the match has them ([`crate::seven::Place::which`]): eleven who attack, eleven
@@ -253,10 +253,11 @@ pub enum Kind {
     Result,
     Called,
     Hall,
+    Office,
 }
 impl Kind {
     pub fn name(self) -> &'static str {
-        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME"][self as usize]
+        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME", "THE OFFICE"][self as usize]
     }
 }
 
@@ -411,13 +412,13 @@ impl League {
     pub fn space(&self, c: u8) -> f32 {
         if self.rules.money { self.rules.cap - self.payroll(c) } else { 9999.0 }
     }
-    /// By how much a club's scouts are off; whoever runs none sees what an ordinary scout sees.
-    pub fn blur(&self, c: Option<u8>) -> f32 {
-        c.map_or(5.0, |c| staff::blur(&self.club(c).staff))
+    /// By how much a club's scouts are off about somebody; whoever runs none sees what an ordinary scout sees.
+    pub fn off(&self, c: Option<u8>, p: &Person) -> f32 {
+        staff::blur(c.map(|c| &self.club(c).staff[..]), c.is_some() && p.club == c, p)
     }
-    /// The eyes whoever looks at the league sees through.
-    pub fn eyes(&self) -> f32 {
-        self.blur(self.you)
+    /// The same for whoever looks at the league.
+    pub fn eyes(&self, p: &Person) -> f32 {
+        self.off(self.you, p)
     }
 
     pub fn tell(&mut self, kind: Kind, club: Option<u8>, uid: Uid, text: impl Into<String>) {
@@ -481,7 +482,7 @@ impl League {
                 p.number = people::number(pos, &taken, &mut rng);
                 men.push(l.takes_in(p));
             }
-            let staff = ROLES.map(|r| { let mut k = Coach::new(&mut rng, r, 1); k.stands = 0.5 + 0.2 * (rng.f32() - 0.5); k }).to_vec();
+            let staff = ROLES.map(|r| { let mut k = Coach::new(&mut rng, r, 1); k.stands = staff::FIRST[r as usize]; k }).to_vec();
             for u in &men {
                 let years = l.term(1 + (rng.next_u64() % 4) as u32);
                 let by = rng.range(0.72, 1.12);
@@ -764,14 +765,6 @@ impl League {
             let (y, w) = (self.year, self.week);
             self.p_mut(*u).note(y, w, format!("HURT THE {} AGAINST THE {}", wear::SAID[*z as usize % wear::ZONES].to_uppercase(), CLUBS[g.foe(club.unwrap_or(0)) as usize].name));
         }
-        for (side, c) in g.clubs().into_iter().enumerate() {
-            let by = score[side] as f32 - score[1 - side] as f32;
-            if by != 0.0 {
-                let club = &mut self.clubs[c as usize];
-                let (gm, rest) = club.staff.split_at_mut(1);
-                rest.iter_mut().for_each(|k| k.result(&gm[0], by > 0.0, by.abs()));
-            }
-        }
         let n = CLUBS[g.home as usize].name.clone();
         let m = CLUBS[g.away as usize].name.clone();
         self.tell(Kind::Result, None, star, format!("{n} {} {m} {}", score[0], score[1]));
@@ -881,9 +874,12 @@ impl League {
     fn heal(&mut self) {
         let mut rng = self.dice("heal", 0);
         let mut back = Vec::new();
+        // (Whoever a coach works with gets less of the week's rest. Nobody tells them, and no coach knows.)
+        let busy: HashSet<Uid> = self.clubs.iter().flat_map(|c| c.worked.iter().map(|w| w.uid)).collect();
         for p in self.people.iter_mut().filter(|p| !p.retired) {
             let was = p.can_play();
-            let all = p.worn.map(|w| if w > 0.0 { (w - p.mends(w) * rng.range(0.6, 1.4)).max(0.0) } else { 0.0 });
+            let rests = if busy.contains(&p.uid) { 0.75 } else { 1.0 };
+            let all = p.worn.map(|w| if w > 0.0 { (w - p.mends(w) * rests * rng.range(0.6, 1.4)).max(0.0) } else { 0.0 });
             p.worn = all;
             if !was && p.can_play() && p.club.is_some() {
                 back.push((p.uid, p.club, p.name()));
@@ -907,10 +903,10 @@ impl League {
             for c in 0..self.clubs.len() as u8 {
                 self.moods(c);
                 self.coaching(c);
-                let club = &mut self.clubs[c as usize];
-                let (gm, rest) = club.staff.split_at_mut(1);
-                rest.iter_mut().for_each(|k| k.settle(&gm[0]));
+                self.gets_along(c);
             }
+            self.by_results();
+            self.ages();
             for p in self.people.iter_mut().filter(|p| p.club.is_some()) {
                 let gap = p.pos.weights().iter().map(|(k, _)| p.gap[*k]).sum::<f32>() / p.pos.weights().len() as f32;
                 let mood = p.mood.iter().sum::<f32>() / 3.0;
@@ -1016,22 +1012,128 @@ impl League {
 
     fn coaching(&mut self, c: u8) {
         let mut rng = self.dice("coach", c as u64);
-        let club = &self.clubs[c as usize];
-        let (staff, men) = (club.staff.clone(), club.men.iter().chain(&club.practice).copied().collect::<Vec<_>>());
+        let club = &mut self.clubs[c as usize];
+        let men: Vec<Uid> = club.men.iter().chain(&club.practice).copied().collect();
         let mut all: Vec<&mut Person> = self.people.iter_mut().filter(|p| men.contains(&p.uid)).collect();
-        let worked = staff::week(&staff, &mut all, &mut rng);
-        // What they have learned from playing.
+        club.worked = staff::week(&mut club.staff, &mut all, &mut rng);
+        // What they have learned from playing: how to do it every time.
         for p in all {
+            let least = club.staff[Role::Offense as usize + p.pos.unit()].least();
             while p.xp >= STEP {
                 p.xp -= STEP;
                 let w = p.pos.weights();
                 let k = w[(rng.next_u64() % w.len() as u64) as usize].0;
-                let grows = [0.25, 0.4, 0.7, 1.1][p.growth as usize % 4] * if p.age > 29 { 0.4 } else { 1.0 };
-                p.top[k] = (p.top[k] + grows).min(crate::traits::PEAK);
-                p.gap[k] = (p.gap[k] - 0.6).max(4.0);
+                let grows = [0.6f32, 0.8, 1.1, 1.5][p.growth as usize % 4];
+                p.gap[k] -= grows.min((p.gap[k] - least).max(0.0));
             }
         }
-        self.clubs[c as usize].worked = worked;
+    }
+
+    /// How the manager gets along with the four coaches after a week of it: whom they spent it on, what became of their
+    /// advice, and how the club does.
+    fn gets_along(&mut self, c: u8) {
+        let mut rng = self.dice("office", c as u64);
+        let gm = self.club(c).staff[0].clone();
+        let r = self.record(c);
+        let played = self.games.iter().any(|g| g.week == self.week && g.has(c) && g.played.is_some());
+        let mut told = Vec::new();
+        for k in 2..5usize {
+            let coach = self.club(c).staff[k].clone();
+            let on: Vec<(Uid, f32)> = coach.projects.iter().map(|q| (q.uid, gm.value(self.p(q.uid).pos))).collect();
+            if on.is_empty() {
+                continue;
+            }
+            let worth = on.iter().map(|x| x.1).sum::<f32>() / on.len() as f32;
+            self.clubs[c as usize].staff[k].worked_with(&gm, worth);
+            // (Now and then somebody who doesn't listen puts their foot down: another one has to do.)
+            if self.you != Some(c) && worth < 0.42 && rng.f32() < 0.16 * (1.1 - gm.is[staff::LISTENS]) {
+                let least = on.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |x| x.0);
+                let coach = &mut self.clubs[c as usize].staff[k];
+                coach.projects.retain(|q| q.uid != least);
+                coach.overrule(&gm, (0.5 - worth) * 2.0);
+                told.push((least, format!("{} OVERRULES {}: NO MORE EXTRA WORK WITH {}.", gm.name(), coach.name(), self.p(least).name())));
+            }
+        }
+        // Somebody's advice was taken: this week shows whether it was any good.
+        if played && rng.f32() < 0.06 + 0.14 * gm.is[staff::LISTENS] {
+            let k = 2 + (rng.next_u64() % 3) as usize;
+            let year = self.year;
+            let men: Vec<(Uid, f32)> = self.men(c).filter(|p| p.pos.unit() == k - 2 && p.days.last().is_some_and(|d| d.year == year && d.line.games > 0)).map(|p| (p.uid, p.form)).collect();
+            if !men.is_empty() {
+                let (u, form) = men[(rng.next_u64() % men.len() as u64) as usize];
+                let coach = &mut self.clubs[c as usize].staff[k];
+                coach.advised(form > 0.0);
+                let what = if form > 0.0 { "IT WORKED" } else { "IT DIDN'T WORK" };
+                told.push((u, format!("{} LISTENED TO {} ABOUT {}. {what}.", gm.name(), coach.name(), self.p(u).name())));
+            }
+        }
+        if played {
+            self.clubs[c as usize].staff[1].results(&gm, r.rate(), r.won + r.lost + r.tied);
+        }
+        for k in 1..5usize {
+            self.clubs[c as usize].staff[k].settle(&gm);
+        }
+        for (u, text) in told {
+            self.tell(Kind::Office, Some(c), u, text);
+        }
+    }
+
+    /// Those nobody works with: some weeks how they played makes them a little surer of themselves, or less so. Against
+    /// everybody who plays where they do.
+    fn by_results(&mut self) {
+        let mut rng = self.dice("results", 0);
+        // (Whoever blocks is judged by what became of the others behind them.)
+        let mut line: HashMap<u8, f32> = HashMap::new();
+        for g in self.games.iter().filter(|g| g.week == self.week) {
+            if let Some(p) = &g.played {
+                for (side, c) in g.clubs().into_iter().enumerate() {
+                    let t = &p.totals[side];
+                    line.insert(c, t.rush as f32 * 0.05 - t.sacked as f32 * 1.1);
+                }
+            }
+        }
+        let (year, week) = (self.year, self.week);
+        let how = |p: &Person| -> Option<f32> {
+            let d = p.days.last().filter(|d| d.year == year && d.week == week && d.line.games > 0)?;
+            Some(if people::LINE.contains(&p.pos) || p.pos == Pos::Full { *line.get(&d.club)? } else { d.line.worth() })
+        };
+        let mut sums = [[0.0f32; 3]; 17];
+        for p in self.people.iter().filter(|p| p.club.is_some()) {
+            if let Some(v) = how(p) {
+                let s = &mut sums[p.pos as usize];
+                *s = [s[0] + 1.0, s[1] + v, s[2] + v * v];
+            }
+        }
+        let busy: HashSet<Uid> = self.clubs.iter().flat_map(|c| c.worked.iter().map(|w| w.uid)).collect();
+        let least: Vec<[f32; 3]> = self.clubs.iter().map(|c| [2, 3, 4].map(|k| c.staff[k].least())).collect();
+        for p in self.people.iter_mut().filter(|p| p.club.is_some() && !busy.contains(&p.uid)) {
+            let (Some(v), true) = (how(p), rng.f32() < 0.22) else { continue };
+            let [n, sum, square] = sums[p.pos as usize];
+            let mean = sum / n;
+            let spread = (square / n - mean * mean).max(0.01).sqrt();
+            let good = ((v - mean) / spread).clamp(-2.0, 2.0);
+            let w = p.pos.weights();
+            let least = least[p.club.unwrap_or(0) as usize][p.pos.unit()];
+            for _ in 0..2 {
+                let k = w[(rng.next_u64() % w.len() as u64) as usize].0;
+                let by = good * rng.range(0.4, 1.1);
+                p.gap[k] = if by > 0.0 { p.gap[k] - by.min((p.gap[k] - least).max(0.0)) } else { (p.gap[k] - by).min(38.0) };
+            }
+        }
+    }
+
+    /// Everybody is a week older. This moves what they could do on their best day, and nothing else does.
+    fn ages(&mut self) {
+        // (A year is as much as it is, however many weeks a season has.)
+        let part = 22.0 / (self.rules.weeks() + 3) as f32;
+        for p in self.people.iter_mut().filter(|p| !p.retired) {
+            let by = match p.age { ..=23 => 0.055, ..=26 => 0.030, ..=28 => 0.008, ..=30 => -0.010, ..=32 => -0.038, ..=34 => -0.070, _ => -0.105 } * part;
+            for k in 0..crate::traits::COUNT {
+                // (Some grow sooner. Legs go first, and heads hardly at all.)
+                let much = if by > 0.0 { [0.5, 0.8, 1.2, 1.7][p.growth as usize % 4] } else { crate::traits::fades(k) };
+                p.top[k] = (p.top[k] + by * much).clamp(25.0, crate::traits::PEAK);
+            }
+        }
     }
 
     /// The year is played: who won it, who was the best in it, and everything goes into the books.
@@ -1074,7 +1176,7 @@ impl League {
         self.year += 1;
         self.week = 1;
         self.day = 0;
-        let mut rng = self.dice("ages", 0);
+        let mut rng = self.dice("class", 0);
         for p in self.people.iter_mut() {
             if p.retired {
                 p.season = Line::default();
@@ -1087,17 +1189,6 @@ impl League {
             p.season = Line::default();
             p.trace.clear();
             p.form *= 0.3;
-            use crate::traits::*;
-            for k in 0..COUNT {
-                let legs = matches!(k, SPEED | AGILITY | STAMINA | COVERAGE | RUSH | TOUGHNESS);
-                let by = match p.age {
-                    ..=25 => 0.55 * rng.f32() * [0.7, 1.0, 1.4, 1.9][p.growth as usize % 4],
-                    26..=28 => 0.0,
-                    29..=30 => -0.25 * rng.f32(),
-                    a => -((a - 30) as f32) * if legs { 0.55 } else { 0.15 } * rng.range(0.4, 1.6),
-                };
-                p.top[k] = (p.top[k] + by).clamp(25.0, PEAK);
-            }
             // (Notebooks go back three years.)
             let from = self.year.saturating_sub(3);
             p.days.retain(|d| d.year >= from);
@@ -1175,6 +1266,9 @@ impl League {
             }
             l.widens();
         }
+        // (Coaches who were kept before they had a temperament, positions they build around, or anybody to work with.)
+        let mut rng = Rng::stream(l.seed, "temperaments");
+        l.clubs.iter_mut().flat_map(|c| c.staff.iter_mut()).chain(l.founding.iter_mut().flat_map(|f| f.room.iter_mut())).for_each(|c| c.settles_in(&mut rng));
         l.version = VERSION;
         // (Whoever looked like nobody does any longer.)
         l.people.iter_mut().for_each(|p| p.look = p.look.renewed(l.seed ^ (p.uid as u64) << 24));

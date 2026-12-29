@@ -4,6 +4,7 @@
 //! Slots 0 to 13 are whoever they are in seven on seven ([`seven`]); the others come on top.
 
 use crate::body::top_speed;
+use crate::cast;
 use crate::cover::{self, DEEP, MAN, ZONE};
 use crate::flight::{LOOSE, THROWN};
 use crate::grip::id;
@@ -137,8 +138,33 @@ pub fn eligible(slot: u32) -> bool {
     (1..=RUNNER).contains(&slot) || slot == TIGHT
 }
 
-/// Which play the computer calls: more often a run the less there is to go.
-pub fn choose(p: &Play, rng: &mut Rng) -> u32 {
+/// Which play the computer calls. The one for the attack has one in mind and so has the head coach, by what each of them
+/// likes; whose it is depends on how much the head coach leaves to others. [`Play::caller`] says so.
+pub fn choose(p: &mut Play, rng: &mut Rng) -> u32 {
+    let l = p.likes(p.club);
+    let seed = rng.next_u64();
+    let need = (p.first - p.line) / YARD;
+    let close = p.quarter == 4 && (p.score[0] as i32 - p.score[1] as i32).abs() <= 8;
+    let head = cast::head_calls(&l, p.down >= 3 && need > 2.5 || close, rng.f32());
+    let theirs = calls(p, [l[cast::PASS], l[cast::DEEP], l[cast::BOLD]], &mut Rng(seed));
+    if !head {
+        p.caller = 0;
+        return theirs;
+    }
+    let call = calls(p, [l[cast::HEAD_PASS], l[cast::HEAD_DEEP], l[cast::HEAD_BOLD]], &mut Rng(seed));
+    // (The same play is no quarrel.)
+    p.caller = 1 + (call != theirs) as u32;
+    call
+}
+
+/// How much of a play goes deep (0 to 1).
+fn deep(c: &Call) -> f32 {
+    (c.routes.iter().filter(|r| r.iter().any(|q| q[0] >= 26.0)).count() as f32 / 2.0).min(1.0)
+}
+
+/// What somebody calls who likes to throw, to throw far and to take a risk so much (0 to 1 each): more often a run the
+/// less there is to go.
+fn calls(p: &Play, [pass, far, bold]: [f32; 3], rng: &mut Rng) -> u32 {
     let need = (p.first - p.line) / YARD;
     let runs = match p.down {
         1 => 0.50,
@@ -148,13 +174,23 @@ pub fn choose(p: &Play, rng: &mut Rng) -> u32 {
         _ if need < 5.5 => 0.28,
         _ => 0.10,
     };
+    let runs = (runs - 0.40 * (pass - 0.5) - if need < 2.5 { 0.20 * (bold - 0.5) } else { 0.0 }).clamp(0.04, 0.85);
     let u = rng.f32();
     let kinds: &[Kind] = if u < runs { &[Kind::Run, Kind::Run, Kind::Read] } else if u < runs + 0.18 && need < 9.0 { &[Kind::Rpo] } else if need < 9.0 && p.down < 4 { &[Kind::Pass, Kind::Pass, Kind::Fake] } else { &[Kind::Pass] };
     let kind = kinds[(rng.next_u64() % kinds.len() as u64) as usize];
     // (For the last yard or two with a fullback, mostly.)
     let heavy = need < 2.5 && matches!(kind, Kind::Run | Kind::Fake) && rng.f32() < 0.65;
     let all: Vec<u32> = (0..PLAYS.len() as u32).filter(|k| { let c = &PLAYS[*k as usize]; c.kind == kind && (!heavy || c.from == HEAVY) }).collect();
-    all[(rng.next_u64() % all.len() as u64) as usize]
+    // (Far ones as often as they like them.)
+    let odds: Vec<f32> = all.iter().map(|k| (1.0 + 2.6 * (far - 0.5) * (2.0 * deep(&PLAYS[*k as usize]) - 1.0)).max(0.12)).collect();
+    let mut u = rng.f32() * odds.iter().sum::<f32>();
+    for (k, o) in all.iter().zip(&odds) {
+        u -= o;
+        if u < 0.0 {
+            return *k;
+        }
+    }
+    all[0]
 }
 
 /// The side the slot is on (1: to the right), the one the tight end is on, and the one a run goes to.
@@ -210,7 +246,7 @@ pub fn line_up(p: &Play) -> Vec<Place> {
     // Those who defend: four on the line, each with a gap of its own, two behind them, and five who cover.
     let blitz = p.cover == cover::BLITZ;
     let near_goal = GOAL - p.line < 6.0;
-    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.35 } else { 0.0 };
+    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.10 + 0.50 * p.likes(1 - p.club.min(1))[cast::PRESS] } else { 0.0 };
     for (k, z) in zs.into_iter().enumerate() {
         let off = if press || near_goal { rng.range(1.6, 2.2) } else { rng.range(4.5, 6.5) };
         add(COVERS[k], 1, Job::Cover, HOLDS + 6 - k, [off, z * 0.96], Some(1 + k as u32));

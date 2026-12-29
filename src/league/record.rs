@@ -85,6 +85,12 @@ pub struct Snap {
     pub far: i32,
     #[serde(default)]
     pub off: u8,
+    /// Who called it: the coordinator (0), the head coach as the coordinator would have (1), or over their head (2).
+    #[serde(default, skip_serializing_if = "nobody")]
+    pub caller: u8,
+}
+fn nobody(x: &u8) -> bool {
+    *x == 0
 }
 
 /// Nobody.
@@ -140,12 +146,14 @@ impl Snap {
 /// What the plays add up to, by person. `who`: the fifteen of each side, those who began first.
 pub fn sums(snaps: &[Snap], who: &[Vec<Uid>; 2]) -> BTreeMap<Uid, Line> {
     let mut all: BTreeMap<Uid, Line> = BTreeMap::new();
-    let n = snaps.len() as u32;
-    for side in who {
+    // (Those who attack are there for their own side's plays, those who defend for the others'.)
+    let on = |side: usize| snaps.iter().filter(|s| s.counts() && s.side as usize & 1 == side).count() as u32;
+    let n = [on(0), on(1)];
+    for (i, side) in who.iter().enumerate() {
         for (k, u) in side.iter().enumerate() {
             let l = all.entry(*u).or_default();
-            l.snaps = if k < 11 { n } else { 0 };
-            l.games = (k < 11) as u32;
+            l.snaps = match k { 0..11 => n[i], 11..22 => n[1 - i], _ => 0 };
+            l.games = (k < 22) as u32;
         }
     }
     let mut to = |u: Uid, f: &mut dyn FnMut(&mut Line)| {

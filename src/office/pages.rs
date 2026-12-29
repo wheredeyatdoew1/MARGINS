@@ -7,7 +7,7 @@ use margins::league::fixture::Dressed;
 use margins::league::people::{self, Line, Person, Pos, rating};
 use margins::league::press::{Story, Tone};
 use margins::league::record::{Kick, quarters, spot};
-use margins::league::staff::{MANAGER, ROLES, SPINE, dials};
+use margins::league::staff::{DEVELOPS, GROUPS, JUDGE, MANAGER, ROLES, SPINE, bond, dials};
 use margins::league::{CALLS, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, Row, SHEET, week_name};
 use margins::stage::CLUBS;
 use margins::traits;
@@ -36,12 +36,12 @@ fn room(l: &League, c: u8) -> String {
 
 /// How good somebody looks from outside, as one number: what scouts say, not what is.
 pub fn worth(l: &League, p: &Person) -> u32 {
-    p.seen_overall(l.eyes()).round() as u32
+    p.seen_overall(l.eyes(p)).round() as u32
 }
 
 /// And at a place that may not be theirs.
 fn place_worth(l: &League, p: &Person, pos: Pos) -> u32 {
-    p.seen_at(pos, l.eyes()).round() as u32
+    p.seen_at(pos, l.eyes(p)).round() as u32
 }
 
 pub fn tint(x: f32) -> C {
@@ -836,57 +836,119 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn staff(&mut self, p: &mut P, l: &League, c: u8, x: f32, y: f32, w: f32, h: f32) {
         let yours = l.you == Some(c);
-        let gap = 14.0;
+        let gap = 12.0;
         let cw = (w - gap * 4.0) / 5.0;
         let k = l.club(c);
+        // (Everything a little closer together where there is less room.)
+        let z = (h / 812.0).clamp(0.68, 1.0);
+        let end = y + h;
         for (i, r) in ROLES.into_iter().enumerate() {
             let s = k.coach(r);
             let cx = x + i as f32 * (cw + gap);
+            let (ix, iw) = (cx + 16.0, cw - 32.0);
             p.rect(cx, y, cw, h, PANEL, 1.0);
             p.rect(cx, y, cw, 6.0, color(c), 1.0);
-            p.fit(Face::Mono, 11.0, r.name(), cx + 18.0, y + 30.0, cw - 36.0, DIM);
+            p.fit(Face::Mono, 11.0, r.name(), ix, y + 24.0 * z, iw, DIM);
             if s.is_nobody() {
-                p.fit(Face::Wide, 15.0, "NOBODY YET", cx + 18.0, y + 56.0, cw - 36.0, DIM);
+                p.fit(Face::Wide, 15.0, "NOBODY YET", ix, y + 48.0 * z, iw, DIM);
                 continue;
             }
-            p.fit(Face::Wide, 15.0, &s.name(), cx + 18.0, y + 56.0, cw - 36.0, BONE);
-            p.fit(Face::Mono, 11.0, &format!("{} / {} / {} YEARS", s.age, s.town.to_uppercase(), s.years), cx + 18.0, y + 80.0, cw - 36.0, DIM);
-            p.t(Face::Mono, 11.0, &s.before, cx + 18.0, y + 100.0, DIM);
-            p.rect(cx + 18.0, y + 118.0, cw - 36.0, 34.0, ROW, 1.0);
-            let t = s.belief().name;
-            let k_ = p.k;
-            let ty = crate::kit::fit(Face::Bold.at(12.0 * k_), t, (cw - 60.0) * k_);
-            crate::kit::center(p.out, ty, t, (cx + cw * 0.5) * k_, (y + 135.0) * k_, crate::kit::see(BONE, 1.0));
-            let mut yy = y + 176.0;
-            let words: Vec<(&str, f32)> = if i == 0 { MANAGER.iter().copied().zip(s.is).collect() } else { SPINE.iter().copied().zip(s.is).chain(dials(r).iter().copied().zip(s.dials)).collect() };
-            for (word, v) in words {
-                if yy + 26.0 > y + h - 150.0 {
-                    break;
+            p.fit(Face::Wide, 15.0, &s.name(), ix, y + 46.0 * z, iw, BONE);
+            p.fit(Face::Mono, 10.0, &format!("{} / {} YEARS / {}", s.age, s.years, s.before), ix, y + 67.0 * z, iw, DIM);
+            p.fit(Face::Bold, 12.0, s.belief().name, ix, y + 90.0 * z, iw, LIME);
+            p.fit(Face::Bold, 11.0, s.temperament().name, ix, y + 109.0 * z, iw, BONE);
+            let mut yy = y + 134.0 * z;
+            let bars = |p: &mut P, yy: &mut f32, list: &[(&str, f32)]| {
+                for (word, v) in list {
+                    p.fit(Face::Mono, 10.0, word, ix, *yy, iw, DIM);
+                    p.cells(ix, *yy + 8.0, iw, 6.0, 20, *v, BONE);
+                    *yy += 27.0 * z;
                 }
-                p.fit(Face::Mono, 10.0, word, cx + 18.0, yy, cw - 36.0, DIM);
-                p.cells(cx + 18.0, yy + 10.0, cw - 36.0, 8.0, 20, v, BONE);
-                yy += 34.0;
+            };
+            // Two of them beside each other, for the long lists.
+            let pairs = |p: &mut P, yy: &mut f32, list: &[(&str, f32)]| {
+                let one = (iw - 14.0) * 0.5;
+                for (j, (word, v)) in list.iter().enumerate() {
+                    let ax = ix + (j % 2) as f32 * (one + 14.0);
+                    p.fit(Face::Mono, 9.0, word, ax, *yy, one, DIM);
+                    p.cells(ax, *yy + 8.0, one, 6.0, 10, *v, BONE);
+                    if j % 2 == 1 || j + 1 == list.len() {
+                        *yy += 27.0 * z;
+                    }
+                }
+            };
+            let head = |p: &mut P, yy: &mut f32, t: &str| {
+                *yy += 5.0 * z;
+                p.head(t, ix, *yy, iw);
+                *yy += 21.0 * z;
+            };
+            if i == 0 {
+                bars(p, &mut yy, &MANAGER.iter().copied().zip(s.is).collect::<Vec<_>>());
+                head(p, &mut yy, "VALUES");
+                pairs(p, &mut yy, &GROUPS.iter().copied().zip(s.values).collect::<Vec<_>>());
+                head(p, &mut yy, "THINKS OF");
+                pairs(p, &mut yy, &ROLES[1..].iter().map(|r| r.short()).zip(s.regard).collect::<Vec<_>>());
+                continue;
             }
-            // How they stand, and what they work on.
-            let yy = y + h - 138.0;
-            if i > 0 {
-                let gm = &k.staff[0];
-                let risk = s.at_risk(gm);
-                p.t(Face::Mono, 10.0, "WITH THE MANAGER", cx + 18.0, yy, DIM);
-                p.right(Face::Bold, 10.0, if risk { "IN DANGER" } else if s.stands > 0.6 { "SAFE" } else { "FINE" }, cx + cw - 18.0, yy, if risk { RED } else { BONE });
-                p.cells(cx + 18.0, yy + 10.0, cw - 36.0, 8.0, 20, s.stands, if risk { RED } else { LIME });
-                p.t(Face::Mono, 10.0, "WORKS ON", cx + 18.0, yy + 40.0, DIM);
-                let what = s.focus.map_or("WHAT THEY THINK BEST", |f| traits::NAMES[f as usize]);
-                p.fit(Face::Bold, 11.0, what, cx + 18.0, yy + 58.0, cw - if yours { 110.0 } else { 36.0 }, BONE);
+            if i == 1 {
+                bars(p, &mut yy, &[(SPINE[JUDGE], s.is[JUDGE]), (SPINE[DEVELOPS], s.is[DEVELOPS])]);
+                bars(p, &mut yy, &dials(r).iter().copied().zip(s.dials).collect::<Vec<_>>());
+                head(p, &mut yy, "HAS A HAND IN");
+                bars(p, &mut yy, &people::UNITS.iter().copied().zip(s.hands_on).collect::<Vec<_>>());
+                head(p, &mut yy, "BUILDS AROUND");
+                let list: Vec<&str> = s.builds.iter().map(|g| GROUPS[*g as usize % GROUPS.len()]).collect();
+                p.para(Face::Mono, 11.0, &if list.is_empty() { "WHOEVER IS THERE".to_string() } else { list.join(", ") }, ix, yy, iw, 3, BONE);
+            } else {
+                bars(p, &mut yy, &SPINE.iter().copied().zip(s.is).collect::<Vec<_>>());
+                bars(p, &mut yy, &dials(r).iter().copied().zip(s.dials).collect::<Vec<_>>());
+                p.fit(Face::Mono, 9.0, "NOBODY GETS STEADIER THAN", ix, yy, iw, DIM);
+                p.fit(Face::Bold, 11.0, people::sure(s.least()), ix, yy + 15.0 * z, iw, BONE);
+                yy += 36.0 * z;
+                // What they put first; a person who runs the club can change that, and they won't like it.
+                head(p, &mut yy, "PUTS FIRST");
                 if yours {
-                    p.button(Do::Focus(i as u8, -1), "<", cx + cw - 84.0, yy + 38.0, 32.0, 30.0, false);
-                    p.button(Do::Focus(i as u8, 1), ">", cx + cw - 48.0, yy + 38.0, 32.0, 30.0, false);
-                    let d = Do::Fire(i as u8);
-                    p.button(d, if self.sure == Some(d) { "SURE?" } else { "LET THEM GO" }, cx + 18.0, yy + 84.0, cw - 36.0, 38.0, false);
+                    let one = (iw - 6.0) * 0.5;
+                    for (j, t) in s.beat().iter().enumerate() {
+                        let (ax, ay) = (ix + (j % 2) as f32 * (one + 6.0), yy - 9.0 + (j / 2) as f32 * 22.0 * z);
+                        let on = s.works.contains(&(*t as u8));
+                        let lit = p.place(Do::Focus(i as u8, *t as i8), ax, ay, one, 20.0 * z);
+                        p.rect(ax, ay, one, 20.0 * z, if lit { LIME } else if on { BONE } else { ROW }, 1.0);
+                        p.fit(Face::Bold, 10.0, traits::NAMES[*t], ax + 8.0, ay + 10.0 * z, one - 12.0, if lit || on { INK } else { DIM });
+                    }
+                    yy += s.beat().len().div_ceil(2) as f32 * 22.0 * z + 4.0;
                 } else {
-                    let n: Vec<&str> = k.worked.iter().filter(|q| q.role == r).map(|q| l.p(q.uid).last.as_str()).take(3).collect();
-                    p.para(Face::Mono, 10.0, &if n.is_empty() { "NOBODY YET THIS WEEK".to_string() } else { format!("LAST WEEK WITH {}", n.join(", ").to_uppercase()) }, cx + 18.0, yy + 88.0, cw - 36.0, 2, DIM);
+                    let list: Vec<&str> = s.works.iter().map(|t| traits::NAMES[*t as usize % traits::COUNT]).collect();
+                    yy = p.para(Face::Mono, 11.0, &list.join(", "), ix, yy, iw, 2, BONE) + 6.0;
                 }
+                head(p, &mut yy, &format!("WORKS WITH {} OF {}", s.projects.len(), s.at_once));
+                for q in &s.projects {
+                    if yy + 14.0 > end - 50.0 * z {
+                        break;
+                    }
+                    let who = l.p(q.uid);
+                    let lit = p.place(Do::Open(Page::Person(q.uid)), ix - 6.0, yy - 10.0 * z, iw + 12.0, 21.0 * z);
+                    if lit {
+                        p.rect(ix - 6.0, yy - 10.0 * z, iw + 12.0, 21.0 * z, LIME, 1.0);
+                    }
+                    let ink = if lit { INK } else { BONE };
+                    p.fit(Face::Bold, 11.0, &format!("{} {}", who.pos.short(), who.brief()), ix, yy, iw - 62.0, ink);
+                    p.right(Face::Mono, 10.0, &format!("{} WEEK{}", q.weeks, if q.weeks == 1 { "" } else { "S" }), ix + iw, yy, if lit { INK } else { DIM });
+                    yy += 22.0 * z;
+                }
+                if s.projects.is_empty() {
+                    p.t(Face::Mono, 10.0, "NOBODY YET", ix, yy, DIM);
+                }
+            }
+            // How they stand, in a word.
+            let risk = s.at_risk();
+            let fires = yours;
+            let my = end - if fires { 60.0 } else { 24.0 } * z;
+            p.rect(ix, my - 15.0 * z, iw, 1.0, LINE, 1.0);
+            p.t(Face::Mono, 10.0, "WITH THE MANAGER", ix, my, DIM);
+            p.right(Face::Bold, 12.0, bond(s.stands), ix + iw, my, if risk { RED } else if s.stands > 0.68 { LIME } else { BONE });
+            if fires {
+                let d = Do::Fire(i as u8);
+                p.button(d, if self.sure == Some(d) { "SURE?" } else { "LET THEM GO" }, ix, my + 14.0 * z, iw, 34.0 * z, false);
             }
         }
     }

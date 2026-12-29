@@ -192,7 +192,7 @@ fn title(s: &str) -> String {
 
 /// At the half, and when it is over; `score`: "KITES 14 YAKS 10".
 pub fn pause(score: &str, over: bool, c: &Cast, rng: &mut Rng) -> Vec<Post> {
-    let s = Snap { quarter: 2, left: 0.0, side: 0, down: 1, togo: 10, at: 25, yards: 1, pass: false, passer: 0, ball: 0, stop: 0, other: 0, end: End::Tackled, score: [0; 2], first: false, stopped: false, kick: Kick::No, far: 0, off: 0 };
+    let s = Snap { quarter: 2, left: 0.0, side: 0, down: 1, togo: 10, at: 25, yards: 1, pass: false, passer: 0, ball: 0, stop: 0, other: 0, end: End::Tackled, score: [0; 2], first: false, stopped: false, kick: Kick::No, far: 0, off: 0, caller: 0 };
     draw(rng, &[if over { OVER } else { HALF }], 5, c, &s, score)
 }
 
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn it_is_loud_when_something_happens() {
         let c = Cast { ball: "Marlowe", passer: "Pace", other: "Orr", us: "Kites", them: "Yaks" };
-        let snap = |end, yards| Snap { quarter: 2, left: 10.0, side: 0, down: 2, togo: 8, at: 40, yards, pass: true, passer: 1, ball: 2, stop: 3, other: 3, end, score: [0; 2], first: yards >= 8, stopped: false, kick: Kick::No, far: 0, off: 0 };
+        let snap = |end, yards| Snap { quarter: 2, left: 10.0, side: 0, down: 2, togo: 8, at: 40, yards, pass: true, passer: 1, ball: 2, stop: 3, other: 3, end, score: [0; 2], first: yards >= 8, stopped: false, kick: Kick::No, far: 0, off: 0, caller: 0 };
         let mean = |s: Snap| (0..200).map(|k| about(&s, &c, &mut Rng(k)).len()).sum::<usize>() as f32 / 200.0;
         assert!(mean(snap(End::Tackled, 3)) < 0.2 && mean(snap(End::Touchdown, 40)) > 5.5);
         for k in 0..300 {

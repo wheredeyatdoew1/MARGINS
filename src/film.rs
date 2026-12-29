@@ -251,6 +251,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(on(Page::Game(coming), 0));
     all.extend((0..7).map(|k| on(Page::Person(star), k)));
     all.push(vec![Do::Open(Page::Person(own)), Do::Sub(0), Do::Shop(own)]);
+    all.push(vec![Do::Project(own), Do::Sub(1), Do::Rest]);
+    all.push(vec![Do::Rest, Do::Sub(0)]);
     all.push(vec![Do::Shape]);
     all.push(vec![Do::Who(true)]);
     all.extend((1..3).map(|k| vec![Do::Sub(k)]));

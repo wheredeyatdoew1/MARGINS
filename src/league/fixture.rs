@@ -55,6 +55,7 @@ impl Fixture {
         let g = l.game(id)?;
         let clubs = g.clubs();
         let mut cast = Cast { game: id, ..Default::default() };
+        cast.likes = [0, 1].map(|side| super::sim::likes(&l.club(clubs[side]).staff));
         let who = [0, 1].map(|side| {
             l.club(clubs[side]).sheet.iter().take(DRESSED).enumerate().map(|(k, u)| {
                 let p = l.p(*u);

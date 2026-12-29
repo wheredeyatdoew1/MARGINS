@@ -221,6 +221,18 @@ pub struct Play {
     pub how: u32,
     /// The best foot each club has on the field: how far, how true.
     pub legs: [[f32; 2]; 2],
+    /// What the coaches of each club like to call ([`cast::Likes`]), and who called this one: the coordinator (0), the head
+    /// coach (1), or the head coach over the coordinator's head (2).
+    pub likes: [cast::Likes; 2],
+    pub caller: u32,
+}
+
+impl Play {
+    /// Of the club with this number (0: home).
+    pub fn likes(&self, club: u32) -> cast::Likes {
+        let l = self.likes[club.min(1) as usize];
+        if l[cast::KNOWN] > 0.0 { l } else { cast::ANYBODY }
+    }
 }
 
 impl Default for Play {
@@ -743,10 +755,11 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
     } else if p.drill == MATCH {
         let rested = p.called != 0;
         let anew = p.wants != 0;
+        let cast = cast::of(w);
+        p.likes = cast.as_ref().map_or([[0.0; 14]; 2], |c| c.likes);
         let mut all = seven::line_up(p, rng);
         let size = wear::Size::of(p.eleven != 0, [0, 1].map(|c| squad(parts, c).count()).into_iter().min().unwrap_or(0));
         let (at, mut shop) = w.query_ref::<(Entity, &Play, Option<&wear::Shop>)>().next().map(|x| (x.0, x.2.copied().unwrap_or_default())).unwrap_or((Entity { index: 0, generation: u32::MAX }, wear::Shop::default()));
-        let cast = cast::of(w);
         if !anew {
             shop.between(p, cast.as_ref(), size, rested, &mut Rng::stream(apart(p, w), "shop"));
         }
