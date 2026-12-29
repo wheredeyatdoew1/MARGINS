@@ -86,6 +86,7 @@ impl Office {
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
+            Page::Before(id) => return self.before_it(p, l, id, keys),
             HOME => self.home(p, l),
             _ => self.beside(p, |o, p| {
                 o.header(p, l);

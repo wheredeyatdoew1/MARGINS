@@ -3,6 +3,7 @@
 
 mod about;
 mod bay;
+mod before;
 mod bracket;
 mod home;
 mod pages;
@@ -47,6 +48,8 @@ pub enum Page {
     Start,
     Tab(u8),
     Game(u32),
+    /// Before a game somebody is about to watch.
+    Before(u32),
     Team(u8),
     Person(Uid),
     /// What a club wears.
@@ -357,6 +360,11 @@ impl Office {
         if self.at == Page::Night {
             self.show(CLASS);
             return true;
+        }
+        // (Once a game is over, there is no page before it any longer.)
+        let over = |p: &Page| matches!(p, Page::Before(id) if self.l.as_ref().and_then(|l| l.game(*id)).is_none_or(|g| g.played.is_some()));
+        while self.before.last().is_some_and(over) {
+            self.before.pop();
         }
         if let Some(p) = self.before.pop() {
             self.show(p);
@@ -687,6 +695,11 @@ impl Office {
                     }
                 }
             }
+            // (Whoever only watches sees who plays first; from there it kicks off.)
+            Do::Watch(id) if self.at != Page::Before(id) && l.game(id).is_some_and(|g| g.played.is_none()) => {
+                self.go(Page::Before(id));
+                return Event::Loud;
+            }
             Do::Watch(id) | Do::Play(id) => {
                 let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Tick };
                 while (l.week, l.day) < (week, day) {
@@ -695,7 +708,8 @@ impl Office {
                 l.lines_up(id);
                 self.runs = false;
                 let plays = if let (Do::Play(_), Some(c)) = (d, you) { l.game(id).map(|g| g.side(c) as u32) } else { None };
-                self.go(Page::Game(id));
+                // (Back from it leads past the page before it.)
+                if self.at == Page::Before(id) { self.show(Page::Game(id)) } else { self.go(Page::Game(id)) }
                 return Event::Match { game: id, plays };
             }
             Do::Sim(id) => {
@@ -1076,6 +1090,7 @@ impl Office {
     /// What takes one to another screen, and the word for the way there.
     pub fn leads(&self, d: Do) -> Option<&'static str> {
         match d {
+            Do::Watch(id) if self.at != Page::Before(id) => Some("THE LINEUPS"),
             Do::Watch(_) | Do::Play(_) => Some("KICK OFF"),
             Do::Load(_) => Some("FRANCHISE"),
             Do::Begin => Some(if self.plan.build { "SETUP" } else { "SEASON 1" }),
@@ -1328,6 +1343,21 @@ mod tests {
         let _ = o.act(Do::Look(id));
         o.draw((1920.0, 1080.0), true);
         assert!(o.places.iter().any(|p| p.1 == Do::Sim(id)) && o.places.iter().any(|p| p.1 == Do::Watch(id)), "the one that was chosen is on top");
+        // Whoever only watches sees the two of them first, and can go back, sim it from there or kick off.
+        let on = |o: &Office| o.at == Page::Before(id);
+        assert!(matches!(o.act(Do::Watch(id)), Event::Loud) && on(&o), "{:?}", o.at);
+        for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
+            o.draw(size, true);
+            inside(&o, size);
+        }
+        assert!([Do::Watch(id), Do::Sim(id), Do::Back].iter().all(|d| o.places.iter().any(|p| p.1 == *d)), "a way on, by and back");
+        let _ = o.act(Do::Back);
+        assert_eq!(o.at, HOME);
+        let _ = o.act(Do::Watch(id));
+        assert!(matches!(o.act(Do::Watch(id)), Event::Match { game, plays: None } if game == id) && o.at == Page::Game(id), "{:?}", o.at);
+        let _ = o.act(Do::Back);
+        assert_eq!(o.at, HOME, "and back from it past that page");
+        let _ = o.act(Do::Watch(id));
         let _ = o.act(Do::Sim(id));
         let mut t = 0.0;
         while o.quick.is_some() && t < 20.0 {

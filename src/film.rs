@@ -288,6 +288,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Open(Page::About(1)), Do::Sub(1), Do::Slot(0), Do::Tint(12), Do::Slot(1), Do::Tint(43)]);
     all.push(vec![Do::Open(Page::Team(1)), Do::Sub(0)]);
     all.push(vec![Do::Open(Page::Tab(0))]);
+    all.push(vec![Do::Open(Page::Before(after))]);
     // (After the season: what is asked about a round and about a game, and the round once it is played.)
     if o.l.as_ref().is_some_and(|l| (margins::league::OPENING..=margins::league::FINAL).contains(&l.week)) {
         all.extend([vec![Do::Open(Page::Tab(11)), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);

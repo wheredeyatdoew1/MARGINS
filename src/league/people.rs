@@ -65,6 +65,10 @@ impl Pos {
             _ => 0,
         }
     }
+    /// Whether it is one of those who play with the ball (whoever kicks doesn't count).
+    pub fn attacks(self) -> bool {
+        matches!(self, Pos::Passer | Pos::Runner | Pos::Full | Pos::Receiver | Pos::Tight | Pos::Tackle | Pos::Guard | Pos::Center)
+    }
     /// What that asks for, in the game's own terms.
     pub fn jobs(self) -> &'static [Job] {
         match self {
