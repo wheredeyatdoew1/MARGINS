@@ -2,8 +2,9 @@
 //! spend. Some of it is settled once and for all when it is founded.
 
 use super::people::Uid;
-use super::{CAMP, FINAL, League, MONDAY, QUARTERS, SEMIS, SUNDAY, Stage, THURSDAY, half, shuffle};
+use super::{CAMP, FINAL, HALVES, League, MONDAY, OPENING, QUARTERS, SEMIS, SIDES, SUNDAY, Stage, THURSDAY, shuffle};
 use crate::stage::CLUBS;
+use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
 
 /// What the league has agreed on.
@@ -17,6 +18,9 @@ pub struct Rules {
     /// Until the end of which week trades are allowed.
     pub deadline: u32,
     pub rounds: u32,
+    /// How many clubs there are, and how many divisions each half of them is in (or all of them, in one table).
+    pub clubs: u32,
+    pub divisions: u32,
     /// Games of a club, and weeks in which it has none.
     pub games: u32,
     pub byes: u32,
@@ -36,7 +40,7 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { cap: 100.0, least: 0.7, roster: 18, deadline: 7, rounds: 3, games: 10, byes: 0, halves: 2, places: 4, minutes: 5, ties: false, money: true, longest: 4 }
+        Rules { cap: 100.0, least: 0.7, roster: 18, deadline: 7, rounds: 3, games: 10, byes: 0, halves: 2, places: 4, minutes: 5, ties: false, money: true, longest: 4, clubs: 8, divisions: 1 }
     }
 }
 
@@ -75,13 +79,14 @@ fn yes(b: bool) -> String {
 }
 
 pub const DIALS: [Dial; 16] = [
-    Dial { name: "CLUBS", about: "More of them need names and signs of their own first.", when: When::Never, head: Some(("THE LEAGUE", "How many clubs, and how they are divided.")), get: |_| CLUBS.len().to_string(), turn: |_, _| {}, yes: false },
+    Dial { name: "CLUBS", about: "How many clubs play. The rest is set to fit when it changes.", when: When::Never, head: Some(("THE LEAGUE", "How many clubs, and how they are divided.")), get: |r| r.clubs.to_string(), turn: |r, by| r.grows(by), yes: false },
     Dial { name: "HALVES", about: "Two halves with a table each, or one table for everybody.", when: When::Never, head: None, get: |r| r.halves.to_string(), turn: |r, by| r.halves = step(r.halves, by, 1, 2), yes: false },
+    Dial { name: "DIVISIONS", about: "In each half. Whoever wins one is sure to play on.", when: When::Never, head: None, get: |r| if r.divisions < 2 { "NONE".into() } else { r.divisions.to_string() }, turn: |r, by| r.divides(by), yes: false },
     Dial { name: "GAMES EACH", about: "How often a club plays before it counts for everything.", when: When::Never, head: Some(("THE SEASON", "How long it runs, and how the games fall.")), get: |r| r.games.to_string(), turn: |r, by| r.games = step(r.games, by, 3, 21), yes: false },
     Dial { name: "BYE WEEKS", about: "Weeks off for each club, spread through the middle of the year.", when: When::Never, head: None, get: |r| r.byes.to_string(), turn: |r, by| r.byes = step(r.byes, by, 0, 3.min(r.games / 2)), yes: false },
     Dial { name: "QUARTER LENGTH", about: "Longer means more plays and points, on the field and in a quick sim.", when: When::Always, head: Some(("A GAME", "The clock, and whether a tie can stand.")), get: |r| format!("{}:00", r.minutes), turn: |r, by| r.minutes = step(r.minutes, by, 1, 15), yes: false },
     Dial { name: "TIES CAN STAND", about: "Regular season only. After it, somebody always wins.", when: When::Always, head: None, get: |r| yes(r.ties), turn: |r, _| r.ties = !r.ties, yes: true },
-    Dial { name: "CLUBS THAT PLAY ON", about: "As many from each half. With six, the best two wait a round.", when: When::Between, head: Some(("AFTER THE SEASON", "Who goes on when the season is over.")), get: |r| r.places.to_string(), turn: |r, by| r.places = step(r.places, by * 2, 2, 8), yes: false },
+    Dial { name: "CLUBS THAT PLAY ON", about: "As many from each half. The best wait a round if there is no foe for them.", when: When::Between, head: Some(("AFTER THE SEASON", "Who goes on when the season is over.")), get: |r| r.places.to_string(), turn: |r, by| r.places = step(r.places, by * 2, 2, 16), yes: false },
     Dial { name: "TRADE DEADLINE", about: "The last week of the season in which clubs may trade.", when: When::Between, head: None, get: |r| format!("WEEK {}", r.deadline), turn: |r, by| r.deadline = step(r.deadline, by, 1, r.weeks()), yes: false },
     Dial { name: "CONTRACTS AND A CAP", about: "Without them money never matters and no contract runs out.", when: When::Never, head: Some(("MONEY AND SQUADS", "What a club can spend, and how many it may keep.")), get: |r| yes(r.money), turn: |r, _| r.money = !r.money, yes: true },
     Dial { name: "SALARY CAP", about: "What a club may spend on its squad.", when: When::Between, head: None, get: |r| if r.cap <= 0.0 { "FITS ALL".into() } else { format!("{:.0}M", r.cap) }, turn: |r, by| r.cap = if r.cap <= 0.0 { if by > 0 { 100.0 } else { 0.0 } } else { let c = r.cap + 5.0 * by as f32; if c < 80.0 { 80.0 } else { c.min(300.0) } }, yes: false },
@@ -90,22 +95,23 @@ pub const DIALS: [Dial; 16] = [
     Dial { name: "LONGEST DEAL", about: "The most years a club may offer at once.", when: When::Between, head: None, get: |r| r.longest.to_string(), turn: |r, by| r.longest = step(r.longest, by, 1, 6), yes: false },
     Dial { name: "MINIMUM WAGE", about: "What somebody at the end of a bench costs.", when: When::Between, head: None, get: |r| format!("{:.1}M", r.least), turn: |r, by| r.least = ((r.least * 10.0).round() + by as f32).clamp(1.0, 20.0) / 10.0, yes: false },
     Dial { name: "", about: "", when: When::Never, head: None, get: |_| String::new(), turn: |_, _| {}, yes: false },
-    Dial { name: "", about: "", when: When::Never, head: None, get: |_| String::new(), turn: |_, _| {}, yes: false },
 ];
 /// How many of them there are.
-pub const SET: usize = 14;
+pub const SET: usize = 15;
 
 /// Leagues to start from.
-pub const SHAPES: [(&str, &str); 3] = [
+pub const SHAPES: [(&str, &str); 4] = [
     ("THE FAMILIAR SHAPE", "Two halves of four, ten games each, and the best two of each half play on."),
     ("ONE TABLE", "No halves. Everybody plays everybody twice over fourteen weeks, and the best four play on."),
+    ("THE FULL THING", "All 32 clubs in eight divisions, seventeen games and a week off, and 14 play on."),
     ("SOMETHING SMALLER", "Everybody once in seven weeks, short quarters, and straight to the final."),
 ];
 pub fn shaped(k: usize) -> Rules {
     let r = Rules { cap: 0.0, ..Default::default() };
     match k {
         1 => Rules { halves: 1, games: 14, byes: 0, deadline: 9, ..r },
-        2 => Rules { halves: 1, games: 7, places: 2, minutes: 3, deadline: 5, rounds: 2, ..r },
+        2 => Rules { clubs: 32, divisions: 4, games: 17, byes: 1, places: 14, deadline: 11, ..r },
+        3 => Rules { halves: 1, games: 7, places: 2, minutes: 3, deadline: 5, rounds: 2, ..r },
         _ => r,
     }
 }
@@ -115,12 +121,40 @@ impl Rules {
     pub fn weeks(&self) -> u32 {
         self.games + self.byes
     }
+    /// How many clubs are in each half.
+    pub fn size(&self) -> u32 {
+        self.clubs / self.halves.max(1)
+    }
+    /// Into how many divisions a half can be split: all of one size, and never fewer than three clubs in one.
+    pub fn splits(&self) -> Vec<u32> {
+        let n = self.size();
+        (1..=SIDES.len() as u32).filter(|d| *d == 1 || n % d == 0 && n / d >= 3).collect()
+    }
+    /// One step along those.
+    fn divides(&mut self, by: i32) {
+        let all = self.splits();
+        let at = all.iter().rposition(|d| *d <= self.divisions).unwrap_or(0) as i32;
+        self.divisions = all[(at + by).clamp(0, all.len() as i32 - 1) as usize];
+    }
+    /// More clubs or fewer, and with them what goes with so many: divisions of about four, and how many play on.
+    fn grows(&mut self, by: i32) {
+        self.clubs = step(self.clubs, by * 4, 8, CLUBS.len() as u32);
+        let n = self.size();
+        self.divisions = self.splits().into_iter().filter(|d| *d == 1 || self.clubs >= 16).min_by_key(|d| (n / d).abs_diff(4)).unwrap_or(1);
+        self.places = [4, 6, 8, 8, 12, 12, 14][((self.clubs - 8) / 4) as usize % 7];
+        self.places = self.sane().places;
+    }
+    /// What a table begins its rounds with, if some of it wait: 2, 4 or 8.
+    fn slots(&self) -> u32 {
+        (self.cut() as u32).next_power_of_two()
+    }
     /// The first week in which only some are left.
     pub fn opener(&self) -> u32 {
-        match self.places {
+        match self.slots() * self.halves {
             0..=2 => FINAL,
             3..=4 => SEMIS,
-            _ => QUARTERS,
+            5..=8 => QUARTERS,
+            _ => OPENING,
         }
     }
     /// The week after one.
@@ -134,22 +168,59 @@ impl Rules {
     /// In a line.
     pub fn says(&self) -> String {
         let quarter = if self.minutes == 1 { "a minute".to_string() } else { format!("{} minutes", self.minutes) };
-        format!("{} clubs in {}, {} weeks, {} games each, quarters of {quarter}. {} play on.", CLUBS.len(), if self.halves == 2 { "two halves" } else { "one table" }, self.weeks(), self.games, self.places)
+        let how = match (self.halves, self.divisions) {
+            (2, 1) => "two halves".to_string(),
+            (2, d) => format!("{} divisions", 2 * d),
+            (_, 1) => "one table".into(),
+            (_, d) => format!("{d} divisions"),
+        };
+        format!("{} clubs in {how}, {} weeks, {} games each, quarters of {quarter}. {} play on.", self.clubs, self.weeks(), self.games, self.places)
     }
     /// Everything in its bounds.
-    pub fn sane(mut self) -> Rules {
+    pub fn sane(&self) -> Rules {
+        let mut r = self.clone();
+        r.settles();
+        r
+    }
+    fn settles(&mut self) {
         self.games = self.games.clamp(3, 21);
         self.byes = self.byes.min(3).min(self.games / 2);
         self.halves = self.halves.clamp(1, 2);
-        self.places = (self.places.clamp(2, 8) / 2) * 2;
+        self.clubs = (self.clubs / 4 * 4).clamp(8, CLUBS.len() as u32);
+        self.divisions = self.splits().into_iter().rfind(|d| *d <= self.divisions).unwrap_or(1);
+        // (Whoever wins a division plays on.)
+        self.places = (self.places.clamp(2.max(self.halves * self.divisions), 16.min(self.clubs)) / 2) * 2;
         self.minutes = self.minutes.clamp(1, 15);
         (self.roster, self.rounds, self.longest) = (self.roster.clamp(16, 22), self.rounds.clamp(1, 7), self.longest.clamp(1, 6));
         self.deadline = self.deadline.clamp(1, self.weeks());
-        self
     }
 }
 
 impl League {
+    /// Which half of the league a club is in: the first four, the next four, then one here and one there.
+    pub fn half(&self, club: u8) -> usize {
+        if self.rules.halves < 2 { 0 } else if club < 8 { club as usize / 4 } else { club as usize % 2 }
+    }
+    /// Which division of its half.
+    pub fn division(&self, club: u8) -> usize {
+        let place = (0..club).filter(|c| self.half(*c) == self.half(club)).count() as u32;
+        (place * self.rules.divisions / self.rules.size().max(1)) as usize
+    }
+    /// What a half or a division of it is called: "TIDE", "TIDE NORTH", "NORTH".
+    pub fn called(&self, half: usize, division: Option<usize>) -> String {
+        let h = if self.rules.halves == 2 { HALVES[half % 2] } else { "" };
+        match division.filter(|_| self.rules.divisions > 1) {
+            Some(d) if h.is_empty() => SIDES[d % SIDES.len()].into(),
+            Some(d) => format!("{h} {}", SIDES[d % SIDES.len()]),
+            None if h.is_empty() => "EVERYBODY".into(),
+            None => h.into(),
+        }
+    }
+    /// How a division stands.
+    pub fn table_in(&self, half: usize, division: usize) -> Vec<super::Row> {
+        self.table_of(half).into_iter().filter(|r| self.division(r.club) == division).collect()
+    }
+
     /// How many weeks a year has, with everything after the season.
     pub fn year_long(&self) -> u32 {
         self.rules.weeks() + CAMP + 1 - self.rules.opener()
@@ -172,11 +243,14 @@ impl League {
     }
 
     /// Who plays whom, week by week: in halves everybody meets their own twice for every time they meet the others, in
-    /// one table everybody meets everybody; the other way round each time. Weeks with only two games are byes for the rest.
+    /// one table everybody meets everybody; the other way round each time. With more than eight clubs in halves or divisions
+    /// see [`League::pairs`].
     pub(super) fn schedule(&mut self) {
         let mut rng = self.dice("schedule", 0);
         let mut cycle: Vec<Vec<[u8; 2]>> = Vec::new();
-        if self.rules.halves == 2 {
+        if self.clubs.len() > 8 && (self.rules.halves == 2 || self.rules.divisions > 1) {
+            cycle = self.pairs(&mut rng);
+        } else if self.rules.halves == 2 {
             let mut of: [Vec<u8>; 2] = [(0..4).collect(), (4..8).collect()];
             for h in &mut of {
                 shuffle(h, &mut rng);
@@ -190,7 +264,7 @@ impl League {
             cycle.extend(own(1));
         } else {
             // (One stays, the others go round.)
-            let mut of: Vec<u8> = (0..CLUBS.len() as u8).collect();
+            let mut of: Vec<u8> = (0..self.clubs.len() as u8).collect();
             shuffle(&mut of, &mut rng);
             let n = of.len();
             for k in 0..n - 1 {
@@ -207,69 +281,149 @@ impl League {
         }
         weeks.truncate(self.rules.games as usize);
         shuffle(&mut weeks, &mut rng);
-        // Byes: a week in the middle becomes two, with half of its games in each.
+        // Byes: a week in the middle becomes two, with half of its games in each. In a larger league three weeks become
+        // four, and never more than about a quarter of it has nothing to do.
         let n = weeks.len();
         let byes = self.rules.byes as usize;
         for k in (0..byes).rev() {
             let at = (n * (2 * k + 2) / (2 * byes + 2)).min(n - 1);
-            let rest = weeks[at].split_off(2);
-            weeks.insert(at + 1, rest);
+            let one = weeks[at].len();
+            if one <= 4 || n / byes < 4 {
+                let rest = weeks[at].split_off(one / 2);
+                weeks.insert(at + 1, rest);
+                continue;
+            }
+            let from = at.min(n - 3);
+            let mut more: Vec<[u8; 2]> = Vec::new();
+            for i in 0..3 {
+                let want = one * (i + 1) / 4;
+                let list = &mut weeks[from + i];
+                let mut j = 0;
+                while j < list.len() && more.len() < want {
+                    if more.iter().flatten().any(|c| list[j].contains(c)) { j += 1 } else { more.push(list.swap_remove(j)) }
+                }
+            }
+            weeks.insert(from + 1 + (rng.next_u64() % 2) as usize, more);
         }
         self.games.clear();
         for (w, mut list) in weeks.into_iter().enumerate() {
             shuffle(&mut list, &mut rng);
-            let days = if list.len() > 2 { [THURSDAY, SUNDAY, SUNDAY, MONDAY] } else { [SUNDAY, MONDAY, MONDAY, MONDAY] };
-            for (g, day) in list.into_iter().zip(days) {
+            // (One on Thursday, one on Monday, and everybody else on Sunday.)
+            let n = list.len();
+            let day = |k: usize| if n > 2 { if k == 0 { THURSDAY } else if k + 1 == n { MONDAY } else { SUNDAY } } else if k == 0 { SUNDAY } else { MONDAY };
+            for (k, g) in list.into_iter().enumerate() {
+                let day = day(k);
                 self.new_game(w as u32 + 1, day, Stage::Regular, g);
             }
         }
     }
 
-    /// Those who play on, the best first, by table.
+    /// The weeks of a season in which everybody plays: each of them pairs all the clubs, whoever has met least often for
+    /// what they are to each other first. Those of a division meet twice as often as those of a half, and those three
+    /// times as often as the rest.
+    fn pairs(&self, rng: &mut Rng) -> Vec<Vec<[u8; 2]>> {
+        let n = self.clubs.len();
+        let weight: Vec<Vec<f32>> = (0..n as u8).map(|a| (0..n as u8).map(|b| if self.half(a) != self.half(b) { 0.6 } else if self.division(a) != self.division(b) { 1.0 } else { 2.2 }).collect()).collect();
+        let mut met = vec![vec![0u32; n]; n];
+        let mut home = vec![0i32; n];
+        let mut last = vec![vec![usize::MAX; n]; n];
+        let games = self.rules.games as usize;
+        (0..games).map(|week| {
+            // What it would be to have these two meet now.
+            let cost = |a: u8, b: u8| {
+                let (a, b) = (a as usize, b as usize);
+                let soon = if last[a][b] != usize::MAX && week - last[a][b] < 3 { 6.0 } else { 0.0 };
+                (met[a][b] as f32 + 1.0) / weight[a][b] + (met[a][b] as f32).powi(2) * 0.5 + soon
+            };
+            let mut best: (f32, Vec<u8>) = (f32::MAX, Vec::new());
+            for _ in 0..6 {
+                let mut of: Vec<u8> = (0..n as u8).collect();
+                shuffle(&mut of, rng);
+                // Two pairs change partners for as long as that is any good.
+                let mut goes = true;
+                while goes {
+                    goes = false;
+                    for i in (0..n).step_by(2) {
+                        for j in (i + 2..n).step_by(2) {
+                            let (a, b, c, d) = (of[i], of[i + 1], of[j], of[j + 1]);
+                            let now = cost(a, b) + cost(c, d);
+                            let (x, y) = (cost(a, c) + cost(b, d), cost(a, d) + cost(c, b));
+                            if x.min(y) < now - 1e-4 {
+                                goes = true;
+                                if x <= y { (of[i + 1], of[j]) = (c, b) } else { (of[i + 1], of[j + 1]) = (d, b) }
+                            }
+                        }
+                    }
+                }
+                let sum: f32 = of.chunks_exact(2).map(|p| cost(p[0], p[1])).sum();
+                if sum < best.0 - 1e-4 {
+                    best = (sum, of);
+                }
+            }
+            best.1.chunks_exact(2).map(|p| {
+                let (a, b) = (p[0] as usize, p[1] as usize);
+                (met[a][b], met[b][a]) = (met[a][b] + 1, met[b][a] + 1);
+                (last[a][b], last[b][a]) = (week, week);
+                let first = home[a] < home[b] || home[a] == home[b] && rng.next_u64() >> 63 == 0;
+                home[a] += if first { 1 } else { -1 };
+                home[b] += if first { -1 } else { 1 };
+                if first { [p[0], p[1]] } else { [p[1], p[0]] }
+            }).collect()
+        }).collect()
+    }
+
+    /// Those who play on, the best first, by table: whoever has won a division before anybody who hasn't.
     pub fn seeds(&self) -> Vec<Vec<u8>> {
-        (0..self.rules.halves as usize).map(|h| self.table_of(h).iter().take(self.rules.cut()).map(|r| r.club).collect()).collect()
+        (0..self.rules.halves as usize).map(|h| {
+            let t: Vec<u8> = self.table_of(h).iter().map(|r| r.club).collect();
+            let wins = |c: &u8| t.iter().find(|x| self.division(**x) == self.division(*c)) == Some(c);
+            let (mut first, rest): (Vec<u8>, Vec<u8>) = if self.rules.divisions > 1 { t.iter().copied().partition(wins) } else { (t.clone(), Vec::new()) };
+            first.extend(rest);
+            first.truncate(self.rules.cut());
+            first
+        }).collect()
     }
 
     /// Who meets whom in a week after the season; the better one is at home.
     pub fn meets(&self, week: u32) -> Vec<[u8; 2]> {
         let seeds = self.seeds();
         // Those of a table who are still in it.
-        let left = |s: &Vec<u8>, stage: Stage| -> Vec<u8> {
-            s.iter().copied().filter(|c| self.games.iter().filter(|g| g.stage == stage && g.has(*c)).all(|g| g.winner() == Some(*c))).collect()
-        };
+        let left = |s: &Vec<u8>| -> Vec<u8> { s.iter().copied().filter(|c| self.games.iter().filter(|g| g.stage != Stage::Regular && g.week < week && g.has(*c)).all(|g| g.winner() == Some(*c))).collect() };
         let ends = |l: &[u8]| -> Vec<[u8; 2]> { (0..l.len() / 2).map(|i| [l[i], l[l.len() - 1 - i]]).collect() };
-        match week {
-            QUARTERS => seeds.iter().flat_map(|s| {
-                // (With six the best of each half, or the best two, sit out.)
-                let out = (self.rules.places == 6) as usize * if seeds.len() == 1 { 2 } else { 1 };
-                ends(&s[out.min(s.len())..])
-            }).collect(),
-            SEMIS => seeds.iter().flat_map(|s| ends(&left(s, Stage::Quarter))).collect(),
-            _ => {
-                let won: Vec<u8> = if self.rules.places == 2 { seeds.concat() } else { seeds.iter().flat_map(|s| left(&left(s, Stage::Quarter), Stage::Semi)).collect() };
-                match won[..] {
-                    [a, b, ..] => vec![if self.record(a).rate() >= self.record(b).rate() { [a, b] } else { [b, a] }],
-                    _ => Vec::new(),
-                }
-            }
+        if week == FINAL {
+            return match seeds.iter().flat_map(left).collect::<Vec<u8>>()[..] {
+                [a, b, ..] => vec![if self.record(a).rate() >= self.record(b).rate() { [a, b] } else { [b, a] }],
+                _ => Vec::new(),
+            };
         }
+        // (In the first of these weeks the best sit out, if there is nobody for them.)
+        let out = if week == self.rules.opener() { self.rules.slots() as usize - self.rules.cut() } else { 0 };
+        seeds.iter().flat_map(|s| { let l = left(s); ends(&l[out.min(l.len())..]) }).collect()
     }
 
     /// Whether a club is sure to play on, or sure not to.
     pub fn fate(&self, c: u8) -> Option<bool> {
         let cut = self.rules.cut();
-        let t = self.table_of(if self.rules.halves == 2 { half(c) } else { 0 });
+        let h = self.half(c);
+        let t = self.table_of(h);
         let left = |c: u8| self.games.iter().filter(|g| g.stage == Stage::Regular && g.played.is_none() && g.has(c)).count() as u32;
         let me = t.iter().find(|r| r.club == c)?;
         if (0..self.clubs.len() as u8).all(|c| left(c) == 0) {
-            return Some(t.iter().take(cut).any(|r| r.club == c));
+            return Some(self.seeds()[h].contains(&c));
         }
-        let above = t.iter().filter(|r| r.club != c && r.won + left(r.club) >= me.won).count();
-        if above < cut {
+        let many = self.rules.divisions as usize;
+        let own = |r: &&super::Row| r.club != c && self.division(r.club) == self.division(c);
+        // (Nobody of its division can catch it any more; or the places nobody wins a division for are enough.)
+        if many > 1 && t.iter().filter(own).all(|r| r.won + left(r.club) < me.won) {
             return Some(true);
         }
-        let surely = t.iter().filter(|r| r.club != c && r.won > me.won + left(c)).count();
-        (surely >= cut).then_some(false)
+        let above = t.iter().filter(|r| r.club != c && r.won + left(r.club) >= me.won).count();
+        if above < cut - if many > 1 { many } else { 0 } {
+            return Some(true);
+        }
+        let surely = |r: &&super::Row| r.club != c && r.won > me.won + left(c);
+        let wins = many > 1 && !t.iter().any(|r| own(&r) && surely(&r));
+        (!wins && t.iter().filter(surely).count() >= cut).then_some(false)
     }
 
     /// Kept before weeks after the season had numbers of their own: they followed the tenth.
@@ -298,14 +452,15 @@ mod tests {
     #[test]
     fn a_league_of_any_shape_goes_on() {
         let base = shaped(0);
-        let all = [shaped(0), shaped(1), shaped(2), Rules { games: 5, byes: 2, places: 8, ..base.clone() }, Rules { halves: 1, games: 9, byes: 1, places: 6, minutes: 1, ..base.clone() }, Rules { games: 12, places: 6, rounds: 7, longest: 1, roster: 22, ..base.clone() }, Rules { games: 21, byes: 3, places: 2, money: false, minutes: 15, ties: true, roster: 16, ..base }];
+        let big = Rules { roster: 17, rounds: 2, ..base.clone() };
+        let all = [shaped(0), shaped(1), shaped(3), shaped(2), Rules { clubs: 12, divisions: 2, places: 6, byes: 1, ..big.clone() }, Rules { clubs: 20, divisions: 2, places: 10, games: 9, byes: 2, ..big.clone() }, Rules { clubs: 28, halves: 1, divisions: 7, places: 16, games: 6, ..big.clone() }, Rules { clubs: 16, halves: 1, games: 15, places: 12, ..big }, Rules { games: 5, byes: 2, places: 8, ..base.clone() }, Rules { halves: 1, games: 9, byes: 1, places: 6, minutes: 1, ..base.clone() }, Rules { games: 12, places: 6, rounds: 7, longest: 1, roster: 22, ..base.clone() }, Rules { games: 21, byes: 3, places: 2, money: false, minutes: 15, ties: true, roster: 16, ..base }];
         std::thread::scope(|s| {
             for (k, r) in all.into_iter().enumerate() {
                 s.spawn(move || {
                     let mut l = League::with(40 + k as u64, r.clone(), k % 2 == 1);
-                    while l.year < 3 {
+                    while l.year < if r.clubs > 8 { 2 } else { 3 } {
                         if l.week == 1 && l.day == 0 && l.founding.is_none() {
-                            for c in 0..8u8 {
+                            for c in 0..r.clubs as u8 {
                                 let mut on: Vec<u32> = l.games.iter().filter(|g| g.has(c)).map(|g| g.week).collect();
                                 assert_eq!(on.len(), r.games as usize, "{r:?}");
                                 on.sort_unstable();
@@ -319,7 +474,7 @@ mod tests {
                         assert!(l.year > was.0 || l.week == l.rules.after(was.1), "{was:?} {}", l.week);
                     }
                     for y in &l.past {
-                        assert_eq!(y.games.len() as u32, r.games * 4 + r.places - 1, "{r:?}");
+                        assert_eq!(y.games.len() as u32, r.games * r.clubs / 2 + r.places - 1, "{r:?}");
                         assert!(y.champion != y.second);
                     }
                     assert_eq!(l.rules.rounds, r.rounds);

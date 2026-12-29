@@ -229,7 +229,7 @@ fn years(a: &Args) -> Result<serde_json::Value, String> {
         let best = on.iter().map(|p| p.overall()).fold(0.0, f32::max);
         list.push(json!({"year": l.year, "champion": margins::stage::CLUBS[l.past.last().map_or(0, |p| p.champion) as usize].name, "table": l.table().iter().map(|r| format!("{} {}", margins::stage::CLUBS[r.club as usize].short, r.text())).collect::<Vec<_>>().join(", "),
             "overall": mean(&|p| p.overall()), "best": best, "age": mean(&|p| p.age as f32), "gap": mean(&|p| p.gap.iter().sum::<f32>() / 22.0), "mood": mean(&|p| p.mood.iter().sum::<f32>() / 3.0), "out": on.iter().filter(|p| !p.can_play()).count(),
-            "pay": (0..8).map(|c| format!("{:.0}", l.payroll(c))).collect::<Vec<_>>().join(" "), "cap": l.rules.cap, "men": (0..8).map(|c| l.club(c).men.len().to_string()).collect::<Vec<_>>().join(" "),
+            "pay": (0..l.clubs.len() as u8).map(|c| format!("{:.0}", l.payroll(c))).collect::<Vec<_>>().join(" "), "cap": l.rules.cap, "men": (0..l.clubs.len() as u8).map(|c| l.club(c).men.len().to_string()).collect::<Vec<_>>().join(" "),
             "signed": of(Signed), "cut": of(Cut), "trades": of(Trade), "hurt": of(Hurt), "fired": l.wire.iter().filter(|w| w.year == l.year && w.kind == Fired).count(), "honors": l.past.last().map(|p| p.honors.iter().map(|(w, u)| format!("{w}: {} {} {:.0}", l.p(*u).pos.short(), l.p(*u).name(), l.p(*u).overall())).collect::<Vec<_>>())}));
         while l.week > margins::league::FINAL {
             l.advance();
@@ -767,6 +767,16 @@ fn filmed(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// Draws `scenes/tex/robots_more.png` again: after a club from the ninth on has got another name or other colours.
+fn sheet() -> Result<(), String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let (w, h, px) = russet_render::read_png(&dir.join(margins::forge::SHEETS[0]))?;
+    let to = dir.join(margins::forge::SHEETS[1]);
+    russet_render::write_png(&to, w, h, &margins::logos::sheet(&px, w as usize)).map_err(|e| e.to_string())?;
+    println!("{}", to.display());
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let done = args().and_then(|a| {
         if a.threads > 0 {
@@ -799,6 +809,7 @@ fn main() -> ExitCode {
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "sheet" => sheet(),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),

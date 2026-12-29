@@ -405,9 +405,10 @@ impl Menu {
             let foot = ty + th - 34.0 * k;
             if *way == Way::Franchise {
                 // (Everybody who is in it.)
-                let one = (tw - 2.0 * p) / 4.0;
-                for c in 0..CLUBS.len().min(8) {
-                    kit::logo(out, c as u8, tx + p + (c % 4) as f32 * one + one * 0.5, foot - 60.0 * k - one * (1.5 - (c / 4) as f32), one * 0.80, 1.0);
+                let one = (tw - 2.0 * p) / 8.0;
+                let rows = CLUBS.len().div_ceil(8);
+                for c in 0..CLUBS.len() {
+                    kit::logo(out, c as u8, tx + p + (c % 8) as f32 * one + one * 0.5, foot - 40.0 * k - one * (rows as f32 - 0.5 - (c / 8) as f32), one * 0.84, 1.0);
                 }
             }
             if there {

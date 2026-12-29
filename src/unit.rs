@@ -248,13 +248,13 @@ fn toned(c: Rgb, t: u8) -> Rgb {
 // ---- Paint ----
 /// The figures and signs (`scenes/tex/robots.png`), half as large: wide, high, how much there is and how red it is.
 struct Sheet(usize, Vec<[f32; 4]>);
-static SHEET: OnceLock<Sheet> = OnceLock::new();
+static SHEET: OnceLock<[Sheet; 2]> = OnceLock::new();
 
 /// Reads the figures: once, from the folder the scenes are in.
 pub fn reads(scenes: &Path) {
-    SHEET.get_or_init(|| {
-        let Ok((w, h, px)) = russet_render::read_png(&scenes.join("tex/robots.png")) else {
-            eprintln!("[margins] robots.png can't be read: no numbers");
+    SHEET.get_or_init(|| crate::forge::SHEETS.map(|file| {
+        let Ok((w, h, px)) = russet_render::read_png(&scenes.join(file)) else {
+            eprintln!("[margins] {file} can't be read: no numbers");
             return Sheet(0, Vec::new());
         };
         let (w, h) = (w as usize, h as usize);
@@ -270,12 +270,12 @@ pub fn reads(scenes: &Path) {
             if s[3] > 0.0 { [s[0] / s[3], s[1] / s[3], s[2] / s[3], s[3] / 4.0] } else { [0.0; 4] }
         }).collect();
         Sheet(w / 2, half)
-    });
+    }));
 }
 
 /// One of its eight by eight cells: `x` to the right, `y` up, both 0 to 1 within it.
-fn cell(x: f32, y: f32, n: usize) -> [f32; 4] {
-    let Some(s) = SHEET.get().filter(|s| s.0 > 0) else { return [0.0; 4] };
+fn cell(x: f32, y: f32, (sheet, n): (usize, usize)) -> [f32; 4] {
+    let Some(s) = SHEET.get().map(|s| &s[sheet]).filter(|s| s.0 > 0) else { return [0.0; 4] };
     if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
         return [0.0; 4];
     }
@@ -293,7 +293,7 @@ fn step(edge: f32, x: f32) -> f32 {
 fn livery(pattern: u8, h: f32, u: f32, v: f32) -> (f32, f32) {
     let o = v.abs();
     let f = |x: f32| x - x.floor();
-    match pattern % 8 {
+    match pattern % 16 {
         0 => {
             let k = f((h + 0.62 * v + 0.40 * u + 0.02) / 0.80);
             (step(0.68, k), step(0.615, k) * step(k, 0.68))
@@ -325,6 +325,30 @@ fn livery(pattern: u8, h: f32, u: f32, v: f32) -> (f32, f32) {
             let k = h - 0.42 - 0.34 * (f(q * 5.2) - 0.5).abs() - 0.20 * (f(q * 2.3 + 0.3) - 0.5).abs() + 0.5 * u;
             (step(k, 0.0).max(step(v, -0.165) * step(0.55, h)), step(0.0, k) * step(k, 0.040))
         }
+        8 => {
+            let (k, on) = (f(h * 5.2 + 0.18), step(0.34, h));
+            (step(0.5, k) * on, step(0.40, k) * step(k, 0.5) * on)
+        }
+        9 => (step(0.012, v), step(-0.012, v) * step(v, 0.012)),
+        10 => {
+            let k = (h - 0.74 - 0.95 * v).abs();
+            (step(k, 0.075), step(k, 0.105) * step(0.075, k))
+        }
+        11 => {
+            let k = h - 0.86 + 0.62 * o;
+            (step(k.abs(), 0.042) + step((k + 0.30).abs(), 0.042), step((k + 0.15).abs(), 0.030))
+        }
+        12 => (step(f(v * 13.0 + 0.5), 0.17) * step(0.30, h) + step(h, 0.21), step((h - 0.225).abs(), 0.015)),
+        13 => {
+            let (a, b) = (f((v + u) * 15.0) - 0.5, f(h * 23.0) - 0.5);
+            let (k, r) = ((a * a + b * b).sqrt(), 0.80 - 0.78 * h);
+            (step(k, r), step(k, r + 0.10) * step(r, k))
+        }
+        14 => {
+            let k = h - 0.66 - 0.26 * (f((v + u) * 4.2) - 0.5).abs();
+            (step(k.abs(), 0.052), step((k + 0.115).abs(), 0.022) + step((k - 0.115).abs(), 0.022))
+        }
+        15 => (step(0.93, h) + step(0.215, o) * step(0.42, h) + step(h, 0.13), step(0.905, h) * step(h, 0.93) + step(0.195, o) * step(o, 0.215) * step(0.42, h) + step(0.13, h) * step(h, 0.15)),
         _ => {
             let q = v + u;
             let k = h - 0.92 - 0.16 * (f(q * 7.0) - 0.5).abs() - 0.10 * (f(q * 3.1) - 0.5).abs();
@@ -385,7 +409,7 @@ impl Coat<'_> {
             let wide = 0.62 * high;
             self.digits.iter().enumerate().fold(c, |c, (i, d)| {
                 let off = (i as f32 - (self.digits.len() as f32 - 1.0) / 2.0) * wide;
-                figure(c, cell(0.5 + (x - off) / high, 0.5 + y / high, *d))
+                figure(c, cell(0.5 + (x - off) / high, 0.5 + y / high, (0, *d as usize)))
             })
         };
         if !arm && n.x.abs() >= 0.45 && p.y >= m.waist + 0.05 && p.y <= m.neck + 0.02 {
@@ -398,11 +422,11 @@ impl Coat<'_> {
         }
         if !arm && n.z.abs() >= 0.45 && p.y >= m.neck + 0.06 {
             let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.150, -0.030, 0.070)][m.head];
-            let l = cell(0.5 + (p.x - hx) * sg / hs, 0.5 + (p.y - (m.neck + 0.012 + hy)) / hs, 10 + self.p.logo as usize % 8);
+            let l = cell(0.5 + (p.x - hx) * sg / hs, 0.5 + (p.y - (m.neck + 0.012 + hy)) / hs, (crate::forge::cells(self.p.logo).0, crate::forge::cells(self.p.logo).1));
             c = c.lerp(Vec3::new(l[0], l[1], l[2]), l[3]);
         }
         if !arm && n.z * sg >= 0.6 && p.y <= m.knee && p.y >= m.ankle {
-            let l = cell(0.5 + (p.y - (m.ankle + 0.52 * m.shin)) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17, 18 + self.p.logo as usize % 8);
+            let l = cell(0.5 + (p.y - (m.ankle + 0.52 * m.shin)) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17, (crate::forge::cells(self.p.logo).0, crate::forge::cells(self.p.logo).2));
             c = c.lerp(self.edge.lerp(self.number, l[0]), l[3]);
         }
         c

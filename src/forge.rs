@@ -7,6 +7,7 @@
 
 use crate::stage::CLUBS;
 use glam::{DMat3, DVec3};
+use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 use std::sync::LazyLock;
@@ -87,7 +88,7 @@ static KITS: LazyLock<Vec<[Paint; 2]>> = LazyLock::new(|| {
     let of = |c: &serde_json::Value, k: usize, which: &str| {
         let kit = &c["kits"][which];
         let g = |n: &str| hex(kit[n].as_str().unwrap_or("#ffffff"));
-        Paint { base: g("jersey"), second: g("secondary"), third: g("trim"), number: g("number"), edge: g("number_outline"), dark: hex(c["colors"]["dark"].as_str().unwrap_or("#222233")), pattern: k as u8, logo: k as u8, figures: 0 }
+        Paint { base: g("jersey"), second: g("secondary"), third: g("trim"), number: g("number"), edge: g("number_outline"), dark: hex(c["colors"]["dark"].as_str().unwrap_or("#222233")), pattern: c["livery"].as_u64().unwrap_or(k as u64) as u8, logo: k as u8, figures: 0 }
     };
     v["clubs"].as_array().into_iter().flatten().enumerate().map(|(k, c)| [of(c, k, "home"), of(c, k, "away")]).collect()
 });
@@ -104,8 +105,36 @@ impl Paint {
 pub static SQUADS: LazyLock<Vec<Vec<(u32, Spec)>>> = LazyLock::new(|| {
     let v: serde_json::Value = serde_json::from_str(include_str!("../robots/squads.json")).unwrap_or_default();
     let spec = |m: &serde_json::Value| Spec(std::array::from_fn(|k| Spec::choices(k).iter().position(|n| m[SLOTS[k]] == **n).unwrap_or(0) as u8));
-    CLUBS.iter().map(|c| v[&c.id].as_array().into_iter().flatten().map(|m| (m["number"].as_u64().unwrap_or(0) as u32, spec(m))).collect()).collect()
+    CLUBS.iter().enumerate().map(|(k, c)| match v[&c.id].as_array() {
+        Some(a) => a.iter().map(|m| (m["number"].as_u64().unwrap_or(0) as u32, spec(m))).collect(),
+        None => given(k),
+    }).collect()
 });
+
+/// The robots of a club that has none on file: always the same ones, each fit for its place.
+fn given(club: usize) -> Vec<(u32, Spec)> {
+    let mut rng = Rng::stream(club as u64, "squads");
+    let mut any = |n: usize| (rng.next_u64() % n as u64) as usize;
+    // Slab, blade, stock and curve by what they are for: two heavy ones, somebody who runs, somebody who throws, three who
+    // catch; then three more heavy ones and a tight end; then one of each for the bench.
+    const FOR: [(u32, u32, [u8; 2]); 15] = [(50, 79, [1, 1]), (50, 79, [1, 0]), (20, 39, [0, 1]), (1, 19, [0, 0]), (10, 39, [2, 3]), (10, 39, [3, 2]), (10, 39, [2, 2]), (50, 79, [1, 1]), (50, 79, [1, 0]), (50, 79, [1, 1]), (80, 89, [0, 1]), (50, 79, [1, 0]), (20, 49, [3, 0]), (1, 19, [0, 3]), (10, 39, [3, 3])];
+    let mut out: Vec<(u32, Spec)> = Vec::new();
+    for (lo, hi, [main, other]) in FOR {
+        let mut n = lo + any((hi - lo + 1) as usize) as u32;
+        while out.iter().any(|x| x.0 == n) {
+            n = if n == hi { lo } else { n + 1 };
+        }
+        let mut s = Spec::whole(main, any(HEADS.len()) as u8);
+        match any(4) {
+            0 => (s.0[5], s.0[6]) = (other, other),
+            1 => (s.0[2], s.0[3]) = (other, other),
+            2 => s.0[4] = other,
+            _ => {}
+        }
+        out.push((n, s));
+    }
+    out
+}
 
 // ---- Blocks ----
 /// A block between two level rectangles (x back, x front, z in, z out).
@@ -351,7 +380,7 @@ pub(crate) fn mixed(c: Rgb, to: Rgb, k: f64) -> Rgb {
 
 /// Each club's pattern: where the second colour and the third go, 0 to 1. `h` is the height as a share of the
 /// shoulder's, `u` ahead, `v` out to its right, `o` = |v|, all of the robot as it stands with its arms down.
-const LIVERIES: [[&str; 3]; 8] = [
+const LIVERIES: [[&str; 3]; 16] = [
     ["fract((h + 0.62 * v + 0.40 * u + 0.02) / 0.80)", "step(0.68, k)", "step(0.615, k) * step(k, 0.68)"],
     ["h + 0.85 * u - 0.55 * o", "step(0.5, fract(k * 4.6)) * step(0.12, o) * step(0.30, h)", "step(0.40, fract(k * 4.6)) * step(fract(k * 4.6), 0.5) * step(0.12, o) * step(0.30, h)"],
     ["min(length(vec2<f32>(u, 1.55 * (h - 0.985))), length(vec2<f32>(u - 0.01, 1.55 * (h - 0.53)))) + step(o, 0.16) * step(0.7, h) + step(o, 0.10)", "max(step(k, 0.028), max(step(0.056, k) * step(k, 0.088), step(h, 0.36 + 0.5 * u)))", "step(0.028, k) * step(k, 0.056)"],
@@ -360,9 +389,25 @@ const LIVERIES: [[&str; 3]; 8] = [
     ["min(abs(h - 0.86), abs(h - 0.27))", "step(k, 0.052) * abs(step(0.5, fract((v + u) / 0.104)) - step(0.5, fract(h / 0.070)))", "step(0.052, k) * step(k, 0.068)"],
     ["h - 0.42 - 0.34 * abs(fract((v + 0.9 * u) * 5.2) - 0.5) - 0.20 * abs(fract((v + 0.9 * u) * 2.3 + 0.3) - 0.5) + 0.5 * u", "max(step(k, 0.0), step(v, -0.165) * step(0.55, h))", "step(0.0, k) * step(k, 0.040)"],
     ["h - 0.92 - 0.16 * abs(fract((v + u) * 7.0) - 0.5) - 0.10 * abs(fract((v + u) * 3.1) - 0.5)", "max(step(0.0, k), step(h, 0.20 + 0.10 * abs(fract((v + u) * 9.0) - 0.5)))", "step(-0.026, k) * step(k, 0.0)"],
+    ["fract(h * 5.2 + 0.18)", "step(0.5, k) * step(0.34, h)", "step(0.40, k) * step(k, 0.5) * step(0.34, h)"],
+    ["v", "step(0.012, k)", "step(-0.012, k) * step(k, 0.012)"],
+    ["abs(h - 0.74 - 0.95 * v)", "step(k, 0.075)", "step(k, 0.105) * step(0.075, k)"],
+    ["h - 0.86 + 0.62 * o", "step(abs(k), 0.042) + step(abs(k + 0.30), 0.042)", "step(abs(k + 0.15), 0.030)"],
+    ["fract(v * 13.0 + 0.5)", "step(k, 0.17) * step(0.30, h) + step(h, 0.21)", "step(abs(h - 0.225), 0.015)"],
+    ["length(fract(vec2<f32>((v + u) * 15.0, h * 23.0)) - vec2<f32>(0.5))", "step(k, 0.80 - 0.78 * h)", "step(k, 0.90 - 0.78 * h) * step(0.80 - 0.78 * h, k)"],
+    ["h - 0.66 - 0.26 * abs(fract((v + u) * 4.2) - 0.5)", "step(abs(k), 0.052)", "step(abs(k + 0.115), 0.022) + step(abs(k - 0.115), 0.022)"],
+    ["o + 0.35 * abs(u)", "step(0.93, h) + step(0.215, o) * step(0.42, h) + step(h, 0.13)", "step(0.905, h) * step(h, 0.93) + step(0.195, o) * step(o, 0.215) * step(0.42, h) + step(0.13, h) * step(h, 0.15)"],
 ];
 /// What the patterns are called.
-pub const PATTERNS: [&str; 8] = ["SPLIT DIAMOND", "FLIGHT FEATHERS", "EYESPOTS", "SPEED STRIPES", "SWEPT WINGS", "CHEQUERED BAND", "FLAMES", "RAGGED ICE"];
+pub const PATTERNS: [&str; 16] = ["SPLIT DIAMOND", "FLIGHT FEATHERS", "EYESPOTS", "SPEED STRIPES", "SWEPT WINGS", "CHEQUERED BAND", "FLAMES", "RAGGED ICE", "HOOPS", "HALVES", "SASH", "CHEVRONS", "PINSTRIPES", "HALFTONE", "LIGHTNING", "YOKE AND CUFFS"];
+
+/// Where the signs are kept: the figures and the first eight clubs in one image, the figures once more and the other clubs
+/// in the next (`margins sheet` draws that one). Which of the two, and which of its cells hold a club's sign and its name.
+pub fn cells(logo: u8) -> (usize, usize, usize) {
+    let k = logo as usize % CLUBS.len();
+    if k < 8 { (0, 10 + k, 18 + k) } else { (1, 2 + k, 26 + k) }
+}
+pub const SHEETS: [&str; 2] = ["tex/robots.png", "tex/robots_more.png"];
 
 /// The material of a robot with this number on it.
 pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
@@ -425,11 +470,11 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
         digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y)", f(j.shoulder - 0.24)), &mut var);
     }
     let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.150, -0.030, 0.070)][spec.0[0] as usize % 8];
-    var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), 10 + paint.logo));
+    var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), cells(paint.logo).1));
     marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)), "lo.rgb".into()));
     // (Written up the shin's outer side, as on the side of a car.)
     let ty = j.ankle + 0.52 * j.shin;
-    var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), 18 + paint.logo));
+    var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), cells(paint.logo).2));
     marks.push(("wo".into(), format!("step(0.6, n.z * sg) * (1.0 - arm) * step(y0, {}) * step({}, y0)", f(j.knee), f(j.ankle)), format!("mix({edge}, {num}, wo.r)")));
     let mut skin = "body".to_string();
     for (v, when, c) in &marks {
@@ -452,7 +497,7 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
     let lit = "mix(mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, #4a3a6e, 0.30), dn), #ffffff, on)";
     let shade = "mix(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, #ffffff, on)";
     let vars: Vec<String> = vars.iter().map(|(n, e)| format!("(\"{n}\", \"{e}\")")).collect();
-    format!("(name: \"{name}\", image: \"tex/robots.png\", vars: [{}], color: \"{lit}\", glow: \"0.9 * on\", cel: Some((shade: \"{shade}\", ink: \"1.0 + floor(base.g * 60.0 + 0.5)\"))),", vars.join(", "))
+    format!("(name: \"{name}\", image: \"{}\", vars: [{}], color: \"{lit}\", glow: \"0.9 * on\", cel: Some((shade: \"{shade}\", ink: \"1.0 + floor(base.g * 60.0 + 0.5)\"))),", SHEETS[cells(paint.logo).0], vars.join(", "))
 }
 
 // ---- Text ----
@@ -741,7 +786,7 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes/clubs");
         let mut n = 0;
         let (mut mean, mut all) = (0.0, 0.0);
-        for (c, club) in CLUBS.iter().enumerate() {
+        for (c, club) in CLUBS.iter().enumerate().take(8) {
             let text = ["", "_more", "_bench"].map(|x| std::fs::read_to_string(dir.join(format!("{}{x}.ron", club.id))).unwrap()).concat();
             for (number, spec) in &SQUADS[c] {
                 let name = format!("SIDE_{}_{number}", club.id);

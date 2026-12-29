@@ -131,12 +131,20 @@ impl Look {
 
     /// Whom a club shows first: their number.
     pub fn star(club: usize) -> u32 {
-        CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["star"].as_u64().unwrap_or(0) as u32
+        let own = CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["star"].as_u64();
+        // (The first four after the heavy ones: whoever has the ball in their hands.)
+        own.map_or_else(|| crate::forge::SQUADS[club % crate::stage::CLUBS.len()][2 + club * 7 % 5].0, |n| n as u32)
     }
 
     /// Those the clubs began with, by club and number (`robots/crew.json`: who they are; what they look like is drawn).
     pub fn regular(club: usize, number: u32) -> (Look, Option<u32>) {
         let m = &CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["men"][number.to_string()];
+        if m.is_null() {
+            // (Nobody has written down who they are: drawn, and always the same.)
+            let mut d = Dice(((club as u64) << 32 | number as u64) ^ 0x57_4152);
+            let (woman, build, skin) = (d.is(50), if number >= 50 { d.from(&[2, 2, 1]) } else { d.from(&[0, 0, 1, 1, 2]) }, d.of(SKIN.len()));
+            return (Look::fresh((club as u64) << 32 | number as u64, woman, build, skin), Some(d.of(4) as u32));
+        }
         let build = BUILDS.iter().position(|b| m["build"] == **b).unwrap_or(1) as u8;
         let look = Look::fresh((club as u64) << 32 | number as u64, m["body"] == "woman", build, m["skin"].as_u64().unwrap_or(3) as u8);
         (look, crate::temper::NAMES.iter().position(|t| m["temper"] == **t).map(|t| t as u32))

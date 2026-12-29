@@ -1,7 +1,8 @@
 //! The clubs' logos, drawn from `clubs/clubs.json` as `clubs/draw.js` draws them: a light edge, a dark one, then their
-//! layers. In a box of 200 by 200.
+//! layers. In a box of 200 by 200. A club without one gets a [`crest`]: a shield in its two colours, and its short name
+//! large across it.
 
-use crate::canvas::{Canvas, Mask, color, path};
+use crate::canvas::{Canvas, Mask, bow, color, path};
 use crate::forge::Rgb;
 use glam::{Affine2, Vec2};
 use std::sync::LazyLock;
@@ -11,9 +12,11 @@ struct Layer {
     /// How wide, if it is only a line.
     line: f32,
     ways: Vec<(Vec<Vec2>, bool)>,
+    /// Only what lies on the first layer.
+    within: bool,
 }
 
-struct Logo {
+pub struct Logo {
     turn: f32,
     light: Rgb,
     dark: Rgb,
@@ -33,11 +36,80 @@ static LOGOS: LazyLock<Vec<Logo>> = LazyLock::new(|| {
                 let other: Vec<_> = ways.iter().map(|(w, z)| (w.iter().map(|p| Vec2::new(200.0 - p.x, p.y)).collect(), *z)).collect();
                 ways.extend(other);
             }
-            Layer { color: of(l["fill"].as_str().unwrap_or("light")), line: l["stroke"].as_f64().unwrap_or(0.0) as f32, ways }
-        }).collect();
+            Layer { color: of(l["fill"].as_str().unwrap_or("light")), line: l["stroke"].as_f64().unwrap_or(0.0) as f32, ways, within: false }
+        }).collect::<Vec<_>>();
+        if layers.is_empty() {
+            let id = c["id"].as_str().unwrap_or("");
+            return crest(of("primary"), of("secondary"), of("light"), of("dark"), c["short"].as_str().unwrap_or("?"), id.bytes().fold(7, |h, b| h * 31 % 9973 + b as usize));
+        }
         Logo { turn: c["logo"]["turn"].as_f64().unwrap_or(0.0) as f32, light: of("light"), dark: of("dark"), layers }
     }).collect()
 });
+
+/// A word as closed lines, its middle at (100, 100): as high as `high`, but no wider than `room`.
+fn word(text: &str, high: f32, room: f32) -> Vec<(Vec<Vec2>, bool)> {
+    use ab_glyph::{Font, FontRef, OutlineCurve};
+    let font = FontRef::try_from_slice(include_bytes!("../fonts/Anton-Regular.ttf")).expect("a typeface of its own");
+    let cap = font.outline(font.glyph_id('H')).map_or(1.0, |o| o.bounds.height().abs());
+    let (mut ways, mut x): (Vec<(Vec<Vec2>, bool)>, f32) = (Vec::new(), 0.0);
+    for c in text.chars() {
+        let g = font.glyph_id(c);
+        let at = |p: ab_glyph::Point| Vec2::new(x + p.x, cap * 0.5 - p.y);
+        let mut last = Vec2::NAN;
+        for o in font.outline(g).into_iter().flat_map(|o| o.curves) {
+            let (a, by, b) = match o {
+                OutlineCurve::Line(a, b) => (at(a), vec![], at(b)),
+                OutlineCurve::Quad(a, c, b) => (at(a), vec![at(c)], at(b)),
+                OutlineCurve::Cubic(a, c, d, b) => (at(a), vec![at(c), at(d)], at(b)),
+            };
+            if (a - last).length() > 0.5 || last.is_nan() {
+                ways.push((vec![a], true));
+            }
+            let Some(w) = ways.last_mut() else { continue };
+            if by.is_empty() { w.0.push(b) } else { w.0.extend(bow(a, &by, b)) }
+            last = b;
+        }
+        x += font.h_advance_unscaled(g) + cap * 0.045;
+    }
+    let (lo, hi) = ways.iter().flat_map(|w| &w.0).fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
+    let k = (high / cap).min(room / (hi - lo).max(1.0));
+    ways.iter_mut().for_each(|w| w.0.iter_mut().for_each(|p| *p = Vec2::new((p.x - (lo + hi) * 0.5) * k + 100.0, p.y * k + 100.0)));
+    ways
+}
+
+/// Halves of shields: down their right side from the top of the middle to its foot.
+const SHIELDS: [&str; 6] = [
+    "M100 6H176V104C176 150 142 178 100 196",
+    "M100 8C124 8 142 18 178 12C186 60 184 128 156 160C140 178 122 184 100 196",
+    "M100 2L182 40V160L100 198",
+    "M100 4C156 4 192 46 192 100C192 154 156 196 100 196",
+    "M100 22L128 4H180V120L100 198",
+    "M100 4C120 22 146 28 178 24V112C178 152 150 176 100 196",
+];
+
+/// What a club without a logo has: `k` says which shield it is, and how it is divided.
+pub fn crest(first: Rgb, second: Rgb, light: Rgb, dark: Rgb, text: &str, k: usize) -> Logo {
+    let mut shield = path(SHIELDS[k % SHIELDS.len()])[0].0.clone();
+    let other: Vec<Vec2> = shield.iter().rev().filter(|p| p.x > 100.5).map(|p| Vec2::new(200.0 - p.x, p.y)).collect();
+    shield.extend(other);
+    let part = |d: &str| Layer { color: second, line: 0.0, ways: path(d), within: true };
+    let parts = part([
+        // Halves, a sash, chevrons, a chief and a foot, pales, quarters, rays.
+        "M100 0H200V200H100Z",
+        "M-10 40L40 -10L210 160L160 210Z",
+        "M0 40L100 -30L200 40V8L100 -62L0 8ZM0 214L100 144L200 214V178L100 108L0 178ZM0 88L100 18L200 88V62L100 -8L0 62Z",
+        "M0 0H200V34H0ZM0 166H200V200H0Z",
+        "M22 0H52V200H22ZM85 0H115V200H85ZM148 0H178V200H148Z",
+        "M100 0H200V100H100ZM0 100H100V200H0Z",
+        "M100 100L70 -20H130ZM100 100L220 30V-30L170 -20ZM100 100L-20 30V-30L30 -20ZM100 100L70 220H130ZM100 100L220 170V230L170 220ZM100 100L-20 170V230L30 220Z",
+    ][k / SHIELDS.len() % 7]);
+    let whole = Layer { color: first, line: 0.0, ways: vec![(shield.clone(), true)], within: false };
+    let rim = Layer { color: second, line: 13.0, ways: vec![(shield, true)], within: true };
+    let short = word(text, 96.0, 186.0);
+    let back = Layer { color: dark, line: 13.0, ways: short.clone(), within: false };
+    let front = Layer { color: light, line: 0.0, ways: short, within: false };
+    Logo { turn: 0.0, light, dark, layers: vec![whole, parts, rim, back, front] }
+}
 
 /// Where the box goes on a canvas: its corner, and how large it is.
 fn place(l: &Logo, at: Vec2, size: f32) -> Affine2 {
@@ -46,33 +118,33 @@ fn place(l: &Logo, at: Vec2, size: f32) -> Affine2 {
 }
 
 /// What is painted one after the other, in which colour.
-fn layers(c: &mut Canvas, club: usize, at: Vec2, size: f32) -> Vec<(Rgb, Mask)> {
-    let l = &LOGOS[club % LOGOS.len()];
+fn layers(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) -> Vec<(Rgb, Mask)> {
     let was = std::mem::replace(&mut c.to, place(l, at, size));
     let rings = |x: &Layer| x.ways.iter().map(|w| w.0.clone()).collect::<Vec<_>>();
     let mut out = Vec::new();
     for (hue, more) in [(l.light, 20.0), (l.dark, 10.0)] {
-        for x in &l.layers {
+        for x in l.layers.iter().filter(|x| !x.within) {
             if x.line == 0.0 {
                 out.push((hue, c.inside(&rings(x))));
             }
             out.extend(x.ways.iter().map(|(w, z)| (hue, c.wire(w, more + x.line, *z || x.line == 0.0))));
         }
     }
+    let whole = l.layers.iter().any(|x| x.within).then(|| c.inside(&rings(&l.layers[0])));
     for x in &l.layers {
-        if x.line == 0.0 {
-            // (Each closed way counts by itself.)
-            out.push((x.color, c.inside(&rings(x))));
-        } else {
-            out.extend(x.ways.iter().map(|(w, z)| (x.color, c.wire(w, x.line, *z))));
-        }
+        // (Each closed way counts by itself.)
+        let list: Vec<Mask> = if x.line == 0.0 { vec![c.inside(&rings(x))] } else { x.ways.iter().map(|(w, z)| c.wire(w, x.line, *z)).collect() };
+        out.extend(list.into_iter().map(|m| (x.color, match &whole { Some(w) if x.within => m.both(w), _ => m })));
     }
     c.to = was;
     out
 }
 
 pub fn draw(c: &mut Canvas, club: usize, at: Vec2, size: f32) {
-    for (hue, m) in layers(c, club, at, size) {
+    paints(c, &LOGOS[club % LOGOS.len()], at, size);
+}
+pub fn paints(c: &mut Canvas, l: &Logo, at: Vec2, size: f32) {
+    for (hue, m) in layers(c, l, at, size) {
         c.paint(&m, color(hue));
     }
 }
@@ -82,7 +154,7 @@ pub fn draw(c: &mut Canvas, club: usize, at: Vec2, size: f32) {
 pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     let mut c = Canvas::new(n, n);
     let mut out: Vec<(Rgb, Vec<u8>)> = Vec::new();
-    for (hue, m) in layers(&mut c, club, Vec2::ZERO, n as f32) {
+    for (hue, m) in layers(&mut c, &LOGOS[club % LOGOS.len()], Vec2::ZERO, n as f32) {
         let mut one = Canvas::new(n, n);
         one.paint(&m, [1.0; 3]);
         let a: Vec<u8> = one.rgba().as_chunks::<4>().0.iter().map(|p| p[3]).collect();
@@ -94,13 +166,45 @@ pub fn flat(club: usize, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     out
 }
 
+/// The second image of figures and signs (`forge::SHEETS`): the figures out of the first one, then the signs of the clubs
+/// from the ninth on and their short names, written like the figures: red where they are filled, less so in their edge.
+pub fn sheet(first: &[u8], n: usize) -> Vec<u8> {
+    const HUGE: f32 = 200.0;
+    let one = n / 8;
+    let mut c = Canvas::new(n, n);
+    let corner = |k: usize| Vec2::new((k % 8 * one) as f32, (k / 8 * one) as f32);
+    for club in 8..LOGOS.len() {
+        let (_, sign, name) = crate::forge::cells(club as u8);
+        // (A little smaller than its cell: nothing of it reaches the next one.)
+        draw(&mut c, club, corner(sign) + one as f32 * 0.02, one as f32 * 0.96);
+        c.to = Affine2::from_translation(corner(name)) * Affine2::from_scale(Vec2::splat(one as f32 / HUGE));
+        let ways = word(&crate::stage::CLUBS[club].short, 82.0, 176.0);
+        for (w, _) in &ways {
+            let m = c.wire(w, 9.0, true);
+            c.paint(&m, [0.0; 3]);
+        }
+        let m = c.inside(&ways.into_iter().map(|w| w.0).collect::<Vec<_>>());
+        c.paint(&m, [1.0; 3]);
+        c.to = Affine2::IDENTITY;
+    }
+    let mut out = c.rgba();
+    for k in 0..10 {
+        let (x, y) = (k % 8 * one, k / 8 * one);
+        for row in y..y + one {
+            let at = (row * n + x) * 4;
+            out[at..at + one * 4].copy_from_slice(&first[at..at + one * 4]);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_logo_in_layers_is_the_logo() {
-        for club in 0..8 {
+        for club in 0..LOGOS.len() {
             let n = 96;
             let mut c = Canvas::new(n, n);
             draw(&mut c, club, Vec2::ZERO, n as f32);
