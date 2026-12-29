@@ -3,7 +3,8 @@
 
 use super::pages::{EDGE, P, TOP, color, name};
 use super::{AGENCY, about, CLASS, Do, Office, Page, SLOTS};
-use crate::kit::{BONE, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, on};
+use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, on};
+use margins::brand::Sign;
 use margins::league::founding::Step;
 use margins::league::shape::{DIALS, Dial, SET, SHAPES, When, shaped};
 use margins::league::staff::{Coach, ROLES};
@@ -15,6 +16,8 @@ pub struct Slot {
     pub week: u32,
     pub games: usize,
     pub you: Option<u8>,
+    /// What the club is called there that somebody runs, and its sign: which, in which two colours, with which letters.
+    pub club: Option<(String, Sign, [C; 2], String)>,
     pub name: String,
     pub says: String,
     pub step: Option<Step>,
@@ -26,6 +29,12 @@ impl Slot {
     pub fn of(k: usize) -> Option<Slot> {
         let l = League::load(k)?;
         Some(Slot {
+            club: l.you.map(|c| {
+                let (b, first) = (&l.club(c).brand, margins::stage::first(c as usize));
+                let paint = l.kit(Some(c)).paint;
+                // (One that came with a drawn sign keeps it, whatever it wears.)
+                (if b.name.is_empty() { first.name.clone() } else { b.name.clone() }, b.sign.clone(), [paint.base, paint.second], if b.short.is_empty() { first.short.clone() } else { b.short.clone() })
+            }),
             year: l.year, week: l.week, you: l.you, says: l.rules.says(),
             games: l.past.iter().map(|y| y.games.len()).sum::<usize>() + if l.week > margins::league::FINAL { 0 } else { l.games.iter().filter(|g| g.played.is_some()).count() },
             name: called(&l.name, k),
@@ -172,13 +181,14 @@ impl Office {
             p.t(Face::Mono, 12.0, &format!("SLOT {}", i + 1), cx + 28.0, y + 34.0, DIM);
             p.right(Face::Mono, 12.0, &ago(s.when), cx + cw - 28.0, y + 34.0, DIM);
             p.fit(Face::Big, 54.0, &s.name, cx + 28.0, y + 90.0, cw - 56.0 - if s.you.is_some() { 90.0 } else { 0.0 }, BONE);
-            if let Some(c) = s.you {
-                p.logo(c, cx + cw - 72.0, y + 104.0, 84.0);
+            if let (Some(c), Some((_, sign, two, short))) = (s.you, &s.club) {
+                let z = p.k;
+                crate::kit::sign(p.out, sign, c, *two, short, (cx + cw - 72.0) * z, (y + 104.0) * z, 84.0 * z);
             }
             let step = s.step.map(|s| ["BEING SET UP", "THE HIRINGS", "THE FIRST DRAFT"][s as usize].to_string());
             let at = step.unwrap_or_else(|| format!("SEASON {}, {}", s.year, week_name(s.week)));
             p.t(Face::Bold, 14.0, &at, cx + 28.0, y + 144.0, LIME);
-            p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.you.map_or("WATCHING".into(), |c| format!("YOU RUN THE {}", name(c)))), cx + 28.0, y + 172.0, DIM);
+            p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.club.as_ref().map_or("WATCHING".into(), |c| format!("YOU RUN THE {}", c.0))), cx + 28.0, y + 172.0, DIM);
             p.para(Face::Mono, 12.0, &s.says, cx + 28.0, y + 206.0, cw - 56.0, 3, DIM);
             for (j, t) in s.past.iter().enumerate() {
                 p.t(Face::Mono, 12.0, t, cx + 28.0, y + 286.0 + 24.0 * j as f32, BONE);

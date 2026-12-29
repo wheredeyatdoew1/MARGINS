@@ -717,7 +717,7 @@ impl Office {
         if unit {
             let slot = sub;
             p.head(SLOTS[slot].to_uppercase().as_str(), x, y, w);
-            y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4) + 26.0;
+            y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4, 54.0) + 26.0;
             let kit = margins::forge::build(q.spec);
             let s = margins::forge::size(&kit);
             p.head("WHAT IT COMES TO", x, y, w);
@@ -743,7 +743,7 @@ impl Office {
                 }
                 let own = (c.get)(&q.look);
                 if !c.names.is_empty() {
-                    y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5) + 26.0;
+                    y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5, 54.0) + 26.0;
                 } else {
                     let high = if more { 38.0 } else { 54.0 };
                     let from = if more { 90.0 } else { 0.0 };
@@ -774,16 +774,17 @@ impl Office {
 
     /// Names to choose from, side by side; where they end.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize) -> f32 {
+    pub(super) fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize, one: f32) -> f32 {
         let cw = (w + 8.0) / cols as f32 - 8.0;
         for (i, n) in names.iter().enumerate() {
-            let (cx, cy) = (x + (i % cols) as f32 * (cw + 8.0), y + (i / cols) as f32 * 54.0);
-            let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, 46.0);
+            let (cx, cy) = (x + (i % cols) as f32 * (cw + 8.0), y + (i / cols) as f32 * one);
+            let ch = one - 8.0;
+            let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, ch);
             let it = i == own as usize;
-            p.rect(cx, cy, cw, 46.0, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
-            p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + 23.0, cw - 26.0, if lit || it { INK } else { BONE });
+            p.rect(cx, cy, cw, ch, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
+            p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + ch * 0.5, cw - 26.0, if lit || it { INK } else { BONE });
         }
-        y + names.len().div_ceil(cols) as f32 * 54.0
+        y + names.len().div_ceil(cols) as f32 * one
     }
 
     /// What is chosen there.

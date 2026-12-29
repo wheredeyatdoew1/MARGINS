@@ -283,6 +283,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Back, Do::Open(Page::Tab(7))]);
     // (Whoever has been hit the most, with their unit in the middle; the last of them has nothing left to stand on.)
     all.extend((2..6).map(|k| on(Page::Person(battered[k - 2]), 2)));
+    // (A club with colours of its own for its pages.)
+    all.push(vec![Do::Open(Page::About(1)), Do::Sub(1), Do::Slot(0), Do::Tint(12), Do::Slot(1), Do::Tint(43)]);
+    all.push(vec![Do::Open(Page::Team(1)), Do::Sub(0)]);
+    all.push(vec![Do::Open(Page::Tab(0))]);
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
     if weeks == 0 {

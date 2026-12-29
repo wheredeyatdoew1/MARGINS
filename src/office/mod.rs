@@ -623,7 +623,11 @@ impl Office {
                 }
             }
             Do::Shape | Do::Who(_) | Do::Part(..) | Do::Slot(_) | Do::Tint(_) | Do::Reset | Do::Next(_) => {
-                return if let Page::Kit(c) = self.at { self.wears(c, d) } else { self.shapes(d) };
+                return match self.at {
+                    Page::Kit(c) => self.wears(c, d),
+                    Page::About(_) => self.brands(d),
+                    _ => self.shapes(d),
+                };
             }
             _ => return self.league(d),
         }
@@ -1086,6 +1090,13 @@ impl Office {
         let l = self.l.take();
         let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
         self.whole(&mut p, l.as_ref(), keys);
+        // (The pages of a club that has colours of its own for them, and all of them for whoever runs it.)
+        if let Some(two) = l.as_ref().filter(|_| self.at != Page::Start).and_then(|l| {
+            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
+            l.club(c).brand.ui
+        }) {
+            kit::dyed(p.out, two);
+        }
         self.l = l;
         self.places = places;
         // (What was chosen isn't there any longer.)

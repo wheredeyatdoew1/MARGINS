@@ -1141,9 +1141,13 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.bench.open => {
                 // (A click on a row is both: to look at it, and to take it.)
-                if let Some(Does::Row(k)) = self.bench.under(self.ui.mouse) {
-                    self.benched(Does::Row(k));
-                    self.benched(Does::Take);
+                match self.bench.under(self.ui.mouse) {
+                    Some(Does::Row(k)) => {
+                        self.benched(Does::Row(k));
+                        self.benched(Does::Take);
+                    }
+                    Some(d) => self.benched(d),
+                    None => {}
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.ui.over() => self.clicked |= AUTO,

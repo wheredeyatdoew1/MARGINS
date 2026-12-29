@@ -1,7 +1,7 @@
 //! Draws a page in units of its own: the screen is always 1080 of them high, whatever it really is. Whatever can be
 //! chosen on it is written down where it is drawn, so that the mouse, the keys and a controller all find it.
 
-use crate::kit::{self, BONE, C, DIM, Face, INK, LIME, LINE, Out, PANEL, ROW, see};
+use crate::kit::{self, BONE, C, DIM, Face, INK, LIME, LINE, Out, PANEL, RED, ROW, see};
 use russet_render::UiShape;
 
 pub struct Pen<'a, D> {
@@ -111,6 +111,25 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
             self.rect(x, y, w, h, ROW, 0.45);
         }
         lit
+    }
+    /// Back to how it was, as a sign: an arrow that goes round. Red while it waits to be pressed again (`sure`), pale while
+    /// there is nothing to undo.
+    pub fn reset(&mut self, d: D, x: f32, y: f32, side: f32, sure: bool, some: bool) {
+        const ROUND: [&str; 10] = ["...#####..#", "..#.....#.#", ".#.......##", "#......####", "#..........", "#..........", "#.........#", ".#.......#.", "..#.....#..", "...#####..."];
+        let lit = self.place(d, x, y, side, side);
+        self.rect(x, y, side, side, if sure { RED } else if lit { LIME } else { ROW }, 1.0);
+        let c = if lit && !sure { INK } else if some || sure { BONE } else { DIM };
+        // (Each of its dots is some whole ones of the screen.)
+        let dot = (side * 0.56 / 11.0 * self.k).round().max(1.0);
+        let (ox, oy) = (((x + side * 0.5) * self.k - 5.5 * dot).round(), ((y + side * 0.5) * self.k - 5.0 * dot).round());
+        for (j, row) in ROUND.iter().enumerate() {
+            for (i, _) in row.bytes().enumerate().filter(|b| b.1 == b'#') {
+                kit::rect(self.out, ox + i as f32 * dot, oy + j as f32 * dot, dot, dot, see(c, 1.0));
+            }
+        }
+        if lit || sure {
+            self.right(Face::Bold, 11.0, if sure { "SURE?" } else { "RESET" }, x - 12.0, y + side * 0.5, if sure { RED } else { LIME });
+        }
     }
     /// A button with a word on it.
     #[allow(clippy::too_many_arguments)]

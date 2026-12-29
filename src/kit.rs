@@ -36,6 +36,22 @@ pub fn on(c: C) -> C {
     if c[0] as f32 * 0.30 + c[1] as f32 * 0.59 + c[2] as f32 * 0.11 > 118.0 { INK } else { BONE }
 }
 
+/// The same pages in two other colours: whatever shines on them, and the light plates. (As bright as it has to be to be read.)
+pub fn dyed(out: &mut Out, two: [C; 2]) {
+    let [a, b] = two.map(|c| {
+        let light = |c: C| c[0] as f32 * 0.30 + c[1] as f32 * 0.59 + c[2] as f32 * 0.11;
+        (0..20).map(|i| mix(c, [255; 3], i as f32 * 0.05)).find(|c| light(*c) > 124.0).unwrap_or([255; 3])
+    });
+    for s in out {
+        let c = &mut s.rgba;
+        if c[..3] == LIME {
+            c[..3].copy_from_slice(&a);
+        } else if c[..3] == BONE && s.letter[2] == 0 {
+            c[..3].copy_from_slice(&b);
+        }
+    }
+}
+
 /// A number between 0 and 1 that belongs to these two.
 pub fn chance(a: u32, b: u32) -> f32 {
     let mut x = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ 0x5bd1_e995;
@@ -277,16 +293,16 @@ pub fn logo(out: &mut Out, club: u8, x: f32, y: f32, size: f32, show: f32) {
     }
 }
 
-/// The same for a sign that somebody could choose for a club.
+/// The same for a sign that somebody could choose for a club, or has chosen in another league, with these letters on it.
 #[allow(clippy::too_many_arguments)]
-pub fn sign(out: &mut Out, sign: &Sign, club: u8, two: [C; 2], x: f32, y: f32, size: f32) {
+pub fn sign(out: &mut Out, sign: &Sign, club: u8, two: [C; 2], short: &str, x: f32, y: f32, size: f32) {
     let n = (size.round() as u32).clamp(8, 512);
-    let key = known(sign, club, two);
+    let key = known(sign, club, two, short);
     let all = SHEET.with_borrow_mut(|s| {
         s.turns();
         match s.logos.get(&(key, n)) {
             Some(l) => l.clone(),
-            None => s.keeps(key, n, cuts(margins::brand::would(club as usize, sign, two, n as usize), n as usize)),
+            None => s.keeps(key, n, cuts(margins::brand::would(club as usize, sign, two, short, n as usize), n as usize)),
         }
     });
     for (c, l) in all {
@@ -294,23 +310,23 @@ pub fn sign(out: &mut Out, sign: &Sign, club: u8, two: [C; 2], x: f32, y: f32, s
     }
 }
 /// (Beyond the clubs' own numbers.)
-fn known(sign: &Sign, club: u8, two: [C; 2]) -> usize {
+fn known(sign: &Sign, club: u8, two: [C; 2], short: &str) -> usize {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     match sign {
         // (A picture is the same for everybody.)
         Sign::Picture(n) => n.hash(&mut h),
-        s => (format!("{s:?}"), club, two).hash(&mut h),
+        s => (format!("{s:?}"), club, two, short).hash(&mut h),
     }
     h.finish() as usize | 1 << 40
 }
 /// Draws all of these at the same time, for a page that is about to show them.
-pub fn signs_ahead(list: &[Sign], club: u8, two: [C; 2], size: f32) {
+pub fn signs_ahead(list: &[Sign], club: u8, two: [C; 2], short: &str, size: f32) {
     use rayon::prelude::*;
     let n = (size.round() as u32).clamp(8, 512);
     SHEET.with_borrow_mut(|s| s.turns());
-    let gone: Vec<(usize, &Sign)> = SHEET.with_borrow(|s| list.iter().map(|x| (known(x, club, two), x)).filter(|x| !s.logos.contains_key(&(x.0, n))).collect());
-    let done: Vec<(usize, Vec<Inked>)> = gone.into_par_iter().map(|(k, x)| (k, cuts(margins::brand::would(club as usize, x, two, n as usize), n as usize))).collect();
+    let gone: Vec<(usize, &Sign)> = SHEET.with_borrow(|s| list.iter().map(|x| (known(x, club, two, short), x)).filter(|x| !s.logos.contains_key(&(x.0, n))).collect());
+    let done: Vec<(usize, Vec<Inked>)> = gone.into_par_iter().map(|(k, x)| (k, cuts(margins::brand::would(club as usize, x, two, short, n as usize), n as usize))).collect();
     SHEET.with_borrow_mut(|s| done.into_iter().for_each(|(k, all)| drop(s.keeps(k, n, all))));
 }
 

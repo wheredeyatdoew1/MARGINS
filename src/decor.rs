@@ -375,13 +375,8 @@ pub fn mark(club: usize, base: Rgb) -> (Model, [[u32; 2]; 2]) {
                 let own = mix([l[0], l[1], l[2]], deep, 0.30 * (1.0 - along));
                 mix(base, own, l[3] as f32 / 255.0 * (0.94 - 0.82 * along * along * (3.0 - 2.0 * along)))
             } else {
-                // (Seen from above: x is z, y is x, 4 m each way.)
-                let at = Vec2::new((0.5 - y as f32 / n as f32) * 4.0 + 0.6, (0.5 - (x - n) as f32 / n as f32) * 4.0);
-                let light = PAIR.iter().zip([[0.24, 0.42], [0.28, 0.50]]).map(|(p, [deep, wide])| {
-                    let d = ((at.x - p.x) / deep).powi(2) + ((at.y - p.z) / wide).powi(2);
-                    1.0 - 0.88 * (-d * 0.9).exp()
-                }).product::<f32>();
-                mix(deep.map(|c| (c as f32 * 0.55) as u8), base, light)
+                // (The ground: nothing falls on it.)
+                base
             };
             row[x * 4..x * 4 + 3].copy_from_slice(&q);
         }

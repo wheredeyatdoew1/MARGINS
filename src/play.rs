@@ -679,6 +679,20 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
     enter(w, parts, rng, (team, slot, job), part, (woman, top, gap), left, None, None, at, ahead)
 }
 
+/// What somebody of a club has now, about.
+fn has_now(p: &Play, shop: &wear::Shop, cast: Option<&cast::Cast>, club: usize, k: usize, size: wear::Size) -> traits::Row {
+    let (_, top, gap) = seven::drawn(p, cast, club as u32, k, size.full);
+    let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
+    (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
+    r
+}
+
+/// Who waits for a kick: whoever is quick, has hands and can still play.
+pub fn returner(p: &Play, shop: &wear::Shop, cast: Option<&cast::Cast>, club: usize, size: wear::Size) -> Option<usize> {
+    let brings = |k: usize| kicks::brings(&has_now(p, shop, cast, club, k, size));
+    (0..wear::MOST).filter(|k| matches!(crate::league::SHEET[*k], Pos::Receiver | Pos::Runner | Pos::Corner) && !wear::done_for(&shop.worn[club][*k])).max_by(|a, b| brings(*a).total_cmp(&brings(*b)))
+}
+
 /// Somebody in robot `part` comes on.
 #[allow(clippy::too_many_arguments)]
 fn enter(w: &mut World, parts: &[Part], rng: &mut Rng, (team, slot, job): (u32, u32, Job), part: usize, (woman, top, gap): (bool, traits::Row, traits::Row), left: bool, shop: Option<(&wear::Shop, usize, usize)>, is: Option<&One>, at: Vec3, ahead: Vec3) -> Entity {
@@ -766,12 +780,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         }
         // What somebody of a club has now, about.
         let now = *p;
-        let is = |club: usize, k: usize| {
-            let (_, top, gap) = seven::drawn(&now, cast.as_ref(), club as u32, k, size.full);
-            let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
-            (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
-            r
-        };
+        let is = |club: usize, k: usize| has_now(&now, &shop, cast.as_ref(), club, k, size);
         let foot = |r: traits::Row| [r[traits::KICK_POWER], r[traits::KICK_ACCURACY]];
         let sides = [p.club.min(1) as usize, 1 - p.club.min(1) as usize];
         if size.full {
@@ -793,9 +802,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             let mut who = shop.sends(club, size, &own.iter().map(|k| all[*k].which).collect::<Vec<_>>());
             if size.full && team == 1 && p.kick != 0 && p.kick != kicks::GOAL && let Some(deep) = own.iter().position(|k| all[*k].slot == seven::DEEP) {
                 // (Whoever is quick and has hands waits for it.)
-                let fit = |k: usize| !wear::done_for(&shop.worn[club][k]);
-                let best = (0..wear::MOST).filter(|k| matches!(crate::league::SHEET[*k], Pos::Receiver | Pos::Runner | Pos::Corner) && fit(*k)).max_by(|a, b| kicks::brings(&is(club, *a)).total_cmp(&kicks::brings(&is(club, *b))));
-                if let Some(best) = best {
+                if let Some(best) = returner(&now, &shop, cast.as_ref(), club, size) {
                     if let Some(there) = who.iter().position(|k| *k == best) {
                         who[there] = who[deep];
                     }

@@ -131,6 +131,25 @@ impl Wardrobe {
 }
 
 impl Office {
+    /// All the colours there are, `cols` in a row, in a box this wide and high. `own`: the one that is chosen.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn inks(&self, p: &mut P, own: C, x: f32, y: f32, w: f32, h: f32, cols: usize) {
+        let gap = 8.0;
+        let (cw, ch) = ((w + gap) / cols as f32 - gap, (h + gap) / INKS.len().div_ceil(cols) as f32 - gap);
+        for (i, c) in INKS.iter().enumerate() {
+            let (cx, cy) = (x + (i % cols) as f32 * (cw + gap), y + (i / cols) as f32 * (ch + gap));
+            let lit = p.place(Do::Tint(i as u8), cx, cy, cw, ch);
+            // (One of them is that of the pages themselves, which may have another one: this stays what it is.)
+            p.rect(cx, cy, cw, ch, if *c == LIME { [c[0], c[1], c[2] + 1] } else { *c }, 1.0);
+            if own == *c {
+                p.rect(cx + cw * 0.5 - 6.0, cy + ch * 0.5 - 6.0, 12.0, 12.0, on(*c), 1.0);
+            }
+            if lit {
+                p.frame(cx - 4.0, cy - 4.0, cw + 8.0, ch + 8.0, 3.0, LIME);
+            }
+        }
+    }
+
     /// The page of a club's uniform.
     pub(super) fn uniform(&mut self, p: &mut P, l: &League, club: u8, keys: bool) {
         let kit = l.kit(Some(club));
@@ -159,7 +178,7 @@ impl Office {
         p.rect(0.0, 0.0, left, p.h, INK, 1.0);
         let (x, w) = (EDGE, left - 2.0 * EDGE);
         p.logo(club, x + 44.0, 74.0, 96.0);
-        p.fit(Face::Big, 60.0, name(club), x + 112.0, 78.0, w - 112.0, BONE);
+        p.fit(Face::Big, 60.0, name(club), x + 112.0, 78.0, w - 112.0 - 140.0, BONE);
         let pilots = self.wardrobe.pilots;
         let one = (w - 12.0) / 2.0;
         for (i, (word, d)) in [("AGON UNITS", Do::Who(true)), ("PILOTS", Do::Who(false))].into_iter().enumerate() {
@@ -184,26 +203,19 @@ impl Office {
             }
         }
         y += 138.0;
-        // Twelve in a row.
-        let cell = (w + 8.0) / 12.0 - 8.0;
-        let ch = cell * 0.82;
-        for (i, c) in INKS.iter().enumerate() {
-            let (cx, cy) = (x + (i % 12) as f32 * (cell + 8.0), y + (i / 12) as f32 * (ch + 8.0));
-            let lit = p.place(Do::Tint(i as u8), cx, cy, cell, ch);
-            p.rect(cx, cy, cell, ch, *c, 1.0);
-            if slots[own].1 == *c {
-                p.rect(cx + cell * 0.5 - 7.0, cy + ch * 0.5 - 7.0, 14.0, 14.0, on(*c), 1.0);
-            }
-            if lit {
-                p.frame(cx - 4.0, cy - 4.0, cell + 8.0, ch + 8.0, 3.0, LIME);
-            }
-        }
-        y += 4.0 * (ch + 8.0) + 26.0;
+        // (All of it fits, however wide or low the window is.)
+        let room = high - y - 24.0;
+        let rows = PATTERNS.len().div_ceil(4) + FIGURES.len().div_ceil(4);
+        let one = if pilots { 54.0 } else { ((room - 46.0 - 4.0 * 34.0) / rows as f32).clamp(30.0, 54.0) };
+        let below = if pilots { 0.0 } else { 46.0 + rows as f32 * one };
+        let ih = (room - below).min(4.0 * ((w + 8.0) / 12.0 - 8.0) * 0.82 + 24.0);
+        self.inks(p, slots[own].1, x, y, w, ih, 12);
+        y += ih + 26.0;
         if !pilots {
-            y = self.options(p, 32, &PATTERNS, paint.pattern, x, y, w, 4) + 20.0;
-            self.options(p, 33, &FIGURES, paint.figures, x, y, w, 4);
+            y = self.options(p, 32, &PATTERNS, paint.pattern, x, y, w, 4, one) + 20.0;
+            self.options(p, 33, &FIGURES, paint.figures, x, y, w, 4, one);
         }
-        p.button(Do::Reset, if pilots { "THE SAME AS THE UNITS" } else { "BACK TO THE FIRST COLORS" }, x, high - 74.0, one, 46.0, false);
+        p.reset(Do::Reset, left - EDGE - 60.0, 44.0, 60.0, self.sure == Some(Do::Reset), if pilots { kit.suit.is_some() } else { paint != Kit::first(club).paint });
         self.foot(p, keys, &[("MOUSE", "TURN THEM")]);
         if let Some(t) = self.wardrobe.loads {
             self.card(p, club, name(club), "UNIFORM", &["THE COLORS", "THE UNIT", "THE PILOT"], self.wardrobe.done, t);
@@ -228,6 +240,9 @@ impl Office {
                 return super::Event::Tick;
             }
             _ => {}
+        }
+        if d == Do::Reset && !self.asked(d) {
+            return super::Event::Tick;
         }
         let Some(l) = &mut self.l else { return super::Event::Tick };
         let mut kit = l.kit(Some(club));

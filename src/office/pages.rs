@@ -20,7 +20,11 @@ pub const TOP: f32 = 104.0;
 pub const EDGE: f32 = 28.0;
 
 pub fn color(c: u8) -> C {
-    CLUBS[c as usize % CLUBS.len()].color
+    margins::brand::hues(c as usize)[0]
+}
+/// The other one of its two.
+pub fn second(c: u8) -> C {
+    margins::brand::hues(c as usize)[1]
 }
 pub fn short(c: u8) -> &'static str {
     &CLUBS[c as usize % CLUBS.len()].short
@@ -660,6 +664,7 @@ impl Office {
         let bottom = p.h - 72.0;
         // Who they are, along the top.
         p.rect(x, TOP, w, 118.0, color(c), 1.0);
+        p.rect(x, TOP + 110.0, w, 8.0, second(c), 1.0);
         let ink = on(color(c));
         p.logo(c, x + 78.0, TOP + 59.0, 104.0);
         p.t(Face::Mono, 13.0, &CLUBS[c as usize].town, x + 154.0, TOP + 30.0, ink);
@@ -1515,6 +1520,7 @@ impl Office {
         for (i, c) in g.clubs().into_iter().enumerate() {
             let cx = if i == 0 { x } else { mid };
             p.rect(cx, TOP, w * 0.5, h, color(c), 1.0);
+            p.rect(cx, TOP + h - 8.0, w * 0.5, 8.0, second(c), 1.0);
             let ink = on(color(c));
             let lx = if i == 0 { x + 110.0 } else { x + w - 110.0 };
             p.logo(c, lx, TOP + h * 0.5, 160.0);

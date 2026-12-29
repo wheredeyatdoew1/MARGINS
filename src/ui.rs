@@ -29,7 +29,7 @@ fn level(u: f32) -> C {
 
 /// Which club side `i` of a match is: what it is called for short, and its color.
 pub fn club_of(p: &Play, i: u32) -> (&'static str, C) {
-    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", BONE), |c| (c.short.as_str(), c.color))
+    CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", BONE), |c| (c.short.as_str(), margins::brand::hues(p.clubs[i.min(1) as usize] as usize)[0]))
 }
 
 /// So large is everything on a screen this high.
@@ -563,6 +563,7 @@ impl Ui {
             // (Whoever has the ball stands on a light tile.)
             if has { rect(out, at, y, long, h, see(BONE, 1.0)) } else { plate(out, at, y, long, h, k, 1.0) }
             rect(out, at, y, 9.0 * k, h, see(c, 1.0));
+            rect(out, at + 9.0 * k, y, 4.0 * k, h, see(margins::brand::hues(p.clubs[i] as usize)[1], 1.0));
             let ink = if has { INK } else { BONE };
             mid(out, name, short, at + 24.0 * k, y + 22.0 * k, see(ink, 1.0));
             // (A mark for each time out left.)

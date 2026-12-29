@@ -21,7 +21,7 @@ pub const DIPS: [&str; 4] = ["none", "tips", "streak", "both"];
 pub const EYES: [&str; 5] = ["wide", "cat", "sleepy", "round", "hard"];
 pub const BROWS: [&str; 4] = ["thin", "bold", "sharp", "short"];
 pub const LASHES: [&str; 4] = ["none", "wing", "spikes", "doll"];
-pub const WEAR: [&str; 5] = ["none", "round", "square", "shades", "visor"];
+pub const WEAR: [&str; 4] = ["none", "round", "square", "shades"];
 pub const FRECKLES: [&str; 3] = ["none", "few", "many"];
 pub const LIPS: [&str; 5] = ["none", "coral", "red", "plum", "black"];
 pub const MARKS: [&str; 6] = ["none", "mole", "star", "scar", "stripes", "patch"];
@@ -160,7 +160,8 @@ impl Look {
 
     /// One from before there were these lists: somebody new with the same build and skin.
     pub fn renewed(self, seed: u64) -> Look {
-        if self.made > 0 { self } else { Look::fresh(seed, self.woman, self.build, [0, 1, 3, 4, 5, 6][self.skin as usize % 6]) }
+        // (There was a fifth thing to wear on the nose once.)
+        if self.made > 0 { Look { wear: if self.wear as usize >= WEAR.len() { 0 } else { self.wear }, ..self } } else { Look::fresh(seed, self.woman, self.build, [0, 1, 3, 4, 5, 6][self.skin as usize % 6]) }
     }
 }
 
@@ -1316,6 +1317,8 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
     };
     // An arm by itself: thin, a little wider at the wrist.
     let bare = |t: f32| ra * along(&[(0.0, 1.10), (0.25, 0.98), (0.5, 0.92), (0.8, 1.06), (1.0, 1.10)], t);
+    // (Under a glove it ends inside of it: two ends in one place flicker.)
+    let till = if look.bare { 1.0 } else { 0.965 };
     let leg = |to: &mut Clay, i: usize, from: f32, till: f32, size: &dyn Fn(f32) -> f32, ends: [End; 2], paint: &dyn Fn(f32, f32) -> Rgb, rows: usize| {
         let s = |t: f32| [size(t) * 0.94, size(t)];
         let l = Limb { way: legs[i].0.clone(), up: Vec3::X, size: &s, square: 0.94, rows: 0, cols: 24, ends };
@@ -1415,8 +1418,8 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
             to.add(&trunk.wrap(&rows(0.0, 0.40, 0.004, 8), 0.0, false, &|_, _| dark), PLAIN);
             to.add(&trunk.wrap(&rows(0.36, 0.87, 0.006, 12), 0.0, true, &|t, az| if t > 0.83 { b } else if (az - 180.0).abs() > 150.0 { WHITE } else { a }), PLAIN);
             for i in 0..2 {
-                arm(to, i, 0.0, 1.0, &bare, [End::Round, End::Flat], false, &|_| skin_c);
-                arm(to, i, 0.62, 1.0, &|t| bare(t) + 0.005 + 0.010 * (t - 0.62), [End::Flat; 2], true, &|t| if t < 0.66 { WHITE } else { b });
+                arm(to, i, 0.0, till, &bare, [End::Round, End::Flat], false, &|_| skin_c);
+                arm(to, i, 0.62, 0.95, &|t| bare(t) + 0.005 + 0.010 * (t - 0.62), [End::Flat; 2], true, &|t| if t < 0.66 { WHITE } else { b });
             }
             skirt(to, &trunk, &pelvis, 0.155, 0.085, 14, |k| if k > 0.82 { WHITE } else { a }, mix(a, INK, 0.4));
             to.add(&trunk.wrap(&rows(0.365, 0.435, 0.014, 2), 0.0, false, &|_, _| b), PLAIN);
@@ -1447,8 +1450,8 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
             to.add(&trunk.sign(0.34, 0.0, 0.07, 40.0, 0.021, STEEL, None), PLAIN);
             to.add(&trunk.wrap(&rows(if w { 0.57 } else { 0.40 }, 0.86, 0.008, 8), 0.0, true, &|t, _| if t > 0.82 { c } else { a }), PLAIN);
             for i in 0..2 {
-                arm(to, i, 0.0, 1.0, &bare, [End::Round, End::Flat], false, &|_| skin_c);
-                arm(to, i, 0.56, 1.0, &|t| bare(t) + 0.004, [End::Flat; 2], true, &|t| if stripes(t - 0.56, 9.0) { dark } else { c });
+                arm(to, i, 0.0, till, &bare, [End::Round, End::Flat], false, &|_| skin_c);
+                arm(to, i, 0.56, 0.95, &|t| bare(t) + 0.004, [End::Flat; 2], true, &|t| if stripes(t - 0.56, 9.0) { dark } else { c });
                 // Straps over the shoulders.
                 let s = if i == 0 { 1.0 } else { -1.0 };
                 let q = |t: f32, az: f32| trunk.on(t, az * s, 0.013);
@@ -1575,7 +1578,7 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     let specs = to.len();
     // (Their arms lie beside the cheeks.)
     let beside = head.at(0.0, 90.0).z.max(head.at(-0.03, 90.0).z) + 0.007;
-    match look.wear % 5 {
+    match look.wear {
         k @ (1 | 2) => {
             for s in [1.0f32, -1.0] {
                 let rim: Vec<Vec3> = (0..24).map(|i| {
@@ -1605,15 +1608,6 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
                 to.add(&stick(&[q(0.148, 0.018, -0.004), v(0.08, 0.004, s * beside), v(-0.005, 0.0, s * beside)], 0.005, h(0x241c36)), How { wide: 0.6, ..PLAIN });
             }
             to.add(&stick(&[v(pane(0.02), 0.004, -0.02), v(pane(0.02), 0.004, 0.02)], 0.005, h(0x241c36)), PLAIN);
-        }
-        4 => {
-            // One pane across both eyes, in the club's colour.
-            let n = 16;
-            let at = |j: usize, y: f32, d: f32| { let az = -74.0 + 148.0 * j as f32 / n as f32; let p = head.at(-0.005, az); let o = v(p.x, 0.0, p.z).normalize(); v(p.x, y + 0.012 * (az / 74.0).abs(), p.z) + o * (0.022 + d) };
-            let rows: Vec<Vec<Vec3>> = [(0.050, -0.008), (0.056, 0.0), (0.030, 0.004), (-0.036, 0.002), (-0.050, -0.002), (-0.046, -0.010)].iter().map(|(y, d)| (0..=n).map(|j| at(j, *y, *d)).collect()).collect();
-            let mut r = skin(&rows, false, [End::Open; 2], true, &|t, q| if t < 0.28 { DARK } else if (0.16..0.24).contains(&(q + 0.10 * t)) || (0.27..0.30).contains(&(q + 0.10 * t)) { mix(c, [255; 3], 0.7) } else { mix(c, [255; 3], 0.12) });
-            turn_to(&mut r, Vec3::X);
-            to.add(&r, How { ink: INK, ..PLAIN });
         }
         _ => {}
     }
@@ -1812,11 +1806,53 @@ mod tests {
             println!("{}: {:?} each, {n} points", CUTS[cut as usize], t.elapsed() / 50);
         }
     }
+    /// Nothing flickers at a cuff: no two pieces in different colours lie in the same place there. (Elsewhere pieces do end in
+    /// one place, but inside of others.)
+    #[test]
+    fn no_cuff_flickers() {
+        use std::collections::HashMap;
+        let mut bad = Vec::new();
+        for k in 0..24u8 {
+            let look = Look { made: 1, cut: k % 6, bare: k / 6 % 2 == 1, woman: k / 12 == 1, hair: 13, gear: 3, ..Default::default() };
+            let f = build(&look, &Suit([[200, 40, 40], [40, 200, 40], [40, 40, 200]]), Stance::Stands(0));
+            let c = &f.clay;
+            let cuffs = pose(Stance::Stands(0)).hands.map(|h| h.0);
+            // (By the plane they lie in, to a third of a millimetre.)
+            let mut by: HashMap<[i32; 4], Vec<([Vec3; 3], [u8; 4])>> = HashMap::new();
+            for t in c.idx[f.body[0] as usize..(f.body[0] + f.body[1]) as usize].chunks_exact(3) {
+                let p = [0, 1, 2].map(|i| Vec3::from(c.points[t[i] as usize].pos));
+                let n = (p[1] - p[0]).cross(p[2] - p[0]);
+                if n.length() < 1.5e-5 || cuffs.iter().all(|w| w.distance(p[0]) > 0.07) {
+                    continue;
+                }
+                let n = n.normalize();
+                let key = [n.x * 40.0, n.y * 40.0, n.z * 40.0, n.dot(p[0]) * 3000.0].map(|x| x.round() as i32);
+                by.entry(key).or_default().push((p, c.points[t[0] as usize].rgba));
+            }
+            let mut worst = 0;
+            let mut at = Vec3::ZERO;
+            for list in by.values() {
+                for (i, a) in list.iter().enumerate() {
+                    let mid = (a.0[0] + a.0[1] + a.0[2]) / 3.0;
+                    let on = |t: &[Vec3; 3]| { let n = (t[1] - t[0]).cross(t[2] - t[0]); (0..3).all(|k| (t[(k + 1) % 3] - t[k]).cross(mid - t[k]).dot(n) > 1e-12) };
+                    if list.iter().enumerate().any(|(j, b)| i != j && a.1 != b.1 && on(&b.0)) {
+                        worst += 1;
+                        at = mid;
+                    }
+                }
+            }
+            if worst > 0 {
+                bad.push(format!("{} bare {} woman {}: {worst} at {at}", CUTS[look.cut as usize], look.bare, look.woman));
+            }
+        }
+        assert!(bad.is_empty(), "{} flicker:\n{}", bad.len(), bad.join("\n"));
+    }
+
     #[test]
     fn glasses_stand_clear_of_every_face() {
         let mut bad = Vec::new();
-        for k in 0..32u8 {
-            let (face, woman, wear) = (k % 4, k / 4 % 2 == 1, k / 8 % 4 + 1);
+        for k in 0..24u8 {
+            let (face, woman, wear) = (k % 4, k / 4 % 2 == 1, k / 8 % 3 + 1);
             let look = Look { made: 1, hair: 13, face, woman, wear, gear: 3, ..Default::default() };
             let f = build(&look, &Suit([[200; 3]; 3]), Stance::Sits);
             let head = Head(face, woman);
@@ -1870,7 +1906,7 @@ mod tests {
             let all: Vec<_> = (0..HAIR.len() as u8).map(|hair| s.spawn(move || {
                 let mut bad = Vec::new();
                 for k in 0..64u8 {
-                    let (face, woman, wear, dip) = (k % 4, k / 4 % 2 == 1, [0, 1, 3, 4][k as usize / 8 % 4], k / 32 * 2);
+                    let (face, woman, wear, dip) = (k % 4, k / 4 % 2 == 1, [0, 1, 2, 3][k as usize / 8 % 4], k / 32 * 2);
                     let look = Look { made: 1, hair, face, woman, wear, dip, gear: 3, ..Default::default() };
                     let f = build(&look, &Suit([[200; 3]; 3]), Stance::Sits);
                     // (Whatever they wear before their eyes, their hair is the same.)

@@ -9,6 +9,7 @@ use crate::stage::{self, CLUBS};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, RwLock};
 
 /// Which sign a club has.
@@ -31,6 +32,9 @@ pub struct Brand {
     pub name: String,
     pub short: String,
     pub sign: Sign,
+    /// The two colours it has on every page and board (none: those of its uniform).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui: Option<[Rgb; 2]>,
 }
 
 /// How many shields there are, by how they are divided.
@@ -245,8 +249,32 @@ impl Picture {
     }
 }
 
+/// The two colours of each club on a page, one after the other (0: as it has always been).
+static HUES: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
+
+/// Which two colours a club has on pages and boards.
+pub fn hues(club: usize) -> [Rgb; 2] {
+    let c = club % CLUBS.len();
+    let get = |k: usize, or: Rgb| match HUES[(c * 2 + k) % 64].load(Relaxed) {
+        0 => or,
+        x => [(x >> 16) as u8, (x >> 8) as u8, x as u8],
+    };
+    [get(0, CLUBS[c].color), get(1, CLUBS[c].second)]
+}
+fn dyes(all: impl Iterator<Item = Option<[Rgb; 2]>>) {
+    let mut all = all.fuse();
+    for h in HUES.as_chunks::<2>().0 {
+        let two = all.next().flatten();
+        (0..2).for_each(|k| h[k].store(two.map_or(0, |t| 1 << 24 | (t[k][0] as u32) << 16 | (t[k][1] as u32) << 8 | t[k][2] as u32), Relaxed));
+    }
+}
+
 /// From now on the clubs are called and look as they do in this league.
 pub fn wears(l: &League) {
+    dyes((0..CLUBS.len()).map(|c| l.clubs.get(c).and_then(|k| k.brand.ui.or_else(|| {
+        let (now, first) = (l.kit(Some(c as u8)).paint, Kit::first(c as u8).paint);
+        ([now.base, now.second] != [first.base, first.second]).then_some([now.base, now.second])
+    }))));
     puts((0..CLUBS.len()).map(|c| match l.clubs.get(c) {
         Some(k) => {
             // (What is drawn from its colours changes with them.)
@@ -264,6 +292,7 @@ pub fn wears(l: &League) {
 }
 /// Everybody is who they always were.
 pub fn nobody() {
+    dyes(std::iter::empty());
     puts(vec![Default::default(); CLUBS.len()]);
 }
 
@@ -283,7 +312,7 @@ fn puts(want: Vec<Want>) {
         if b.sign == Sign::First && two.is_none() && (b.short.is_empty() || c < stage::FILED as usize) {
             return None;
         }
-        shows(c, &b.sign, two.unwrap_or([CLUBS[c].color, CLUBS[c].second])).map(Arc::new)
+        shows(c, &b.sign, two.unwrap_or([CLUBS[c].color, CLUBS[c].second]), &CLUBS[c].short).map(Arc::new)
     }).collect();
     n.own = want.iter().zip(&n.signs).map(|((b, _), s)| s.is_some() || !b.short.is_empty()).collect();
     n.was = want;
@@ -292,7 +321,7 @@ fn puts(want: Vec<Want>) {
 }
 
 /// A sign as it would look on a club in these two colours. None: there is no such picture (any longer).
-fn shows(club: usize, sign: &Sign, two: [Rgb; 2]) -> Option<Shown> {
+fn shows(club: usize, sign: &Sign, two: [Rgb; 2], short: &str) -> Option<Shown> {
     let (light, dark) = logos::edges(club);
     let k = match sign {
         Sign::Picture(f) => return Picture::read(&folder()?.join(f)).map(Shown::Picture),
@@ -300,11 +329,11 @@ fn shows(club: usize, sign: &Sign, two: [Rgb; 2]) -> Option<Shown> {
         Sign::First if club < stage::FILED as usize => return Some(Shown::First(club)),
         Sign::First => logos::shape(&CLUBS[club].id),
     };
-    Some(Shown::Crest(logos::crest(two[0], two[1], light, dark, &CLUBS[club].short, k)))
+    Some(Shown::Crest(logos::crest(two[0], two[1], light, dark, short, k)))
 }
 /// The same in layers, to choose from.
-pub fn would(club: usize, sign: &Sign, two: [Rgb; 2], n: usize) -> Vec<(Rgb, Vec<u8>)> {
-    shows(club, sign, two).map_or(Vec::new(), |s| layers(&s, n))
+pub fn would(club: usize, sign: &Sign, two: [Rgb; 2], short: &str, n: usize) -> Vec<(Rgb, Vec<u8>)> {
+    shows(club, sign, two, short).map_or(Vec::new(), |s| layers(&s, n))
 }
 fn layers(s: &Shown, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     match s {
