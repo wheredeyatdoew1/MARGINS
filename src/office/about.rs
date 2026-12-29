@@ -28,7 +28,7 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.
@@ -229,7 +229,7 @@ impl Office {
 
     /// A box somebody can write more than a line in.
     #[allow(clippy::too_many_arguments)]
-    fn writes(&self, p: &mut P, k: u8, word: &str, what: &str, x: f32, y: f32, w: f32, h: f32) {
+    pub(super) fn writes(&self, p: &mut P, k: u8, word: &str, what: &str, x: f32, y: f32, w: f32, h: f32) {
         let lit = p.place(Do::Named(k), x, y, w, h);
         let own = self.typing.as_ref().filter(|t| t.0 == k);
         p.rect(x, y, w, h, INK, 1.0);

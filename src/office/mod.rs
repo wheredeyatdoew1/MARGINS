@@ -10,6 +10,7 @@ mod person;
 mod room;
 mod setup;
 mod wardrobe;
+mod who;
 
 use crate::kit::{self, LIME, Out, Watch, see};
 use crate::pads::Hands;
@@ -593,7 +594,7 @@ impl Office {
                 return Event::Loud;
             }
             Do::Named(k) => {
-                let now = if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
@@ -1348,6 +1349,47 @@ mod tests {
     fn inside(o: &Office, size: (f32, f32)) {
         for (r, d) in &o.places {
             assert!(r.iter().all(|v| v.is_finite()) && r[0] > -1.0 && r[1] > -1.0 && r[0] + r[2] < size.0 + 2.0 && r[1] + r[3] < size.1 + 2.0, "{d:?} at {r:?} on {:?} of {size:?}", o.at);
+        }
+    }
+
+    /// Everything about who somebody is can be written anew, and left empty; which hand they throw with stays.
+    #[test]
+    fn somebody_is_somebody_else() {
+        use who::WHO;
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        o.l = Some(League::found(5));
+        // (Somebody left-handed: the easiest to lose.)
+        let u = o.l.as_ref().unwrap().people.iter().find(|p| p.lefty() && p.club.is_some()).unwrap().uid;
+        let size = (1280.0, 720.0);
+        let see = |o: &mut Office| { o.step(0.05); o.draw(size, true).len() };
+        let _ = o.act(Do::Open(Page::Person(u)));
+        let _ = o.act(Do::Shape);
+        see(&mut o);
+        inside(&o, size);
+        for k in 0..11 {
+            assert!(o.places.iter().any(|p| p.1 == Do::Named(WHO + k)), "{k}");
+        }
+        let gone = "\u{8}".repeat(30);
+        let mut write = |k: u8, t: &str| { let _ = o.act(Do::Named(WHO + k)); o.typed(&format!("{gone}{t}\r")); };
+        for (k, t) in [(0, "anna"), (1, "hart"), (2, "marie"), (3, "june"), (4, "Dr."), (5, "jr."), (6, "3/14"), (7, ""), (8, ""), (9, "ze/zir")] {
+            write(k, t);
+        }
+        // (A name can't be nothing, and there is no thirtieth of February.)
+        write(1, "");
+        write(6, "2/30");
+        let q = o.l.as_ref().unwrap().p(u).clone();
+        assert_eq!((q.full(), q.name(), q.brief()), ("Dr. Anna-Marie June Hart Jr.".into(), "ANNA-MARIE HART JR.".into(), "A. HART".into()));
+        assert_eq!((q.born_on(), q.town.as_str(), q.school.as_str(), q.lefty()), ([3, 14], "", "", true));
+        assert!(q.bio().starts_with("Nobody knows much about where Anna is from."));
+        let _ = o.act(Do::Part(who::HOW, 0));
+        assert_eq!(o.l.as_ref().unwrap().p(u).own.says, "She/her");
+        for k in 0..7 {
+            let _ = o.act(Do::Back);
+            let _ = o.act(Do::Open(Page::Person(u)));
+            let _ = o.act(Do::Sub(k));
+            assert!(see(&mut o) > 60);
         }
     }
 

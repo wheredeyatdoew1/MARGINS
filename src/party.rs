@@ -97,6 +97,13 @@ pub fn nature(temper: u32, u: f32) -> u32 {
     same.get((u * same.len() as f32) as usize).or(same.last()).copied().unwrap_or(1)
 }
 
+/// What somebody like that does, the likeliest first.
+pub fn likes(nature: u32) -> Vec<u32> {
+    let mut l = LIKES[nature as usize % 12].to_vec();
+    l.sort_by(|a, b| b.1.total_cmp(&a.1));
+    l.into_iter().map(|x| x.0).collect()
+}
+
 fn picks(nature: u32, rng: &mut Rng) -> u32 {
     if nature >= JUST {
         return (nature - JUST).clamp(1, COUNT);

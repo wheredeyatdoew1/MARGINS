@@ -170,15 +170,17 @@ pub fn night(l: &League, uid: Uid, pick: Pick, n: u32) -> Night {
     let hash = speaker.name().bytes().fold(7u64, |h, b| h.wrapping_mul(131) + b as u64);
     let mut look = Look::fresh(hash, speaker.woman, (hash % 3) as u8, (hash / 7 % 8) as u8);
     (look.gear, look.cut, look.made) = (3, 5, 1);
-    let (city, nick, name) = (calm(&club.town), calm(&club.name), format!("{} {}", p.first, p.last));
+    let (city, nick, name) = (calm(&club.town), calm(&club.name), p.said());
     let nth = |n: u32| format!("{n}{}", match (n % 10, n % 100 / 10) { (_, 1) => "th", (1, _) => "st", (2, _) => "nd", (3, _) => "rd", _ => "th" });
     let which = if first { format!("With the {} pick of the very first draft", nth(n)) } else { format!("With the {} pick in the season {} draft", nth(n), pick.year) };
     let pos = p.pos.name().to_lowercase();
-    let from = if home { format!("Good evening to {}.", p.town) } else { ["Come on up.", "Come and get what is yours.", "Get up here."][(rng.next_u64() % 3) as usize].to_string() };
+    let from = if home { if p.town.is_empty() { "Good evening, wherever you are.".to_string() } else { format!("Good evening to {}.", p.town) } } else { ["Come on up.", "Come and get what is yours.", "Get up here."][(rng.next_u64() % 3) as usize].to_string() };
+    // (Some never went to a college; and some don't say where they are from.)
+    let of = if p.school.is_empty() { String::new() } else { format!(", {}", p.school) };
     let calls = if short {
-        vec![format!("{which}, the {nick} select {name}, {pos}, {}.", p.school)]
+        vec![format!("{which}, the {nick} select {name}, {pos}{of}.")]
     } else {
-        vec![format!("{which}, the {city} {nick} select..."), format!("{name}! {}, {}. {from}", capital(&pos), p.school)]
+        vec![format!("{which}, the {city} {nick} select..."), format!("{name}! {}{of}. {from}", capital(&pos))]
     };
     // What they say to it.
     let v = p.voice();
@@ -192,7 +194,7 @@ pub fn night(l: &League, uid: Uid, pick: Pick, n: u32) -> Night {
     let unit = pick_(if home { &BARE } else { &HEAD });
     let last = pick_(&LAST);
     let (who, whose) = friends.first().map_or(("everybody", "everybody's"), |f| (f.who, FAMILY.iter().find(|x| x.0 == f.who).map_or("", |x| x.1)));
-    let fill = |t: String| t.replace("{who}", who).replace("{Who}", &capital(who)).replace("{whose}", whose).replace("{town}", &p.town).replace("{school}", &p.school).replace("{city}", &city).replace("{nick}", &nick).replace("{NICK}", &nick.to_uppercase()).replace("{n}", &(n - 1).to_string()).replace("{age}", &p.age.to_string());
+    let fill = |t: String| (if p.school.is_empty() { t.strip_prefix("{school}").map_or_else(|| t.clone(), |r| format!("My school{r}")).replace("{school}", "my school") } else { t }).replace("{who}", who).replace("{Who}", &capital(who)).replace("{whose}", whose).replace("{town}", if p.town.is_empty() { "home" } else { &p.town }).replace("{school}", &p.school).replace("{city}", &city).replace("{nick}", &nick).replace("{NICK}", &nick.to_uppercase()).replace("{n}", &(n - 1).to_string()).replace("{age}", &p.age.to_string());
     let says: Vec<String> = if short { vec![unit, last] } else { vec![thanks, middle, unit, last] }.into_iter().map(fill).collect();
     Night { uid, club: pick.owner, pick, n, home, short, feel: feel(p), friends, voice: (speaker.name(), speaker.role.name(), look), calls, unit: says.len() - 2, says, seed }
 }

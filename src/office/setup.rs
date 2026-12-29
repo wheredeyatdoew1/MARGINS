@@ -119,7 +119,9 @@ impl Office {
     /// It is called that now.
     pub(super) fn named(&mut self, k: u8, t: String) {
         self.typing = None;
-        if k >= about::WRITES {
+        if k >= super::who::WHO {
+            self.who_is(k, t);
+        } else if k >= about::WRITES {
             self.rewritten(k, t);
         } else if self.at == Page::Found {
             self.plan.name = t;
@@ -480,8 +482,14 @@ impl Office {
             p.button(Do::Speed(i as u8), &format!("{}X", SPEEDS[i]), x, 26.0, 56.0, 46.0, self.hire.speed as usize == i);
             x -= 6.0;
         }
-        let y = p.h - 44.0;
-        p.rect(0.0, y - 26.0, 470.0, 52.0, INK, 0.72);
+        if let Some(w) = self.night.who().filter(|w| shows && !w.why.is_empty()) {
+            p.rect(EDGE, 100.0, p.wide(Face::Bold, 12.0, w.why) + 28.0, 30.0, LIME, 1.0);
+            p.t(Face::Bold, 12.0, w.why, EDGE + 14.0, 115.0, INK);
+        }
+        // Who chooses meanwhile, and whose picks are in.
+        self.ticker(p, l, 500.0, p.h - super::room::TICKER, p.w - 500.0);
+        let y = p.h - 26.0;
+        p.rect(0.0, y - 26.0, 500.0, 52.0, INK, 0.72);
         let list = if keys { [("SPACE", "NEXT SHOT"), ("ESC", "THE DRAFT ROOM")] } else { [("A", "NEXT SHOT"), ("B", "THE DRAFT ROOM")] };
         let mut x = EDGE;
         for (key, does) in list {

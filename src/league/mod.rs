@@ -464,6 +464,7 @@ impl League {
                 if p.woman != p.look.woman {
                     p.woman = p.look.woman;
                     p.first = names::person(&mut rng, p.woman).0;
+                    p.own = names::own(p.uid as u64, &p.first, p.woman);
                 }
                 if let Some(t) = temper {
                     // (Somebody whose nature goes with the temper their pilot has.)

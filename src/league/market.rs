@@ -469,8 +469,8 @@ impl League {
         } else {
             p.drafted = [year, pick.round, n + 1];
         }
-        let (name, pos, school, nick) = (p.name(), p.pos.name(), p.school.to_uppercase(), self.nick(c));
-        self.tell(Kind::Drafted, Some(c), u, format!("ROUND {}, PICK {}: THE {nick} TAKE {pos} {name}, {school}.", pick.round, n + 1));
+        let (name, pos, school, nick) = (p.name(), p.pos.name(), if p.school.is_empty() { String::new() } else { format!(", {}", p.school.to_uppercase()) }, self.nick(c));
+        self.tell(Kind::Drafted, Some(c), u, format!("ROUND {}, PICK {}: THE {nick} TAKE {pos} {name}{school}.", pick.round, n + 1));
         let say = |rng: &mut Rng, l: &[&str]| l[(rng.next_u64() % l.len() as u64) as usize].to_string();
         let t = if place > 6 {
             say(&mut rng, &["NOBODY ELSE HAD THEM THIS HIGH. WE DID.", "THE PHONE WENT QUIET FOR A MOMENT.", "THAT IS OUR GUY. ALWAYS WAS."])

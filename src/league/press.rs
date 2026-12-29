@@ -42,7 +42,7 @@ pub fn nick(c: u8) -> String {
 }
 /// Somebody's whole name, as it stands in a sentence.
 pub fn full(p: &Person) -> String {
-    format!("{} {}", p.first, p.last)
+    p.said()
 }
 
 struct Done<'a> {

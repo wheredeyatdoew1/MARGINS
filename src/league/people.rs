@@ -436,6 +436,9 @@ pub struct Person {
     pub uid: Uid,
     pub first: String,
     pub last: String,
+    /// The rest of their name, their birthday, and what is written about them.
+    #[serde(default)]
+    pub own: names::Own,
     pub woman: bool,
     pub age: u32,
     pub exp: u32,
@@ -482,15 +485,78 @@ pub struct Person {
 
 impl Person {
     pub fn name(&self) -> String {
-        format!("{} {}", self.first, self.last).to_uppercase()
+        self.said().to_uppercase()
+    }
+    /// Anna-Marie Hart Jr., as others say it.
+    pub fn said(&self) -> String {
+        let o = &self.own;
+        let mut t = self.first.clone();
+        for (between, w) in [("-", &o.second), (" ", &self.last), (" ", &o.suffix)] {
+            if !w.is_empty() {
+                t = t + between + w;
+            }
+        }
+        t
+    }
+    /// All of it: Dr. Anna-Marie June Hart Jr.
+    pub fn full(&self) -> String {
+        let o = &self.own;
+        let first = if o.second.is_empty() { self.first.clone() } else { format!("{}-{}", self.first, o.second) };
+        [&o.prefix, &first, &o.middle, &self.last, &o.suffix].into_iter().filter(|w| !w.is_empty()).map(String::as_str).collect::<Vec<_>>().join(" ")
     }
     /// D. MARLOWE
     pub fn brief(&self) -> String {
-        format!("{}. {}", &self.first[..1], self.last).to_uppercase()
+        format!("{}. {}", self.first.chars().next().unwrap_or('?'), self.last).to_uppercase()
+    }
+    /// Their birthday. (Those who are in older leagues have one as well.)
+    pub fn born_on(&self) -> [u8; 2] {
+        if self.own.born[0] > 0 { self.own.born } else { names::birthday(self.last.bytes().fold(self.uid as u64 * 7919, |h, b| h.wrapping_mul(31) + b as u64)) }
+    }
+    /// What is written about them, or what there is to say.
+    pub fn bio(&self) -> String {
+        if !self.own.bio.is_empty() {
+            return self.own.bio.clone();
+        }
+        let ([they, them, their], many) = names::pronouns(&self.own.says);
+        let up = |w: &str| w[..1].to_uppercase() + &w[1..];
+        let verb = |one: &str, of_many: &str| if many { of_many.to_string() } else { one.to_string() };
+        let n = self.uid as usize + self.character as usize;
+        let from = match (self.town.is_empty(), self.school.is_empty()) {
+            (false, false) => format!("{} grew up in {} and played at {}.", self.first, self.town, self.school),
+            (false, true) => format!("{} grew up in {} and never played at a college.", self.first, self.town),
+            (true, false) => format!("{} came out of {} and doesn't say from where before that.", self.first, self.school),
+            (true, true) => format!("Nobody knows much about where {} is from.", self.first),
+        };
+        let nature = [
+            ["{They} {speak} when there is something to say, which isn't often.", "{Their} teammates learned {their} voice in the third week."],
+            ["The same hour in, the same hour out, every day of the year.", "{Their} locker is the tidiest in the building."],
+            ["{They} {have} never doubted a throw, a catch or a haircut.", "Asked about pressure, {they} once asked back what that was."],
+            ["{They} {keep} a list of everybody who said no, and {read} it at breakfast.", "{They} {watch} {their} own tape for fun."],
+            ["You hear {them} before you see {them}.", "Two curfews and one fire alarm are said to be {their} work."],
+            ["The young ones sit next to {them} without being told to.", "{They} {stay} after practice until the last one is done."],
+            ["{They} {cry} at wins, losses and commercials.", "Everything {they} {feel} is on {their} face, and then on the field."],
+            ["{They} {keep} score at cards, at lunch and in traffic.", "Nobody has seen {them} lose a race to the bus."],
+            ["{They} {play} to the last row, and the last row knows it.", "{They} {have} a walk for every occasion."],
+            ["{Their} agon unit shows more feeling than {they} {do}.", "Nobody has ever found out what {they} {think} of the coffee."],
+            ["{They} {count} the steps from the tunnel to the field. Every time.", "{They} {remember} each mistake by its date."],
+            ["First up after every pile.", "{They} {tape} {their} own gloves and {fix} {their} own hinges."],
+        ][self.character as usize % 12][n % 2];
+        let verbs = [("speak", "speaks"), ("have", "has"), ("keep", "keeps"), ("read", "reads"), ("watch", "watches"), ("stay", "stays"), ("cry", "cries"), ("feel", "feels"), ("play", "plays"), ("do", "does"), ("think", "thinks"), ("count", "counts"), ("remember", "remembers"), ("tape", "tapes"), ("fix", "fixes")];
+        let mut t = nature.to_string();
+        for (a, b) in [("{They}", up(&they)), ("{they}", they.clone()), ("{them}", them), ("{Their}", up(&their)), ("{their}", their)] {
+            t = t.replace(a, &b);
+        }
+        for (of_many, one) in verbs {
+            t = t.replace(&format!("{{{of_many}}}"), &verb(one, of_many));
+        }
+        format!("{from} {t}")
     }
     /// Which hand they throw and carry with, and which foot they kick with: theirs from the day they were born. (Out of
     /// what never changes about them, so that those in older leagues have one as well.)
     pub fn lefty(&self) -> bool {
+        if let Some(left) = self.own.left {
+            return left;
+        }
         let from = self.town.bytes().chain(self.school.bytes()).fold(self.uid, |h, b| (h ^ b as u32).wrapping_mul(16777619));
         crate::cast::lefty(from)
     }
@@ -681,7 +747,7 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
     let base = crew::BUILDS.len() as f32;
     let heavy = ((tall as f32 - 60.0) * 4.6 + 118.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(112.0) as u32;
     Person {
-        uid, first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
+        uid, own: names::own(uid as u64 ^ age as u64 * 977, &first, woman), first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
         number: 0, spec: body_for(pos, rng), look: build, character, temper: c.temper, growth, xp: 0, top, gap,
         mood: std::array::from_fn(|i| 50.0 + c.bias[i] * 6.0 + rng.range(-5.0, 5.0)), form: rng.range(-0.3, 0.3), worn: [0.0; ZONES],
         club: None, last_club: None, deal: Deal::default(), captain: false, block: false, prospect: false, retired: false, season: Line::default(), days: Vec::new(), career: Vec::new(),

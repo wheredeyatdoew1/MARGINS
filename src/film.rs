@@ -311,8 +311,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         }
         let someone = o.l.as_ref().and_then(|l| l.candidates().next().map(|q| q.uid)).unwrap_or(1);
         all = vec![
-            vec![], vec![Do::Open(Page::Tab(9))], vec![Do::After], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Open(Page::Tab(0))], vec![Do::Cut, Do::Open(Page::Tab(3))], vec![Do::Open(Page::Person(someone))], vec![Do::Room, Do::See],
-            vec![Do::Mine], vec![Do::Open(Page::Tab(2))], vec![Do::Room, Do::Choose(someone)], vec![Do::Choose(someone)], vec![Do::Cut, Do::Cut, Do::Cut], vec![Do::All], vec![],
+            vec![], vec![Do::Open(Page::Tab(9))], vec![Do::After], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Open(Page::Tab(0))], vec![Do::Cut, Do::Open(Page::Tab(3))], vec![Do::Open(Page::Person(someone))], vec![Do::Room, Do::See], vec![Do::Speed(2)],
+            vec![Do::Speed(0), Do::Mine], vec![Do::Open(Page::Tab(2))], vec![Do::Room, Do::Choose(someone)], vec![Do::Choose(someone)], vec![Do::Cut, Do::Cut, Do::Cut], vec![Do::All], vec![],
         ];
     }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
@@ -322,6 +322,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     let mut written = Vec::new();
     let px = (size.0 as f32, size.1 as f32);
     for (n, list) in all.into_iter().enumerate() {
+        if list == [Do::Speed(2)] {
+            // (Long enough that some picks wait for the show.)
+            (0..260).for_each(|_| o.step(0.1));
+        }
         for d in list {
             if let Event::Quit = o.act(d) {
                 o.opens();
