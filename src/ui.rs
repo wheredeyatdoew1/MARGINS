@@ -603,9 +603,12 @@ impl Ui {
         let on = |v: f32| x + fw * ((v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
         rect(out, x, fy, fw, 20.0 * k, see(PANEL, PLATE));
         let (a, b) = (on(p.line), on(p.first));
-        rect(out, a, fy, (b - a).max(0.0), 20.0 * k, see(LIME, 0.26));
+        let goes = !kicks::off(p) && p.tries == 0;
+        if goes {
+            rect(out, a, fy, (b - a).max(0.0), 20.0 * k, see(LIME, 0.26));
+        }
         ruler(out, x, fy + 4.0 * k, fw, 12.0 * k, 20, fine(k), see(BONE, 0.40));
-        rect(out, b - k, fy, 3.0 * k, 20.0 * k, see(LIME, 1.0));
+        rect(out, if goes { b } else { a } - k, fy, 3.0 * k, 20.0 * k, see(LIME, 1.0));
         if let Some((_, t)) = w.query_ref::<(&Ball, &Transform)>().next() {
             rect(out, on(t.pos.x) - 5.0 * k, fy + 4.0 * k, 10.0 * k, 12.0 * k, see(BONE, 1.0));
         }
@@ -778,6 +781,8 @@ impl Ui {
             &[("A", "SPACE", "HOLD TO LOAD, LET GO TO KICK"), ("RS", "MOUSE", "AIM"), ("LB RB", "Q E", "ANOTHER CALL")]
         } else if p.kick != 0 && p.struck != 0 && a.team == 1 && p.phase == play::LIVE && p.hands_on == 0 && p.kick != kicks::GOAL {
             &[("LS", "WASD", "RUN UNDER IT"), ("RB", "F", "FAIR CATCH")]
+        } else if p.kick == kicks::GOAL && p.struck != 0 && p.phase == play::LIVE {
+            &[]
         } else if p.phase == play::OVER {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")] }
         } else if pocket && p.phase == play::SET && seven {
@@ -953,7 +958,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     plate(out, x, y, pw, ph, k, 1.0);
     let c = if after { mix(LIME, RED, a.heat) } else { level(up) };
     let name = if after { "TEMPER" } else { traits::NAMES[now] };
-    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), Face::Wide.at(17.0 * k)) } else { (format!("{:.0}", a.live[now]), Face::Big.at(40.0 * k)) };
+    let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), Face::Wide.at(17.0 * k)) } else { (format!("{:.0}", a.live[now]), Face::Big.at(36.0 * k)) };
     let edge = 14.0 * k;
     let room = pw - 2.0 * edge;
     // (A long name is written smaller.)
@@ -962,7 +967,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     let shaky = if after { 0.4 } else { 0.0 } + if after { 0.9 } else { 5.0 } * wide_ * wide_.sqrt() * (0.25 + 0.75 * (1.0 - up)) + t.beam.abs() * if after { 3.0 } else { 14.0 };
     t.drift += dt * (0.7 + 0.8 * wide_);
     let n = out.len();
-    let ty = if after { y + 50.0 * k } else { y + 48.0 * k };
+    let ty = if after { y + 50.0 * k } else { y + 51.0 * k };
     right(out, big, &word, x + pw - edge, ty, see(c, 1.0));
     slips(out, n, [x, ty - big.high * 0.5, pw, big.high], (shaky - 1.6).clamp(0.0, 6.0) * 0.9 * k, (t.drift * 11.0) as u32);
     // The range: a mark for every so many points up to the ceiling, full ones as far as it is now.

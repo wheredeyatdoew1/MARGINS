@@ -526,7 +526,7 @@ fn lines(w: &mut World, p: &Play) {
         let (x, on) = match n.0.as_str() {
             "line_ball" => (p.line, true),
             // (At the goal line there is one already.)
-            "line_first" => (p.first, p.first < seven::GOAL - 0.1),
+            "line_first" => (p.first, p.first < seven::GOAL - 0.1 && !kicks::off(p) && p.tries == 0),
             _ => continue,
         };
         t.pos = Vec3::new(x, if on && p.drill == MATCH { 0.0075 } else { -1.0 }, 0.0);

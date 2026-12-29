@@ -475,3 +475,48 @@ pub fn wears(p: &mut Person, much: f32, rng: &mut Rng) -> Option<usize> {
     }
     broke
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::League;
+    use super::*;
+
+    /// A score only ever goes up by what there is to be had, whoever kicks is somebody, and what was kicked is in the books.
+    #[test]
+    fn games_have_kicks_in_them_and_the_points_add_up() {
+        let mut l = League::found(11);
+        (0..6).for_each(|_| drop(l.advance_week()));
+        let mut seen = std::collections::BTreeMap::new();
+        let mut n = 0;
+        for g in l.games.iter().filter_map(|g| g.played.as_ref()) {
+            n += 1;
+            let mut was = [0u32; 2];
+            for (k, s) in g.snaps.iter().enumerate() {
+                let by = [0, 1].map(|c| s.score[c] - was[c]);
+                assert!(by[0] == 0 || by[1] == 0, "{s:?}");
+                let (up, us) = (by[0] + by[1], s.side as usize);
+                let right = match (s.kick, s.end) {
+                    (Kick::Goal, End::Good) => by[us] == 3,
+                    (Kick::Point, End::Good) => by[us] == 1,
+                    (Kick::Two, End::Touchdown) => by[us] == 2,
+                    (_, End::Touchdown) => by[us] == 6,
+                    (_, End::PickSix | End::House) => by[1 - us] == 6,
+                    (_, End::Safety) => by[1 - us] == 2,
+                    _ => up == 0,
+                };
+                assert!(right, "play {k}: {s:?} after {was:?}");
+                assert!(!s.kicked() || s.ball != NONE);
+                was = s.score;
+                *seen.entry(format!("{:?}", s.kick)).or_insert(0) += 1;
+                // After six points comes a try, and after that a kick off (unless that was the last of it).
+                if up == 6 && let Some(q) = g.snaps.get(k + 1) {
+                    assert!(matches!(q.kick, Kick::Point | Kick::Two), "{q:?}");
+                }
+            }
+            assert_eq!(was, g.score);
+            let made = g.snaps.iter().filter(|s| s.kick == Kick::Goal && s.end == End::Good).count() as u32;
+            assert_eq!((g.lines.values().map(|l| l.goals[0]).sum::<u32>(), g.totals[0].goals[0] + g.totals[1].goals[0]), (made, made));
+        }
+        assert!(n > 10 && ["Punt", "Goal", "Point", "Off"].iter().all(|k| seen.get(*k).is_some_and(|v| *v > n)), "{n} games: {seen:?}");
+    }
+}
