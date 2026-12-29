@@ -22,6 +22,36 @@ pub enum End {
     Touchdown,
     Safety,
     Flag,
+    /// Caught, but not in bounds.
+    Wide,
+    // The rest only after a kick. Between the posts, not between them, and into somebody right in front of the foot.
+    Good,
+    Missed,
+    Blocked,
+    /// Brought back as far as it went (or down where it came down), waved for, dead where those who kicked it touched it.
+    Back,
+    Fair,
+    Downed,
+    Touchback,
+    /// Kicked off over a sideline.
+    Astray,
+    /// Those who kicked it have it again.
+    Ours,
+    /// Brought all the way back.
+    House,
+}
+
+/// What kind of kick a play was, or the try after a touchdown that was run or thrown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Kick {
+    #[default]
+    No,
+    Punt,
+    Goal,
+    Point,
+    Off,
+    Onside,
+    Two,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -47,28 +77,61 @@ pub struct Snap {
     /// It was enough for a new set of downs; it was the fourth and wasn't.
     pub first: bool,
     pub stopped: bool,
+    /// A kick: `ball` is whoever kicked it, `other` whoever brought it back or got in its way, `yards` how far it came
+    /// back, and `far` how far it was kicked, or how far from the posts. `off`: what it went off, or past ([`crate::kicks`]).
+    #[serde(default)]
+    pub kick: Kick,
+    #[serde(default)]
+    pub far: i32,
+    #[serde(default)]
+    pub off: u8,
 }
 
 /// Nobody.
 pub const NONE: Uid = 0;
 
 impl Snap {
+    /// It counts for the books like any run or pass (not a flag, a kick or a try).
+    pub fn counts(&self) -> bool {
+        self.end != End::Flag && self.kick == Kick::No
+    }
+    /// The ball was really kicked.
+    pub fn kicked(&self) -> bool {
+        !matches!(self.kick, Kick::No | Kick::Two)
+    }
+    /// How far ahead those who had the ball are after it.
+    pub fn lead(&self) -> i32 {
+        let us = self.side as usize & 1;
+        self.score[us] as i32 - self.score[1 - us] as i32
+    }
+    /// Three points with nothing left on the clock, that turned it round or drew it level.
+    pub fn at_the_end(&self) -> bool {
+        self.kick == Kick::Goal && self.quarter >= 4 && self.left < 20.0 && if self.end == End::Good { (0..=3).contains(&self.lead()) } else { (-3..=0).contains(&self.lead()) }
+    }
     pub fn turnover(&self) -> bool {
         matches!(self.end, End::Picked | End::PickSix | End::Lost)
     }
     pub fn caught(&self) -> bool {
-        self.pass && !matches!(self.end, End::Incomplete | End::Dropped | End::Sack | End::Picked | End::PickSix | End::Flag)
+        self.pass && !matches!(self.end, End::Incomplete | End::Dropped | End::Wide | End::Sack | End::Picked | End::PickSix | End::Flag)
     }
     /// How much of a moment it was (0: nothing, 1: a good play, 2: a big one, 3: everybody is on their feet).
     pub fn weight(&self) -> u32 {
         match self.end {
-            End::Touchdown | End::PickSix => 3,
+            End::Touchdown | End::PickSix | End::House | End::Blocked | End::Ours => 3,
+            _ if self.kick == Kick::Two || self.at_the_end() => 3,
+            End::Missed => 2,
+            End::Good if self.kick == Kick::Goal => 1 + (self.far >= 45) as u32,
+            End::Back if self.kicked() => (self.yards >= 18) as u32 + (self.yards >= 30) as u32,
+            End::Good | End::Fair | End::Touchback => 0,
+            End::Downed => (self.at + self.far >= 90) as u32,
+            End::Astray => 1,
             End::Picked | End::Lost | End::Safety => 3,
             _ if self.yards >= 25 && self.end != End::Flag => 2,
             _ if self.stopped => 2,
             End::Sack => 1,
             _ if self.yards >= 11 && self.end != End::Flag => 1,
             End::Dropped | End::Kept => 1,
+            End::Wide => (self.at < 100 && self.togo > 0) as u32,
             _ => 0,
         }
     }
@@ -92,7 +155,33 @@ pub fn sums(snaps: &[Snap], who: &[Vec<Uid>; 2]) -> BTreeMap<Uid, Line> {
             f(l);
         }
     };
-    for s in snaps.iter().filter(|s| s.end != End::Flag) {
+    for s in snaps.iter().filter(|s| s.kicked()) {
+        let good = s.end == End::Good;
+        match s.kick {
+            Kick::Goal => to(s.ball, &mut |l| {
+                l.goals[1] += 1;
+                if good {
+                    l.goals[0] += 1;
+                    l.far = l.far.max(s.far);
+                }
+            }),
+            Kick::Point => to(s.ball, &mut |l| { l.points[1] += 1; l.points[0] += good as u32; }),
+            Kick::Punt => to(s.ball, &mut |l| { l.punts += 1; l.punted += s.far; }),
+            _ => {}
+        }
+        match s.end {
+            End::Blocked => to(s.other, &mut |l| l.blocks += 1),
+            End::Back | End::House => {
+                to(s.other, &mut |l| { l.backs += 1; l.brought += s.yards; l.back_td += (s.end == End::House) as u32; });
+                to(s.stop, &mut |l| l.tackles += 1);
+            }
+            _ => {}
+        }
+    }
+    for s in snaps.iter().filter(|s| s.kick == Kick::Two && s.end == End::Touchdown) {
+        to(s.ball, &mut |l| l.twos += 1);
+    }
+    for s in snaps.iter().filter(|s| s.counts()) {
         let td = s.end == End::Touchdown;
         if s.pass {
             if s.end == End::Sack {
@@ -158,11 +247,22 @@ pub struct Totals {
     pub sacked: u32,
     pub thirds: [u32; 2],
     pub plays: u32,
+    /// Kicks at the posts: made and tried; and punts.
+    #[serde(default)]
+    pub goals: [u32; 2],
+    #[serde(default)]
+    pub punts: u32,
 }
 
 pub fn totals(snaps: &[Snap]) -> [Totals; 2] {
     let mut t = [Totals::default(); 2];
-    for s in snaps.iter().filter(|s| s.end != End::Flag) {
+    for s in snaps {
+        let q = &mut t[s.side as usize & 1];
+        q.goals[1] += (s.kick == Kick::Goal) as u32;
+        q.goals[0] += (s.kick == Kick::Goal && s.end == End::Good) as u32;
+        q.punts += (s.kick == Kick::Punt) as u32;
+    }
+    for s in snaps.iter().filter(|s| s.counts()) {
         let q = &mut t[s.side as usize & 1];
         q.plays += 1;
         if s.pass && (s.caught() || s.end == End::Sack) {

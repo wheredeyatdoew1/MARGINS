@@ -6,7 +6,9 @@ use margins::league::League;
 use margins::league::book::Book;
 use margins::league::crowd::{self, APART, Post};
 use margins::league::fixture::Fixture;
+use margins::kicks;
 use margins::league::people::Uid;
+use margins::league::record::Kick;
 use margins::league::sim;
 use margins::play::Play;
 use margins::seven::YARD;
@@ -120,7 +122,7 @@ impl Night {
         let yards = |x: f32| (x / YARD).round() as i32;
         let next = p.phase == margins::play::OVER;
         let (club, line, down, first) = if next { (p.then_club, p.then_spot, p.then_down, p.then_first) } else { (p.club, p.line, p.down, p.first) };
-        self.rest = (p.over == 0).then(|| sim::From { score: p.score, quarter: p.quarter.clamp(1, 4), left: p.left.max(0.0), side: club.min(1) as usize, at: (yards(line) + 50).clamp(1, 99), down: down.clamp(1, 4), togo: yards(first - line).clamp(1, 30), opened: p.opened.min(1) as usize });
+        self.rest = (p.over == 0).then(|| sim::From { score: p.score, quarter: p.quarter.clamp(1, 4), left: p.left.max(0.0), side: club.min(1) as usize, at: (yards(line) + 50).clamp(1, 99), down: down.clamp(1, 4), togo: yards(first - line).clamp(1, 30), opened: p.opened.min(1) as usize, next: if (next, p.then_kick, p.then_try) == (true, 0, 0) || !next && !kicks::off(p) && p.tries == 0 { Kick::No } else if next && p.then_kick != 0 || !next && kicks::off(p) { Kick::Off } else { Kick::Two } });
     }
 }
 

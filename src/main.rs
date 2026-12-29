@@ -265,6 +265,8 @@ fn numbers(snaps: &[margins::league::record::Snap], n: f64) -> serde_json::Map<S
     let mut say = |k: &str, v: f64| drop(out.insert(k.into(), json!((v * 100.0).round() / 100.0)));
     let count = |f: &dyn Fn(&record::Snap) -> bool| snaps.iter().filter(|s| f(s)).count() as f64;
     let sum = |f: &dyn Fn(&record::Snap) -> bool| snaps.iter().filter(|s| f(s)).map(|s| s.yards as f64).sum::<f64>();
+    let kicks = snaps;
+    let snaps = &snaps.iter().filter(|s| s.kick == record::Kick::No).copied().collect::<Vec<_>>()[..];
     say("plays", snaps.len() as f64 / n);
     let (tries, caught) = (count(&|s| s.pass && s.end != record::End::Sack && s.end != record::End::Flag), count(&|s| s.caught()));
     say("passes", tries / n);
@@ -274,9 +276,28 @@ fn numbers(snaps: &[margins::league::record::Snap], n: f64) -> serde_json::Map<S
     say("runs", runs / n);
     say("yards_a_run", sum(&|s| !s.pass && s.end != record::End::Flag) / runs);
     use record::End::*;
-    for (k, e) in [("tackled", Tackled), ("out", Out), ("incomplete", Incomplete), ("dropped", Dropped), ("sacks", Sack), ("picked", Picked), ("picksix", PickSix), ("lost", Lost), ("kept", Kept), ("touchdowns", Touchdown), ("safeties", Safety), ("flags", Flag)] {
+    for (k, e) in [("tackled", Tackled), ("out", Out), ("incomplete", Incomplete), ("dropped", Dropped), ("wide", Wide), ("sacks", Sack), ("picked", Picked), ("picksix", PickSix), ("lost", Lost), ("kept", Kept), ("touchdowns", Touchdown), ("safeties", Safety), ("flags", Flag)] {
         say(k, count(&|s| s.end == e) / n);
     }
+    // And everything a foot has to do with.
+    use record::Kick;
+    let of = |f: &dyn Fn(&record::Snap) -> bool| kicks.iter().filter(|s| f(s)).count() as f64;
+    let mean = |f: &dyn Fn(&record::Snap) -> bool, v: &dyn Fn(&record::Snap) -> i32| kicks.iter().filter(|s| f(s)).map(|s| v(s) as f64).sum::<f64>() / of(f).max(1.0);
+    for (k, what) in [("goals", Kick::Goal), ("points", Kick::Point), ("twos", Kick::Two)] {
+        say(&format!("kick_{k}"), of(&|s| s.kick == what) / n);
+        say(&format!("kick_{k}_good"), of(&|s| s.kick == what && matches!(s.end, Good | Touchdown)) / of(&|s| s.kick == what).max(1.0));
+    }
+    say("kick_goals_far", mean(&|s| s.kick == Kick::Goal, &|s| s.far));
+    for (k, what) in [("punts", Kick::Punt), ("offs", Kick::Off), ("onsides", Kick::Onside)] {
+        let all = of(&|s| s.kick == what).max(1.0);
+        say(&format!("kick_{k}"), of(&|s| s.kick == what) / n);
+        say(&format!("kick_{k}_far"), mean(&|s| s.kick == what && s.end != Blocked, &|s| s.far));
+        say(&format!("kick_{k}_back"), mean(&|s| s.kick == what && s.end == Back, &|s| s.yards));
+        for (word, e) in [("back", Back), ("fair", Fair), ("downed", Downed), ("touchback", Touchback), ("astray", Astray), ("ours", Ours), ("house", House)] {
+            say(&format!("kick_{k}_{word}s"), of(&|s| s.kick == what && s.end == e) / all);
+        }
+    }
+    say("kick_blocked", of(&|s| s.end == Blocked) / n);
     say("no_tackler", count(&|s| s.end == Tackled && s.stop == 0) / count(&|s| s.end == Tackled));
     for w in [5, 10, 20, 40] {
         say(&format!("runs_over_{w}"), count(&|s| !s.pass && s.yards >= w) / runs);
@@ -348,6 +369,7 @@ fn books(a: &Args) -> Result<serde_json::Value, String> {
         }
     }).collect::<Result<_, _>>()?;
     let mut out = numbers(&all.iter().flat_map(|x| x.0.iter().copied()).collect::<Vec<_>>(), all.len() as f64);
+    out.insert("points".into(), json!(all.iter().map(|x| (x.1[0] + x.1[1]) as f64).sum::<f64>() / all.len() as f64));
     out.insert("minutes".into(), json!(all.iter().map(|x| x.2 as f64).sum::<f64>() / all.len() as f64 / 3600.0));
     let worn: Vec<f32> = all.iter().flat_map(|x| x.3.iter().flat_map(|c| c.iter().take(11).flatten().copied())).collect();
     for w in [0.12f32, 0.42, 0.72, 0.999] {

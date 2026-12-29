@@ -667,7 +667,7 @@ impl League {
         if must && let Some(g) = self.game(id).cloned() {
             let mut rng = self.dice("overtime", id as u64);
             let score = snaps.last().map_or([0; 2], |s| s.score);
-            let from = sim::From { score, quarter: 4, left: 0.0, side: 0, at: 50, down: 1, togo: 10, opened: 0 };
+            let from = sim::From { score, quarter: 4, left: 0.0, side: 0, at: 50, down: 1, togo: 10, opened: 0, next: record::Kick::No };
             snaps.extend(sim::play(&[self.side(g.home), self.side(g.away)], from, true, self.rules.minutes as f32 * 60.0, &mut rng));
         }
         self.ends(id, who, snaps, hurt, true);

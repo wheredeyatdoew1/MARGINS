@@ -731,12 +731,14 @@ mod tests {
 
     #[test]
     fn points_and_who_has_it_then() {
+        // Six, and the try; whoever scored has it.
         let p = after(TOUCHDOWN, 60.0, |_| ());
-        assert_eq!((p.score, next(&p)), ([0, 7], (0, -25, 1, 10)));
+        assert_eq!((p.score, p.then_club, p.then_try, p.then_kick), ([0, 6], 1, 1, 0));
         let p = after(RETURNED, -40.0, |_| ());
-        assert_eq!((p.score, next(&p)), ([7, 0], (1, -25, 1, 10)));
+        assert_eq!((p.score, p.then_club, p.then_try, p.then_kick), ([6, 0], 0, 1, 0));
+        // Two, and whoever was caught in there kicks it away from the twenty.
         let p = after(SAFETY, -40.0, |_| ());
-        assert_eq!((p.score, next(&p)), ([2, 0], (0, -25, 1, 10)));
+        assert_eq!((p.score, p.then_club, p.then_kick, next(&p).1), ([2, 0], 1, kicks::OFF, -30));
         assert_eq!(next(&after(INTERCEPTED, 30.0, |_| ())), (0, -20, 1, 10));
         assert_eq!(next(&after(FUMBLE, 0.0, |p| p.got = 1)), (0, 10, 1, 10));
         assert_eq!(next(&after(FUMBLE, 0.0, |p| p.got = 0)), (1, -10, 3, 6));
@@ -748,7 +750,7 @@ mod tests {
         assert_eq!((p.quarter, p.left, next(&p)), (2, QUARTER, (1, -8, 3, 4)));
         // After the half whoever didn't begin has it.
         let p = after(TACKLED, 2.0, |p| (p.left, p.quarter, p.opened) = (0.0, 2, 1));
-        assert_eq!((p.quarter, next(&p)), (3, (0, -25, 1, 10)));
+        assert_eq!((p.quarter, p.then_club, p.then_kick), (3, 1, kicks::OFF), "whoever began kicks off");
         let p = after(TACKLED, 2.0, |p| (p.left, p.quarter) = (0.0, 4));
         assert_eq!((p.quarter, p.over), (4, 1));
     }

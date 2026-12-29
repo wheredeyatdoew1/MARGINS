@@ -186,6 +186,16 @@ pub fn did(l: &Line) -> String {
     if l.tackles > 3 {
         add(0.7 * l.tackles as f32, format!("{} tackles", l.tackles));
     }
+    if l.goals[1] > 0 {
+        add(2.4 * l.goals[0] as f32 + 0.1, format!("{} of {} field goals", l.goals[0], l.goals[1]) + &if l.far >= 40 { format!(", the longest from {}", l.far) } else { String::new() });
+    }
+    if l.punts > 2 {
+        add(0.4 * l.punts as f32, format!("{} punts, {} yards each", l.punts, l.punted / l.punts as i32));
+    }
+    add(3.0 * l.blocks as f32, format!("{} kick{} blocked", l.blocks, s(l.blocks as i32)));
+    if l.brought > 40 {
+        add(0.05 * l.brought as f32, format!("{} yards on returns", l.brought));
+    }
     add(1.2 * l.broke_up as f32, format!("{} ball{} knocked away", l.broke_up, s(l.broke_up as i32)));
     v.sort_by(|a, b| b.0.total_cmp(&a.0));
     v.truncate(2);
@@ -209,6 +219,9 @@ pub fn wrong(l: &Line) -> String {
     }
     if l.sacked > 1 {
         v.push(format!("{} sacks taken", l.sacked));
+    }
+    if l.goals[1] > l.goals[0] {
+        v.push(format!("{} missed at the posts", l.goals[1] - l.goals[0]));
     }
     if v.is_empty() && l.att > 8 {
         v.push(format!("{} of {}", l.cmp, l.att));
@@ -488,6 +501,13 @@ fn long2(c: &Ctx, _: &mut Rng) -> Out {
 fn weekly2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
     let (w, x) = (c.total(d.winner), c.total(d.loser));
+    if let Some(k) = d.snaps.iter().rev().find(|k| k.at_the_end() && k.end == End::Good && k.lead() > 0) {
+        let who = c.l.p(k.ball);
+        return Some((format!("A FOOT DECIDES IT FOR THE {}", nick(d.winner)), format!("{} from {} yards with {:.0} seconds left. All those big people run into each other for an hour, and then somebody walks out and kicks it.", full(who), k.far, k.left)));
+    }
+    if x.goals[1] >= x.goals[0] + 2 {
+        return Some((format!("THE {} LEFT IT ON THE TEE", nick(d.loser)), format!("{} of {} at the posts. You can't lose by {} and say it was the weather.", x.goals[0], x.goals[1], d.by)));
+    }
     Some((format!("{} WANTED IT MORE", nick(d.winner)), if w.rush > x.rush { format!("They ran for {} and the other side ran for {}. There is your game. There was never any other game.", w.rush, x.rush) } else { format!("They were outrun, {} to {}, and won all the same. This newspaper doesn't approve, but it can count.", x.rush, w.rush) }))
 }
 fn loud2(c: &Ctx, _: &mut Rng) -> Out {
@@ -556,13 +576,16 @@ fn viral(c: &Ctx, who: usize) -> Option<String> {
     let qb = c.best(c.fav, Pos::Passer);
     Some(match (&c.done, who) {
         (None, 0) => format!("can smell a {g} win from here. it smells like coolant"),
-        (None, 1) => format!("{f} vs {g}. over/under on punts is zero because this league is broken. i weep"),
+        (None, 1) => format!("{f} vs {g}. over/under on punts is six. i have ironed my jersey"),
         (None, 2) => format!("it will be won by the {} line and nobody will say so on tv", if c.group(c.fav, &[Pos::Line], &[STRENGTH]) >= c.group(c.dog, &[Pos::Line], &[STRENGTH]) { &f } else { &g }),
         (None, 3) => format!("watched 9 hours of {} tape (i watched a trailer) and i'm worried about the eyes", qb.last),
         (None, 4) => format!("{} percent. {} percent they said. i'm not going to sleep", pct(c.odds), pct(c.odds)),
         (None, _) => format!("which ones are the {f}? asking so i can nod at the right time"),
         (Some(d), 0) => format!("{} {}. feeding time", nick(d.winner), d.score),
-        (Some(d), 1) => format!("{} plays. not one punt. i drove four hours", d.snaps.len()),
+        (Some(d), 1) => match c.total(c.fav).punts + c.total(c.dog).punts {
+            0 => format!("{} plays. not one punt. i drove four hours", d.snaps.len()),
+            n => format!("{n} punt{}. {}", s(n as i32), if n > 6 { "best game of the year and it isn't close" } else { "could have been more. could always be more" }),
+        },
         (Some(d), 2) => {
             let (a, b) = (c.total(d.winner).sacked, c.total(d.loser).sacked);
             if a + b == 0 { return None }

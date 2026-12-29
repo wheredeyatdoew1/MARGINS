@@ -180,39 +180,63 @@ pub fn chance(power: f32, accuracy: f32, yards: i32) -> f32 {
     0.985 * (1.0 - (1.0 - near) * (1.0 - near)) * leg
 }
 
-/// What the computer's club does on a fourth down (or before a half ends): 0: goes for it.
-fn fourth(p: &Play, rng: &mut Rng) -> u32 {
-    let [power, accuracy] = p.legs[p.club.min(1) as usize];
-    let (far, at) = (yards(p), (p.line / YARD).round() as i32 + 50);
-    let togo = ((p.first - p.line) / YARD).ceil() as i32;
-    let good = chance(power, accuracy, far);
-    let behind = p.score[1 - p.club.min(1) as usize] as i32 - p.score[p.club.min(1) as usize] as i32;
-    let u = rng.f32();
-    let ends = p.left < 9.0 && (p.quarter == 2 || p.quarter == 4 && (0..=3).contains(&behind));
+/// Where a game stands, for whoever has to make up their mind about a kick.
+#[derive(Debug, Clone, Copy)]
+pub struct Stands {
+    /// Their best foot: how far, how true.
+    pub leg: [f32; 2],
+    /// Yards from their own goal line.
+    pub at: i32,
+    pub down: u32,
+    pub togo: i32,
+    pub quarter: u32,
+    pub left: f32,
+    /// How far behind they are.
+    pub behind: i32,
+}
+
+/// From the ball to the posts, for a line so far from their own goal line (yards).
+pub fn from_there(at: i32) -> i32 {
+    110 - at + (HOLDS / YARD).round() as i32
+}
+
+/// What the computer's club does on a fourth down (or before a half ends): 0: goes for it. `u`: a die, 0 to 1.
+pub fn fourth(s: &Stands, u: f32) -> u32 {
+    let good = chance(s.leg[0], s.leg[1], from_there(s.at));
+    let ends = s.left < 9.0 && (s.quarter == 2 || s.quarter == 4 && (0..=3).contains(&s.behind));
     if ends && good > 0.12 {
         return GOAL;
     }
-    if p.down < 4 {
+    if s.down < 4 {
         return 0;
     }
-    if p.quarter == 4 && p.left < 150.0 && behind > 0 {
+    if s.quarter == 4 && s.left < 150.0 && s.behind > 0 {
         // (Three don't help any more, or there won't be another time.)
-        return if behind <= 3 && good > 0.35 { GOAL } else if p.left > 110.0 && at < 40 && togo > 8 { PUNT } else { 0 };
+        return if s.behind <= 3 && good > 0.35 { GOAL } else if s.left > 110.0 && s.at < 40 && s.togo > 8 { PUNT } else { 0 };
     }
     if good > 0.46 {
-        return if togo <= 1 && u < 0.28 || p.line > LINE - 2.5 * YARD && u < 0.4 { 0 } else { GOAL };
+        return if s.togo <= 1 && u < 0.28 || s.at >= 98 && u < 0.4 { 0 } else { GOAL };
     }
-    if at >= 58 {
+    if s.at >= 58 {
         // Too far for the posts, too near for a punt.
-        return if togo <= 4 || u < 0.35 { 0 } else { PUNT };
+        return if s.togo <= 4 || u < 0.35 { 0 } else { PUNT };
     }
-    if togo <= 1 && at > 42 && u < 0.35 { 0 } else { PUNT }
+    if s.togo <= 1 && s.at > 42 && u < 0.35 { 0 } else { PUNT }
 }
 
-/// Whether they go for two.
-fn two(p: &Play) -> bool {
-    let lead = p.score[p.club.min(1) as usize] as i32 - p.score[1 - p.club.min(1) as usize] as i32;
-    p.quarter == 4 && matches!(lead, -10 | -5 | -2 | 1 | 5) || p.quarter == 3 && matches!(lead, -2 | 5)
+/// Whether they go for two, so far ahead after the touchdown.
+pub fn two(quarter: u32, lead: i32) -> bool {
+    quarter == 4 && matches!(lead, -10 | -5 | -2 | 1 | 5) || quarter == 3 && matches!(lead, -2 | 5)
+}
+
+/// Whether they kick it short, so far behind.
+pub fn short(quarter: u32, left: f32, behind: i32) -> bool {
+    quarter == 4 && (1..=16).contains(&behind) && left < if behind > 8 { 240.0 } else { 130.0 }
+}
+
+fn behind(p: &Play) -> i32 {
+    let us = p.club.min(1) as usize;
+    p.score[1 - us] as i32 - p.score[us] as i32
 }
 
 /// What the next play is: a kick or not, and where from. What a person has asked for goes first.
@@ -223,20 +247,20 @@ pub fn decide(p: &mut Play, rng: &mut Rng) {
     let own = &mut Rng::stream(((p.seed as u64) << 20) ^ ((p.count as u64) << 4), "calls");
     let _ = rng;
     if p.then_kick != 0 {
-        let us = p.club.min(1) as usize;
-        let behind = p.score[1 - us] as i32 - p.score[us] as i32;
-        let short = p.line > FREE_FROM + 1.0 && p.quarter == 4 && (1..=16).contains(&behind) && p.left < if behind > 8 { 240.0 } else { 130.0 };
+        let behind = behind(p);
+        let short = p.line > FREE_FROM + 1.0 && short(p.quarter, p.left, behind);
         p.kick = if asked == 2 || asked == 0 && short { ONSIDE } else { OFF };
         return;
     }
     if p.tries != 0 {
-        let kicks = if asked > 0 { asked == n + 1 } else { !two(p) };
+        let kicks = if asked > 0 { asked == n + 1 } else { !two(p.quarter, -behind(p)) };
         (p.line, p.first) = (if kicks { TRY_AT } else { TWO_AT }, LINE);
         p.kick = if kicks { GOAL } else { 0 };
     } else if asked > n {
         p.kick = if asked == n + 1 { PUNT } else { GOAL };
     } else if asked == 0 {
-        p.kick = fourth(p, own);
+        let at = Stands { leg: p.legs[p.club.min(1) as usize], at: (p.line / YARD).round() as i32 + 50, down: p.down, togo: ((p.first - p.line) / YARD).ceil() as i32, quarter: p.quarter, left: p.left, behind: behind(p) };
+        p.kick = fourth(&at, own.f32());
     }
     p.start = p.line;
 }
@@ -772,6 +796,22 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
                 return Some(Order { protect: true, ..Default::default() });
             }
         }
+        // Whoever kicked it stays behind the others, with one more of them, between him and their goal: nobody else is.
+        // They don't run at him, they give ground and stay in front, until he is close or the others have caught up.
+        if team == 0 && p.struck != 0 && p.kick != GOAL && (slot == 0 || slot == RUNNER) && men[i].a.mode == UP {
+            let d = level(m.com + m.vel * 0.30) - level(men[i].com);
+            let far = d.length();
+            if far > 3.0 && d.x > 0.0 {
+                let last = (far - 1.2).clamp(3.0, if slot == 0 { 17.0 } else { 11.0 });
+                let at = m.com + m.vel * 0.45;
+                let to = Vec3::new((at.x - last).max(-LINE + 2.0), 0.0, if far > 9.0 { 0.85 * at.z } else { at.z }) - level(men[i].com);
+                let quick = top_speed(&men[i].a) * if far < 9.0 { 0.80 } else { 1.0 };
+                // (Bit by bit: whoever turns round at a run ends up on the grass.)
+                let v = level(men[i].vel);
+                let go = v + ((to * 2.0).clamp_length_max(quick) - v).clamp_length_max(2.4);
+                return Some(Order { go, sprint: go.length() > 4.5, face: d, look: Some(m.com), ..Default::default() });
+            }
+        }
         return None;
     }
     if p.spoilt != 0 || c.is_some_and(|c| men[c].com.x > p.line - 1.0) {
@@ -849,6 +889,11 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
             return if falls.x > p.line + 9.0 * YARD && level(falls - m.com).length() < 7.0 { Some(seven::contest(men, i, pig, quick, None)) } else { Some(covers(men, i, falls.max(Vec3::new(p.line + 11.0 * YARD, f32::MIN, f32::MIN)))) };
         }
         let mut o = covers(men, i, falls);
+        if slot == 0 {
+            // (Whoever kicked it only follows: somebody has to be there if he gets past the others.)
+            let to = falls - Vec3::X * 27.0 - level(m.com);
+            return Some(Order { go: (to * 0.8).clamp_length_max(0.55 * quick), face: level(falls - m.com), look: Some(pig.t.pos), ..Default::default() });
+        }
         // Nobody touches whoever waits for it before they have it, or at all if they waved.
         if let Some(r) = men.iter().find(|x| x.is(pig.b.to)) {
             let d = level(r.com - m.com);
@@ -885,9 +930,10 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
     let r = returner(men, pig);
     let d = level(falls - m.com);
     if p.kick != ONSIDE && d.length() > 17.0 && slot != seven::DEEP {
-        return Some(Order { go: d.normalize_or(Vec3::X) * 0.8 * quick, sprint: true, ..Default::default() });
+        return Some(Order { leaves: true, go: d.normalize_or(Vec3::X) * 0.8 * quick, sprint: true, ..Default::default() });
     }
-    Some(seven::clears(men, i, r))
+    // (Hands off a punt that comes down short: whoever touches it makes it anybody's.)
+    Some(Order { leaves: p.kick == PUNT, ..seven::clears(men, i, r) })
 }
 
 /// Whoever it comes to, or has gone after it.
@@ -1162,4 +1208,68 @@ pub fn lies(p: &Play) -> Option<(Ball, Transform)> {
 /// Nobody goes on with a kick after the play.
 pub fn over(p: &Play) -> bool {
     p.phase == OVER
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::NO_TIME;
+
+    /// Club 1 has the ball on its own 40; the kick ends like this, so many yards from the line.
+    fn after(kick: u32, result: u32, at: f32, change: impl Fn(&mut Play)) -> Play {
+        let line = -10.0 * YARD;
+        let mut p = Play { club: 1, kick, struck: 1, line, start: line, down: 4, first: line + 6.0 * YARD, quarter: 1, left: 60.0, result, ..Default::default() };
+        change(&mut p);
+        let at = p.line + at * YARD;
+        seven::whistle(&mut p, at);
+        p
+    }
+    /// Whose it is, on which yard line from their own goal, and whether it is kicked off.
+    fn next(p: &Play) -> (u32, i32, u32) {
+        (p.then_club, (p.then_spot / YARD).round() as i32 + 50, p.then_kick)
+    }
+
+    #[test]
+    fn whose_ball_it_is_after_a_kick() {
+        assert_eq!(next(&after(PUNT, RETURN, 45.0, |_| ())), (0, 15, 0));
+        assert_eq!(next(&after(PUNT, TOUCHBACK, 62.0, |_| ())), (0, 20, 0));
+        assert_eq!(next(&after(OFF, TOUCHBACK, 62.0, |p| p.line = KICKS_FROM)), (0, 25, 0));
+        assert_eq!(next(&after(OFF, ASTRAY, 40.0, |p| p.line = KICKS_FROM)), (0, 40, 0));
+        // They have it again themselves, on the spot.
+        let p = after(ONSIDE, KEPT, 12.0, |p| p.line = KICKS_FROM);
+        assert_eq!((next(&p), p.then_down), ((1, 47, 0), 1));
+        // Three, and they kick off; or the others have it where it was kicked, or on their twenty.
+        let p = after(GOAL, GOOD, 0.0, |p| p.line = 20.0 * YARD);
+        assert_eq!((p.score, next(&p)), ([0, 3], (1, 35, OFF)));
+        let far = after(GOAL, MISSED, 0.0, |p| (p.line, p.spot) = (15.0 * YARD, [15.0 * YARD - HOLDS, 0.0]));
+        assert_eq!((far.score, next(&far)), ([0; 2], (0, 43, 0)));
+        assert_eq!(next(&after(GOAL, MISSED, 0.0, |p| (p.line, p.spot) = (45.0 * YARD, [45.0 * YARD - HOLDS, 0.0]))), (0, 20, 0));
+    }
+
+    #[test]
+    fn a_try_is_worth_one_or_two() {
+        let tries = |kick: u32, result: u32| { let p = after(kick, result, 0.0, |p| (p.tries, p.struck) = (1, (kick != 0) as u32)); (p.score, next(&p)) };
+        assert_eq!(tries(GOAL, GOOD), ([0, 1], (1, 35, OFF)));
+        assert_eq!(tries(GOAL, MISSED), ([0, 0], (1, 35, OFF)));
+        assert_eq!(tries(0, TOUCHDOWN), ([0, 2], (1, 35, OFF)));
+        assert_eq!(tries(0, TACKLED), ([0, 0], (1, 35, OFF)));
+        assert_eq!(tries(0, RETURNED), ([2, 0], (1, 35, OFF)));
+        let _ = NO_TIME;
+    }
+
+    #[test]
+    fn they_know_when_to_kick() {
+        let s = Stands { leg: [84.0, 84.0], at: 30, down: 4, togo: 7, quarter: 2, left: 200.0, behind: 0 };
+        assert_eq!(fourth(&s, 0.9), PUNT);
+        assert_eq!(fourth(&Stands { down: 3, ..s }, 0.9), 0);
+        assert_eq!(fourth(&Stands { at: 80, ..s }, 0.9), GOAL);
+        // Three points down with nothing left: from anywhere that can be reached, on any down.
+        assert_eq!(fourth(&Stands { at: 72, down: 1, quarter: 4, left: 4.0, behind: 3, ..s }, 0.9), GOAL);
+        assert_eq!(fourth(&Stands { at: 80, quarter: 4, left: 60.0, behind: 6, ..s }, 0.9), 0, "three are no use");
+        // The better the leg, the farther; and the farther, the harder.
+        assert!(longest(95.0) > longest(75.0) + 4);
+        assert!(chance(84.0, 84.0, 30) > chance(84.0, 84.0, 45) && chance(84.0, 95.0, 45) > chance(84.0, 70.0, 45));
+        assert_eq!(chance(70.0, 90.0, 70), 0.0);
+        assert!(two(4, -2) && !two(1, -2) && short(4, 60.0, 5) && !short(2, 60.0, 5));
+    }
 }

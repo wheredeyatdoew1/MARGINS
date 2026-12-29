@@ -6,7 +6,7 @@ use crate::pen::Pen;
 use margins::league::fixture::Dressed;
 use margins::league::people::{self, Line, Person, Pos, rating};
 use margins::league::press::{Story, Tone, nick};
-use margins::league::record::{quarters, spot};
+use margins::league::record::{Kick, quarters, spot};
 use margins::league::staff::{MANAGER, ROLES, SPINE, dials};
 use margins::league::{BENCH, CAMP, DAYS, DRAFT, DRESSED, FINAL, FREE, Game, HALVES, Kind, League, PLACES, Row, week_name};
 use margins::stage::CLUBS;
@@ -959,14 +959,14 @@ impl Office {
     fn whole_league(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        let list = ["RANKINGS", "PASSING", "RUNNING", "CATCHING", "DEFENSE", "CLUBS", "BEST OF THE WEEK", "INJURIES"];
+        let list = ["RANKINGS", "PASSING", "RUNNING", "CATCHING", "DEFENSE", "KICKING", "CLUBS", "BEST OF THE WEEK", "INJURIES"];
         p.tabs(&list.iter().enumerate().map(|(i, t)| (*t, Do::Sub(i as u8))).collect::<Vec<_>>(), sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let (y, h) = (TOP + 56.0, p.h - 72.0 - TOP - 56.0);
         match sub {
             0 => self.rankings(p, l, y),
-            1..=5 => self.stats(p, l, sub - 1),
-            6 => self.best(p, l, x, y, w * 0.6, h.min(640.0)),
+            1..=6 => self.stats(p, l, sub - 1),
+            7 => self.best(p, l, x, y, w * 0.6, h.min(640.0)),
             _ => self.hurt(p, l, None, x, y, w * 0.6, h),
         }
     }
@@ -974,7 +974,7 @@ impl Office {
     fn stats(&mut self, p: &mut P, l: &League, sub: usize) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let side = self.side() as usize;
-        if sub < 4 {
+        if sub < 5 {
             p.tabs(&[("THIS SEASON", Do::Side(0)), ("ALL TIME", Do::Side(1))], side, x + w - 300.0, TOP, 34.0, 12.0);
         }
         let y = TOP + 56.0;
@@ -986,6 +986,7 @@ impl Office {
             1 => (&[("YARDS", |q| q.rush.to_string()), ("TD", |q| q.rush_td.to_string()), ("CARRIES", |q| q.car.to_string()), ("EACH", |q| format!("{:.1}", q.rush as f32 / q.car.max(1) as f32)), ("LONG", |q| q.long[0].to_string()), ("FUMBLES", |q| q.fum.to_string())], |q| q.rush as f32),
             2 => (&[("YARDS", |q| q.recv.to_string()), ("TD", |q| q.recv_td.to_string()), ("CAUGHT", |q| format!("{}/{}", q.rec, q.tgt)), ("EACH", |q| format!("{:.1}", q.recv as f32 / q.rec.max(1) as f32)), ("LONG", |q| q.long[1].to_string()), ("DROPS", |q| q.drops.to_string())], |q| q.recv as f32),
             3 => (&[("TACKLES", |q| q.tackles.to_string()), ("SACKS", |q| q.sacks.to_string()), ("PICKED", |q| q.ints.to_string()), ("BROKEN UP", |q| q.broke_up.to_string()), ("FORCED", |q| q.forced.to_string()), ("RECOVERED", |q| q.fell_on.to_string())], |q| q.tackles as f32 * 0.7 + q.sacks as f32 * 2.6 + q.ints as f32 * 4.5 + q.broke_up as f32 * 1.2 + q.forced as f32 * 2.5),
+            4 => (&[("MADE", |q| format!("{}/{}", q.goals[0], q.goals[1])), ("PCT", |q| format!("{:.0}", 100.0 * q.goals[0] as f32 / q.goals[1].max(1) as f32)), ("LONG", |q| q.far.to_string()), ("EXTRA", |q| format!("{}/{}", q.points[0], q.points[1])), ("PUNTS", |q| q.punts.to_string()), ("EACH", |q| format!("{:.1}", q.punted as f32 / q.punts.max(1) as f32)), ("RETURNS", |q| q.backs.to_string()), ("YARDS", |q| q.brought.to_string())], |q| q.goals[0] as f32 * 3.0 + q.points[0] as f32 + q.punts as f32 * 0.5 + q.brought as f32 * 0.02),
             _ => return self.club_stats(p, l, x, y, w, h),
         };
         let line = |q: &Person| {
@@ -1483,7 +1484,7 @@ impl Office {
                     p.t(Face::Big, 22.0, &q.score[i].to_string(), x + 350.0, yy, LIME);
                 }
                 let [a, b] = q.totals;
-                let rows = [("YARDS", a.yards as f32, b.yards as f32), ("PASSING", a.pass as f32, b.pass as f32), ("RUNNING", a.rush as f32, b.rush as f32), ("FIRST DOWNS", a.firsts as f32, b.firsts as f32), ("THIRD DOWN %", 100.0 * a.thirds[0] as f32 / a.thirds[1].max(1) as f32, 100.0 * b.thirds[0] as f32 / b.thirds[1].max(1) as f32), ("TURNOVERS", a.away as f32, b.away as f32), ("SACKED", a.sacked as f32, b.sacked as f32)];
+                let rows = [("YARDS", a.yards as f32, b.yards as f32), ("PASSING", a.pass as f32, b.pass as f32), ("RUNNING", a.rush as f32, b.rush as f32), ("FIRST DOWNS", a.firsts as f32, b.firsts as f32), ("THIRD DOWN %", 100.0 * a.thirds[0] as f32 / a.thirds[1].max(1) as f32, 100.0 * b.thirds[0] as f32 / b.thirds[1].max(1) as f32), ("TURNOVERS", a.away as f32, b.away as f32), ("SACKED", a.sacked as f32, b.sacked as f32), ("FIELD GOALS", a.goals[0] as f32, b.goals[0] as f32), ("PUNTS", a.punts as f32, b.punts as f32)];
                 for (i, (word, u, v)) in rows.into_iter().enumerate() {
                     let yy = y + 128.0 + i as f32 * 58.0;
                     if yy + 30.0 > y + h {
@@ -1534,7 +1535,7 @@ impl Office {
                     let m = yy + (one - 3.0) * 0.5;
                     p.t(Face::Mono, 12.0, &format!("Q{} {}:{:02}", s.quarter, s.left as u32 / 60, s.left as u32 % 60), x + 20.0, m, DIM);
                     p.t(Face::Bold, 12.0, short(c), x + 130.0, m, BONE);
-                    p.t(Face::Mono, 12.0, &format!("{} & {} AT {}", ["1ST", "2ND", "3RD", "4TH"][(s.down as usize).clamp(1, 4) - 1], s.togo, spot(s.at)), x + 190.0, m, DIM);
+                    p.t(Face::Mono, 12.0, &match s.kick { Kick::Off | Kick::Onside => "KICKOFF".into(), Kick::Point | Kick::Two => "TRY".into(), _ => format!("{} & {} AT {}", ["1ST", "2ND", "3RD", "4TH"][(s.down as usize).clamp(1, 4) - 1], s.togo, spot(s.at)) }, x + 190.0, m, DIM);
                     p.fit(if weight > 1 { Face::Bold } else { Face::Mono }, 13.0, &tells(l, s), x + 430.0, m, w - 600.0, if weight > 2 { LIME } else { BONE });
                     p.right(Face::Mono, 12.0, &format!("{}-{}", s.score[0], s.score[1]), x + w - 30.0, m, DIM);
                 }
@@ -1692,8 +1693,33 @@ impl Office {
 /// A play in a line.
 pub fn tells(l: &League, s: &margins::league::record::Snap) -> String {
     use margins::league::record::End;
+    use margins::kicks;
     let n = |u: u32| if u == 0 { "SOMEBODY".to_string() } else { l.p(u).last.to_uppercase() };
     let by = if s.stop != 0 { format!(", STOPPED BY {}", n(s.stop)) } else { String::new() };
+    // Kicks, and tries after a touchdown.
+    match s.kick {
+        Kick::No => {}
+        Kick::Two => {
+            let how = if s.pass { format!("{} TO {}", n(s.passer), n(s.ball)) } else { n(s.ball) };
+            return if s.end == End::Touchdown { format!("{how} FOR TWO: IT IS GOOD") } else { format!("{how} FOR TWO: NO GOOD") };
+        }
+        _ => {
+            let what = match s.kick { Kick::Punt => format!("{} PUNTS IT {}", n(s.ball), s.far), Kick::Goal => format!("{} FROM {}", n(s.ball), s.far), Kick::Point => format!("{} FOR THE EXTRA POINT", n(s.ball)), Kick::Onside => format!("{} KICKS IT SHORT", n(s.ball)), _ => format!("{} KICKS IT {}", n(s.ball), s.far) };
+            let then = match s.end {
+                End::Good => ": IT IS GOOD".into(),
+                End::Missed => match s.off as u32 { kicks::POST => ": OFF THE POST".into(), kicks::SHORT => ": SHORT".into(), _ => ": WIDE".into() },
+                End::Blocked => return format!("{}: BLOCKED BY {}", if s.kick == Kick::Punt { format!("{} PUNTS", n(s.ball)) } else { what }, n(s.other)),
+                End::Fair => format!(", FAIR CATCH BY {}", n(s.other)),
+                End::Downed => format!(", DOWN AT THE {}", (100 - s.at - s.far).max(1)),
+                End::Touchback => ", TOUCHBACK".into(),
+                End::Astray => ", OUT OF BOUNDS".into(),
+                End::Ours => ", AND THEY GET IT BACK".into(),
+                End::House => format!(". {} BRINGS IT ALL THE WAY BACK", n(s.other)),
+                _ => format!(", {} BRINGS IT BACK {}{by}", n(s.other), s.yards),
+            };
+            return what + &then;
+        }
+    }
     match s.end {
         End::Touchdown if s.pass => format!("TOUCHDOWN: {} TO {}, {} YARDS", n(s.passer), n(s.ball), s.yards),
         End::Touchdown => format!("TOUCHDOWN: {} RUNS IT IN FROM {}", n(s.ball), s.yards),
@@ -1705,9 +1731,10 @@ pub fn tells(l: &League, s: &margins::league::record::Snap) -> String {
         End::Incomplete if s.other != 0 => format!("{} FOR {}, KNOCKED AWAY BY {}", n(s.passer), n(s.ball), n(s.other)),
         End::Incomplete => format!("{} FOR {}, INCOMPLETE", n(s.passer), n(s.ball)),
         End::Dropped => format!("{} DROPS IT", n(s.ball)),
+        End::Wide => format!("{} CATCHES IT OUT OF BOUNDS, INCOMPLETE", n(s.ball)),
         End::Safety => format!("SAFETY: {} BROUGHT DOWN AT HOME{by}", n(s.ball)),
         End::Flag => "A FLAG".into(),
-        End::Tackled | End::Out => {
+        _ => {
             let how = if s.pass { format!("{} TO {} FOR {}", n(s.passer), n(s.ball), s.yards) } else { format!("{} RUNS FOR {}", n(s.ball), s.yards) };
             format!("{how}{}{}", if s.end == End::Out { ", OUT OF BOUNDS".into() } else { by }, if s.stopped { ". STOPPED ON FOURTH DOWN" } else if s.first { ". FIRST DOWN" } else { "" })
         }
