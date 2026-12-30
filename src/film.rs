@@ -216,7 +216,9 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
         }
     }
     let p = of(app);
-    let before = app.world.state_hash();
+    // (Everybody, limb by limb. What is only seen may have moved on.)
+    let now = |app: &App| app.world.query_ref::<(russet_ecs::Entity, &russet_core::doll::Limb, &russet_core::components::Transform)>().map(|(e, _, t)| (e, t.pos, t.rot)).collect::<Vec<_>>();
+    let before = now(app);
     let size = (f.size.0 as f32, f.size.1 as f32);
     let (mut written, mut n) = (Vec::new(), 0);
     for kind in [Kind::Opening, Kind::Quarter(1), Kind::Half, Kind::Final] {
@@ -241,7 +243,7 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
             }
         }
         s.home(app);
-        if app.world.state_hash() != before {
+        if now(app) != before || of(app) != p {
             return Err(format!("{kind:?} left something behind"));
         }
     }

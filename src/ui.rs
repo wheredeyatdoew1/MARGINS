@@ -605,7 +605,7 @@ impl Ui {
         mid(out, own, &format!("{}:{:02}", left / 60, left % 60), at + 18.0 * k, y + 41.0 * k, see(if late { RED } else { BONE }, 1.0));
         at += long + 4.0 * k;
         // What is left until it has to be snapped.
-        if margins::pace::on(p) && matches!(p.phase, play::SET | play::OVER) && p.over == 0 {
+        if margins::pace::on(p) && matches!(p.phase, play::SET | play::OVER) && p.over == 0 && p.waits() > 0.0 {
             let s = p.waits().ceil();
             rect(out, at, y, 62.0 * k, h, see(PANEL, PLATE));
             center(out, own, &format!("{s:02.0}"), at + 31.0 * k, cy, see(if s <= 5.0 && p.phase == play::SET { RED } else { DIM }, 1.0));

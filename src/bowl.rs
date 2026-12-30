@@ -28,7 +28,7 @@ pub const BOARDS: [[u32; 2]; 4] = [[768, 432], [768, 432], [768, 432], [2304, 40
 
 /// Something of the stadium; `side` says which way it is turned (the attack always goes towards +x, so with the other club
 /// everything else turns round).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Bowl {
     at: Vec3,
     rot: Quat,
@@ -347,6 +347,8 @@ pub fn ready() {
 /// Puts the stadium up round a match between these two clubs, and grass on the field.
 pub fn rise(app: &mut App, clubs: [u32; 2]) {
     let w = &mut app.world;
+    // (So that all there is can be put aside and brought back.)
+    w.register::<Bowl>();
     let shader = |w: &World, name: &str| w.try_resource::<russet_core::material::Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1);
     if shader(w, "ribbon") == 0 {
         return;

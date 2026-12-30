@@ -58,6 +58,8 @@ pub struct High {
     pub what: String,
     pub when: String,
     quarter: u32,
+    /// Whose moment it was.
+    club: u32,
 }
 
 /// Somebody of a club by their number: which robot that is, and what they are called.
@@ -78,7 +80,7 @@ pub fn high(app: &App, crew: &Crew, p: &Play, snaps: &[Snap], who: &[Vec<Uid>; 2
     let what = tells(&s, |u| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).and_then(|k| named(&app.world, crew, p, c, k))).map(|x| x.1));
     // (The longer it went the better.)
     let weight = 100 * s.weight() + s.yards.clamp(0, 99) as u32;
-    Some(High { weight, snap: app.snapshot().inspect_err(|e| eprintln!("[margins] {e}")).ok()?, play: *p, tape, what, when: when(s.quarter, s.left), quarter: s.quarter as u32 })
+    Some(High { weight, snap: app.snapshot().inspect_err(|e| eprintln!("[margins] {e}")).ok()?, play: *p, tape, what, when: when(s.quarter, s.left), quarter: s.quarter as u32, club: if matches!(s.end, End::House | End::Back | End::Picked | End::PickSix | End::Lost | End::Sack | End::Safety | End::Blocked | End::Missed) { 1 - s.side.min(1) as u32 } else { s.side as u32 } })
 }
 
 /// So many are kept of each half.
@@ -276,7 +278,7 @@ impl Show {
         if wants == Wants::Out {
             self.over = true;
         }
-        let done = if let Page::Again(_) = self.page() { self.reel.on() && self.reel.at() >= self.reel.to - 0.30 } else { self.since > self.page().stays() };
+        let done = if let Page::Again(_) = self.page() { self.reel.on() && self.reel.at() >= self.reel.to - 0.42 } else { self.since > self.page().stays() };
         // (Not before anybody has seen it.)
         wants != Wants::Nothing && self.since > 0.35 || done
     }
@@ -511,7 +513,7 @@ impl Show {
             center(out, Face::Mono.at(15.0 * k), what, mx, y + high * 0.5, see(DIM, 1.0));
             let grow = 1.0 - (1.0 - ((since - 0.45 - 0.07 * j as f32) / 0.6).clamp(0.0, 1.0)).powi(3);
             let most = v[0].max(v[1]).max(1e-3);
-            let room = w * 0.5 - 110.0 * k - 170.0 * k;
+            let room = w * 0.5 - 110.0 * k - 190.0 * k;
             for i in 0..2 {
                 let c = self.facts.names[i].1;
                 let long = room * (v[i].max(0.0) / most) * grow;
@@ -586,7 +588,7 @@ impl Show {
         let u = ((self.reel.at() - self.reel.from) / (self.reel.to - self.reel.from).max(0.1)).clamp(0.0, 1.0);
         ruler(out, 0.0, size.1 - bar - 9.0 * k, size.0, 9.0 * k, 60, fine(k), see(BONE, 0.45));
         rect(out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIT, 1.0));
-        let c = club_of(&h.play, h.play.club).1;
+        let c = club_of(&h.play, h.club).1;
         let from = out.len();
         let t = Face::Wide.at(26.0 * k);
         let b = [34.0 * k, size.1 - bar - 96.0 * k, wide(t, &h.what) + 74.0 * k, 66.0 * k];

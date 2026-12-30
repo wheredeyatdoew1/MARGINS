@@ -128,6 +128,7 @@ struct Game {
     /// The best plays so far, and the last one that was looked at for that.
     highs: Vec<High>,
     kept: u32,
+    haste: u32,
     /// What crosses the picture, and what is behind it then.
     sting: Sting,
     cuts: Option<Next>,
@@ -265,6 +266,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         quarter: 1,
         highs: Vec::new(),
         kept: 0,
+        haste: std::env::var("MARGINS_HASTE").ok().and_then(|s| s.parse().ok()).unwrap_or(0),
         sting: Sting::default(),
         cuts: None,
         book: Book::new(),
@@ -423,6 +425,17 @@ impl Game {
         logbook::at(At::Game);
         self.log.goes(&self.app, ns);
         self.app.frame(ns);
+        // (MARGINS_HASTE: so many more moments for each picture, to see all of a match soon.)
+        for _ in 0..self.haste {
+            self.app.frame(ns);
+            if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+                self.replay.watch(&self.app.world, &p);
+                self.book.look(&self.app.world, &p, &self.strangers);
+                if self.replay.ready(&self.app.world, &p) || p.phase == margins::play::OVER && p.clock > 3.0 {
+                    break;
+                }
+            }
+        }
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
             self.log.look(&self.app, &p);
             if let Some(n) = &mut self.night {
@@ -667,11 +680,11 @@ impl Game {
             }
             Next::Game => {
                 if self.replay.on() {
-                    let took = self.replay.clock;
                     self.replay.end(&mut self.app.world);
                     logbook::note("the replay is over");
-                    self.goes_on(took);
                 }
+                let took = std::mem::take(&mut self.replay.clock);
+                self.goes_on(took);
                 self.keys.seen();
                 self.pad.seen();
                 self.scape.forget();
@@ -692,7 +705,6 @@ impl Game {
                 if s.turns(&mut self.app, &self.highs) {
                     self.show = Some(s);
                 } else {
-                    self.goes_on(0.0);
                     self.turns(Next::Game);
                 }
             }
@@ -750,6 +762,8 @@ impl Game {
         let clubs = self.menu.clubs();
         (self.night, self.ui.watches, self.takes) = (None, false, self.menu.rule.replays);
         let (long, pace) = (self.menu.minutes() as f32 * 60.0, self.menu.rule.pace as u32);
+        // (MARGINS_LONG: quarters of so many seconds, to see all of a match soon.)
+        let long = std::env::var("MARGINS_LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
         // (What it begins from was settled when the two came up: they show who is the best in it.)
         self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| {
             (p.drill, p.auto, p.long) = (MATCH, 0, long);
@@ -1063,7 +1077,7 @@ impl Game {
         let mouse = std::mem::take(&mut self.clicked) != 0;
         // (With the full clock it is over before it holds anybody up.)
         let late = p.pace() == margins::pace::FULL && p.runs != 0 && self.replay.clock > p.waits() - 14.0;
-        if self.cuts.is_none() && (mouse || late || fresh & (A | SNAP | AGAIN) != 0 || self.replay.at() >= self.replay.to - 0.32) {
+        if self.cuts.is_none() && (mouse || late || fresh & (A | SNAP | AGAIN) != 0 || self.replay.at() >= self.replay.to - 0.42) {
             let next = match self.due_then(&p) {
                 Some(kind) => Next::Show(kind),
                 None => Next::Game,

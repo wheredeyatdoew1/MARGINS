@@ -330,9 +330,9 @@ impl Office {
     /// By which rules it is played: those for everybody, and those for the team somebody runs, if it is one of them.
     fn rules(&mut self, p: &mut P, l: &League, ours: bool, hour: Hour, bottom: f32) {
         let w = 1240.0f32.min(p.w - 2.0 * EDGE);
-        let (x, one) = ((p.w - w) * 0.5, 62.0);
+        let (x, one) = ((p.w - w) * 0.5, 56.0);
         let both = lines(&l.rule, l.rules.minutes, ours && l.rule.hands == PLAYS, hour);
-        let h = 96.0 + 2.0 * 44.0 + 7.0 * one;
+        let h = 96.0 + 2.0 * 44.0 + 8.0 * one;
         let y = ((bottom - h) * 0.5).max(16.0);
         p.rect(x, y, w, h, INK, 1.0);
         p.frame(x, y, w, h, 1.4, LINE);
