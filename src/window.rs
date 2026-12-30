@@ -130,6 +130,8 @@ struct Game {
     /// What stands before whoever looks out of a head.
     cockpit: Cockpit,
     visited: [u32; 2],
+    /// Who was asked in this match, and all that was said there: nobody hears the same twice.
+    heard: (Vec<String>, Vec<String>),
     opened: bool,
     closed: bool,
     quarter: u32,
@@ -277,6 +279,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         bay: Bay::default(),
         cockpit: Cockpit::default(),
         visited: [0; 2],
+        heard: Default::default(),
         opened: false,
         closed: false,
         quarter: 1,
@@ -638,7 +641,10 @@ impl Game {
     /// Who is looked at in the bay, and what is said there. False: nobody is to be seen.
     fn visits(&mut self, kind: Kind, p: &Play, f: &Facts) -> bool {
         self.visited = [p.count; 2];
-        let best = || f.stars.iter().max_by(|a, b| a.worth.total_cmp(&b.worth)).map(|s| Told { robot: s.robot.clone(), name: s.name.clone(), side: s.side, line: s.lines.first().map(|l| (l.0.clone(), l.1.to_string())) });
+        // (The best of them; each time somebody was asked, the next is a likelier choice.)
+        let asked = self.heard.0.clone();
+        let fresh = |s: &crate::show::Star| s.worth * 0.5f32.powi(3 * asked.iter().filter(|a| **a == s.robot).count() as i32);
+        let best = || f.stars.iter().max_by(|a, b| fresh(a).total_cmp(&fresh(b))).map(|s| Told { robot: s.robot.clone(), name: s.name.clone(), side: s.side, line: s.lines.first().map(|l| (l.0.clone(), l.1.to_string())) });
         let (told, long, first): (Option<Told>, Option<bool>, &[(Shot, f32)]) = match kind {
             Kind::Opening => return false,
             Kind::Quarter(1) => (best(), None, &[(Shot::Rows, 4.6)]),
@@ -665,9 +671,14 @@ impl Game {
         if told.is_none() && first.is_empty() {
             return false;
         }
-        let v = Visit::of(&self.app.world, &self.ui.crew, p, told, long);
+        let robot = told.as_ref().map(|t| t.robot.clone());
+        let v = Visit::of(&self.app.world, &self.ui.crew, p, told, long, &self.heard.1);
         if v.star.is_none() && (kind == Kind::Bay || v.words.is_empty() && first.is_empty()) {
             return false;
+        }
+        if !v.words.is_empty() {
+            self.heard.0.extend(robot);
+            self.heard.1.extend(v.words.iter().map(|w| w.text.clone()));
         }
         self.bay.begins(v, first);
         !self.bay.over
@@ -1004,9 +1015,10 @@ impl Game {
         (self.sting, self.book) = (Sting::default(), Book::new());
         self.highs.clear();
         self.visited = [0; 2];
+        self.heard = Default::default();
         // (Whoever sits there is made while the match begins.)
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
-            self.bay.set(Visit::of(&self.app.world, &self.ui.crew, &p, None, None));
+            self.bay.set(Visit::of(&self.app.world, &self.ui.crew, &p, None, None, &[]));
         }
         self.screens.cut();
         self.replay.takes = self.takes;

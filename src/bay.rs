@@ -78,7 +78,7 @@ pub struct Told {
 
 impl Visit {
     /// The bay of whoever that is (or of those at home), in this match. `long`: how much they are asked; None: nothing.
-    pub fn of(w: &World, crew: &Crew, p: &Play, told: Option<Told>, long: Option<bool>) -> Visit {
+    pub fn of(w: &World, crew: &Crew, p: &Play, told: Option<Told>, long: Option<bool>, said: &[String]) -> Visit {
         let side = told.as_ref().map_or(0, |t| t.side.min(1));
         let clubs = [p.clubs[side], p.clubs[1 - side]];
         let club = |c: u32| &CLUBS[c as usize % CLUBS.len()];
@@ -101,7 +101,7 @@ impl Visit {
             let quarter = if p.over != 0 { 4 } else { (p.quarter - 1).min(3) };
             out.words = talks(&Topic {
                 quarter, ahead: p.score[side] as i32 - p.score[1 - side] as i32, line: t.line, worn, part: margins::wear::SAID[part].into(),
-                other: club(clubs[1]).name.clone(), temper: star.temper, seed: key((&star.id, p.seed, p.quarter, p.count)),
+                other: club(clubs[1]).name.clone(), temper: star.temper, seed: key((&star.id, p.seed, p.quarter, p.count)), said: said.to_vec(),
             }, long);
         }
         out.star = Some(star);

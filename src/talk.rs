@@ -17,6 +17,8 @@ pub struct Topic {
     /// Which of the four tempers they have ([`crate::temper`]), and what tells this moment from others.
     pub temper: u32,
     pub seed: u64,
+    /// What was heard in this match already.
+    pub said: Vec<String>,
 }
 
 /// One thing that is said, and whether it is a question to them.
@@ -36,6 +38,15 @@ const NUMBER: Each = [
     &["{n}! {n} {what}! And I'm not even TIRED!", "You SAW that! Tell me you saw that!", "I couldn't feel my hands! I still can't! Best day of my LIFE!"],
     &["Is it really {n}? I lost count around two. I was mostly trying not to fall over.", "I kept waiting for somebody to stop me. Nobody did. It was a little scary.", "Honestly I closed my eyes on one of them. Please don't tell the coach."],
 ];
+/// Nobody won.
+const TIED: Each = [
+    &["It's half of what we came for. We'll go through every play of it on Monday.", "Two sides that wouldn't give. I can respect that, but I don't have to like it."],
+    &["Nobody won. That's all there is to say.", "I don't play for level.", "Again. Tomorrow. Same field."],
+    &["If there was one more minute, we'd be talking about how I won it.", "Level on the board. Not level where I was standing."],
+    &["LEVEL? After ALL of that? Give us another QUARTER!", "I'm not DONE! Is anybody else done? I'm not DONE!"],
+    &["At least nobody lost? Is that how it works?", "I looked up at the end and thought the board was broken."],
+];
+
 /// The same for whoever plays against the ball.
 const STOPS: Each = [
     &["I read it off the last two plays. They showed us the same thing twice.", "The ones in front of me did the hard part. I was just the one who got there.", "{n} {what}. We said nobody gets through the middle, and nobody has."],
@@ -97,10 +108,11 @@ const LOST: Each = [
 const ASK_NUMBER: &[&str] = &["{n} {what} already. What are you seeing out there?", "We have you down for {n} {what}. How does that happen?", "{n} {what}. Walk us through it."];
 const ASK_AHEAD: &[&str] = &["You have the lead. How do you keep it?", "It's your game so far. What's the message in here?"];
 const ASK_BEHIND: &[&str] = &["You're chasing the {other}. What has to change?", "Not the start you wanted. What do you tell the others?"];
-const ASK_LEVEL: &[&str] = &["Nothing between the two of you. What decides it?"];
+const ASK_LEVEL: &[&str] = &["Nothing between the two of you. What decides it?", "All level. Who blinks first?"];
 const ASK_HURT: &[&str] = &["Your unit has taken a beating. Is it going to hold?", "We saw smoke. How bad is the {part}?"];
 const ASK_SOUND: &[&str] = &["How is your unit holding up?", "How does it feel in there tonight?"];
 const ASK_WON: &[&str] = &["You beat the {other}. What does it mean?"];
+const ASK_TIED: &[&str] = &["Nobody won it tonight. How does that sit with you?", "All that work, and it ends level. What do you make of it?"];
 const ASK_LOST: &[&str] = &["A hard one to lose. What do you take from it?"];
 
 /// Which voice a temper has; some of the quiet ones aren't sure of themselves.
@@ -136,14 +148,23 @@ pub fn talks(t: &Topic, long: bool) -> Vec<Words> {
     };
     let mut out = Vec::new();
     let mut one = |asks: &[&str], says: &Each| {
-        let (a, b) = (asks[of(asks.len())], says[v][of(says[v].len())]);
-        out.push(Words { asks: true, text: fill(a) });
-        out.push(Words { asks: false, text: fill(b) });
+        // (Nobody is asked or says what was heard before in this match, as long as there is something else.)
+        let fresh = |list: &[&str], k: usize| {
+            let every = || (0..list.len()).map(|i| fill(list[(k + i) % list.len()]));
+            every().find(|s| !t.said.contains(s)).or_else(|| every().next()).unwrap_or_default()
+        };
+        let (a, b) = (of(asks.len()), of(says[v].len()));
+        out.push(Words { asks: true, text: fresh(asks, a) });
+        out.push(Words { asks: false, text: fresh(says[v], b) });
     };
     let number = if ["TACKLE", "SACK", "INTERCEPTION", "FORCED"].iter().any(|w| what.starts_with(w)) { &STOPS } else { &NUMBER };
     let hurt = t.worn > 0.45 && !t.part.is_empty();
     if t.quarter >= 4 {
-        if t.ahead > 0 { one(ASK_WON, &WON) } else { one(ASK_LOST, &LOST) }
+        match t.ahead {
+            0 => one(ASK_TIED, &TIED),
+            1.. => one(ASK_WON, &WON),
+            _ => one(ASK_LOST, &LOST),
+        }
         if long && t.line.is_some() {
             one(ASK_NUMBER, number);
         }
@@ -180,12 +201,15 @@ mod tests {
             for temper in 0..4 {
                 let t = Topic {
                     quarter: 1 + (seed % 4) as u32, ahead: seed as i32 % 29 - 14, line: (seed % 3 != 0).then(|| ("112".into(), if seed % 2 == 0 { "RECEIVING YARDS" } else { "FORCED FUMBLES" }.into())),
-                    worn: (seed % 10) as f32 * 0.1, part: "LEFT ARM".into(), other: "Kites".into(), temper, seed: seed.wrapping_mul(77),
+                    worn: (seed % 10) as f32 * 0.1, part: "LEFT ARM".into(), other: "Kites".into(), temper, seed: seed.wrapping_mul(77), said: vec![],
                 };
                 for long in [false, true] {
                     let w = talks(&t, long);
                     assert!(w.len() >= 2 && w.len() <= 6 && w.iter().enumerate().all(|(k, x)| x.asks == (k % 2 == 0)), "{w:?}");
                     assert_eq!(w, talks(&t, long));
+                    // (The same question twice in a match gets another answer.)
+                    let again = Topic { said: w.iter().map(|x| x.text.clone()).collect(), line: t.line.clone(), part: t.part.clone(), other: t.other.clone(), ..t };
+                    assert!(talks(&again, long).iter().zip(&w).all(|(a, b)| a.asks || a.text != b.text));
                     for x in &w {
                         assert!(!x.text.contains(['{', '}']) && x.text.len() < 110 && x.text.is_ascii(), "{}", x.text);
                         assert!(x.text.starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit()), "{}", x.text);

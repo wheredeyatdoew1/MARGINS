@@ -138,7 +138,7 @@ fn stands(l: &Line) -> (f32, Vec<(String, &'static str)>) {
     say(5.0 * l.tackles as f32, l.tackles.to_string(), if l.tackles == 1 { "TACKLE" } else { "TACKLES" });
     say(16.0 * l.sacks as f32, l.sacks.to_string(), if l.sacks == 1 { "SACK" } else { "SACKS" });
     say(30.0 * l.ints as f32, l.ints.to_string(), if l.ints == 1 { "INTERCEPTION" } else { "INTERCEPTIONS" });
-    say(18.0 * l.forced as f32, l.forced.to_string(), "FORCED FUMBLES");
+    say(18.0 * l.forced as f32, l.forced.to_string(), if l.forced == 1 { "FORCED FUMBLE" } else { "FORCED FUMBLES" });
     let worth = all.iter().map(|x| x.0).sum::<f32>() - 14.0 * (l.picked + l.fum) as f32;
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     (worth, all.into_iter().take(3).map(|x| (x.1, x.2)).collect())

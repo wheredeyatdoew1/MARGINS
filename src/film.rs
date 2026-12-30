@@ -643,7 +643,7 @@ pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<St
     let clubs = [(seed % n) as u32, ((seed + 1 + seed / n) % n) as u32];
     let squads: Vec<_> = clubs.iter().flat_map(|c| crate::pilot::Sitter::regulars(*c as usize)).collect();
     let k = &margins::stage::CLUBS[clubs[0] as usize];
-    let topic = margins::talk::Topic { quarter: 2, ahead: 4, line: Some(("112".into(), "RECEIVING YARDS".into())), worn: 0.6, part: "LEFT ARM".into(), other: margins::stage::CLUBS[clubs[1] as usize].name.clone(), temper: seed as u32 % 4, seed };
+    let topic = margins::talk::Topic { quarter: 2, ahead: 4, line: Some(("112".into(), "RECEIVING YARDS".into())), worn: 0.6, said: vec![], part: "LEFT ARM".into(), other: margins::stage::CLUBS[clubs[1] as usize].name.clone(), temper: seed as u32 % 4, seed };
     let visit = Visit {
         star: squads.get(seed as usize % 5).cloned(), name: "B. MARLOWE".into(), what: format!("RECEIVER, {}", k.name.to_uppercase()), words: margins::talk::talks(&topic, true),
         clubs, squads, paints: Some(clubs.map(|c| margins::forge::Paint::club(c as usize, false))),
