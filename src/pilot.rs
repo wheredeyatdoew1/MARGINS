@@ -72,6 +72,8 @@ pub struct Crew {
     drawn: HashSet<String>,
     /// In a match of a league: who sits in which robot (`kites_72`), and what they are called ("B. MARLOWE").
     seats: HashMap<String, String>,
+    /// Everybody of this match, with what they look like.
+    pub who: Vec<Sitter>,
     pub names: HashMap<String, String>,
     /// They have a place each, which goes to somebody else once nobody has looked at them for longest: their
     /// numbers for the renderer, who has them, and when they were last seen.
@@ -85,7 +87,7 @@ const KEPT: usize = 100;
 impl Crew {
     /// Nobody yet.
     pub fn new() -> Crew {
-        Crew { ready: HashMap::new(), coming: None, drawn: HashSet::new(), seats: HashMap::new(), names: HashMap::new(), places: Vec::new(), now: 0 }
+        Crew { ready: HashMap::new(), coming: None, drawn: HashSet::new(), seats: HashMap::new(), who: Vec::new(), names: HashMap::new(), places: Vec::new(), now: 0 }
     }
 
     /// Begins to draw those these clubs began with.
@@ -97,6 +99,7 @@ impl Crew {
     /// Begins to draw these, and has them sit where they belong from now on.
     pub fn seat(&mut self, all: Vec<Sitter>) {
         self.seats = all.iter().map(|s| (s.robot.clone(), s.id.clone())).collect();
+        self.who = all.clone();
         self.draws(all);
     }
 

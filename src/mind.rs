@@ -286,7 +286,8 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         if to_me && go.length() < 0.25 {
             return Order { reach: o.reach, ..crate::seven::contest(men, i, pig, flat_out, None) };
         }
-        if fresh & (Y | JUMP) != 0 {
+        // (As long as it is down: pressed between two steps it still counts with the next one.)
+        if on(Y | JUMP) {
             o.leap = Vec3::Y * jump(m);
         } else if o.reach.is_some() && level(pig.t.pos - m.com).length() < 14.0 {
             // (With their hands up they go up for a high one by themselves.)
@@ -300,6 +301,10 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         }
         // (The same button that wraps up gets a hand on a pass.)
         o.swats = on(RB) && m.a.team == 1;
+    } else if on(Y | JUMP) && (m.a.team == 1 || p.clock > 0.5) && m.a.boom < 0.0 {
+        // Up whenever they like: into a lane before the throw, over somebody who lies there, at whoever runs. (Whoever
+        // attacks not with the press that snaps the ball.)
+        o.leap = Vec3::Y * jump(m);
     }
     if fresh & DIVE != 0 || m.a.team == 1 && fresh & X != 0 {
         // Where they run, or look: nobody is picked for it.

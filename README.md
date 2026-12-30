@@ -215,6 +215,12 @@ shows the one trait that is asked for most. Its number slips to pieces: the furt
 wider its gap, the more. After a play it shows the pilot's temper instead.
 So has whoever has the ball, and whichever opponent is nearest to them, once they are close. Nobody else.
 
+Both squads stand beside the field, 25 units a side, watching and reacting; the worn ones go into their club's tent one at a
+time, and two camera operators a side follow the ball. The pilots sit in pods in the bay under the stands. The bay is shown at the
+end of a quarter, at halftime, at the end and now and then between plays (never on the FAST clock); a reporter asks whoever did
+the most. The first person camera is the inside of such a pod: dials, the unit's condition, a radar, and a log of every input
+that says ERROR when a worn part spoiled it. `margins bay` makes pictures of the bay.
+
 Three referees follow the play: one behind it, one along the sideline, one deep. They signal how it ended and throw the
 flag. Nothing can touch them: whoever runs through one goes on, and the referee is a broken picture for as long.
 

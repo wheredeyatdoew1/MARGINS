@@ -126,9 +126,9 @@ impl Heap {
 }
 
 /// The same numbers every time.
-struct Dice(u32);
+pub struct Dice(pub u32);
 impl Dice {
-    fn roll(&mut self) -> f32 {
+    pub fn roll(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let x = self.0 ^ (self.0 >> 15);
         (x.wrapping_mul(0x2c1b_3c6d) >> 8) as f32 / (1u32 << 24) as f32
@@ -408,6 +408,56 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
     crate::fans::come(w, clubs, cloth);
 }
 
+/// A tent beside the field, whose front is at `at` and looks against `turn`'s z: so wide, deep, high at its sides and in the
+/// middle (m), in its club's colours (the first, the second, the dark one). What comes back is what shines in it.
+pub fn tent(w: &mut World, at: Vec3, turn: Quat, [wide, deep, side, top]: [f32; 4], [color, second, dark]: [[u8; 3]; 3]) -> Option<Entity> {
+    let shader = |w: &World, name: &str| w.try_resource::<russet_core::material::Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1);
+    let h = wide * 0.5;
+    let v = Vec3::new;
+    // (Cloth has two sides.)
+    let both = |heap: &mut Heap, q: [Vec3; 4]| { heap.quad(q); heap.quad([q[3], q[2], q[1], q[0]]); };
+    let tri = |heap: &mut Heap, a: Vec3, b: Vec3, c: Vec3| { let k = heap.v.len() as u32; heap.v.extend([a, b, c, c, b, a]); heap.t.extend([[k, k + 1, k + 2], [k + 3, k + 4, k + 5]]); };
+    let (mut roof, mut walls, mut trim, mut steel, mut shine) = (Heap::default(), Heap::default(), Heap::default(), Heap::default(), Heap::default());
+    const OVER: f32 = 0.30;
+    for s in [-1.0f32, 1.0] {
+        both(&mut roof, [v(s * (h + 0.16), side - 0.10, -OVER), v(0.0, top, -OVER), v(0.0, top, deep + 0.1), v(s * (h + 0.16), side - 0.10, deep + 0.1)]);
+        // A hem all along it.
+        both(&mut trim, [v(s * (h + 0.17), side - 0.10, -OVER), v(s * (h + 0.17), side - 0.10, deep + 0.1), v(s * (h + 0.17), side - 0.42, deep + 0.1), v(s * (h + 0.17), side - 0.42, -OVER)]);
+        both(&mut walls, [v(s * h, 0.0, 0.0), v(s * h, 0.0, deep), v(s * h, side, deep), v(s * h, side, 0.0)]);
+        // The front: a curtain on each side, drawn back, wider at the top.
+        let door = 0.98;
+        both(&mut walls, [v(s * h, 0.0, 0.0), v(s * (door + 0.22), 0.0, 0.06), v(s * door, side - 0.12, 0.02), v(s * h, side, 0.0)]);
+        both(&mut trim, [v(s * (door + 0.22), 0.0, 0.05), v(s * (door + 0.08), 0.0, 0.05), v(s * (door - 0.13), side - 0.12, 0.01), v(s * door, side - 0.12, 0.01)]);
+        for z in [0.03, deep - 0.03] {
+            steel.pole(v(s * (h + 0.05), 0.0, z), v(s * (h + 0.05), side, z), 0.045, 0.045, 8);
+        }
+    }
+    tri(&mut walls, v(-h, side, 0.0), v(h, side, 0.0), v(0.0, top - 0.04, 0.0));
+    tri(&mut walls, v(-h, side, deep), v(h, side, deep), v(0.0, top - 0.04, deep));
+    both(&mut walls, [v(-h, side, 0.0), v(-0.98, side - 0.12, 0.02), v(0.98, side - 0.12, 0.02), v(h, side, 0.0)]);
+    both(&mut trim, [v(-h - 0.16, side - 0.10, -OVER), v(-h - 0.16, side - 0.40, -OVER), v(0.0, top - 0.30, -OVER), v(0.0, top, -OVER)]);
+    both(&mut trim, [v(h + 0.16, side - 0.10, -OVER), v(h + 0.16, side - 0.40, -OVER), v(0.0, top - 0.30, -OVER), v(0.0, top, -OVER)]);
+    both(&mut walls, [v(-h, 0.0, deep), v(h, 0.0, deep), v(h, side, deep), v(-h, side, deep)]);
+    // Inside: a wall of light, and a rack before it.
+    shine.quad([v(-h + 0.12, 0.35, deep - 0.10), v(h - 0.12, 0.35, deep - 0.10), v(h - 0.12, side - 0.1, deep - 0.10), v(-h + 0.12, side - 0.1, deep - 0.10)].map(|p| p).into_iter().rev().collect::<Vec<_>>().try_into().ok()?);
+    for s in [-1.0f32, 1.0] {
+        steel.pole(v(s * 0.95, 0.0, deep - 0.45), v(s * 0.95, 2.4, deep - 0.45), 0.05, 0.05, 8);
+        steel.pole(v(s * 0.95, 1.9, deep - 0.45), v(s * 0.50, 1.55, deep - 0.95), 0.05, 0.035, 8);
+        steel.pole(v(s * 0.95, 1.1, deep - 0.45), v(s * 0.55, 0.95, deep - 1.0), 0.05, 0.035, 8);
+    }
+    let mut out = None;
+    for (heap, color, of) in [(roof, rgb(color), "canvas"), (walls, rgb(color) * 0.82, "canvas"), (trim, rgb(second), "canvas"), (steel, rgb(dark) * 0.5 + Vec3::splat(0.18), "steel"), (shine, Vec3::splat(0.02), "works")] {
+        let Some(mesh) = heap.done() else { continue };
+        let had = w.try_resource::<Meshes>().cloned().unwrap_or_default().0;
+        let k = had.len();
+        w.insert_resource(Meshes(Arc::new(had.iter().cloned().chain([mesh]).collect())));
+        let m = Material { color, shader: shader(w, of), ..Default::default() };
+        let e = w.spawn((Bowl { at, rot: turn, side: 1.0 }, Transform { pos: at, rot: turn, scale: 1.0 }, Shape { kind: MESH, a: k as f32, b: 0.0, c: 0.0 }, m, Collider { layer: 0, mask: 0, sensor: 1 }));
+        out = (of == "works").then_some(e).or(out);
+    }
+    out
+}
+
 /// Blades all the way to the wall, in the colours of the ground they stand on (`turf` in tools/gen_field.py): the grass, the
 /// white border, and last the end zones (from so many on), which take the colour of whose field it is. None on the thin lines.
 static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
@@ -515,9 +565,21 @@ mod tests {
             if stadium {
                 rise(&mut app, margins::stage::FIRST);
                 crate::light::falls(&mut app.world, crate::light::Hour::Night);
+                crate::sideline::come(&mut app.world, None);
             }
+            // (And somebody looks at all of it out of a head.)
+            let (mut cockpit, crew) = (crate::cockpit::Cockpit::default(), crate::pilot::Crew::new());
             let t = std::time::Instant::now();
-            (0..2400).for_each(|_| app.frame(app.cfg.fixed_ns));
+            for n in 0..2400 {
+                app.frame(app.cfg.fixed_ns);
+                if stadium && n % 2 == 0 {
+                    crate::fans::step(&mut app.world, 1.0 / 60.0);
+                    crate::sideline::step(&mut app.world, 1.0 / 60.0, None, false);
+                    let p = crate::game(&app).1;
+                    let view = crate::lens::first(Vec3::Y, Vec3::X, 60.0);
+                    cockpit.step(&app.world, &p, &crew, p.human, &view, 1.0 / 60.0);
+                }
+            }
             let t = t.elapsed();
             let places: Vec<_> = app.world.query_ref::<(&margins::Athlete, &Transform)>().map(|(_, t)| (t.pos.to_array().map(f32::to_bits), t.rot.to_array().map(f32::to_bits))).collect();
             // (Whose number is which differs, nothing else.)

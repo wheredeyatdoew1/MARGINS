@@ -90,6 +90,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let bare = std::env::var_os("MARGINS_BARE").is_some();
     if !bare {
         crate::bowl::rise(app, clubs);
+        margins::unit::reads(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"));
+        crate::sideline::come(&mut app.world, None);
     }
     eprintln!("[margins] the stadium: {:?}", t.elapsed());
     if !bare {
@@ -100,6 +102,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     ui.crew.take(&mut r, true);
     eye.swap(crate::eye::Cam::ALL[f.cam % 4]);
     let mut steps = Steps::new();
+    let mut cockpit = crate::cockpit::Cockpit::default();
     // (MARGINS_QUIET: nothing is shown again.)
     let quiet = std::env::var_os("MARGINS_QUIET").is_some();
     let mut replay = Replay::default();
@@ -149,6 +152,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         each(app, n, &eye);
         app.frame(app.cfg.frame_ns);
         crate::fans::step(&mut app.world, dt);
+        crate::sideline::step(&mut app.world, dt, Some(eye.view.eye), false);
         steps.look(&mut app.world);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         replay.watch(&app.world, &p);
@@ -159,10 +163,21 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             eye.follow(&app.world, &p, dt);
             ui.draw(&app.world, &p, &eye, size, dt, f.menu)
         };
+        if let Some(who) = eye.inside().filter(|_| !f.beside) {
+            cockpit.step(&app.world, &p, &ui.crew, who, &eye.view, dt);
+        }
         if !f.shots.contains(&n) {
             continue;
         }
         let mut shapes = shapes;
+        if eye.inside().is_some() && !f.beside {
+            // (Twice: what was asked for a moment ago is there now.)
+            cockpit.take(&mut r, true);
+            cockpit.take(&mut r, true);
+            if let Some(i) = cockpit.picture(size) {
+                crate::stand::behind(&mut shapes, &mut ui.insets, i);
+            }
+        }
         if f.bench {
             let mut b = crate::bench::Bench::default();
             b.show();
@@ -222,7 +237,7 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
     let size = (f.size.0 as f32, f.size.1 as f32);
     let (mut written, mut n) = (Vec::new(), 0);
     for kind in [Kind::Opening, Kind::Quarter(1), Kind::Half, Kind::Final] {
-        let mut s = Show::new(kind, Facts::of(&p, &book.snaps, &who, "WEEK 4".into(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)), &highs, true);
+        let mut s = Show::new(kind, Facts::of(&p, &book.snaps, &who, "WEEK 4".into(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)), &highs, true, false);
         s.begins(app, &highs);
         loop {
             let (mut t, mut done) = (0.0, false);
@@ -529,6 +544,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     app.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, clubs: f.clubs, eleven: 1, ..p });
     app.world.insert(e, f.cast);
     crate::bowl::rise(&mut app, f.clubs);
+    crate::sideline::come(&mut app.world, Some(&f));
     crate::light::falls(&mut app.world, crate::light::Hour::by(0, id));
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
@@ -606,6 +622,55 @@ pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64])
             }
         }
         n += 1;
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}
+
+/// Pictures of the bay: at each of these moments (which shot, and how far through it: 1050 is half of the second one).
+pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
+    use crate::bay::{Bay, Shot, Visit};
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    margins::unit::reads(&scenes);
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let n = margins::stage::CLUBS.len() as u64;
+    let clubs = [(seed % n) as u32, ((seed + 1 + seed / n) % n) as u32];
+    let squads: Vec<_> = clubs.iter().flat_map(|c| crate::pilot::Sitter::regulars(*c as usize)).collect();
+    let k = &margins::stage::CLUBS[clubs[0] as usize];
+    let topic = margins::talk::Topic { quarter: 2, ahead: 4, line: Some(("112".into(), "RECEIVING YARDS".into())), worn: 0.6, said: vec![], part: "LEFT ARM".into(), other: margins::stage::CLUBS[clubs[1] as usize].name.clone(), temper: seed as u32 % 4, seed };
+    let visit = Visit {
+        star: squads.get(seed as usize % 5).cloned(), name: "B. MARLOWE".into(), what: format!("RECEIVER, {}", k.name.to_uppercase()), words: margins::talk::talks(&topic, true),
+        clubs, squads, paints: Some(clubs.map(|c| margins::forge::Paint::club(c as usize, false))),
+    };
+    let mut b = Bay::default();
+    let t = std::time::Instant::now();
+    b.begins(visit, &[(Shot::Rows, 5.0), (Shot::Leaves, 5.8), (Shot::Close(true), 4.6), (Shot::Close(false), 4.6)]);
+    let mut eye = Eye::new();
+    let px = (size.0 as f32, size.1 as f32);
+    let mut written = Vec::new();
+    for at in ats {
+        b.jump((at / 1000) as usize, (at % 1000) as f32 / 100.0);
+        b.take(&mut r, true, Some(px.0 / px.1));
+        if written.is_empty() {
+            eprintln!("[margins] everybody made in {:?}, {} shots", t.elapsed(), b.many());
+        }
+        let t = std::time::Instant::now();
+        b.take(&mut r, true, Some(px.0 / px.1));
+        eprintln!("[margins] taken in {:?}", t.elapsed());
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        b.over_it(px, crate::ui::scale(px), &mut shapes);
+        if let Some(i) = b.picture(px) {
+            crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
+        eye.about(&field.world, &p, 1.0 / 60.0);
+        written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None)?);
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     Ok(written)

@@ -174,6 +174,11 @@ const EDGE: How = How { crease: 0.985, ..PLAIN };
 
 /// The blocks of `k` as one model; `fine`: how large a dot of its image is on the body and on the head (m).
 pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
+    shape_in(k, fine, 1024)
+}
+
+/// The same with an image so many dots wide.
+pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
     let spec = k.spec.unwrap_or(forge::Spec([0; 7]));
     let j = &k.j;
     let marks = Marks { shoulder: j.shoulder as f32, shoulder_z: j.shoulder_z as f32, waist: j.waist as f32, neck: j.neck as f32, knee: j.knee as f32, ankle: j.ankle as f32, shin: j.shin as f32, core: spec.0[1] as usize % 4, shoulders: spec.0[2] as usize % 4, head: spec.0[0] as usize % 8 };
@@ -208,7 +213,6 @@ pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
             tiles.push(Tile { rim, deep, dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm, zone: ZONE[*bone] });
         }
     }
-    let wide = 1024u32;
     let mut by: Vec<usize> = (0..tiles.len()).collect();
     by.sort_by_key(|i| std::cmp::Reverse(tiles[*i].size[1]));
     let (mut x, mut y, mut row) = (0, 0, 0);
@@ -507,6 +511,11 @@ impl Coat<'_> {
 }
 
 impl Shape {
+    /// How large its image is (dots).
+    pub fn image(&self) -> [u32; 2] {
+        self.image
+    }
+
     /// The whole model in this paint, with this number on it, and with what hits have left on each part of it.
     pub fn painted(&self, paint: &Paint, number: u32, worn: &[f32; ZONES]) -> Model {
         let own = bare(paint);

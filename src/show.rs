@@ -24,6 +24,8 @@ pub enum Kind {
     Quarter(u32),
     Half,
     Final,
+    /// Only a look at the pilots, between two plays.
+    Bay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,8 @@ pub enum Page {
     Best,
     /// The nth of the best plays.
     Again(usize),
+    /// Where the pilots sit.
+    Bay,
 }
 
 impl Page {
@@ -44,7 +48,7 @@ impl Page {
             Page::Score => 5.5,
             Page::Numbers => 8.0,
             Page::Best => 8.0,
-            Page::Again(_) => f32::MAX,
+            Page::Again(_) | Page::Bay => f32::MAX,
         }
     }
 }
@@ -106,7 +110,7 @@ pub struct Star {
     pub robot: String,
     pub name: String,
     pub lines: Vec<(String, &'static str)>,
-    worth: f32,
+    pub worth: f32,
 }
 
 /// All that is said on the pages.
@@ -134,7 +138,7 @@ fn stands(l: &Line) -> (f32, Vec<(String, &'static str)>) {
     say(5.0 * l.tackles as f32, l.tackles.to_string(), if l.tackles == 1 { "TACKLE" } else { "TACKLES" });
     say(16.0 * l.sacks as f32, l.sacks.to_string(), if l.sacks == 1 { "SACK" } else { "SACKS" });
     say(30.0 * l.ints as f32, l.ints.to_string(), if l.ints == 1 { "INTERCEPTION" } else { "INTERCEPTIONS" });
-    say(18.0 * l.forced as f32, l.forced.to_string(), "FORCED FUMBLES");
+    say(18.0 * l.forced as f32, l.forced.to_string(), if l.forced == 1 { "FORCED FUMBLE" } else { "FORCED FUMBLES" });
     let worth = all.iter().map(|x| x.0).sum::<f32>() - 14.0 * (l.picked + l.fum) as f32;
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     (worth, all.into_iter().take(3).map(|x| (x.1, x.2)).collect())
@@ -231,8 +235,8 @@ pub struct Show {
 }
 
 impl Show {
-    /// `highs`: the best plays, those of this half first or all of them.
-    pub fn new(kind: Kind, mut facts: Facts, highs: &[High], plays: bool) -> Show {
+    /// `highs`: the best plays, those of this half first or all of them. `bay`: the pilots can be seen.
+    pub fn new(kind: Kind, mut facts: Facts, highs: &[High], plays: bool, bay: bool) -> Show {
         let half = matches!(kind, Kind::Half);
         let mut best: Vec<usize> = (0..highs.len()).filter(|k| !half || highs[*k].quarter <= 2).collect();
         best.sort_by_key(|k| std::cmp::Reverse(highs[*k].weight));
@@ -242,14 +246,15 @@ impl Show {
         let some = facts.totals.iter().any(|t| t.plays > 0);
         let mut pages = match kind {
             Kind::Opening => vec![Page::Title],
-            Kind::Quarter(_) => vec![Page::Score],
-            Kind::Half => [Page::Score, Page::Numbers].into_iter().chain(again).chain([Page::Best]).collect(),
-            Kind::Final => [Page::Score, Page::Best].into_iter().chain(again).chain([Page::Numbers]).collect(),
+            Kind::Quarter(_) => vec![Page::Score, Page::Bay],
+            Kind::Half => [Page::Score, Page::Bay, Page::Numbers].into_iter().chain(again).chain([Page::Best]).collect(),
+            Kind::Final => [Page::Score, Page::Best, Page::Bay].into_iter().chain(again).chain([Page::Numbers]).collect(),
+            Kind::Bay => vec![Page::Bay],
         };
         if kind == Kind::Final {
             facts.player();
         }
-        pages.retain(|p| !(*p == Page::Best && facts.stars.is_empty() || *p == Page::Numbers && !some));
+        pages.retain(|p| !(*p == Page::Best && facts.stars.is_empty() || *p == Page::Numbers && !some || *p == Page::Bay && !bay));
         Show { kind, pages, at: 0, since: 0.0, clock: 0.0, facts, moods: Default::default(), now: None, reel: Replay::default(), over: false }
     }
 
@@ -278,9 +283,18 @@ impl Show {
         if wants == Wants::Out {
             self.over = true;
         }
+        if self.page() == Page::Bay {
+            // (That has its own way of going on: see [`crate::bay`].)
+            return self.over;
+        }
         let done = if let Page::Again(_) = self.page() { self.reel.on() && self.reel.at() >= self.reel.to - 0.42 } else { self.since > self.page().stays() };
         // (Not before anybody has seen it.)
         wants != Wants::Nothing && self.since > 0.35 || done
+    }
+
+    /// How long all of it has been on (s).
+    pub fn lasted(&self) -> f32 {
+        self.clock
     }
 
     /// The next page, while the picture is covered. False: that was all.
@@ -371,10 +385,11 @@ impl Show {
                     self.again(&mut out, h, size, k, since);
                 }
             }
+            Page::Bay => {}
         }
         // How to get on, small, in the lower right corner.
         let (next, all) = if keys { ("SPACE", "ENTER") } else { ("A", "PAD UP") };
-        let more = self.pages.len() > 1;
+        let more = self.pages.len() > 1 || self.page() == Page::Bay;
         let list: &[(&str, &str)] = if more { &[(next, "NEXT"), (all, "SKIP ALL")] } else { &[(next, "SKIP")] };
         let high = 24.0 * k;
         let mut x = size.0 - 34.0 * k - list.iter().map(|l| does_wide(l.0, l.1, high) + 24.0 * k).sum::<f32>() + 24.0 * k;

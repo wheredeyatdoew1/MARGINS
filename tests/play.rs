@@ -648,6 +648,36 @@ fn a_carrier_hurdles() {
     assert!(low > 0.4 && high > low + 0.25, "{low} and {high} m");
 }
 
+/// On defence they jump whenever they like, a throw or not.
+#[test]
+fn a_person_jumps_before_the_throw() {
+    let mut jumped = 0;
+    for (seed, runs) in [(3, false), (4, true), (5, true)] {
+        let mut app = field(seed, PASSING, 1, 0);
+        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < 0.3 {
+            frames(&mut app, 1);
+        }
+        let me = seat(&app).1.human;
+        assert_eq!(of(&app, me).team, 1);
+        let pad = Pad { go: [if runs { -1.0 } else { 0.0 }, 0.0], run: 1.0, ..Default::default() };
+        hold(&mut app, pad);
+        frames(&mut app, 25);
+        let stood = hips(&app, me).0.y;
+        hold(&mut app, Pad { buttons: JUMP, ..pad });
+        frames(&mut app, 8);
+        hold(&mut app, pad);
+        let (mut high, mut thrown) = (0.0f32, false);
+        for _ in 0..24 {
+            frames(&mut app, 1);
+            thrown |= app.world.query_ref::<&margins::flight::Ball>().any(|b| b.state == margins::flight::THROWN);
+            high = high.max(hips(&app, me).0.y);
+        }
+        println!("seed {seed}: {:.2} m up, thrown {thrown}", high - stood);
+        jumped += (high > stood + 0.25 && !thrown) as u32;
+    }
+    assert!(jumped >= 2, "{jumped}");
+}
+
 /// On defence the person is whom they choose, and the computer goes on with the one they leave.
 #[test]
 fn a_person_switches_players() {
