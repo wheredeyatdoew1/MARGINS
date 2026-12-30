@@ -251,3 +251,56 @@ fn covers_go_where_the_ball_goes() {
     // within two metres, over 450 throws; so many as here can be a few off that.)
     assert!(d.len() >= 40 && d.iter().filter(|x| **x < 2.0).count() * 3 >= d.len(), "{d:?}");
 }
+
+/// So many go down between two plays, and how long it takes until the ball is snapped (s); `n` times to the line with this clock.
+fn to_the_line(pace: u32, seed: u64, n: u32) -> (u32, f32, f32) {
+    let mut app = field(seed, 1);
+    frames(&mut app, 1);
+    let (mut falls, mut frames_, mut last) = (0, 0, 0.0f32);
+    for k in 0..n {
+        let (e, mut p) = seat(&app);
+        let yard = margins::seven::YARD;
+        let spot = (-30.0 + 9.0 * (k % 7) as f32) * yard;
+        (p.then_kick, p.then_down, p.then_spot, p.then_first, p.phase, p.over, p.left) = (0, 1 + k % 3, spot, spot + 9.144, play::FRESH, 0, 200.0);
+        p.winds(pace, if pace == margins::pace::FULL { 33.0 } else { 14.0 });
+        app.world.insert(e, p);
+        frames(&mut app, 1);
+        let mut was: Vec<Id> = Vec::new();
+        let from = frames_;
+        let mut there: Vec<Id> = Vec::new();
+        while seat(&app).1.phase == play::SET {
+            frames(&mut app, 1);
+            frames_ += 1;
+            let (h, all) = (hips(&app), men(&app));
+            for (who, a) in &all {
+                let q = h.iter().find(|x| x.0 == *who).unwrap().1;
+                if !there.contains(who) && (q.x - a.post[0]).hypot(q.z - a.post[1]) < 0.7 {
+                    there.push(*who);
+                }
+            }
+            let down: Vec<Id> = men(&app).iter().filter(|x| x.1.mode != UP).map(|x| x.0).collect();
+            falls += down.iter().filter(|d| !was.contains(d)).count() as u32;
+            was = down;
+        }
+        if pace == margins::pace::FULL {
+            // (Whoever the ball goes to first is the last of those in front of him to get there.)
+            let (all, own) = (men(&app), |a: &Athlete| a.team == 0);
+            let at = |f: &dyn Fn(&Athlete) -> bool| all.iter().filter(|x| own(&x.1) && f(&x.1)).filter_map(|x| there.iter().position(|w| *w == x.0)).max();
+            let line = at(&|a| a.job == margins::traits::Job::Blocker as u32);
+            assert!(at(&|a| a.slot == 0) > line, "play {k}: the passer is there before his line");
+        }
+        last = last.max((frames_ - from) as f32 * app.cfg.frame_ns as f32 / 1e9);
+    }
+    (falls, frames_ as f32 * app.cfg.frame_ns as f32 / 1e9 / n as f32, last)
+}
+
+#[test]
+fn nobody_falls_before_the_snap() {
+    let mut all = 0;
+    for (pace, seed) in [(margins::pace::BROADCAST, 3), (margins::pace::FULL, 4)] {
+        let (falls, takes, last) = to_the_line(pace, seed, 8);
+        eprintln!("{pace}: {falls} falls, {takes:.1} s, at most {last:.1}");
+        all += falls;
+    }
+    assert_eq!(all, 0);
+}

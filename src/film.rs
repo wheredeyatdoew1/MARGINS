@@ -59,11 +59,17 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
     let own = own.map(|v| View { eye: glam::Vec3::new(v[0], v[1], v[2]), target: glam::Vec3::new(v[3], v[4], v[5]), fov_y_deg: v[6], ..*view });
     let view = own.as_ref().unwrap_or(view);
     crate::lens::sun(&mut app.world);
+    // (MARGINS_GLASS: what a lens does to it; `shot`: as in a replay.)
+    if let Ok(t) = std::env::var("MARGINS_GLASS") {
+        r.track(true);
+        r.lens = crate::lens::glass(view, if t == "shot" { crate::lens::Taken::Shot } else { crate::lens::Taken::Play }, Default::default(), 1.0 / 60.0);
+    }
     let mut screens = crate::screens::Screens::default();
     // (Each has its turn first, so that none is dark.)
     r.boards = screens.show(&app.world, 0.02);
     crate::kit::hand_over(r, false);
-    for _ in 0..if r.boards.is_empty() { 0 } else { 3 } {
+    // (With a shutter the frame before is what it was a moment ago.)
+    for _ in 0..if r.boards.is_empty() || r.lens.is_some_and(|l| l.shutter > 0.0) { 0 } else { 3 } {
         r.render(&mut app.world, view);
     }
     if std::env::var_os("MARGINS_TIMES").is_some() {

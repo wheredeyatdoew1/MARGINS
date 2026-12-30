@@ -424,7 +424,7 @@ pub fn step(w: &mut World, f: &mut Field) {
             }
         } else if p.phase == SET && (p.eleven != 0 || p.kick != 0) {
             [o.go, o.face] = eleven::sets(men, i);
-            if crate::pace::huddles(&p) {
+            if crate::pace::huddles(&p) || crate::pace::lingers_behind(men, &men[i], &p) {
                 o.go = Vec3::ZERO;
                 if men[i].a.team == 0 {
                     o.face = level(Vec3::new(p.line - 7.0, 0.0, 0.0) - men[i].com).normalize_or(Vec3::X);
@@ -504,6 +504,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     for m in men.iter_mut() {
         let part = &parts[m.part];
         let Some(s) = &part.doll else { continue };
+        m.n.steady = p.phase == SET;
         body::drive(w, s, &m.hands, &mut m.a, &mut m.b, &m.n, &mut f.want, dt);
         if let Some(v) = m.whip {
             whip(w, s, m, &mut pig, v, dt);
@@ -842,12 +843,10 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         shop.on = [[0; 2]; 2];
         w.insert(at, shop);
         let mut who = [Entity { index: 0, generation: u32::MAX }; 22];
-        let mut nth = [0usize; 2];
         for (l, k) in all.iter().zip(goes) {
             let club = sides[l.team as usize & 1];
             let Some(part) = robot(parts, cast.is_some(), club as u32, k, size) else { continue };
-            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club as u32, k, size.full), seven::lefty(p, cast.as_ref(), club, k), Some((&shop, club, k)), cast.as_ref().map(|c| c.one(club, k)), crate::pace::from(p, l, nth[l.team as usize & 1]), if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
-            nth[l.team as usize & 1] += 1;
+            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club as u32, k, size.full), seven::lefty(p, cast.as_ref(), club, k), Some((&shop, club, k)), cast.as_ref().map(|c| c.one(club, k)), crate::pace::from(p, l, &all), if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
             who[l.slot as usize] = e;
             path(w, e, &l.path);
             if let (Some(k), Some(a)) = (l.marks, w.get_mut::<Athlete>(e)) {

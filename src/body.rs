@@ -50,6 +50,9 @@ pub fn layer(slot: u32) -> u32 {
 
 pub const G: f32 = 9.81;
 
+/// All the layers of players.
+const PLAYERS: u32 = 0x3fff_ff00;
+
 /// Where a side is: +1 right, -1 left.
 pub fn sign(side: usize) -> f32 {
     if side == 0 { 1.0 } else { -1.0 }
@@ -291,6 +294,8 @@ pub struct Intent {
     pub leg: Option<crate::kicks::Leg>,
     /// Down on one knee, to hold one.
     pub kneels: bool,
+    /// Before the ball is snapped: nothing takes its footing, and arms and legs go by those of others.
+    pub steady: bool,
     /// Somebody else gets up first: it stays, and makes room that way.
     pub waits: bool,
     pub room: Vec3,
@@ -309,8 +314,12 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
     let str = a.live[STRENGTH] / 99.0;
     let quick = a.live[AGILITY] / 99.0;
     a.clock += dt;
+    apart(w, a, b, n.steady);
+    if n.steady {
+        (a.footing, a.jolt) = (1.0, 0.0);
+    }
     // A hit takes the footing: what changed its speed that it didn't do itself.
-    let hit = ((vel - Vec3::from_array(a.expect)).length() - 0.015).max(0.0);
+    let hit = if n.steady { 0.0 } else { ((vel - Vec3::from_array(a.expect)).length() - 0.015).max(0.0) };
     if a.throws >= 0.0 && hit > 0.10 {
         // (It goes into a throw that is under way.)
         a.shoved = (Vec3::from_array(a.shoved) + capped(vel - Vec3::from_array(a.expect), 4.0)).to_array();
@@ -517,7 +526,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let heavy = 1.0 + (1.0 - calm) * (weighs - 1.0);
         let off = 0.6 * vector((to * b[PELVIS].r.inverse()).unit()) + 0.4 * vector((to * b[CHEST].r.inverse()).unit());
         // (Getting up, somebody who is stuck strains the more.)
-        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries + 6.0 * (off.length() - 0.5).clamp(0.0, 0.5) } else { 1.0 + 5.0 * calm };
+        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries + 6.0 * (off.length() - 0.5).clamp(0.0, 0.5) } else { 1.0 + if n.steady { STEADY } else { 5.0 } * calm };
         let spin = 0.6 * b[PELVIS].v.ang + 0.4 * b[CHEST].v.ang;
         let turn = capped(off * 130.0 - spin * 17.0, most);
         // (What only hangs there is pulled along by its joint, and by nothing else: this would spin it.)
@@ -610,6 +619,22 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             if let Some(d) = w.get_mut::<Drive>(b[k].e).filter(|_| lead.length() < 45.0) {
                 d.lead = lead.to_array();
             }
+        }
+    }
+}
+
+/// How much more than its strength keeps it upright before the snap.
+const STEADY: f32 = 14.0;
+
+/// Arms and legs pass through those of others, or do so no more.
+fn apart(w: &mut World, a: &Athlete, b: &[Body], on: bool) {
+    let own = PLAYERS & !layer(a.slot);
+    if !on && w.get::<Collider>(b[thigh(0)].e).is_none_or(|c| c.mask & PLAYERS != 0) {
+        return;
+    }
+    for x in &b[HEAD + 1..] {
+        if let Some(c) = w.get_mut::<Collider>(x.e) {
+            c.mask = if on { c.mask & !PLAYERS } else { c.mask | own };
         }
     }
 }

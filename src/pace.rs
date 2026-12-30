@@ -1,7 +1,9 @@
 //! How time goes by between two plays: as good as not at all, the way a broadcast is cut down, or all of it.
 
-use crate::play::{LIVE, MATCH, OVER, Play, SET};
+use crate::play::{LIVE, MATCH, Man, OVER, Play, SET};
 use crate::seven::{self, Place, YARD};
+use crate::UP;
+use crate::traits::Job;
 use glam::Vec3;
 
 /// The next play comes at once, and the clock only takes what is seen.
@@ -157,8 +159,24 @@ pub fn huddles(p: &Play) -> bool {
     p.pace() == FULL && p.phase == SET && p.kick == 0 && p.eleven != 0 && !own(p) && !hurries(p) && p.waits() > snaps(p) + BREAKS
 }
 
-/// Where somebody comes from who belongs at `l`; the `k`th of theirs.
-pub fn from(p: &Play, l: &Place, k: usize) -> Vec3 {
+/// Where each of them stands in the huddle (round it, 0: towards the line): whoever goes first in front, the passer behind them all.
+fn ring(l: &Place, all: &[Place]) -> f32 {
+    if l.slot == 0 {
+        return 180.0;
+    }
+    let front = l.job == Job::Blocker;
+    let before = all.iter().filter(|x| x.team == l.team && x.slot != 0 && (x.job == Job::Blocker) == front && x.slot != l.slot && (x.at.z, x.slot) < (l.at.z, l.slot)).count();
+    if front { [-56.0, -28.0, 0.0, 28.0, 56.0][before.min(4)] } else { [-88.0, -119.0, 149.0, 119.0, 88.0, -149.0][before.min(5)] }
+}
+
+/// Whether `m` still waits for the others to get to the line: whoever the ball goes to first comes last.
+pub fn lingers_behind(men: &[Man], m: &Man, p: &Play) -> bool {
+    let off = |m: &Man| (Vec3::new(m.a.post[0], 0.0, m.a.post[1]) - Vec3::new(m.com.x, 0.0, m.com.z)).length();
+    on(p) && p.eleven != 0 && p.phase == SET && p.kick == 0 && m.a.team == 0 && m.a.slot == 0 && p.waits() > 4.0 && men.iter().any(|x| x.a.team == 0 && x.a.slot != 0 && x.a.mode == UP && off(x) > if x.a.job == Job::Blocker as u32 { 0.7 } else { 2.5 })
+}
+
+/// Where somebody comes from who belongs at `l`, one of `all`.
+pub fn from(p: &Play, l: &Place, all: &[Place]) -> Vec3 {
     if p.pace() == FAST || p.eleven == 0 || p.kick != 0 {
         return l.at;
     }
@@ -168,8 +186,8 @@ pub fn from(p: &Play, l: &Place, k: usize) -> Vec3 {
         if quick {
             (x - 2.4, z * 0.86)
         } else {
-            let (sn, cs) = libm::sincosf(k as f32 / 11.0 * std::f32::consts::TAU);
-            (-7.0 + 1.75 * cs, 1.75 * sn)
+            let (sn, cs) = libm::sincosf(ring(l, all).to_radians());
+            (-7.0 + 2.0 * cs, 2.0 * sn)
         }
     } else if quick {
         (x + 1.8, z * 0.90)

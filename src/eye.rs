@@ -217,6 +217,11 @@ impl Eye {
         self.to = self.view.target;
     }
 
+    /// Whether it looks at somebody just now, not at the game.
+    pub fn aims(&self) -> bool {
+        self.near.is_some() || self.party > 0.0
+    }
+
     /// Between two plays: whoever it was about, then whoever stopped them, and those who talk about the next one.
     fn aside(&mut self, w: &World, p: &Play, dt: f32) -> Option<View> {
         const EACH: f32 = 3.9;

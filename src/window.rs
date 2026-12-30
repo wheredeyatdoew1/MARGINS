@@ -3,7 +3,8 @@
 use crate::light::Hour;
 use crate::screens::Screens;
 use crate::bench::{Bench, Does};
-use crate::chime::Chime;
+use crate::lens::Taken;
+use crate::sounds::{Sounds, Where};
 use crate::aura::Aura;
 use crate::duel::Duel;
 use crate::menu::{Act, Menu, Screen, Set};
@@ -30,7 +31,7 @@ use margins::play::{MATCH, Play};
 use margins::{A, AGAIN, AUTO, Athlete, BOOM, LOW, Pad, SNAP, Y};
 use glam::Vec3;
 use russet_audio::out::Player;
-use russet_audio::{Listener, Out, Scape};
+use russet_audio::{Listener, Out};
 use russet_core::App;
 use russet_core::app::LoopConfig;
 use russet_core::components::Time;
@@ -53,6 +54,8 @@ const LOUD: f32 = 0.8;
 /// How far the view turns for a step of the mouse (radians), and how much quicker each notch makes it.
 const TURNS: f32 = 0.0021;
 const NOTCH: f32 = 1.16;
+/// What is in the notes, under the mouse, for what is switched off.
+const SHARP: [&str; 2] = ["no motion blur", "no depth of field"];
 /// The most notches either way.
 const MOST: i32 = 9;
 
@@ -114,13 +117,14 @@ struct Game {
     holds: bool,
     moved: [f32; 2],
     notch: i32,
+    /// What the lens does to the picture.
+    glass: crate::lens::Glass,
     focused: bool,
     paused: bool,
     silent: bool,
     last: Instant,
     player: Player,
-    scape: Scape,
-    chime: Chime,
+    sounds: Sounds,
     steps: Steps,
     replay: Replay,
     /// What stands there between the plays, and which of it has been.
@@ -265,14 +269,14 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         tick: 0,
         holds: false,
         moved: [0.0; 2],
-        notch: notes().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.trim().parse::<i32>().ok()).unwrap_or(0).clamp(-MOST, MOST),
+        notch: notes().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.lines().next()?.trim().parse::<i32>().ok()).unwrap_or(0).clamp(-MOST, MOST),
+        glass: notes().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| { let off = |w: &str| t.lines().any(|l| l.trim() == w); crate::lens::Glass { smears: !off(SHARP[0]), focus: !off(SHARP[1]) } }).unwrap_or_default(),
         focused: true,
         paused: false,
         silent: false,
         last: Instant::now(),
         player: Player::start(Out::Headphones, LOUD),
-        scape: Scape::new(path.parent().unwrap_or(Path::new("."))),
-        chime: Chime::new(),
+        sounds: Sounds::new(),
         steps: Steps::new(),
         replay: Replay::default(),
         show: None,
@@ -331,6 +335,8 @@ impl Game {
         let sc = Swapchain::new(&gpu, dh, wh, size.width, size.height, pacing.vsync)?;
         let mut r = Renderer::windowed(gpu, sc, 4);
         r.set_pacing(pacing);
+        // (Before anything is compiled, so that it is compiled once.)
+        r.track(self.glass.smears);
         kit::hand_over(&mut r, true);
         r.pacer.refresh = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).filter(|r| *r > 0).map(|r| Duration::from_secs_f64(1000.0 / r as f64));
         eprintln!("[margins] {} ({})", r.gpu.name, r.gpu.driver);
@@ -346,9 +352,7 @@ impl Game {
             // (Out of the theater, on with the game.)
             Ask::Pause if self.replay.theater.is_some() => {
                 self.replay.end(&mut self.app.world);
-                self.scape.forget();
                 self.wipe = Wipe::opens();
-                self.click(0.25);
             }
             Ask::Pause if self.menu.at == Screen::Office => self.officed(Do::Back),
             Ask::Pause if self.menu.at != Screen::Field => self.does(Act::Back),
@@ -357,24 +361,19 @@ impl Game {
                 self.wipe = Wipe::opens();
                 self.keys.seen();
                 self.pad.seen();
-                self.scape.forget();
-                self.ring(|c| (&c.back, 0.30));
             }
             // (Not over a replay, and only where there is a club to look after.)
             Ask::Bench if self.menu.at == Screen::Field && !self.paused && !self.replay.on() && self.app.world.get::<Play>(self.seat).is_some_and(|p| p.drill == MATCH) => {
                 self.bench.show();
                 self.keys.seen();
                 self.pad.seen();
-                self.ring(|c| (&c.slam, 0.34));
             }
             Ask::Bench => {}
             Ask::Pause => {
                 self.paused = !self.paused;
                 logbook::note(if self.paused { "paused" } else { "goes on" });
                 if self.paused {
-                    self.ring(|c| (&c.slam, 0.34));
                 } else {
-                    self.scape.forget();
                 }
             }
             Ask::Hints if self.replay.theater.is_some() => self.replay.theater.iter_mut().for_each(|t| t.bare = !t.bare),
@@ -473,7 +472,6 @@ impl Game {
         }
         if let Some(word) = self.menu.leads(a) {
             (self.wipe, self.then) = (Wipe::over(word), Some(Then::Does(a)));
-            self.ring(|c| (&c.slam, 0.42));
             return;
         }
         match self.menu.sets(a) {
@@ -486,6 +484,14 @@ impl Game {
                     w.set_fullscreen(w.fullscreen().is_none().then_some(Fullscreen::Borderless(None)));
                 }
             }
+            Some(Set::Smears) => {
+                self.glass.smears = !self.glass.smears;
+                self.notes_down();
+            }
+            Some(Set::Focus) => {
+                self.glass.focus = !self.glass.focus;
+                self.notes_down();
+            }
             Some(Set::Mouse) => {
                 self.notch = if self.notch >= MOST { -MOST } else { self.notch + 1 };
                 self.notes_down();
@@ -494,13 +500,12 @@ impl Game {
                 self.menu.act(a);
             }
         }
-        self.ring(|c| (&c.blip, 0.28));
     }
 
     fn notes_down(&self) {
         if let Some(f) = notes() {
             let _ = f.parent().map(std::fs::create_dir_all);
-            let _ = std::fs::write(f, self.notch.to_string());
+            let _ = std::fs::write(f, [Some(self.notch.to_string()), (!self.glass.smears).then(|| SHARP[0].into()), (!self.glass.focus).then(|| SHARP[1].into())].into_iter().flatten().collect::<Vec<String>>().join("\n"));
         }
     }
 
@@ -512,7 +517,6 @@ impl Game {
         }
         if let Some(word) = self.office.leads(d) {
             (self.wipe, self.then) = (Wipe::over(word), Some(Then::Office(d)));
-            self.ring(|c| (&c.slam, 0.42));
             return;
         }
         self.office_does(d);
@@ -520,8 +524,7 @@ impl Game {
 
     fn office_does(&mut self, d: Do) {
         match self.office.act(d) {
-            Event::Tick => self.ring(|c| (&c.blip, 0.28)),
-            Event::Loud => self.ring(|c| (&c.slam, 0.30)),
+            Event::Nothing => {}
             Event::Quit => self.menu.show(Screen::Hub),
             Event::Match { game, plays } => self.league_night(game, plays),
         }
@@ -723,7 +726,6 @@ impl Game {
     fn stings(&mut self, p: &Play, club: Option<u32>, next: Next) {
         let club = club.map(|c| (p.clubs[c.min(1) as usize], margins::brand::hues(p.clubs[c.min(1) as usize] as usize))).map(|(c, h)| (c, [h[0], h[1]]));
         (self.sting, self.cuts) = (Sting::new(club), Some(next));
-        self.ring(|c| (&c.slam, 0.24));
     }
 
     /// Changes something about the match, as an order that the log writes down.
@@ -768,7 +770,6 @@ impl Game {
                 self.goes_on(took);
                 self.keys.seen();
                 self.pad.seen();
-                self.scape.forget();
             }
             Next::Show(kind) => {
                 if self.replay.on() {
@@ -842,19 +843,7 @@ impl Game {
             let over = self.app.world.get::<Play>(self.seat).is_some_and(|p| p.over != 0);
             let word = if self.night.is_none() { "MARGINS" } else if over { "FINAL" } else { "ON WITH THE WEEK" };
             (self.wipe, self.then) = (Wipe::over(word), Some(Then::Leaves));
-            self.ring(|c| (&c.slam, 0.42));
         }
-    }
-
-    fn ring(&mut self, what: impl Fn(&Chime) -> (&crate::chime::Clip, f32)) {
-        let mut b = self.scape.silence();
-        let (clip, loud) = what(&self.chime);
-        b.cmds.push((b.from, Chime::ring(clip, loud)));
-        self.player.play(b);
-    }
-
-    fn click(&mut self, loud: f32) {
-        self.ring(|c| (&c.blip, loud));
     }
 
     /// A match between the chosen clubs.
@@ -951,7 +940,6 @@ impl Game {
             if self.menu.at != Screen::Field {
                 self.menu.show(self.menu.at);
             }
-            self.scape.forget();
             self.renderer.iter_mut().for_each(|r| r.whole = false);
             if behind {
                 self.wipe.full = None;
@@ -966,7 +954,6 @@ impl Game {
         self.replay.theater = Some(Theater::new(&self.replay.seen_from));
         self.keys.seen();
         self.pad.seen();
-        self.ring(|c| (&c.slam, 0.34));
     }
 
     /// Takes the mouse for the camera, or gives it back.
@@ -1027,7 +1014,6 @@ impl Game {
         (self.sent, self.clicked, self.tick, self.jolt, self.paused) = (Pad::default(), 0, 0, 0.0, false);
         self.keys.seen();
         self.pad.seen();
-        self.scape.forget();
         self.bench.shut();
     }
 
@@ -1076,7 +1062,7 @@ impl Game {
             self.does(a);
         }
         self.menu.step(dt);
-        self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch)];
+        self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch), if self.glass.smears { "ON" } else { "OFF" }.into(), if self.glass.focus { "ON" } else { "OFF" }.into()];
         self.duel.ask(&self.menu);
         // (Not before those who stand there are.)
         if self.load.as_ref().is_none_or(|l| l.over()) && self.menu.at == Screen::Versus && self.menu.new_here() && !self.duel.there(&self.menu) {
@@ -1239,9 +1225,7 @@ impl Game {
         if t.time(&mut self.replay, &f, dt) {
             // On with the game: the whole play has been seen.
             self.replay.end(&mut self.app.world);
-            self.scape.forget();
             self.wipe = Wipe::opens();
-            self.ring(|c| (&c.back, 0.30));
             self.held = u32::MAX;
             return;
         }
@@ -1317,13 +1301,24 @@ impl Game {
         let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);
         // (A menu covers all of it: then nothing of the field is drawn, once all of it has come in.)
         let field = self.menu.at == Screen::Field && self.load.is_some();
+        // (On the field there is something to hear whatever is shown of it.)
+        logbook::at(At::Sound);
+        let there = if bay { Where::Bay } else if self.menu.at == Screen::Field && self.load.as_ref().is_none_or(|l| l.over()) { Where::Field } else { Where::Nowhere };
+        if let Some(b) = self.sounds.hear(there, Listener::looking(view.eye, view.target), gone) {
+            self.player.play(b);
+        }
+        logbook::at(At::Draw);
         r.covered = (view.eye == SKY.eye && !field || bay) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if self.menu.at == Screen::Field && view.eye != SKY.eye { self.screens.show(&self.app.world, gone) } else { Vec::new() };
+        let how = if inside.is_some() { Taken::Inside } else if self.replay.on() || self.eye.aims() { Taken::Shot } else { Taken::Play };
+        r.lens = if field { crate::lens::glass(view, how, self.glass, gone) } else { None };
+        r.track(self.glass.smears);
         let world = &mut self.app.world;
         if !covered {
             crate::lens::sun(world);
+            self.log.lit(world);
             crate::fans::step(world, gone);
             crate::sideline::step(world, gone, Some(view.eye), self.replay.on());
         }
@@ -1364,7 +1359,6 @@ impl Game {
         // (Nobody changes players in a game they only watch.)
         if self.ui.watches && d == Does::Take {
             self.ui.say("THE COACHES DECIDE");
-            self.ring(|c| (&c.back, 0.30));
             return;
         }
         let shop = self.bench.act(d, &self.app.world, &p);
@@ -1375,7 +1369,6 @@ impl Game {
                 Err(e) => eprintln!("[margins] {e}"),
             }
         }
-        self.ring(|c| if shop.is_some() { (&c.slam, 0.34) } else { (&c.blip, 0.28) });
     }
 
     fn tick(&mut self, el: &ActiveEventLoop) {
@@ -1460,12 +1453,7 @@ impl Game {
             self.replay.watch(&self.app.world, &p);
             logbook::at(At::Sound);
             let steps = self.steps.look(&mut self.app.world);
-            let v = &self.eye.view;
-            let mut b = self.scape.hear(&self.app.world, Listener::looking(v.eye, v.target));
-            let from = b.from;
-            b.cmds.extend(self.chime.hear(&self.app.world, &p, dt).into_iter().map(|c| (from, c)));
-            b.cmds.extend(self.chime.steps(&steps, p.human).into_iter().map(|c| (from, c)));
-            self.player.play(b);
+            self.sounds.steps(&steps, p.human);
             let jolt = self.app.world.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).map_or(0.0, |a| a.jolt);
             if jolt > self.jolt + 0.6 {
                 self.pad.knock((jolt / 5.0).min(1.0));
@@ -1607,7 +1595,6 @@ impl ApplicationHandler for Game {
                         _ => event.text.as_ref().map_or(String::new(), |t| t.to_string()),
                     };
                     self.office.typed(&text);
-                    self.click(0.16);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {

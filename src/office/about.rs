@@ -289,14 +289,14 @@ impl Office {
     }
 
     pub(super) fn brands(&mut self, d: Do) -> Event {
-        let Page::About(c) = self.at else { return Event::Tick };
+        let Page::About(c) = self.at else { return Event::Nothing };
         match d {
             Do::Import => {
                 self.asks = crate::finder::asks();
                 if self.asks.is_none() {
                     self.say("DROP A PNG ON THE WINDOW");
                 }
-                return Event::Tick;
+                return Event::Nothing;
             }
             Do::Folder => {
                 if let Some(f) = brand::folder() {
@@ -304,18 +304,18 @@ impl Office {
                     crate::finder::opens(&f);
                     self.say("PNG PICTURES PUT IN THERE CAN BE CHOSEN HERE");
                 }
-                return Event::Tick;
+                return Event::Nothing;
             }
             _ => {}
         }
         let again = matches!(d, Do::Restore | Do::Reset) && self.asked(d);
         let slot = (self.wardrobe.slot as usize).min(1);
-        let Some(l) = &mut self.l else { return Event::Tick };
+        let Some(l) = &mut self.l else { return Event::Nothing };
         let club = &mut l.clubs[c as usize];
         match d {
             Do::Slot(k) => {
                 self.wardrobe.slot = k;
-                return Event::Tick;
+                return Event::Nothing;
             }
             Do::Tint(k) => {
                 let mut two = margins::brand::hues(c as usize);
@@ -323,12 +323,12 @@ impl Office {
                 club.brand.ui = Some(two);
             }
             Do::Reset if again => club.brand.ui = None,
-            Do::Reset => return Event::Tick,
+            Do::Reset => return Event::Nothing,
             Do::Logo(0) => club.brand.sign = Sign::First,
             Do::Logo(1) => club.brand.sign = if let Sign::Crest(k) = club.brand.sign { Sign::Crest(k) } else { Sign::Crest(shape(c)) },
             Do::Logo(i) => match self.pictures.get(i as usize - 2) {
                 Some(n) => club.brand.sign = Sign::Picture(n.clone()),
-                None => return Event::Tick,
+                None => return Event::Nothing,
             },
             Do::Shield(which, by) => {
                 if let Sign::Crest(k) = &mut club.brand.sign {
@@ -337,10 +337,10 @@ impl Office {
                 }
             }
             Do::Restore if again => (club.brand, club.about) = Default::default(),
-            _ => return Event::Tick,
+            _ => return Event::Nothing,
         }
         self.branded();
-        Event::Tick
+        Event::Nothing
     }
 
     /// Somebody has chosen a picture somewhere: it is kept with the others, and is this club's logo.
