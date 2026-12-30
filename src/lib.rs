@@ -29,6 +29,7 @@ pub mod forge;
 pub mod dash;
 pub mod decor;
 pub mod grip;
+pub mod idle;
 pub mod kicks;
 pub mod eleven;
 pub mod league;

@@ -441,6 +441,10 @@ pub fn step(w: &mut World, f: &mut Field) {
         men[i].o = o;
     }
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
+    let now = w.resource::<Time>().tick as f32 * dt;
+    for i in 0..men.len() {
+        men[i].o.idle = crate::idle::at_ease(men, i, &pig, &p, now);
+    }
     let met = pops(w, men, &mut f.grips, &mut pig, &p, &mut rng, dt);
     referee(men, &mut pig, &mut p, &f.grips, met || gone, dt);
     kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
@@ -2003,6 +2007,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         } else if m.a.mode != UP && m.a.mode != DOWN && (o.dives || m.a.dove == low::DIVE) {
             (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, ahead)), fingers::Shape::Wide);
             Arm { at: Some(from + ahead * 0.55 - Vec3::Y * 0.10), tone: 1.0, firm: 1.0 }
+        } else if let Some((h, s)) = o.idle.and_then(|q| q.hands[k]) {
+            n.fingers[k] = s;
+            Arm { at: Some(from + r * Vec3::new(h.x, h.y, h.z * z) * m.size.arm), tone: 0.8, firm: 1.1 }
         } else {
             if matches!(m.a.mode, FALL | RISE) || m.a.reel > 0.0 {
                 n.fingers[k] = fingers::Shape::Wide;
@@ -2031,6 +2038,18 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     }
     if p.phase == SET {
         n.low = 0.28;
+    }
+    if let Some(q) = &o.idle {
+        (n.low, n.dips) = (q.low, q.dips.max(o.dips));
+        n.twist += q.twist;
+        n.lean += ahead * q.lean[0] + right * q.lean[1];
+        if n.look.is_none() && let Some([side, up]) = q.look {
+            let (sn, cs) = libm::sincosf(side);
+            n.look = Some(m.b[body::HEAD].x.pos + (ahead * cs + right * sn) * 6.0 + Vec3::Y * 6.0 * up);
+        }
+        if q.stance > 0.0 && speed < 0.5 && level(o.go).length() < 0.6 {
+            (n.stance, n.front, n.lifts) = (ahead * q.stance, q.front, q.lifts);
+        }
     }
     if o.holds && m.a.throws < 0.0 && m.a.carries != 0 && speed < 0.7 && level(o.go).length() < 0.9 {
         // Set to throw: one foot behind the other, knees bent.
