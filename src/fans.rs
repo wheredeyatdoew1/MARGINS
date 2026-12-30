@@ -181,7 +181,7 @@ fn figure(sort: usize) -> Figure {
     let stand = &poses[STANDS as usize];
     let low = |i: usize| { let y = stand[i].0.y; 0.52 + 0.48 * ((y - 0.10) / 0.75).clamp(0.0, 1.0) };
     let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], low(*i)); if c[3] == FACE { return c; } [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
-    Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels, face }
+    Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels, face, casts: false, reach: 0.0 }
 }
 
 /// Its own colour, or whose it is.
@@ -189,10 +189,10 @@ fn dyed(c: Rgb) -> [u8; 4] {
     if c == JERSEY { [128, 128, 128, FIRST] } else if c == TRIM { [128, 128, 128, SECOND] } else { [c[0], c[1], c[2], OWN] }
 }
 
-static FIGURES: LazyLock<Arc<Vec<Figure>>> = LazyLock::new(|| {
+static FIGURES: LazyLock<Arc<Vec<Arc<Figure>>>> = LazyLock::new(|| {
     use rayon::prelude::*;
     let t = std::time::Instant::now();
-    let all: Vec<Figure> = crate::stand::hands().install(|| (0..SORTS).into_par_iter().map(figure).collect());
+    let all: Vec<Arc<Figure>> = crate::stand::hands().install(|| (0..SORTS).into_par_iter().map(|k| Arc::new(figure(k))).collect());
     eprintln!("[margins] the people in the stands: {:?}", t.elapsed());
     Arc::new(all)
 });
@@ -256,6 +256,11 @@ pub fn come(w: &mut World, clubs: [u32; 2], cloth: u32) {
     let mood: Vec<f32> = std::env::var("MARGINS_MOOD").map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
     let mood = if let [a, b] = mood[..] { [a, b] } else { [0.0; 2] };
     w.insert_resource(Fans { own, clock: 0.0, dice, mood, left: mood.map(|m| if m == 0.0 { 0.0 } else { 1e3 }), score: [0; 2], phase: 0, met: 0, side: 1.0 });
+}
+
+/// How both clubs' people feel just now (-1 to 1).
+pub fn moods(w: &World) -> [f32; 2] {
+    w.try_resource::<Fans>().map_or([0.0; 2], |f| f.mood)
 }
 
 impl Fans {

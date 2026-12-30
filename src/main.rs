@@ -20,6 +20,7 @@ mod lens;
 mod light;
 mod screens;
 mod show;
+mod sideline;
 mod bowl;
 mod kit;
 mod load;

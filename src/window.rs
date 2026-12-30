@@ -171,7 +171,12 @@ fn notes() -> Option<PathBuf> {
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
 fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<Hour>, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, hour.unwrap_or_else(|| Hour::of(seed as u32)), set)
+    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, hour.unwrap_or_else(|| Hour::of(seed as u32)), set).map(|mut app| {
+        // (Their numbers and signs: the first match may be here before those are read.)
+        margins::unit::reads(scenes);
+        crate::sideline::come(&mut app.world, None);
+        app
+    })
 }
 
 /// The same with whoever stands in this text, in their stadium.
@@ -542,6 +547,8 @@ impl Game {
                 if let Some(e) = seat {
                     app.world.insert(e, f.cast);
                 }
+                margins::unit::reads(&scenes);
+                crate::sideline::come(&mut app.world, Some(&f));
                 app
             });
             drop(to.send(made));
@@ -1199,6 +1206,7 @@ impl Game {
         if !covered {
             crate::lens::sun(world);
             crate::fans::step(world, gone);
+            crate::sideline::step(world, gone, Some(view.eye), self.replay.on());
         }
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);

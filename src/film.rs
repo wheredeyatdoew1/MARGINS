@@ -90,6 +90,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let bare = std::env::var_os("MARGINS_BARE").is_some();
     if !bare {
         crate::bowl::rise(app, clubs);
+        margins::unit::reads(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"));
+        crate::sideline::come(&mut app.world, None);
     }
     eprintln!("[margins] the stadium: {:?}", t.elapsed());
     if !bare {
@@ -149,6 +151,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         each(app, n, &eye);
         app.frame(app.cfg.frame_ns);
         crate::fans::step(&mut app.world, dt);
+        crate::sideline::step(&mut app.world, dt, Some(eye.view.eye), false);
         steps.look(&mut app.world);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         replay.watch(&app.world, &p);
@@ -529,6 +532,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     app.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, clubs: f.clubs, eleven: 1, ..p });
     app.world.insert(e, f.cast);
     crate::bowl::rise(&mut app, f.clubs);
+    crate::sideline::come(&mut app.world, Some(&f));
     crate::light::falls(&mut app.world, crate::light::Hour::by(0, id));
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);

@@ -151,6 +151,12 @@ fn sits(u: &Unit, m: &Model) -> f32 {
     u.at[0].y - low
 }
 impl Bot {
+    /// One whose shape and picture somebody else has made.
+    pub fn made(unit: Unit, kit: Arc<Kit>, worn: [f32; ZONES], m: &Model) -> Bot {
+        let sits = if margins::wear::done_for(&worn) { sits(&unit, m) } else { 0.0 };
+        Bot { unit, kit, worn, sits }
+    }
+
     /// Where its parts are when it stands like this at `root`, turned by `turn`, as far as it still can: a broken arm hangs,
     /// a broken leg doesn't carry, and whoever has no head left or no leg to stand on sits there.
     pub fn stands(&self, pose: &Pose, clock: f32, root: Vec3, turn: Quat) -> [(Vec3, Quat); 15] {
@@ -280,7 +286,7 @@ pub fn real(mid: Vec3, reach: f32) -> Real {
 }
 
 /// What is left in the dark: a deep blue, as outside ([`crate::light`]).
-pub const DEEP: [f32; 3] = [0.0012, 0.0036, 0.0125];
+pub const DEEP: [f32; 3] = [0.026, 0.029, 0.040];
 /// How much cloth, skin and hair shine, of what metal does.
 pub const CLOTH: f32 = 0.10;
 pub const HAIR: f32 = 0.45;
