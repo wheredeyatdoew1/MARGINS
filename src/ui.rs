@@ -361,7 +361,7 @@ impl Ui {
                 continue;
             };
             x -= PORT[0] * k;
-            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i]);
+            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i], LINES[i]);
             self.reach = size.0 - x;
             x -= GAP * k;
         }
@@ -543,6 +543,9 @@ impl Ui {
                 along += d;
                 at = to;
             }
+            // (Where the passer is meant to look first is red.)
+            let first = eleven::first(p, slot);
+            let c = if first { RED } else { BONE };
             let fade = |u: f32| show * (1.0 - 0.45 * u / REACH);
             for q in way.windows(2) {
                 out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, 8.0 * q[0].2, see(INK, 0.40 * fade(q[0].0))) });
@@ -550,12 +553,12 @@ impl Ui {
             for q in way.windows(2) {
                 // (A light runs along it, the way it goes.)
                 let run = 1.0 - (q[0].0 - self.clock * 12.0).rem_euclid(18.0) / 4.0;
-                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else { 2.6 } * q[0].2, see(if run > 0.0 { LIT } else { BONE }, fade(q[0].0))) });
+                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else if first { 3.4 } else { 2.6 } * q[0].2, see(if run > 0.0 { mix(c, LIT, if first { 0.45 } else { 1.0 }) } else { c }, fade(q[0].0))) });
             }
             if let Some(q) = way.last() {
                 let d = 13.0 * q.2;
                 rect(out, q.1[0] - d * 0.5 - 2.0, q.1[1] - d * 0.5 - 2.0, d + 4.0, d + 4.0, see(INK, 0.6 * fade(q.0)));
-                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(LIT, fade(q.0)));
+                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(if first { RED } else { LIT }, fade(q.0)));
             }
         }
     }
@@ -983,9 +986,12 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
     }
 }
 
+/// Which line leads to whom: the person's own player, whoever has the ball, and the one who is after them.
+const LINES: [C; 3] = [[74, 208, 255], [255, 200, 62], [255, 116, 206]];
+
 /// One player's card: their pilot, and above that the trait that is asked for. `x`: where it stands; `wanted`: whether
 /// it stays or fades out.
-fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, x: f32, wanted: bool) {
+fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, x: f32, wanted: bool, hue: C) {
     let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
@@ -1031,7 +1037,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     let s = (t.show * 2.2).min(1.0) * t.open;
     let tall = if s < 0.02 { 0.0 } else { ph + APART * k };
     if t.open > 0.02 {
-        window(t, out, insets, crew, &name, team, from, tall, k);
+        window(t, out, insets, crew, &name, team, hue, from, tall, k);
     }
     if s < 0.02 {
         return;
@@ -1075,7 +1081,7 @@ fn last<'a>(names: &'a std::collections::HashMap<String, String>, robot: &str) -
 
 /// The pilot's window, and the line from their robot to it (to the tag, if there is one: `tall`, how much that adds).
 #[allow(clippy::too_many_arguments)]
-fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), from: Option<[f32; 2]>, tall: f32, k: f32) {
+fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), hue: C, from: Option<[f32; 2]>, tall: f32, k: f32) {
     let [ww, wh] = PORT.map(|x| x * k);
     let (x, y) = (t.port[0].round(), t.port[1].round());
     if let Some(from) = from {
@@ -1085,11 +1091,12 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
         let hook = [end[0], top - 26.0 * k];
         let line = |a, b, w: f32, c, out: &mut Out| out.push(UiShape { round: 0.0, ..UiShape::line(a, b, w, c) });
         line(from, hook, 5.0 * k, see(INK, 0.35 * t.open), out);
-        line(from, hook, 2.0 * k, see(BONE, t.open), out);
-        line(hook, end, 2.0 * k, see(BONE, t.open), out);
+        line(hook, end, 5.0 * k, see(INK, 0.35 * t.open), out);
+        line(from, hook, 2.6 * k, see(hue, t.open), out);
+        line(hook, end, 2.6 * k, see(hue, t.open), out);
         let d = 10.0 * k;
         rect(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, see(INK, t.open));
-        frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.0 * k, see(BONE, t.open));
+        frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.6 * k, see(hue, t.open));
     }
     // (It comes as a block, and out of dashes; it goes the same way.)
     let first = out.len();
@@ -1114,7 +1121,8 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     mid(out, fit(Face::Bold.at(12.0 * k), own, ww - 48.0 * k), own, x + 10.0 * k, ty, see(ink, 1.0));
     right(out, Face::Big.at(18.0 * k), name.rsplit('_').next().unwrap_or(""), x + ww - 10.0 * k, ty, see(ink, 1.0));
     frame(out, x, y, ww, wh, fine(k), see(LINE, 1.0));
-    corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(BONE, 1.0));
+    corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(hue, 1.0));
+    rect(out, x, y, ww, 3.0 * k, see(hue, 1.0));
     let u = if stays < 1.0 { (stays - 0.05) / (crate::kit::GOES - 0.05) } else { (t.born - 0.10) / (crate::kit::COMES - 0.10) };
     let veil = out.len();
     dashes(out, veil, b, u, 9.0 * k, LIT);

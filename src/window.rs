@@ -1180,6 +1180,8 @@ impl Game {
             self.stings(&p, if matches!(next, Next::Show(_)) { None } else { Some(p.club) }, next);
         }
         let view = self.replay.show(&mut self.app.world, dt, false);
+        let steps = self.steps.again(&self.app.world, dt);
+        self.sounds.steps(&steps);
         let Some(view) = view else {
             // (It came to its end before the picture was covered.)
             if let Some(next) = self.cuts.take() {
@@ -1455,7 +1457,7 @@ impl Game {
             self.replay.watch(&self.app.world, &p);
             logbook::at(At::Sound);
             let steps = self.steps.look(&mut self.app.world);
-            self.sounds.steps(&steps, p.human);
+            self.sounds.steps(&steps);
             let jolt = self.app.world.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).map_or(0.0, |a| a.jolt);
             if jolt > self.jolt + 0.6 {
                 self.pad.knock((jolt / 5.0).min(1.0));

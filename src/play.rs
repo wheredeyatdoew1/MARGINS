@@ -525,7 +525,8 @@ pub fn step(w: &mut World, f: &mut Field) {
         let part = &parts[m.part];
         let Some(s) = &part.doll else { continue };
         m.n.steady = p.phase == SET;
-        m.n.at_once = m.n.steady && p.clock < 2.5 * dt && m.a.mode == UP;
+        // (Not with a ball in its hands: that would stay behind.)
+        m.n.at_once = m.n.steady && p.clock < 2.5 * dt && m.a.mode == UP && (m.a.carries == 0 || crate::snap::pending(&p));
         body::drive(w, s, &m.hands, &mut m.a, &mut m.b, &m.n, &mut f.want, dt);
         if let Some(v) = m.whip {
             whip(w, s, m, &mut pig, v, dt);

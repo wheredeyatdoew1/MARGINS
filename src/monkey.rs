@@ -73,7 +73,7 @@ pub fn plays(seed: u64, minutes: f32) -> Result<Value, String> {
             let t = Instant::now();
             let s = steps.look(&mut app.world);
             let v = &eye.view;
-            sounds.steps(&s, p.human);
+            sounds.steps(&s);
             drop(sounds.hear(Where::Field, Listener::looking(v.eye, v.target), dt));
             took[2] = t.elapsed().as_secs_f32() * 1e3;
             let t = Instant::now();
