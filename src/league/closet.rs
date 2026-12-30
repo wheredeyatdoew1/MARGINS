@@ -65,7 +65,7 @@ fn made(club: u8, set: u8, home: &Paint) -> Paint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rule {
-    /// Minutes in a quarter (0: as the league has it).
+    /// Minutes in a quarter (0: as the league has it, and as long as goes with the clock).
     pub minutes: u32,
     /// What is shown again: every play, only the large ones, none.
     pub replays: u8,
@@ -78,11 +78,20 @@ pub struct Rule {
     pub outs: u8,
     /// When it is played, counted from 1: by day, at dusk, at night (0: as it is on the schedule).
     pub time: u8,
+    /// Which clock it is played with ([`crate::pace`]).
+    pub pace: u8,
+}
+
+impl Rule {
+    /// How long a quarter is (minutes), where it is `usual` with the fast clock.
+    pub fn long(&self, usual: u32) -> u32 {
+        if self.minutes > 0 { self.minutes } else { crate::pace::fits(self.pace as u32, usual) }
+    }
 }
 
 impl Default for Rule {
     fn default() -> Self {
-        Rule { minutes: 0, replays: EVERY, view: 0, hands: PLAYS, subs: YOURS, outs: YOURS, time: 0 }
+        Rule { minutes: 0, replays: EVERY, view: 0, hands: PLAYS, subs: YOURS, outs: YOURS, time: 0, pace: crate::pace::BROADCAST as u8 }
     }
 }
 

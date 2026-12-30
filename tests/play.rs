@@ -1423,7 +1423,7 @@ fn a_touchdown_is_celebrated() {
                 from(&mut app, 0, 40.0);
                 let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
                 // (Somebody has it, on their feet, and for one of them at a run.)
-                let who = (0..1800).find_map(|_| {
+                let who = (0..14400).find_map(|_| {
                     frames(&mut app, 1);
                     let p = seat(&app).1;
                     app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, _)| e)

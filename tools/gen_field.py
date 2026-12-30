@@ -97,6 +97,23 @@ YARD = 0.9144
 LONG, WIDE = 60 * YARD, 26.665 * YARD  # half the field, end zones and all
 
 
+def football():
+    """What the hands hold is the plain ball; what one sees is on it: a body with pointed ends, and its laces."""
+    def wide(x):
+        return 0.086 * max(1.0 - (x / 0.1505) ** 2, 0.0) ** 0.76
+    xs = [0.1505 * k / 14 for k in range(-13, 14)]
+    turned = [(0.0, -0.1505), (0.0042, -0.1495)] + [(wide(x), x) for x in xs] + [(0.0042, 0.1495), (0.0, 0.1505)]
+    out = ['(ball: (0.145, 0.086, 0.086), material: "leather", render: false)',
+           '(lathe: [%s], axis: "x", sides: 40, smooth: true, collide: false, material: "leather")' % ", ".join("(%.4f, %.4f)" % q for q in turned)]
+    lace = lambda r, path: '(tube: %.4f, path: [%s], sides: 7, collide: false, smooth: true, material: "lace")' % (r, ", ".join("(%.4f, %.4f, %.4f)" % q for q in path))
+    out.append(lace(0.0021, [(x, wide(x) + 0.0006, 0.0) for x in (-0.054, -0.036, -0.018, 0.0, 0.018, 0.036, 0.054)]))
+    for k in range(8):
+        x = -0.042 + 0.012 * k
+        r = wide(x) + 0.0016
+        out.append(lace(0.0026, [(x, (r * r - z * z) ** 0.5 - (0.0030 if abs(z) > 0.017 else 0.0), z) for z in (-0.0185, -0.0155, -0.008, 0.0, 0.008, 0.0155, 0.0185)]))
+    return '        (name: "ball", pieces: [%s]),\n' % (",\n            ".join(out))
+
+
 def marks():
     """The lines, as thin plates that nothing touches."""
     out = []
@@ -164,14 +181,14 @@ def scene():
         (name: "ribbon", color: "live(3.0, vec2<f32>((round(base.r * 255.0) * 256.0 + round(base.g * 255.0)) / 65535.0 + p.x / 109.53346, p.y / 1.9 + 0.5))", spec: "0.0", glow: "0.55 + 0.25 * dark"),
         (name: "screen", vars: [("front", "step(0.5, n.z)")], color: "mix(#14161b, pow(live(round(base.r * 10.0), vec2<f32>(p.x / 24.0, p.y / 13.5) + 0.5), vec3<f32>(1.25)), front)", spec: "0.0", glow: "front * (0.42 + 0.16 * dark)"),
         (name: "lamp", color: "mix(#c9ced6, #f4f8ff, dark)", spec: "0.5", glow: "14.0 * dark"),
-        (name: "leather", vars: [("lace", "step(abs(p.x), 0.058) * step(abs(p.z), 0.007) * step(0.0, p.y) + step(abs(p.x), 0.05) * step(abs(p.z), 0.022) * step(0.0, p.y) * step(0.5, fract(p.x / 0.024))"), ("ring", "step(abs(abs(p.x) - 0.098), 0.008)")],
-         color: "mix(#c9805a, #fff6e6, sat(lace + ring))", cel: Some((shade: "mix(#8a4f66, #b9a9cf, sat(lace + ring))", ink: "41", round: 0.05))),
+        (name: "leather", vars: [("grain", "cells(p * 430.0)"), ("seam", "smoothstep(0.0021, 0.0007, min(abs(p.y), abs(p.z)))"), ("band", "step(0.0, p.y) * smoothstep(0.0912, 0.0918, abs(p.x)) * smoothstep(0.1062, 0.1056, abs(p.x))")],
+         color: "mix(#aa552c * (0.80 + 0.26 * grain) * (0.86 + 0.26 * fbm(p * 22.0, 3)), #f3ede0 * (0.90 + 0.10 * grain), band) * (1.0 - 0.62 * seam)", spec: "0.30", gloss: "11", bump: "0.00016 * grain - 0.0007 * seam", cel: Some((shade: "lit * #a9a4d4", ink: "41", round: 0.05))),
+        (name: "lace", color: "#f6f1e6 * (0.90 + 0.10 * noise(p * 900.0))", spec: "0.10", gloss: "8", cel: Some((shade: "#b9a9cf", ink: "41"))),
         %s
     ],
     parts: [
 %s
-        (name: "ball", pieces: [(ball: (0.145, 0.086, 0.086), material: "leather")]),
-        (name: "lines", loose: true, pieces: [
+%s        (name: "lines", loose: true, pieces: [
             %s
         ]),
 %s
@@ -186,7 +203,7 @@ def scene():
         %s
     ],
 )
-""" % (mats, zone, turf, ref_mats, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", marks(), ref_parts, "\n        ".join(posts))
+""" % (mats, zone, turf, ref_mats, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", football(), marks(), ref_parts, "\n        ".join(posts))
 
 
 if __name__ == "__main__":

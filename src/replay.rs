@@ -23,8 +23,11 @@ use russet_render::View;
 /// So long before the snap it begins, and so long after the whistle it ends (s of the game).
 const BEFORE: f32 = 0.5;
 const AFTER: f32 = 1.3;
-/// How long after the whistle it comes.
-const WAITS: f32 = 1.7;
+/// How long after the whistle it comes at the earliest; after points; and no later than this because of two who aren't done
+/// with each other.
+const WAITS: f32 = 2.6;
+const POINTS: f32 = 4.2;
+const ROWS: f32 = 5.6;
 /// No more than so many moments of a second are kept.
 const RATE: f32 = 61.0;
 
@@ -52,6 +55,7 @@ pub struct Mark {
     pub who: Id,
 }
 
+#[derive(Clone)]
 struct Shot {
     t: f32,
     at: Vec<(Entity, Vec3, Quat)>,
@@ -262,14 +266,41 @@ impl Replay {
         }
     }
 
+    /// Whether this play is still to be shown once more.
+    pub fn due(&self, p: &Play) -> bool {
+        !(self.takes == NONE || self.takes == LARGE && !large(p) || self.on() || self.shown || p.count != self.play || self.tape.len() < 8)
+    }
+
+    /// Whether it is time for that: whoever has scored has had their moment, and nobody is at anybody's throat any more.
+    pub fn ready(&self, w: &World, p: &Play) -> bool {
+        if !self.due(p) || p.phase != OVER {
+            return false;
+        }
+        let waits = if matches!(p.result, TOUCHDOWN | RETURNED) { POINTS } else { WAITS };
+        let glad = || w.query_ref::<&margins::Athlete>().any(margins::party::goes_on);
+        let row = || w.query_ref::<&margins::Athlete>().any(|a| a.shove != 0.0 || a.heat > margins::temper::ENOUGH && a.foe != NOBODY && a.shoves < 2);
+        p.clock >= waits && !(p.clock < margins::play::after(p).min(6.2) + 3.0 && glad()) && !(p.clock < ROWS && row())
+    }
+
+    /// All there is of it, to be shown at another time (with half as many moments: nobody sees that). None: it isn't over
+    /// yet.
+    pub fn kept(&self) -> Option<Replay> {
+        let end = self.marks.last().filter(|m| m.what == What::Whistle)?.t;
+        (self.tape.last()?.t > end + AFTER && !self.on()).then(|| Replay { tape: self.tape.iter().step_by(2).cloned().collect(), marks: self.marks.clone(), play: self.play, ..Default::default() })
+    }
+
+    /// Another one of the same.
+    pub fn kept_so(&self) -> Replay {
+        Replay { tape: self.tape.clone(), marks: self.marks.clone(), play: self.play, ..Default::default() }
+    }
+
     /// Whether it is time for one; from then on it is on.
     pub fn begins(&mut self, w: &World, p: &Play) -> bool {
-        if self.takes == NONE || self.takes == LARGE && !large(p) {
-            return false;
-        }
-        if self.on() || self.shown || p.count != self.play || p.phase != OVER || p.clock < WAITS || w.query_ref::<&margins::Athlete>().any(margins::party::goes_on) && p.clock < margins::play::after(p) + 3.0 || self.tape.len() < 8 {
-            return false;
-        }
+        self.ready(w, p) && self.starts(w, p)
+    }
+
+    /// Now.
+    pub fn starts(&mut self, w: &World, p: &Play) -> bool {
         let (Some(snap), Some(end)) = (self.marks.first().copied(), self.marks.last().copied().filter(|m| m.what == What::Whistle)) else { return false };
         (self.from, self.to) = ((snap.t - BEFORE).max(self.tape[0].t), (end.t + AFTER).min(self.tape[self.tape.len() - 1].t - 0.01));
         (self.now, self.shown, self.clock, self.near) = (Some(self.from), true, 0.0, None);

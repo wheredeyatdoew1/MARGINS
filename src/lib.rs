@@ -47,6 +47,7 @@ pub mod seats;
 pub mod seven;
 pub mod sets;
 pub mod stage;
+pub mod pace;
 pub mod party;
 pub mod temper;
 pub mod traits;

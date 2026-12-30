@@ -34,6 +34,11 @@ pub struct Eye {
     front: Vec3,
     of: Vec3,
     fov: f32,
+    /// Nothing is about to be shown again: there is time to look at somebody between two plays. Whoever had the ball last,
+    /// whom it looks at, from where.
+    pub quiet: bool,
+    had: Id,
+    near: Option<(u32, Id, Vec3)>,
     pub view: View,
 }
 
@@ -80,7 +85,7 @@ const RESTS: f32 = 2.5;
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: FAR };
-        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, view }
+        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, had: margins::NOBODY, near: None, view }
     }
 
     /// The person turns their view (radians, to the right and up).
@@ -172,6 +177,14 @@ impl Eye {
             self.party = 0.0;
             self.lens.cut();
         }
+        if let Some(e) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).filter(|_| p.phase == margins::play::LIVE || p.phase == OVER && p.clock < 0.2) {
+            self.had = [e.0.index, e.0.generation];
+        }
+        if let Some(v) = self.aside(w, p, dt) {
+            self.view = v;
+            (self.at, self.back, self.to) = (level(hips), 4.3, v.target);
+            return;
+        }
         let seen = match self.cam {
             Cam::Broadcast => self.lens.broadcast(w, p.human, live, dt),
             Cam::Sideline => self.lens.sideline(w, p.human, live, dt),
@@ -202,6 +215,50 @@ impl Eye {
         let v = behind(self.at + aside + Vec3::Y * self.pivot.y, way, self.back, self.fov);
         self.view = View { eye: v.eye + shake, target: v.target + shake * 0.5, ..v };
         self.to = self.view.target;
+    }
+
+    /// Between two plays: whoever it was about, then whoever stopped them, and those who talk about the next one.
+    fn aside(&mut self, w: &World, p: &Play, dt: f32) -> Option<View> {
+        const EACH: f32 = 3.9;
+        let on = !self.cam.free() && p.drill == MATCH && p.over == 0 && match p.phase {
+            OVER => self.quiet && p.clock > 2.4,
+            margins::play::SET => margins::pace::huddles(p) && p.clock > 0.8,
+            _ => false,
+        };
+        if !on {
+            if self.near.take().is_some() {
+                self.lens.cut();
+            }
+            return None;
+        }
+        let n = 10 * p.count + 5 * (p.phase == margins::play::SET) as u32 + ((p.clock / EACH) as u32).min(4);
+        if self.near.is_none_or(|x| x.0 != n) {
+            let at = |i: Id| limb(w, i, body::CHEST).map(|x| x.0);
+            let id = |e: Entity| [e.index, e.generation];
+            let slot = |s: u32| w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == s).map(|x| id(x.0));
+            let k = n % 5;
+            let who = if p.phase == OVER {
+                // (The nearest of the others is as good as the one who did it.)
+                let one = at(self.had)?;
+                if k % 2 == 0 { Some(self.had) } else {
+                    let team = w.get::<Athlete>(Entity { index: self.had[0], generation: self.had[1] })?.team;
+                    w.query_ref::<(Entity, &Athlete)>().filter(|x| x.1.team != team).filter_map(|x| at(id(x.0)).map(|c| (id(x.0), c.distance(one)))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+                }
+            } else {
+                slot([0, margins::seven::BACKER, 1, margins::seven::DEEP, 0][k as usize])
+            }?;
+            let (_, yaw) = crate::replay::faces(w, who)?;
+            // From in front of them, on the side where nobody is in the way.
+            let me = at(who)?;
+            let clear = |out: Vec3| w.query_ref::<(Entity, &Athlete)>().filter(|x| id(x.0) != who).filter_map(|x| at(id(x.0))).map(|c| { let d = level(c - me); let along = d.dot(out); if (0.0..5.4).contains(&along) { (0.9 - (d - out * along).length()).max(0.0) } else { 0.0 } }).sum::<f32>();
+            let out = [0.5f32, -0.5, 0.0, 1.1, -1.1].map(|a| toward(yaw + a, 0.0)).into_iter().min_by(|a, b| clear(*a).total_cmp(&clear(*b)))?;
+            self.near = Some((n, who, out));
+            self.lens.cut();
+        }
+        let (_, who, out) = self.near?;
+        let to = limb(w, who, body::CHEST)?.0 + Vec3::Y * 0.12;
+        let u = p.clock % EACH;
+        Some(self.lens.close(to, glam::Quat::from_rotation_y(0.10 - 0.05 * u) * out * (4.9 - 0.12 * u) + Vec3::Y * 0.75, dt))
     }
 
     /// From the stand, a little up, after the ball: what is behind the menu.

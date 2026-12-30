@@ -778,7 +778,17 @@ pub(crate) fn chase(men: &mut [Man], i: usize, c: usize, rng: &mut Rng, dt: f32)
     let mut o = Order::default();
     // As far ahead as it takes to get there; those who read it badly are late.
     let sees = 0.45 + 0.55 * m.a.live[AWARENESS] / 99.0;
-    let t = (far / (pace + level(foe.vel).dot(-d.normalize_or_zero()).max(-0.6 * pace))).clamp(0.0, 1.6) * sees;
+    let mut t = (far / (pace + level(foe.vel).dot(-d.normalize_or_zero()).max(-0.6 * pace))).clamp(0.0, 1.6) * sees;
+    if far > 5.0 {
+        // From further off to where they can still be met, not to where they are just now: whoever runs behind them all the
+        // way sees nothing but their back.
+        let v = level(foe.vel);
+        let mut meet = t;
+        for _ in 0..4 {
+            meet = ((d + v * meet).length() / pace).min(3.4);
+        }
+        t += (meet * (0.62 + 0.38 * sees) - t).max(0.0) * ((far - 5.0) / 3.0).min(1.0);
+    }
     let to = level(foe.com + foe.vel * t - m.com);
     let closing = (level(m.vel) - level(foe.vel)).dot(d.normalize_or_zero());
     // Coming at each other: it breaks down a little, to go with a cut, then drives.

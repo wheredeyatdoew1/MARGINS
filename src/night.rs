@@ -96,6 +96,10 @@ impl Night {
         Night { who: f.uids(), f, book: Book::new(), phones: Phones::default(), rest: None, paused: 0 }
     }
 
+    pub fn who(&self) -> &[Vec<Uid>; 2] {
+        &self.who
+    }
+
     /// The names on the cards, by robot.
     pub fn names(&self) -> HashMap<String, String> {
         self.f.who.iter().flatten().map(|d| (d.robot(), d.name.clone())).collect()

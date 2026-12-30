@@ -92,5 +92,20 @@ pub fn falls(w: &mut World, hour: Hour) {
     if let Ok(t) = std::env::var("MARGINS_LOOK").map(|p| std::fs::read_to_string(p).unwrap_or_default()) {
         look = russet_core::scene::Scene::from_ron(&format!("(name: \"x\", look: Some({t}))")).ok().and_then(|s| s.look).unwrap_or(look);
     }
+    // (MARGINS_LESS: without some of it, to see what each costs.)
+    let less = std::env::var("MARGINS_LESS").unwrap_or_default();
+    for l in less.split(',') {
+        match l {
+            "corners" => look.shadows.ao = 0.0,
+            "glare" => look.grade.glare = 0.0,
+            "bloom" => look.grade.bloom = 0.0,
+            "fog" => look.fog.density = 0.0,
+            "clouds" => look.sky.clouds = 0.0,
+            "lamps" => look.lights.clear(),
+            "crowd" => { w.try_resource_mut::<russet_core::throng::Throng>().into_iter().for_each(|t| t.all.clear()); }
+            "grass" => { w.try_resource_mut::<russet_core::fx::Fx>().into_iter().for_each(|f| f.grass = Default::default()); }
+            _ => {}
+        }
+    }
     w.insert_resource(Look(look));
 }

@@ -276,6 +276,7 @@ pub fn hand_over(r: &mut Renderer, new: bool) {
     });
     // (Blades this short are gone before the engine would leave them out.)
     r.quality.grass = 0.72;
+    r.thrifty = std::env::var_os("MARGINS_ALL").is_none();
 }
 
 pub fn wide(t: Type, text: &str) -> f32 {
@@ -719,11 +720,6 @@ impl Wipe {
     /// Over whatever is there.
     pub fn over(word: &str) -> Wipe {
         Wipe { word: word.into(), at: 0.0, on: true, full: None }
-    }
-
-    /// At once: shut from the first picture on.
-    pub fn cut(word: &str) -> Wipe {
-        Wipe { word: word.into(), at: SHUT, on: true, full: None }
     }
 
     /// Only its end, from a screen that covered everything.

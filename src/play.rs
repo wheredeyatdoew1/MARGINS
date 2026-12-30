@@ -231,7 +231,8 @@ pub struct Play {
     pub caller: u32,
     /// What the coaches do for the person's club as well ([`SUBS`], [`TIMES`]).
     pub coached: u32,
-    pub spare: u32,
+    /// Which clock it is played with, and what is left on the one for the next play ([`crate::pace`]).
+    pub wound: u32,
 }
 
 impl Play {
@@ -326,11 +327,16 @@ pub fn step(w: &mut World, f: &mut Field) {
     if fresh & AUTO != 0 {
         (p.auto, p.button, p.held) = (1 - p.auto.min(1), 0, 0.0);
     }
+    if fresh & AGAIN != 0 && p.drill == MATCH {
+        crate::pace::skips(&mut p);
+    }
     let flies = p.phase == OVER && w.get::<Ball>(entity(p.ball)).is_some_and(|b| b.state == THROWN && b.clock < 2.0);
     let busy = |a: &Athlete| flies || crate::party::goes_on(a) || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
     // (Nobody waits for one who won't get up again.)
     let busy = |a: &Athlete| a.fits < 0.0 && busy(a);
-    if fresh & AGAIN != 0 || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
+    // (Whoever stands there already with a clock that runs isn't sent off again.)
+    let anew = fresh & AGAIN != 0 && !(crate::pace::on(&p) && (p.phase == SET || p.left <= 0.0 && p.runs != 0));
+    if anew || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
         p.phase = FRESH;
     }
     if p.phase == SET && p.wants != 0 {
@@ -345,10 +351,8 @@ pub fn step(w: &mut World, f: &mut Field) {
         lines(w, &p);
     }
     p.clock += dt;
-    if p.drill == MATCH && seven::ticks(&p) {
-        p.left = (p.left - dt).max(0.0);
-    }
     if p.drill == MATCH {
+        crate::pace::step(&mut p, dt);
         seven::between(&mut p, fresh & TIME_OUT != 0);
         if p.phase == FRESH {
             put_away(w, &p);
@@ -420,6 +424,12 @@ pub fn step(w: &mut World, f: &mut Field) {
             }
         } else if p.phase == SET && (p.eleven != 0 || p.kick != 0) {
             [o.go, o.face] = eleven::sets(men, i);
+            if crate::pace::huddles(&p) {
+                o.go = Vec3::ZERO;
+                if men[i].a.team == 0 {
+                    o.face = level(Vec3::new(p.line - 7.0, 0.0, 0.0) - men[i].com).normalize_or(Vec3::X);
+                }
+            }
             if let Some(h) = kicks::holder(&men[i], &pig, &p) {
                 o = h;
             }
@@ -440,6 +450,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         if p.drill == MATCH {
             let at = p.start + p.gain;
             seven::whistle(&mut p, at);
+            crate::pace::whistle(&mut p);
         }
     }
     hands(w, men, &mut f.grips, &mut pig, &mut p, &parts, &mut rng, dt);
@@ -831,10 +842,12 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         shop.on = [[0; 2]; 2];
         w.insert(at, shop);
         let mut who = [Entity { index: 0, generation: u32::MAX }; 22];
+        let mut nth = [0usize; 2];
         for (l, k) in all.iter().zip(goes) {
             let club = sides[l.team as usize & 1];
             let Some(part) = robot(parts, cast.is_some(), club as u32, k, size) else { continue };
-            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club as u32, k, size.full), seven::lefty(p, cast.as_ref(), club, k), Some((&shop, club, k)), cast.as_ref().map(|c| c.one(club, k)), l.at, if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
+            let e = enter(w, parts, rng, (l.team, l.slot, l.job), part, seven::drawn(p, cast.as_ref(), club as u32, k, size.full), seven::lefty(p, cast.as_ref(), club, k), Some((&shop, club, k)), cast.as_ref().map(|c| c.one(club, k)), crate::pace::from(p, l, nth[l.team as usize & 1]), if l.team == 0 { Vec3::X } else { Vec3::NEG_X });
+            nth[l.team as usize & 1] += 1;
             who[l.slot as usize] = e;
             path(w, e, &l.path);
             if let (Some(k), Some(a)) = (l.marks, w.get_mut::<Athlete>(e)) {
@@ -960,12 +973,13 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
     };
     if p.phase == SET {
         let snap = p.pressed & (A | X | SNAP) != 0 || p.hike != 0;
-        if eleven::unready(men, p) && p.clock < seven::SNAPS + 3.0 {
+        let clock = crate::pace::on(p);
+        if eleven::unready(men, p) && if clock { p.waits() > 0.0 } else { p.clock < seven::SNAPS + 3.0 } {
             // (Somebody is still on the way to their place: as soon as they are there.)
             p.hike = (snap && passer && person) as u32;
             return;
         }
-        if p.clock > if passer { 0.7 } else { waits } && (!person || !passer || snap || p.drill == MATCH && p.clock > seven::SNAPS) {
+        if p.clock > if passer { 0.7 } else { waits } && (if person && passer { snap || p.drill == MATCH && if clock { p.waits() <= 0.0 } else { p.clock > seven::SNAPS } } else { !clock || p.waits() <= crate::pace::snaps(p) }) {
             (p.phase, p.clock, p.hike) = (LIVE, 0.0, 0);
             // (The button that snaps it throws nothing.)
             p.button = if passer && person { p.pressed & (A | X) } else { 0 };
@@ -1074,7 +1088,7 @@ fn time(p: &mut Play, x: f32) {
 
 /// How long everyone is seen after a play.
 pub fn after(p: &Play) -> f32 {
-    if p.drill == MATCH { if p.over != 0 { 9.0 } else { 4.6 } } else { AFTER }
+    if p.drill == MATCH { if p.over != 0 { 9.0 } else { crate::pace::after(p) } } else { AFTER }
 }
 
 /// Grips: which are lost, which are new; throws and catches.

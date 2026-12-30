@@ -19,6 +19,7 @@ mod lane;
 mod lens;
 mod light;
 mod screens;
+mod show;
 mod bowl;
 mod kit;
 mod load;
@@ -69,6 +70,8 @@ margins again TAPE                         plays a match again from what the log
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four seconds) and of the versus screen, where
                                            clubs are changed at 6 s and 8 s, and it begins at 11 s
+margins shows [--plays N] [--at 60,...]    N plays of a match, then pictures of all that is shown between the quarters, so many
+                                           hundredths of a second into each page
 margins crew [--size 2400x1350] [--out D]  pictures of pilots side by side, from before and behind, and of their faces
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
@@ -275,6 +278,11 @@ fn alone(seed: u64, drill: u32, robots: [u32; 2], clubs: [u32; 2]) -> Result<App
     let mut app = App::from_scene(s)?;
     let (e, mut p) = game(&app);
     (p.auto, p.drill, p.robots, p.clubs, p.eleven) = (1, drill, robots, clubs, eleven as u32);
+    // (MARGINS_PACE: 0 the fast clock, 1 a broadcast's, 2 the full one; the quarters are as long as goes with it.)
+    if let Some(k) = std::env::var("MARGINS_PACE").ok().and_then(|s| s.parse::<u32>().ok()).filter(|k| *k > 0) {
+        p.winds(k, 0.0);
+        p.long = 60.0 * margins::pace::fits(k, 5) as f32;
+    }
     app.world.insert(e, p);
     Ok(app)
 }
@@ -975,6 +983,10 @@ fn main() -> ExitCode {
             "monkey" => (0..a.plays as u64).try_for_each(|k| monkey::plays(a.seed + k, 4.0).map(|v| println!("{v:#}"))),
             "trace" => trace(&a),
             "film" => filmed(&a),
+            "shows" => alone(a.seed, ELEVEN, a.robots, a.clubs).and_then(|mut app| {
+                let f = film::Film { frames: 0, shots: if a.at == [120] { vec![200] } else { a.at.clone() }, size: a.size, out: a.out.clone(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+                film::shows(&mut app, &f, a.plays)
+            }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),

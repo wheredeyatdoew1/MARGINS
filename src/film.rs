@@ -31,6 +31,7 @@ pub struct Film {
 /// How long each part of a picture takes to draw, the middle one of so many.
 fn times(r: &mut Renderer, app: &mut App, view: &View) {
     let mut all: std::collections::BTreeMap<&'static str, Vec<u64>> = Default::default();
+    let began = std::time::Instant::now();
     for _ in 0..13 {
         r.render(&mut app.world, view);
         let mut one: std::collections::BTreeMap<&'static str, u64> = Default::default();
@@ -38,6 +39,7 @@ fn times(r: &mut Renderer, app: &mut App, view: &View) {
         one.insert("all", r.pass_times().iter().map(|x| x.1).sum());
         one.into_iter().for_each(|(k, t)| all.entry(k).or_default().push(t));
     }
+    eprintln!("[margins] ms a picture, by the clock: {:.1}", began.elapsed().as_secs_f64() * 1000.0 / 13.0);
     let mut all: Vec<_> = all.into_iter().map(|(k, mut t)| { t.sort(); (t[t.len() / 2] as f64 * 1e-6, k) }).collect();
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     eprintln!("[margins] ms: {}", all.iter().take(16).map(|(t, k)| format!("{k} {t:.1}")).collect::<Vec<_>>().join(", "));
@@ -49,8 +51,11 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
     r.shapes = shapes;
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
-    // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does.)
-    let own = std::env::var("MARGINS_EYE").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect::<Vec<f32>>()).filter(|v| v.len() == 7);
+    // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does. x,y,z,degrees: so far from the ball.)
+    let own = std::env::var("MARGINS_EYE").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect::<Vec<f32>>()).and_then(|v| match v[..] {
+        [x, y, z, fov] => crate::lens::ball(&app.world).map(|b| vec![b.x + x, b.y + y, b.z + z, b.x, b.y, b.z, fov]),
+        _ => (v.len() == 7).then_some(v),
+    });
     let own = own.map(|v| View { eye: glam::Vec3::new(v[0], v[1], v[2]), target: glam::Vec3::new(v[3], v[4], v[5]), fov_y_deg: v[6], ..*view });
     let view = own.as_ref().unwrap_or(view);
     crate::lens::sun(&mut app.world);
@@ -95,7 +100,11 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     ui.crew.take(&mut r, true);
     eye.swap(crate::eye::Cam::ALL[f.cam % 4]);
     let mut steps = Steps::new();
+    // (MARGINS_QUIET: nothing is shown again.)
+    let quiet = std::env::var_os("MARGINS_QUIET").is_some();
     let mut replay = Replay::default();
+    replay.takes = if quiet { margins::league::closet::NONE } else { 0 };
+    eye.quiet = quiet;
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let size = (f.size.0 as f32, f.size.1 as f32);
     let mut written = Vec::new();
@@ -169,6 +178,86 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     }
     if check {
         eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    }
+    Ok(written)
+}
+
+/// `plays` plays of a match, and then pictures of all that is shown between the quarters: each page after so many
+/// hundredths of a second (`f.shots`).
+pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String> {
+    use crate::show::{self, Facts, Kind, Show, Sting, Wants};
+    use margins::league::book::Book;
+    let check = std::env::var_os("MARGINS_CHECK").is_some();
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None })?;
+    let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
+    let clubs = app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs);
+    crate::bowl::rise(app, clubs);
+    crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+    let mut ui = Ui::new();
+    ui.crew.bring(clubs);
+    ui.crew.take(&mut r, true);
+    let who: [Vec<margins::league::people::Uid>; 2] = [1u32, 2].map(|c| (0..64).map(|k| 1000 * c + k).collect());
+    let (mut book, mut replay, mut highs, mut last) = (Book::new(), Replay::default(), Vec::new(), 0);
+    let dt = app.cfg.frame_ns as f32 * 1e-9;
+    let of = |app: &App| app.world.query_ref::<&Play>().next().copied().unwrap_or_default();
+    while of(app).count <= plays {
+        app.frame(app.cfg.frame_ns);
+        let p = of(app);
+        book.look(&app.world, &p, &who);
+        replay.watch(&app.world, &p);
+        if p.phase == margins::play::OVER && last != p.count && let Some(tape) = replay.kept() {
+            last = p.count;
+            if let Some(h) = show::high(app, &ui.crew, &p, &book.snaps, &who, tape) {
+                println!("{}: {} ({}, {} kB)", h.weight, h.what, h.when, h.snap.size() / 1024);
+                show::keeps(&mut highs, h);
+            }
+        }
+    }
+    let p = of(app);
+    // (Everybody, limb by limb. What is only seen may have moved on.)
+    let now = |app: &App| app.world.query_ref::<(russet_ecs::Entity, &russet_core::doll::Limb, &russet_core::components::Transform)>().map(|(e, _, t)| (e, t.pos, t.rot)).collect::<Vec<_>>();
+    let before = now(app);
+    let size = (f.size.0 as f32, f.size.1 as f32);
+    let (mut written, mut n) = (Vec::new(), 0);
+    for kind in [Kind::Opening, Kind::Quarter(1), Kind::Half, Kind::Final] {
+        let mut s = Show::new(kind, Facts::of(&p, &book.snaps, &who, "WEEK 4".into(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)), &highs, true);
+        s.begins(app, &highs);
+        loop {
+            let (mut t, mut done) = (0.0, false);
+            while !done && t < 30.0 {
+                done = s.step(&ui.crew, dt, Wants::Nothing);
+                let view = s.view(app, dt);
+                t += dt;
+                if f.shots.iter().any(|x| (t - *x as f32 * 0.01).abs() < 0.5 * dt) {
+                    n += 1;
+                    crate::fans::step(&mut app.world, dt);
+                    let (shapes, insets) = s.draw(&ui.crew, &highs, size, true);
+                    written.push(shot(&mut r, app, f, n, &view, shapes, &insets, None)?);
+                    println!("{n}: {kind:?} {:?} at {t:.2}", s.page());
+                }
+            }
+            if !s.turns(app, &highs) {
+                break;
+            }
+        }
+        s.home(app);
+        if now(app) != before || of(app) != p {
+            return Err(format!("{kind:?} left something behind"));
+        }
+    }
+    // And what crosses the picture.
+    let mut sting = Sting::new(Some((clubs[0], [margins::brand::hues(clubs[0] as usize)[0], margins::brand::hues(clubs[0] as usize)[1]])));
+    for k in 0..44 {
+        sting.step(dt);
+        if k % 6 == 5 {
+            n += 1;
+            let mut out = Vec::new();
+            sting.draw(&mut out, size, crate::ui::scale(size));
+            let view = Eye::new().view;
+            written.push(shot(&mut r, app, f, n, &view, out, &[], None)?);
+        }
     }
     Ok(written)
 }
@@ -409,6 +498,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         }
         let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
         eye.about(&field.world, &p, 1.0 / 60.0);
+        r.covered = std::env::var_os("MARGINS_SCENE").is_none();
         written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None)?);
     }
     Ok(written)

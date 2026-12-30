@@ -11,6 +11,7 @@ use crate::night::Night;
 use crate::office::{Do, Event, Office};
 use crate::pilot::Sitter;
 use crate::replay::Replay;
+use crate::show::{Facts, High, Kind, Next, Show, Sting, Wants};
 use crate::steps::Steps;
 use crate::eye::{Cam, Eye};
 use crate::kit::{self, Out as Shapes, Wipe};
@@ -19,7 +20,9 @@ use crate::logbook::{self, At, Teller};
 use crate::pads::{Ask, Controller, Hands, Keys};
 use crate::theater::Theater;
 use crate::ui::Ui;
+use margins::league::book::Book;
 use margins::league::closet;
+use margins::league::people::Uid;
 use margins::play::{MATCH, Play};
 use margins::{A, AGAIN, AUTO, Athlete, BOOM, LOW, Pad, SNAP, Y};
 use glam::Vec3;
@@ -117,6 +120,21 @@ struct Game {
     chime: Chime,
     steps: Steps,
     replay: Replay,
+    /// What stands there between the plays, and which of it has been.
+    show: Option<Show>,
+    opened: bool,
+    closed: bool,
+    quarter: u32,
+    /// The best plays so far, and the last one that was looked at for that.
+    highs: Vec<High>,
+    kept: u32,
+    haste: u32,
+    /// What crosses the picture, and what is behind it then.
+    sting: Sting,
+    cuts: Option<Next>,
+    /// A match that no league writes down, and who is who in it.
+    book: Book,
+    strangers: [Vec<Uid>; 2],
     /// Which plays it shows, the camera of whoever plays and of whoever watches, and which of the two sits here now.
     takes: u8,
     cams: [Cam; 2],
@@ -242,6 +260,17 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         chime: Chime::new(),
         steps: Steps::new(),
         replay: Replay::default(),
+        show: None,
+        opened: false,
+        closed: false,
+        quarter: 1,
+        highs: Vec::new(),
+        kept: 0,
+        haste: std::env::var("MARGINS_HASTE").ok().and_then(|s| s.parse().ok()).unwrap_or(0),
+        sting: Sting::default(),
+        cuts: None,
+        book: Book::new(),
+        strangers: [1u32, 2].map(|c| (0..64).map(|k| 1000 * c + k).collect()),
         takes: 0,
         cams: [Cam::Behind, Cam::Broadcast],
         seated: None,
@@ -396,10 +425,23 @@ impl Game {
         logbook::at(At::Game);
         self.log.goes(&self.app, ns);
         self.app.frame(ns);
+        // (MARGINS_HASTE: so many more moments for each picture, to see all of a match soon.)
+        for _ in 0..self.haste {
+            self.app.frame(ns);
+            if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+                self.replay.watch(&self.app.world, &p);
+                self.book.look(&self.app.world, &p, &self.strangers);
+                if self.replay.ready(&self.app.world, &p) || p.phase == margins::play::OVER && p.clock > 3.0 {
+                    break;
+                }
+            }
+        }
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
             self.log.look(&self.app, &p);
             if let Some(n) = &mut self.night {
                 n.look(&self.app.world, &p, self.office.l.as_ref());
+            } else {
+                self.book.look(&self.app.world, &p, &self.strangers);
             }
         }
         logbook::at(At::Camera);
@@ -492,7 +534,10 @@ impl Game {
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
         let (to, coming) = channel();
         std::thread::spawn(move || {
-            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, hour, |p| (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached))).map(|mut app| {
+            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, hour, |p| {
+                (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached);
+                p.winds(rule.pace as u32, 0.0);
+            })).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
                 if let Some(e) = seat {
                     app.world.insert(e, f.cast);
@@ -550,6 +595,147 @@ impl Game {
         }
     }
 
+    /// What is written down of the match, and who is who in it.
+    fn written(&self) -> (&[margins::league::record::Snap], &[Vec<margins::league::people::Uid>; 2]) {
+        match &self.night {
+            Some(n) => (&n.book.snaps, n.who()),
+            None => (&self.book.snaps, &self.strangers),
+        }
+    }
+
+    /// Somebody of a club by their number: which robot that is, and what they are called.
+    fn named(&self, p: &Play, side: usize, k: usize) -> Option<(String, String)> {
+        crate::show::named(&self.app.world, &self.ui.crew, p, side, k)
+    }
+
+    fn facts(&self, p: &Play) -> Facts {
+        let (snaps, who) = self.written();
+        let over = match self.night.as_ref().and_then(|n| self.office.l.as_ref().and_then(|l| l.game(n.f.game).map(|g| (l, g)))) {
+            Some((_, g)) => margins::league::week_name(g.week),
+            None => if p.eleven != 0 { "11 ON 11" } else { "7 ON 7" }.into(),
+        };
+        Facts::of(p, snaps, who, over, |side, k| self.named(p, side, k))
+    }
+
+    /// What is to come instead of the next play, if anything is.
+    fn due(&self, p: &Play) -> Option<Kind> {
+        if p.drill != MATCH {
+            return None;
+        }
+        if !self.opened && p.phase == margins::play::SET && p.count <= 1 {
+            return Some(Kind::Opening);
+        }
+        // (Not before everybody has seen how the last play ended, and has seen it once more.)
+        let seen = p.phase == margins::play::SET || p.phase == margins::play::OVER && !self.replay.due(p) && !self.replay.on();
+        if !seen {
+            None
+        } else if p.over != 0 {
+            (!self.closed).then_some(Kind::Final)
+        } else if p.quarter > self.quarter {
+            Some(if p.quarter == 3 { Kind::Half } else { Kind::Quarter(p.quarter - 1) })
+        } else {
+            None
+        }
+    }
+
+    /// Whose colours cross the picture.
+    fn stings(&mut self, p: &Play, club: Option<u32>, next: Next) {
+        let club = club.map(|c| (p.clubs[c.min(1) as usize], margins::brand::hues(p.clubs[c.min(1) as usize] as usize))).map(|(c, h)| (c, [h[0], h[1]]));
+        (self.sting, self.cuts) = (Sting::new(club), Some(next));
+        self.ring(|c| (&c.slam, 0.24));
+    }
+
+    /// Changes something about the match, as an order that the log writes down.
+    fn orders(&mut self, p: Play) {
+        let cmd = serde_json::json!({"cmd": "set", "entity": self.seat.to_bits(), "component": "Play", "value": p});
+        match self.app.apply(&cmd) {
+            Ok(_) => self.log.tell(&cmd),
+            Err(e) => eprintln!("[margins] {e}"),
+        }
+    }
+
+    /// On with the game, at the next play: nobody has to watch everybody get up a second time. `took`: how long whatever
+    /// was shown instead has taken.
+    fn goes_on(&mut self, took: f32) {
+        let Some(mut p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+        if p.over != 0 || p.phase != margins::play::OVER {
+            return;
+        }
+        let gone = if p.pace() == margins::pace::FULL { took.min((p.waits() - 14.0).max(0.0)) } else { 0.0 };
+        margins::pace::passes(&mut p, gone);
+        if p.left > 0.0 || p.runs == 0 {
+            p.clock = margins::play::after(&p) + 5.0;
+        }
+        self.orders(p);
+    }
+
+    /// The picture is covered: what was asked for is behind it.
+    fn turns(&mut self, next: Next) {
+        let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+        match next {
+            Next::Replay => {
+                if self.replay.starts(&self.app.world, &p) {
+                    logbook::note("the replay begins");
+                }
+            }
+            Next::Game => {
+                if self.replay.on() {
+                    self.replay.end(&mut self.app.world);
+                    logbook::note("the replay is over");
+                }
+                let took = std::mem::take(&mut self.replay.clock);
+                self.goes_on(took);
+                self.keys.seen();
+                self.pad.seen();
+                self.scape.forget();
+            }
+            Next::Show(kind) => {
+                if self.replay.on() {
+                    self.replay.end(&mut self.app.world);
+                }
+                let mut s = Show::new(kind, self.facts(&p), &self.highs, self.takes != closet::NONE);
+                logbook::note(format!("{kind:?}"));
+                (self.opened, self.quarter) = (true, p.quarter);
+                self.closed |= kind == Kind::Final;
+                s.begins(&mut self.app, &self.highs);
+                self.show = Some(s);
+            }
+            Next::Page => {
+                let Some(mut s) = self.show.take() else { return };
+                if s.turns(&mut self.app, &self.highs) {
+                    self.show = Some(s);
+                } else {
+                    self.turns(Next::Game);
+                }
+            }
+        }
+    }
+
+    /// A picture of whatever is shown between two plays.
+    fn shows(&mut self, dt: f32, fresh: u32) {
+        let wants = if self.cuts.is_some() { Wants::Nothing } else if fresh & AGAIN != 0 { Wants::Out } else if fresh & (A | SNAP) != 0 { Wants::Next } else { Wants::Nothing };
+        let Some(mut s) = self.show.take() else { return };
+        let on = s.step(&self.ui.crew, dt, wants);
+        let view = s.view(&mut self.app, dt);
+        let kind = s.kind;
+        if let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) {
+            let (shapes, insets) = s.draw(&self.ui.crew, &self.highs, (size.width as f32, size.height as f32), self.ui.keys);
+            self.ui.insets = insets;
+            self.show = Some(s);
+            self.draw(&view, shapes);
+        } else {
+            self.show = Some(s);
+        }
+        if on && self.cuts.is_none() && self.then.is_none() {
+            if kind == Kind::Final && self.show.as_ref().is_some_and(Show::last) {
+                // (Straight back to where they came from.)
+                return self.home();
+            }
+            let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
+            self.stings(&p, None, Next::Page);
+        }
+    }
+
     /// Back to the menu, the way screens change.
     fn home(&mut self) {
         if self.then.is_none() {
@@ -575,9 +761,14 @@ impl Game {
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
         (self.night, self.ui.watches, self.takes) = (None, false, self.menu.rule.replays);
-        let long = self.menu.minutes() as f32 * 60.0;
+        let (long, pace) = (self.menu.minutes() as f32 * 60.0, self.menu.rule.pace as u32);
+        // (MARGINS_LONG: quarters of so many seconds, to see all of a match soon.)
+        let long = std::env::var("MARGINS_LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
         // (What it begins from was settled when the two came up: they show who is the best in it.)
-        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| (p.drill, p.auto, p.long) = (MATCH, 0, long)));
+        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| {
+            (p.drill, p.auto, p.long) = (MATCH, 0, long);
+            p.winds(pace, 0.0);
+        }));
         self.menu.scene = self.seed.unwrap_or_else(chance);
         self.ui.crew.bring(clubs);
         self.wait(Some(clubs), 0.9);
@@ -720,6 +911,9 @@ impl Game {
     fn begin(&mut self) {
         // (The camera stays the one that was chosen: one for whoever plays, one for whoever watches.)
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
+        (self.show, self.cuts, self.opened, self.closed, self.quarter, self.kept) = (None, None, false, false, 1, 0);
+        (self.sting, self.book) = (Sting::default(), Book::new());
+        self.highs.clear();
         self.screens.cut();
         self.replay.takes = self.takes;
         self.seated = None;
@@ -736,6 +930,9 @@ impl Game {
         if self.replay.on() {
             self.replay.end(&mut self.app.world);
         }
+        if let Some(mut s) = self.show.take() {
+            s.home(&mut self.app);
+        }
         if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
             if let Some(n) = &mut self.night {
                 n.ends(&p);
@@ -748,10 +945,11 @@ impl Game {
         self.begin();
         // (A game of a league: its result, or the rest of it worked out, and back to its page.)
         if let Some(n) = self.night.take() {
-            let p = self.app.world.get::<Play>(self.seat).copied().unwrap_or_default();
             let worn = self.app.world.get::<margins::wear::Shop>(self.seat).copied().unwrap_or_default().worn;
-            self.office.over(&n.f, n.book.snaps, &worn, n.rest);
-            let _ = p;
+            // (With another clock the same minutes are worth more or fewer plays than where nobody watches.)
+            let usual = self.office.l.as_ref().map_or(300.0, |l| l.rules.minutes as f32 * 60.0);
+            let rest = n.rest.map(|r| margins::league::sim::From { left: r.left * usual / n.f.long.max(1.0), ..r });
+            self.office.over(&n.f, n.book.snaps, &worn, rest);
             self.ui.watches = false;
             self.menu.show(Screen::Office);
             return;
@@ -840,11 +1038,32 @@ impl Game {
         let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
         let fresh = hands.buttons & !self.held;
         self.held = hands.buttons;
-        if self.replay.begins(&self.app.world, &p) {
-            logbook::note("the replay begins");
-            self.wipe = Wipe::cut("REPLAY");
-            self.ring(|c| (&c.slam, 0.26));
-        } else if !self.replay.on() {
+        if self.sting.step(dt) && let Some(next) = self.cuts.take() {
+            self.turns(next);
+        }
+        if self.show.is_some() {
+            self.keys.seen();
+            self.pad.seen();
+            self.moved = [0.0; 2];
+            let fresh = if std::mem::take(&mut self.clicked) != 0 { fresh | A } else { fresh };
+            self.shows(dt, fresh);
+            return true;
+        }
+        if !self.replay.on() {
+            self.keeps(&p);
+            if self.cuts.is_none() && self.then.is_none() {
+                if self.replay.ready(&self.app.world, &p) {
+                    self.stings(&p, Some(p.club), Next::Replay);
+                } else if let Some(kind) = self.due(&p).filter(|k| *k == Kind::Opening || p.phase != margins::play::OVER || p.clock > 3.0) {
+                    if kind == Kind::Opening {
+                        // (Out of the loading screen.)
+                        self.turns(Next::Show(kind));
+                        self.shows(dt, 0);
+                        return true;
+                    }
+                    self.stings(&p, None, Next::Show(kind));
+                }
+            }
             return false;
         }
         if self.replay.theater.is_none() && !self.ui.keys && fresh & Y != 0 {
@@ -856,14 +1075,22 @@ impl Game {
         }
         self.moved = [0.0; 2];
         let mouse = std::mem::take(&mut self.clicked) != 0;
-        let Some(view) = self.replay.show(&mut self.app.world, dt, mouse || fresh & (A | SNAP | AGAIN) != 0) else {
-            logbook::note("the replay is over");
-            self.wipe = Wipe::opens();
-            // (What got on with it asks for nothing else.)
-            self.keys.seen();
-            self.pad.seen();
-            self.scape.forget();
-            return false;
+        // (With the full clock it is over before it holds anybody up.)
+        let late = p.pace() == margins::pace::FULL && p.runs != 0 && self.replay.clock > p.waits() - 14.0;
+        if self.cuts.is_none() && (mouse || late || fresh & (A | SNAP | AGAIN) != 0 || self.replay.at() >= self.replay.to - 0.42) {
+            let next = match self.due_then(&p) {
+                Some(kind) => Next::Show(kind),
+                None => Next::Game,
+            };
+            self.stings(&p, if matches!(next, Next::Show(_)) { None } else { Some(p.club) }, next);
+        }
+        let view = self.replay.show(&mut self.app.world, dt, false);
+        let Some(view) = view else {
+            // (It came to its end before the picture was covered.)
+            if let Some(next) = self.cuts.take() {
+                self.turns(next);
+            }
+            return self.show.is_some();
         };
         self.keys.seen();
         self.pad.seen();
@@ -872,6 +1099,24 @@ impl Game {
         self.phones(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.draw(&view, shapes);
         true
+    }
+
+    /// What comes after the replay that is on.
+    fn due_then(&self, p: &Play) -> Option<Kind> {
+        if p.over != 0 { (!self.closed).then_some(Kind::Final) } else if p.quarter > self.quarter { Some(if p.quarter == 3 { Kind::Half } else { Kind::Quarter(p.quarter - 1) }) } else { None }
+    }
+
+    /// A play that is worth it is put aside for the half and the end.
+    fn keeps(&mut self, p: &Play) {
+        if self.takes == closet::NONE || p.drill != MATCH || p.phase != margins::play::OVER || self.kept == p.count {
+            return;
+        }
+        let Some(tape) = self.replay.kept() else { return };
+        self.kept = p.count;
+        let (snaps, who) = self.written();
+        if let Some(h) = crate::show::high(&self.app, &self.ui.crew, p, snaps, who, tape) {
+            crate::show::keeps(&mut self.highs, h);
+        }
     }
 
     /// A frame of the theater.
@@ -930,12 +1175,17 @@ impl Game {
         self.duel.take(r, false);
         self.aura.take(r, false);
         let on = (size.width as f32, size.height as f32);
+        self.sting.draw(&mut shapes, on, crate::ui::scale(on));
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
         kit::hand_over(r, false);
         kit::plain(&mut shapes);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
         let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);
+        // (A menu covers all of it: then nothing of the field is drawn, once all of it has come in.)
+        let field = self.menu.at == Screen::Field && self.load.is_some();
+        r.covered = view.eye == SKY.eye && !field && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
+        let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if self.menu.at == Screen::Field && view.eye != SKY.eye { self.screens.show(&self.app.world, gone) } else { Vec::new() };
         let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
@@ -946,8 +1196,10 @@ impl Game {
             self.eye.inside()
         };
         let world = &mut self.app.world;
-        crate::lens::sun(world);
-        crate::fans::step(world, gone);
+        if !covered {
+            crate::lens::sun(world);
+            crate::fans::step(world, gone);
+        }
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
@@ -1055,7 +1307,10 @@ impl Game {
                 self.eye.turn(x * x.abs() * 3.6 * dt, y * y.abs() * 2.0 * dt);
             }
             self.play_on(hands);
-            self.run(gone);
+            // (It holds its breath while something else comes into the picture.)
+            if self.cuts.is_none() {
+                self.run(gone);
+            }
             // What was tapped stays down until a step of the game has read it.
             let tick = self.app.world.resource::<Time>().tick;
             if tick != self.tick {
@@ -1066,12 +1321,13 @@ impl Game {
             }
         }
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
-        // The match is over, and its score has been seen.
-        if p.drill == MATCH && p.over != 0 && p.clock > margins::play::after(&p) - 0.3 && !self.paused {
+        // The match is over, and all there is to say about it has been said.
+        if p.drill == MATCH && p.over != 0 && p.clock > margins::play::after(&p) - 0.3 && !self.paused && self.cuts.is_none() {
             self.home();
         }
         self.sits();
         let still = if self.paused { 0.0 } else { dt };
+        self.eye.quiet = !self.replay.due(&p) && self.cuts.is_none();
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {
             self.replay.watch(&self.app.world, &p);

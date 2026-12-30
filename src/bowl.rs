@@ -28,7 +28,7 @@ pub const BOARDS: [[u32; 2]; 4] = [[768, 432], [768, 432], [768, 432], [2304, 40
 
 /// Something of the stadium; `side` says which way it is turned (the attack always goes towards +x, so with the other club
 /// everything else turns round).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Bowl {
     at: Vec3,
     rot: Quat,
@@ -340,13 +340,15 @@ fn rgb(c: [u8; 3]) -> Vec3 {
 
 /// Has everything made that is the same in every match (the first one waits for it otherwise).
 pub fn ready() {
-    let _ = (PIECES.len(), GRASS.len());
+    let _ = (PIECES.len(), GRASS.0.len());
     crate::fans::ready();
 }
 
 /// Puts the stadium up round a match between these two clubs, and grass on the field.
 pub fn rise(app: &mut App, clubs: [u32; 2]) {
     let w = &mut app.world;
+    // (So that all there is can be put aside and brought back.)
+    w.register::<Bowl>();
     let shader = |w: &World, name: &str| w.try_resource::<russet_core::material::Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1);
     if shader(w, "ribbon") == 0 {
         return;
@@ -397,43 +399,85 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
             put(w, Vec3::new(0.0, 0.0, s * (WIDE + 6.6)) + Vec3::new(off.x, off.y, off.z * s), Quat::IDENTITY, Shape::cuboid(half), col, "steel");
         }
     }
+    let painted = zone(w).unwrap_or(rgb(home.color));
     if let Some(f) = w.try_resource_mut::<Fx>() {
-        f.grass = GRASS.clone();
+        f.grass = grass(painted);
     }
     w.insert_resource(Stands::default());
     let cloth = shader(w, "people");
     crate::fans::come(w, clubs, cloth);
 }
 
-/// Blades on the field, in the colours of the ground they stand on (`turf` in tools/gen_field.py), none on the lines.
-static GRASS: LazyLock<Arc<Vec<Tuft>>> = LazyLock::new(|| {
+/// Blades all the way to the wall, in the colours of the ground they stand on (`turf` in tools/gen_field.py): the grass, the
+/// white border, and last the end zones (from so many on), which take the colour of whose field it is. None on the thin lines.
+static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
     const YARD: f32 = 0.9144;
     const TEN: f32 = 10.0 * YARD;
+    const BORDER: f32 = 1.83;
     let mut dice = Dice(4321);
-    let (a, b) = (LONG + 6.0, WIDE + 6.0);
+    let [a, b] = IN.map(|v| v - 0.06);
     // (So many a square metre; two in three are gone again a few steps off, where nobody sees between them.)
     let n = (4.0 * a * b * 84.0) as usize;
     let mut out = Vec::with_capacity(n);
+    let mut zones = Vec::new();
     for k in 0..n {
         let (x, z) = ((dice.roll() * 2.0 - 1.0) * a, (dice.roll() * 2.0 - 1.0) * b);
         let [yaw, h, c, phase, lean] = std::array::from_fn(|_| dice.roll());
         let phase = if k % 3 == 0 { phase } else { phase * 0.35 };
         let (ax, az) = (x.abs(), z.abs());
-        // (Painted: the end zones, the border, and every five yards; the short marks of the yards between.)
+        // (Not in the wall, which goes round the corners.)
+        let round = glam::Vec2::new((ax - IN[0] + CORNER).max(0.0), (az - IN[1] + CORNER).max(0.0));
+        if round.length() > CORNER - 0.06 {
+            continue;
+        }
         let near = |v: f32, step: f32| (v / step - (v / step).round()).abs() * step;
-        if ax > LONG - TEN - 0.1 && ax < LONG + 1.9 && az < WIDE + 1.9 || az > WIDE - 0.05 && az < WIDE + 1.9 && ax < LONG + 1.9 || az < WIDE && near(x, 5.0 * YARD) < 0.12 {
+        let inside = ax < LONG && az < WIDE;
+        // (Painted: every five yards, and the short marks of the yards between.)
+        if inside && ax < LONG - TEN + 0.06 && (near(x, 5.0 * YARD) < 0.12 || near(x, YARD) < 0.11 && [WIDE - 0.45, 2.82].iter().any(|m| (az - m).abs() < 0.36)) {
             continue;
         }
-        if near(x, YARD) < 0.11 && [WIDE - 0.45, 2.82].iter().any(|m| (az - m).abs() < 0.36) {
-            continue;
-        }
-        let light = (x / TEN).rem_euclid(1.0) < 0.5 || az > WIDE || ax > LONG;
-        let base = if light { Vec3::new(0.263, 0.498, 0.184) } else { Vec3::new(0.208, 0.427, 0.157) };
         let shade = 0.86 + 0.28 * c;
-        out.push(Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: 0.030 + 0.026 * h, width: 0.0125, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean });
+        let white = !inside && ax < LONG + BORDER && az < WIDE + BORDER;
+        let light = (x / TEN).rem_euclid(1.0) < 0.5;
+        let base = if white { Vec3::new(0.70, 0.71, 0.71) } else if light { Vec3::new(0.263, 0.498, 0.184) } else { Vec3::new(0.208, 0.427, 0.157) };
+        // (What is painted is cut shorter, so that its edges stay straight.)
+        let high = if white { 0.70 } else { 1.0 };
+        let t = Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: (0.030 + 0.026 * h) * high, width: 0.0125, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean };
+        if inside && ax > LONG - TEN {
+            zones.push(Tuft { height: t.height * 0.85, color: Vec3::splat(1.35 * shade), tip: Vec3::splat(1.05 * shade), ..t });
+        } else {
+            out.push(t);
+        }
     }
-    Arc::new(out)
+    let from = out.len();
+    out.extend(zones);
+    (out, from)
 });
+
+/// The blades of a field whose end zones have this colour (sRGB).
+fn grass(zone: Vec3) -> Arc<Vec<Tuft>> {
+    static LAST: std::sync::Mutex<Option<(Vec3, Arc<Vec<Tuft>>)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((c, g)) = last.as_ref().filter(|l| l.0 == zone) {
+        let _ = c;
+        return g.clone();
+    }
+    let (all, from) = &*GRASS;
+    let mut all = all.clone();
+    all[*from..].iter_mut().for_each(|t| (t.color, t.tip) = (t.color * zone, t.tip * zone));
+    let g = Arc::new(all);
+    *last = Some((zone, g.clone()));
+    g
+}
+
+/// What the end zones are painted in: the ground's material says so ([`margins::stage::field_of`]).
+fn zone(w: &World) -> Option<Vec3> {
+    let m = w.try_resource::<russet_core::material::Materials>()?;
+    let text = &m.0.iter().find(|m| m.name == "turf")?.color;
+    let hex = text[..text.find(", smoothstep(")?].rsplit('#').next()?;
+    let n = u32::from_str_radix(hex, 16).ok()?;
+    Some(rgb([(n >> 16) as u8, (n >> 8) as u8, n as u8]))
+}
 
 /// Turns it with the game, so that it stays where it is for whoever watches ([`crate::lens::side`]).
 pub fn stands(w: &mut World, side: f32) {

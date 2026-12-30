@@ -11,7 +11,7 @@ use margins::play::{INTERCEPTED, FUMBLE, LIVE, OVER, Play, SET};
 use margins::seats::{self, SEATING, SORTS, Stands};
 use margins::stage::CLUBS;
 use russet_core::components::Transform;
-use russet_core::throng::{FIRST, Figure, LEVELS, OWN, One, SECOND, Throng, fewer, seen};
+use russet_core::throng::{FACE, FIRST, Figure, LEVELS, OWN, One, SECOND, Throng, fewer, on_face, seen};
 use russet_ecs::World;
 use std::sync::{Arc, LazyLock};
 
@@ -91,49 +91,9 @@ const MOST: [usize; LEVELS] = [8000, 1100, 260, 64];
 /// Three dyes nobody wears: the jersey, its trim.
 const JERSEY: Rgb = [255, 0, 254];
 const TRIM: Rgb = [0, 254, 255];
-const FACES: [&str; 7] = ["grin", "laugh", "shout", "calm", "grin", "smirk", "laugh"];
-
-/// Where a corner of a face is, which way it looks, where on the picture it is, and what is under that.
-type Corner = (Vec3, Vec3, Vec2, Rgb);
-
-/// Cuts triangles up until no edge is longer than `most`. An edge is cut in the same place from both of its sides, so it
-/// stays one skin.
-fn cut_up(at: &mut Vec<Corner>, tris: &mut Vec<[u32; 3]>, most: f32) {
-    loop {
-        let mut mids: std::collections::HashMap<[u32; 2], u32> = Default::default();
-        let mut out = Vec::with_capacity(tris.len() * 2);
-        for t in tris.iter() {
-            let m = [0, 1, 2].map(|k| {
-                let e = [t[k], t[(k + 1) % 3]];
-                let (a, b) = (at[e[0] as usize], at[e[1] as usize]);
-                (a.0.distance(b.0) > most).then(|| {
-                    *mids.entry([e[0].min(e[1]), e[0].max(e[1])]).or_insert_with(|| {
-                        at.push(((a.0 + b.0) * 0.5, (a.1 + b.1).normalize_or(a.1), (a.2 + b.2) * 0.5, a.3));
-                        at.len() as u32 - 1
-                    })
-                })
-            });
-            match m {
-                [None, None, None] => out.push(*t),
-                [Some(a), Some(b), Some(c)] => out.extend([[t[0], a, c], [a, t[1], b], [c, b, t[2]], [a, b, c]]),
-                _ => {
-                    // (Turned so that the first edge is cut and the last one isn't.)
-                    let k = (0..3).find(|k| m[*k].is_some() && m[(k + 2) % 3].is_none()).unwrap_or(0);
-                    let (p, q, r) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
-                    let a = m[k].unwrap_or(p);
-                    match m[(k + 1) % 3] {
-                        Some(b) => out.extend([[a, q, b], [a, b, r], [p, a, r]]),
-                        None => out.extend([[p, a, r], [a, q, r]]),
-                    }
-                }
-            }
-        }
-        *tris = out;
-        if mids.is_empty() {
-            return;
-        }
-    }
-}
+/// How fine the picture of a face is (a power of two).
+const FACE_DOTS: usize = 128;
+const FACES: [&str; 7] = ["grin", "laugh", "shout", "calm", "gasp", "smirk", "grin"];
 
 fn figure(sort: usize) -> Figure {
     let look = Look { cut: FAN, bare: true, gear: if sort % 5 == 0 { 2 } else { 3 }, mark: (sort * 37 % 89) as u8, ..Look::fresh(0xFA_5000 + sort as u64 * 7, sort % 2 == 0, [1, 0, 1, 2, 1][sort % 5], (sort * 3 % 7) as u8) };
@@ -141,15 +101,7 @@ fn figure(sort: usize) -> Figure {
     let body = Actor::new(&look, &suit);
     let f = crew::build(&look, &suit, Stance::Stands(0));
     let face = margins::faces::named(FACES[sort % FACES.len()]);
-    let (w, h, px) = crew::picture(&look, &[(face, matches!(face.name, "grin" | "laugh" | "shout"))], 0, 160);
-    let see = |uv: Vec2, under: Rgb, front: f32| {
-        if uv.x < 0.0 || front <= 0.10 {
-            return under;
-        }
-        let (x, y) = (((uv.x * w as f32) as usize).min(w as usize - 1), ((uv.y * h as f32) as usize).min(h as usize - 1));
-        let p = &px[(y * w as usize + x) * 4..][..4];
-        margins::clay::mix(under, [p[0], p[1], p[2]], p[3] as f32 / 255.0)
-    };
+    let (w, _, px) = crew::picture(&look, &[(face, matches!(face.name, "grin" | "laugh" | "shout"))], 0, FACE_DOTS);
     // The points in every pose: what always shows of the body, and both hands closed as they are (each of them a run of its
     // own, so all of them are there, and only those of the pose are drawn; here every pose has to have the same, so the
     // open ones do for all).
@@ -174,22 +126,25 @@ fn figure(sort: usize) -> Figure {
             head.len() as u32 - 1
         })));
     }
-    // (Its corners, once each: they are cut up fine enough for the picture, which is then not needed.)
-    let mut one = std::collections::HashMap::new();
-    let mut spots: Vec<Corner> = Vec::new();
-    let mut skin: Vec<[u32; 3]> = of(f.face).into_iter().map(|t| t.map(|i| {
-        let p = corner(i);
-        let key = (p.0 * 2e4).round().as_ivec3().extend((p.2.x * 4096.0) as i32 ^ ((p.2.y * 4096.0) as i32) << 14);
-        *one.entry(key).or_insert_with(|| { spots.push(p); spots.len() as u32 - 1 })
-    })).collect();
-    cut_up(&mut spots, &mut skin, 0.0058);
-    let first = head.len() as u32;
-    more.extend(skin.iter().map(|t| t.map(|i| i + first)));
-    for p in &spots {
-        head.push((p.0, p.1));
-        let x = see(p.2, p.3, p.1.x);
-        hues.push([x[0], x[1], x[2], OWN]);
+    // Its face: a picture on the skin, wherever that looks ahead; the rest of it is plain.
+    let mut skin: Rgb = [200; 3];
+    for t in of(f.face) {
+        let c = t.map(corner);
+        let ahead = c.iter().any(|p| p.1.x > 0.10) && c.iter().all(|p| p.2.x >= 0.0);
+        skin = c[0].3;
+        more.push([0, 1, 2].map(|k| *known.entry(t[k] | (ahead as u32) << 31).or_insert_with(|| {
+            let p = &c[k];
+            head.push((p.0, p.1));
+            // (A sheet of four by five of them, of which this is the first.)
+            hues.push(if ahead { on_face(p.2.x * 4.0, p.2.y * 5.0) } else { dyed(p.3) });
+            head.len() as u32 - 1
+        })));
     }
+    let face = (FACE_DOTS as u32, (0..FACE_DOTS * FACE_DOTS).map(|i| {
+        let p = &px[(i / FACE_DOTS * w as usize + i % FACE_DOTS) * 4..][..4];
+        let [r, g, b] = margins::clay::mix(skin, [p[0], p[1], p[2]], p[3] as f32 / 255.0);
+        [r, g, b, 255]
+    }).collect());
     paint.extend(hues);
     tris.extend(more.iter().map(|t| t.map(|i| i + far as u32)));
     let mut out = body.points().to_vec();
@@ -225,8 +180,8 @@ fn figure(sort: usize) -> Figure {
     // (It is darker down between the rows.)
     let stand = &poses[STANDS as usize];
     let low = |i: usize| { let y = stand[i].0.y; 0.52 + 0.48 * ((y - 0.10) / 0.75).clamp(0.0, 1.0) };
-    let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], low(*i)); [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
-    Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels }
+    let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], low(*i)); if c[3] == FACE { return c; } [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
+    Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels, face }
 }
 
 /// Its own colour, or whose it is.

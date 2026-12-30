@@ -202,7 +202,7 @@ pub fn heft(mass: f32, leg: f32) -> [f32; 3] {
 pub fn top_speed(a: &Athlete) -> f32 {
     // (With a ball under the arm a little less.)
     // (On one leg not half as fast.)
-    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.965 } else { 1.0 } * if wear::hops(a).is_some() { 0.52 } else { 1.0 }
+    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.94 } else { 1.0 } * if wear::hops(a).is_some() { 0.52 } else { 1.0 }
 }
 
 /// Rounds of both legs a second at `pace` (m/s), for legs of a metre: quick steps, long ones only at speed.
@@ -362,6 +362,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (Not from under somebody, unless they never move.)
         DOWN if n.held < 0.5 && !n.waits && a.clock > rise::waits(a, n.over, n.urge) + if n.pinned { 1.5 } else { 0.0 } => RISE,
         RISE if a.rises >= 1.0 - 0.20 * n.urge && up.y > 0.93 - 0.20 * n.urge && spine.y > 0.9 - 0.25 * n.urge && hips.y > (0.88 - 0.12 * n.urge) * tall => UP,
+        // (All of the way and as good as upright, only bowed over a ball or on a stiff leg: that is up.)
+        RISE if a.rises >= 1.0 && a.clock > 2.4 && up.y > 0.80 && spine.y > 0.62 && hips.y > 0.74 * tall => UP,
         // (Nor against somebody who lies on it: those go first.)
         // (All of the way and still not upright: leaning on something. Once more, then.)
         RISE if a.clock > if a.rises >= 1.0 { 2.6 } else { 5.0 } || n.pinned && a.rises < 0.05 && a.clock > 0.75 && hips.y < 0.30 * tall => DOWN,

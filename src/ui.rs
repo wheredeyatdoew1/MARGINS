@@ -5,7 +5,7 @@
 
 use crate::eye::{Eye, limb};
 use crate::figure;
-use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
 use crate::pilot::{Crew, Mood};
 use crate::replay::Replay;
 use glam::Vec3;
@@ -130,6 +130,8 @@ pub struct Ui {
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
     caught: (u32, Mood),
+    /// In which play somebody scored, and what is said of them.
+    scored: (u32, String),
     /// Whose wear shows in the corner.
     bearer: Id,
     /// Which play it is, what broke last and who came in: as it was a frame ago.
@@ -138,7 +140,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: (0, String::new()) }
     }
 
     /// Says who broke what, and who came in.
@@ -225,6 +227,7 @@ impl Ui {
             }
             self.tidings(w, p);
         }
+        self.scorer(w, p);
         if !paused {
             self.ending(&mut out, p, size, k);
         }
@@ -601,6 +604,13 @@ impl Ui {
         let own = Face::Bold.at(18.0 * k);
         mid(out, own, &format!("{}:{:02}", left / 60, left % 60), at + 18.0 * k, y + 41.0 * k, see(if late { RED } else { BONE }, 1.0));
         at += long + 4.0 * k;
+        // What is left until it has to be snapped.
+        if margins::pace::on(p) && matches!(p.phase, play::SET | play::OVER) && p.over == 0 && p.waits() > 0.0 {
+            let s = p.waits().ceil();
+            rect(out, at, y, 62.0 * k, h, see(PANEL, PLATE));
+            center(out, own, &format!("{s:02.0}"), at + 31.0 * k, cy, see(if s <= 5.0 && p.phase == play::SET { RED } else { DIM }, 1.0));
+            at += 66.0 * k;
+        }
         // How far there is to go.
         let long = wide(name, &down) + 40.0 * k;
         let since = self.watch.since("down", p.down as u64 * 1000 + to_go as u64 + 100_000 * p.club as u64);
@@ -626,12 +636,14 @@ impl Ui {
             rect(out, on(t.pos.x) - 5.0 * k, fy + 4.0 * k, 10.0 * k, 12.0 * k, see(BONE, 1.0));
         }
         // Beside it: who has called time, or that it is about to be snapped for them.
-        let left = seven::SNAPS - p.clock;
+        // (With a clock for the next play, that one.)
+        let paced = margins::pace::on(p);
+        let left = if paced { p.waits() } else { seven::SNAPS - p.clock };
         let word = if p.flag != 0 && p.phase != play::SET {
             Some(("FLAG".to_string(), RED, 1))
         } else if p.called != 0 && p.phase == play::OVER {
             Some((format!("TIME OUT {}", club_of(p, p.called - 1).0), BONE, 2))
-        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 {
+        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 && p.kick == 0 {
             Some((format!("SNAP IN {}", left.ceil().max(0.0)), if left < 4.0 { RED } else { BONE }, 3))
         } else {
             None
@@ -748,23 +760,22 @@ impl Ui {
         let (since, stays) = (p.clock, 3.4 - p.clock);
         let from = out.len();
         if big {
-            // Right across the picture.
-            let (y, h) = (size.1 * 0.17, 176.0 * k);
-            let b = [0.0, y, size.0, h];
-            rect(out, 0.0, y, size.0, h, see(LIT, 1.0));
-            let t = Face::Big.at(104.0 * k);
-            let n = out.len();
-            // (Its outline first, then all of it.)
-            center(out, if since < 0.46 { Face::Hollow.at(104.0 * k) } else { t }, word, size.0 * 0.5, y + h * 0.5, see(INK, 1.0));
-            slips(out, n, [0.0, y + 36.0 * k, size.0, 104.0 * k], if (0.46..0.62).contains(&since) { 26.0 * k } else { 0.0 }, (since * 30.0) as u32);
-            let long = wide(t, word);
-            let (l, r) = ((size.0 - long) * 0.5 - 70.0 * k, (size.0 + long) * 0.5 + 70.0 * k);
-            barcode(out, l - 230.0 * k, y + h * 0.5 - 14.0 * k, 230.0 * k, 28.0 * k, p.count + 3, see(INK, 1.0));
-            write(out, Face::Wide.at(22.0 * k), &far, r, y + h * 0.5 - 11.0 * k, see(INK, 1.0));
-            for (x, y) in [(24.0 * k, y + 24.0 * k), (size.0 - 24.0 * k, y + 24.0 * k), (24.0 * k, y + h - 24.0 * k), (size.0 - 24.0 * k, y + h - 24.0 * k)] {
-                plus(out, x, y, 9.0 * k, 2.0 * k, see(INK, 1.0));
+            // Right across the picture, in the colours of whoever it is good for.
+            let us = p.club.min(1);
+            let whose = match p.result {
+                _ if p.over != 0 => (p.score[1] > p.score[0]) as u32,
+                seven::RETURNED | seven::SAFETY | play::INTERCEPTED | kicks::MISSED => 1 - us,
+                play::FUMBLE => p.then_club.min(1),
+                _ if p.news == seven::STOPPED => 1 - us,
+                _ if p.how == kicks::BLOCKED => p.then_club.min(1),
+                _ => us,
+            };
+            let points = p.tries == 0 && matches!(p.result, seven::TOUCHDOWN | seven::RETURNED) && p.over == 0;
+            // (After points it waits for them to know it themselves, and stays until it is shown once more.)
+            let (since, stays) = if points { (since - 0.9, 9.0) } else { (since - 0.25, 3.8 - since) };
+            if since > 0.0 && stays > 0.0 {
+                self.strip(out, p, whose, word, if points { &self.scored.1 } else { &far }, points, since, stays, size, k);
             }
-            comes(out, from, b, since, stays, k, LIT);
             return;
         }
         let (t, n) = (Face::Wide.at(26.0 * k), Face::Big.at(40.0 * k));
@@ -780,6 +791,64 @@ impl Ui {
             mid(out, n, &far, x + one + 24.0 * k, y + h * 0.5, see(INK, 1.0));
         }
         comes(out, from, [x, y, one + two, h], since, stays, k, LIT);
+    }
+
+    /// A strip in a club's colours: its sign, what happened, and something about it. `tall`: with both scores below it.
+    #[allow(clippy::too_many_arguments)]
+    fn strip(&self, out: &mut Out, p: &Play, club: u32, word: &str, about: &str, tall: bool, since: f32, stays: f32, size: (f32, f32), k: f32) {
+        let (c, two) = (club_of(p, club).1, margins::brand::hues(p.clubs[club.min(1) as usize] as usize)[1]);
+        let h = if tall { 190.0 } else { 132.0 } * k;
+        let y = size.1 * 0.14;
+        // In from the left, and out to the right.
+        let ease = |u: f32| 1.0 - (1.0 - u.clamp(0.0, 1.0)).powi(3);
+        let come = ease(since / 0.42);
+        let go = 1.0 - ease(stays / 0.30);
+        let (l, r) = (size.0 * go, size.0 * come);
+        if r - l < 2.0 {
+            return;
+        }
+        let ink = see(on(c), 1.0);
+        let from = out.len();
+        rect(out, 0.0, y, size.0, h, see(c, 1.0));
+        for i in 0..4 {
+            rect(out, size.0 * (0.30 + 0.20 * i as f32), y, size.0 * 0.07, h, see(mix(c, [255; 3], 0.06), 1.0));
+        }
+        rect(out, 0.0, y + h, size.0, 8.0 * k, see(two, 1.0));
+        logo(out, p.clubs[club.min(1) as usize] as u8, 150.0 * k, y + h * 0.5, h * 0.86, 1.0);
+        let t = Face::Big.at(if tall { 132.0 } else { 88.0 } * k);
+        let x = 280.0 * k + 60.0 * k * (1.0 - ease((since - 0.12) / 0.5));
+        let long = mid(out, t, word, x, y + h * 0.5, ink);
+        if !about.is_empty() {
+            let left = size.0 - x - long - 110.0 * k;
+            right(out, fit(Face::Wide.at(26.0 * k), about, left.max(120.0 * k)), about, size.0 - 52.0 * k, y + h * 0.5, ink);
+        }
+        if tall {
+            // How it stands now.
+            let (w, b) = (560.0 * k, 62.0 * k);
+            let (x, y) = (size.0 - w - 52.0 * k, y + h + 8.0 * k);
+            rect(out, x, y, w, b, see(INK, 1.0));
+            for i in 0..2 {
+                let (name, c) = club_of(p, i);
+                let x = x + i as f32 * w * 0.5;
+                rect(out, x, y, 10.0 * k, b, see(c, 1.0));
+                mid(out, Face::Wide.at(22.0 * k), name, x + 28.0 * k, y + b * 0.5, see(if i == club { LIT } else { DIM }, 1.0));
+                right(out, Face::Big.at(44.0 * k), &p.score[i as usize].to_string(), x + w * 0.5 - 24.0 * k, y + b * 0.5, see(if i == club { LIT } else { DIM }, 1.0));
+            }
+        }
+        crate::kit::clip(out, from, [l, 0.0, r - l, size.1]);
+    }
+
+    /// Who has scored, for as long as it is talked about.
+    fn scorer(&mut self, w: &World, p: &Play) {
+        if self.scored.0 == p.count || p.phase != play::OVER || !matches!(p.result, seven::TOUCHDOWN | seven::RETURNED) {
+            return;
+        }
+        let Some((e, a)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|(e, a)| (e, *a)) else { return };
+        let Some(name) = w.get::<Name>(e).map(|n| n.0.clone()) else { return };
+        let club = if a.team == 0 { p.club } else { 1 - p.club.min(1) };
+        let who = self.crew.names.get(margins::stage::who(&name)).cloned().unwrap_or_else(|| format!("{} {}", club_of(p, club).0, name.rsplit('_').next().unwrap_or("")));
+        let yards = (p.gain / 0.9144).round() as i32;
+        self.scored = (p.count, if a.team == 0 && yards > 0 { format!("{}, {yards} YARDS", who.to_uppercase()) } else { who.to_uppercase() });
     }
 
     /// What the buttons do just now, in one quiet line.
