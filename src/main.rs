@@ -10,6 +10,7 @@ mod chime;
 mod draft;
 mod duel;
 mod eye;
+mod fans;
 mod figure;
 mod film;
 mod finder;

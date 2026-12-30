@@ -12,6 +12,8 @@ use russet_render::inset::{Model, Piece};
 /// Where a unit stands in the garage, and where its pilot does (m).
 pub const UNIT: Vec3 = Vec3::new(0.0, 0.0, 0.0);
 pub const PILOT: Vec3 = Vec3::new(1.75, 0.0, 1.02);
+/// Where the garage's lamps hang: over the stand, over the pilot, and the two on the wall that shine through the smoke.
+pub const SPOTS: [Vec3; 4] = [Vec3::new(0.55, 3.62, 0.0), Vec3::new(2.05, 3.62, 1.55), Vec3::new(-2.55, 3.55, -2.35), Vec3::new(-2.55, 3.55, 2.90)];
 /// So high is the stand it is on.
 pub const STAND: f32 = 0.16;
 /// Nobody makes spares or tools with a heavy line.
@@ -134,6 +136,9 @@ pub fn garage(club: Option<u8>, paint: &Paint, spec: Spec) -> (Garage, Model) {
         }
     }
     r.block([0.10, 0.05, 6.4], [-3.08, 1.09, 0.0], dark, FLAT);
+    // (What the wall stands on, and what is above it: nothing shows through anywhere.)
+    r.block([0.12, 0.09, 9.0], [-3.14, 0.04, 0.0], dark, FLAT);
+    r.block([0.04, 3.2, 9.0], [-3.34, 3.1, 0.0], deep, FLAT);
     r.block([0.10, 0.05, 6.4], [-3.08, 2.81, 0.0], dark, FLAT);
     r.block([0.02, 0.020, 6.4], [-2.97, 2.81, 0.0], second, GLOW);
     // Beams under the ceiling with long lamps between them.
@@ -143,6 +148,16 @@ pub fn garage(club: Option<u8>, paint: &Paint, spec: Spec) -> (Garage, Model) {
     for z in [-4.2, -1.4, 1.4, 4.2] {
         r.block([3.4, 0.05, 0.10], [0.4, 3.92, z], steel, FLAT);
         r.block([3.2, 0.02, 0.06], [0.4, 3.85, z], [255, 250, 236], GLOW);
+    }
+    // The lamps that shine through the smoke: a can on a bar each, its glass in front.
+    for (k, to) in [UNIT + Vec3::Y * 0.6, PILOT + Vec3::Y * 0.8, v(2.4, 0.3, -1.2), v(2.4, 0.3, 1.6)].into_iter().enumerate() {
+        let at = SPOTS[k];
+        let way = (to - at).normalize();
+        let back = at - way * 0.05;
+        r.add(&rod(back - way * 0.24, back - way * 0.05, 0.085, 18, dark), THIN);
+        r.add(&rod(back - way * 0.06, back + way * 0.02, 0.120, 18, steel), THIN);
+        r.add(&rod(back + way * 0.018, back + way * 0.024, 0.100, 18, if k < 2 { [255, 246, 226] } else { mix(main, [255; 3], 0.55) }), GLOW);
+        r.block([0.02, 0.5 * (4.05 - at.y).max(0.05), 0.02], [at.x - way.x * 0.17, 0.5 * (4.05 + at.y), at.z - way.z * 0.17], dark, FLAT);
     }
     // Pipes along the wall.
     for (k, y) in [(0, 3.02), (1, 3.12), (2, 0.98)] {

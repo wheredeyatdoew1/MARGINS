@@ -139,6 +139,9 @@ struct Tile {
     what: usize,
     arm: bool,
     zone: usize,
+    /// The edges of its face, as lines in its two ways (which way in, how far), and how far in one can get (m).
+    rim: Vec<Vec3>,
+    deep: f32,
 }
 
 /// A unit's shape, once: only its paint changes.
@@ -193,7 +196,16 @@ pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
             let size = ((hi - lo) / dot).ceil().as_uvec2() + 3;
             let origin = u * (lo.x - 1.5 * dot) + v * (lo.y - 1.5 * dot) + *n * pts[0].dot(*n);
             order.push((b, f, tiles.len()));
-            tiles.push(Tile { dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm, zone: ZONE[*bone] });
+            let flat: Vec<Vec2> = pts.iter().map(|p| Vec2::new((*p - origin).dot(u), (*p - origin).dot(v))).collect();
+            let mid = flat.iter().sum::<Vec2>() / flat.len() as f32;
+            let rim: Vec<Vec3> = (0..flat.len()).filter_map(|i| {
+                let (a, b) = (flat[i], flat[(i + 1) % flat.len()]);
+                let way = (b - a).perp().try_normalize()?;
+                let way = if way.dot(mid - a) < 0.0 { -way } else { way };
+                Some(way.extend(-way.dot(a)))
+            }).collect();
+            let deep = rim.iter().map(|l| l.dot(mid.extend(1.0))).fold(f32::MAX, f32::min);
+            tiles.push(Tile { rim, deep, dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm, zone: ZONE[*bone] });
         }
     }
     let wide = 1024u32;
@@ -334,7 +346,14 @@ fn cell(x: f32, y: f32, sheet: &Option<Arc<Sheet>>, n: usize) -> [f32; 4] {
     if out[3] > 0.0 {
         (0..3).for_each(|k| out[k] /= out[3]);
     }
+    // (Its outline runs where half of a dot is covered: sharp, however large it is painted.)
+    out[3] = sharp(out[3]);
     out
+}
+
+/// A soft border made a hard one.
+fn sharp(a: f32) -> f32 {
+    ((a - 0.5) * 3.2 + 0.5).clamp(0.0, 1.0)
 }
 
 fn step(edge: f32, x: f32) -> f32 {
@@ -455,9 +474,9 @@ impl Coat<'_> {
         let mut c = self.base.lerp(self.second, lb).lerp(self.third, lc.min(1.0) * (1.0 - lb));
         let body = c;
         let figure = |c: Vec3, d: [f32; 4]| match self.p.figures {
-            1 => c.lerp(self.number.lerp(body, d[0]), d[3]),
-            2 => c.lerp(self.number, d[3] * d[0]),
-            _ => c.lerp(self.edge.lerp(self.number, d[0]), d[3]),
+            1 => c.lerp(self.number.lerp(body, sharp(d[0])), d[3]),
+            2 => c.lerp(self.number, d[3] * sharp(d[0])),
+            _ => c.lerp(self.edge.lerp(self.number, sharp(d[0])), d[3]),
         };
         let digits = |c: Vec3, x: f32, y: f32, high: f32| {
             let wide = 0.62 * high;
@@ -532,10 +551,16 @@ impl Shape {
         for y in 0..t.size[1] {
             for x in 0..t.size[0] {
                 let c = OFF.iter().map(|(a, b)| coat.at(t.origin + (t.u * (x as f32 + a) + t.v * (y as f32 + b)) * t.dot, t.n, t.what, t.arm)).sum::<Vec3>() * (255.0 / 4.0);
-                let c = if worn < 0.02 { c } else {
-                    let p = t.origin + (t.u * (x as f32 + 0.5) + t.v * (y as f32 + 0.5)) * t.dot;
-                    worn_by(c / 255.0, p, worn) * 255.0
-                };
+                let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * t.dot;
+                let rim = t.rim.iter().map(|l| l.dot(at.extend(1.0))).fold(f32::MAX, f32::min);
+                // (Every plate has a bright bevel, and a large one a seam a little way in.)
+                let line = |at: f32, half: f32| ((half - (rim - at).abs()) / t.dot + 0.5).clamp(0.0, 1.0);
+                let mut c = c.lerp(Vec3::splat(255.0), 0.20 * line(0.0004, 0.0018));
+                if t.deep > 0.030 && t.what != 3 {
+                    c *= 1.0 - 0.22 * line(0.0100, 0.0007);
+                    c = c.lerp(Vec3::splat(255.0), 0.10 * line(0.0114, 0.0006));
+                }
+                let c = if worn < 0.02 { c } else { worn_by(c / 255.0, t.origin + t.u * at.x + t.v * at.y, t.n, worn, rim) * 255.0 };
                 let c = toned([c.x as u8, c.y as u8, c.z as u8], up);
                 out.extend([c[0], c[1], c[2], 255]);
             }
@@ -545,26 +570,41 @@ impl Shape {
 }
 
 // ---- What hits leave ----
-const METAL: Rgb = [0xa9, 0xad, 0xbd];
+const METAL: Rgb = [0x8b, 0x8f, 0xa0];
 const BURNT: Rgb = [0x2a, 0x23, 0x35];
 
-/// The colour of a place on something so worn (0 to 1), as on the field: scratches, paint gone down to the metal, and burnt
-/// patches (`forge::material`, line by line, with the engine's noise).
-fn worn_by(c: Vec3, p: Vec3, w: f32) -> Vec3 {
+/// The colour of a place on something so worn (0 to 1), as on the field: cuts with a bright lip, paint that flakes off down
+/// to the metal, and soot (`forge::material`, line by line, with the engine's noise). `rim`: how far it is to the edge of
+/// its face (m), where paint goes first.
+fn worn_by(c: Vec3, p: Vec3, n: Vec3, w: f32, rim: f32) -> Vec3 {
     let soft = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
-    let mut cut = scratches(p + 3.0, Vec3::new(0.5, 0.8, 0.3), 17.0) * soft(0.0, 0.35, w);
-    if w >= 0.30 {
-        cut += scratches(p + 9.0, Vec3::new(-0.7, 0.4, 0.6), 13.0);
+    let mut cut = gouged(p + 3.0, n, 0.105) * soft(0.02, 0.30, w);
+    if w > 0.35 {
+        cut += gouged(p + 9.0, n, 0.062) * soft(0.35, 0.70, w);
     }
-    let gone = chipped(w * 0.62, p + 1.7, 0.075);
-    let burnt = if w > 0.55 { chipped((w - 0.55) * 1.05, p + 5.3, 0.13) } else { 0.0 };
-    let line = if c.dot(Vec3::new(0.299, 0.587, 0.114)) >= 0.45 { hex("#3a3550") } else { hex("#f4f5fa") };
-    c.lerp(float(line), 0.75 * cut.clamp(0.0, 1.0)).lerp(float(METAL), gone).lerp(float(BURNT), burnt)
+    let along = 1.1 * w - 0.12 - rim / 0.012 - 0.55 * noise((p + 2.2) / 0.021);
+    let come = (w * 0.60 - flaked(p + 1.7, 0.046)).max(along * 0.5);
+    let c = c.lerp(c * 0.30 + Vec3::new(0.05, 0.04, 0.08), 0.85 * cut.x.clamp(0.0, 1.0)).lerp(c.lerp(Vec3::ONE, 0.55), 0.7 * cut.y.clamp(0.0, 1.0));
+    let under = if c.dot(Vec3::new(0.299, 0.587, 0.114)) >= 0.45 { hex("#3a3550") } else { hex("#f4f5fa") };
+    let mut out = c;
+    if come >= 0.0 {
+        out = c.lerp(float(under), 0.55);
+    }
+    if come >= 0.055 {
+        out = float(METAL) * (0.84 + 0.24 * noise(p * Vec3::new(9.0, 140.0, 9.0)));
+    }
+    let soot = if w >= 0.4 { soft(0.10, 0.55, w * 1.15 - 0.35 - 0.75 * noise((p + 5.3) / 0.17)) } else { 0.0 };
+    out * Vec3::ONE.lerp(Vec3::new(0.34, 0.30, 0.40), soot)
 }
 fn hash3(p: Vec3) -> f32 {
     let q = (p * Vec3::new(0.1031, 0.1030, 0.0973)).fract_gl();
     let q = q + q.dot(Vec3::new(q.y, q.z, q.x) + 33.33);
     ((q.x + q.y) * q.z).rem_euclid(1.0)
+}
+fn hash33(p: Vec3) -> Vec3 {
+    let q = (p * Vec3::new(0.1031, 0.1030, 0.0973)).fract_gl();
+    let q = q + q.dot(Vec3::new(q.y, q.x, q.z) + 33.33);
+    ((Vec3::new(q.x, q.x, q.y) + Vec3::new(q.y, q.x, q.x)) * Vec3::new(q.z, q.y, q.x)).fract_gl()
 }
 fn noise(p: Vec3) -> f32 {
     let (i, f) = (p.floor(), p.fract_gl());
@@ -574,27 +614,44 @@ fn noise(p: Vec3) -> f32 {
     let side = |z: f32| mix(mix(at(0.0, 0.0, z), at(1.0, 0.0, z), u.x), mix(at(0.0, 1.0, z), at(1.0, 1.0, z), u.x), u.y);
     mix(side(0.0), side(1.0), u.z)
 }
-fn chipped(much: f32, p: Vec3, size: f32) -> f32 {
-    let (mut s, mut a, mut all, mut q) = (0.0, 0.5, 0.0, p / size);
-    for _ in 0..5 {
-        s += a * noise(q);
-        all += a;
-        q = q * 2.03 + Vec3::new(17.1, 9.2, 3.7);
-        a *= 0.5;
+fn flaked(p: Vec3, size: f32) -> f32 {
+    let q = p / size;
+    let i = (q - 0.5).floor();
+    let (mut near, mut at) = (9.0, q);
+    for k in 0..8 {
+        let c = i + Vec3::new((k & 1) as f32, (k >> 1 & 1) as f32, (k >> 2) as f32);
+        let m = c + hash33(c);
+        let d = m.distance(q);
+        if d < near {
+            (near, at) = (d, m);
+        }
     }
-    let k = (2.2 * s / all - 0.6).clamp(0.06, 0.94);
-    let t = ((much - k + 0.04) / 0.08).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    let r = q.lerp(at, 0.86);
+    (2.4 * (0.66 * noise(r * 0.42 + 11.0) + 0.34 * noise(r * 1.1 + 3.0)) - 0.7).clamp(0.05, 0.95)
 }
-fn scratches(p: Vec3, dir: Vec3, density: f32) -> f32 {
-    let d = dir.normalize();
-    let a = d.cross(Vec3::Y).normalize();
-    let q = Vec3::new(p.dot(d) * 0.05, p.dot(a), p.dot(d.cross(a))) * density;
-    if noise(q * 0.31 + 7.0) < 0.6 {
-        return 0.0;
+fn gouged(p: Vec3, n: Vec3, size: f32) -> Vec2 {
+    let a = n.abs();
+    let q = if a.y >= a.x.max(a.z) { Vec2::new(p.x, p.z) } else if a.x > a.z { Vec2::new(p.z, p.y) } else { Vec2::new(p.x, p.y) } / size;
+    let soft = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+    let i = q.floor();
+    let mut cut = Vec2::ZERO;
+    for k in 0..9 {
+        let c = i + Vec2::new((k % 3 - 1) as f32, (k / 3 - 1) as f32);
+        let (h, more) = (hash33(c.extend(5.0)), hash33(c.extend(9.0)));
+        if more.z < 0.5 {
+            continue;
+        }
+        let way = Vec2::from_angle(0.9 + (h.z - 0.5) * 1.1);
+        let d = q - c - Vec2::new(h.x, h.y);
+        let t = d.dot(way) / (0.30 + 0.55 * more.x);
+        if t.abs() >= 1.0 {
+            continue;
+        }
+        let off = d.y * way.x - d.x * way.y;
+        let wide = (0.016 + 0.030 * more.y) * (1.0 - t * t);
+        cut = cut.max(Vec2::new(1.0 - soft(0.55 * wide, wide, off.abs()), 1.0 - soft(0.4 * wide, 0.8 * wide, (off - 1.35 * wide).abs())));
     }
-    let t = ((noise(q) - 0.5).abs() / 0.06).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
+    Vec2::new(cut.x, cut.y * (1.0 - cut.x))
 }
 
 /// One of its parts by itself, the middle of it at the origin, in plain colours; `right`: only one of what there are two of.

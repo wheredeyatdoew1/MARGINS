@@ -134,6 +134,8 @@ pub struct Actor {
     /// Triangles that always show, and each hand closed in every way there is.
     always: Vec<[u32; 2]>,
     hands: [Vec<[u32; 2]>; 2],
+    /// Runs of its points: those that always show, and those of a hand (which one, closed how).
+    runs: Vec<(Option<(u8, u8)>, [u32; 2])>,
 }
 
 /// An actor in a pose: where their neck is.
@@ -199,7 +201,17 @@ impl Actor {
         if f.body[1] > at {
             always.push([at, f.body[1] - at]);
         }
-        Actor { points: f.clay.points, idx: f.clay.idx, on, rest, neck: f.neck, look: *look, always, hands }
+        let mut runs = Vec::new();
+        let mut at = 0;
+        for (of, n, p, _) in &f.limbs {
+            if let Of::Hand(k) = of {
+                runs.push((None, [at, p[0] - at]));
+                runs.push((Some((*k, *n)), *p));
+                at = p[0] + p[1];
+            }
+        }
+        runs.push((None, [at, n as u32 - at]));
+        Actor { runs, points: f.clay.points, idx: f.clay.idx, on, rest, neck: f.neck, look: *look, always, hands }
     }
 
     pub fn len(&self) -> usize {
@@ -222,7 +234,7 @@ impl Actor {
         self.points.is_empty()
     }
 
-    /// Bends it: `out` is as long as it has points.
+    /// Bends it: `out` is as long as it has points, and held it in some pose before (hands that don't show are left out).
     pub fn bend(&self, a: &Act, out: &mut [Point]) -> Posed {
         let j = crew::joints(&self.look, &a.pose());
         let now = bones(&j, a);
@@ -233,7 +245,10 @@ impl Actor {
         });
         let small = |v: Vec3| { let v = v.normalize_or_zero() * 127.0; [v.x as i8, v.y as i8, v.z as i8, 0] };
         let wide = |n: [i8; 4]| Vec3::new(n[0] as f32, n[1] as f32, n[2] as f32);
-        for ((p, on), q) in self.points.iter().zip(&self.on).zip(out) {
+        // (Hands closed in another way stay as they are: nobody sees them.)
+        let shown = self.runs.iter().filter(|(h, r)| r[1] > 0 && h.is_none_or(|(k, n)| a.grip[k as usize] == n)).flat_map(|(_, r)| r[0] as usize..(r[0] + r[1]) as usize);
+        for i in shown {
+            let (p, on, q) = (&self.points[i], &self.on[i], &mut out[i]);
             let at = Vec3::from(p.pos);
             let (mut m, mut t) = (Mat3::ZERO, Vec3::ZERO);
             for (b, w) in on {

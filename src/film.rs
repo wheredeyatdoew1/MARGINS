@@ -48,6 +48,10 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: 
     r.shapes = shapes;
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
+    // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does.)
+    let own = std::env::var("MARGINS_EYE").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect::<Vec<f32>>()).filter(|v| v.len() == 7);
+    let own = own.map(|v| View { eye: glam::Vec3::new(v[0], v[1], v[2]), target: glam::Vec3::new(v[3], v[4], v[5]), fov_y_deg: v[6], ..*view });
+    let view = own.as_ref().unwrap_or(view);
     crate::lens::sun(&mut app.world);
     let mut screens = crate::screens::Screens::default();
     // (Each has its turn first, so that none is dark.)
@@ -134,6 +138,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         }
         each(app, n, &eye);
         app.frame(app.cfg.frame_ns);
+        crate::fans::step(&mut app.world, dt);
         steps.look(&mut app.world);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         replay.watch(&app.world, &p);

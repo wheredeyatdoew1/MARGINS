@@ -27,6 +27,8 @@ pub const LIPS: [&str; 5] = ["none", "coral", "red", "plum", "black"];
 pub const MARKS: [&str; 6] = ["none", "mole", "star", "scar", "stripes", "patch"];
 pub const EARS: [&str; 4] = ["none", "studs", "hoops", "drops"];
 pub const CUTS: [&str; 6] = ["flight", "racer", "varsity", "skater", "cargo", "coat"];
+/// What somebody in the stands has on: a wide jersey over jeans (as a [`Look::cut`]; nobody who plays is given it).
+pub const FAN: u8 = 200;
 pub const GEAR: [&str; 4] = ["headset", "goggles", "clip", "none"];
 
 const fn h(x: u32) -> Rgb {
@@ -1140,56 +1142,18 @@ impl Trunk {
 
 const FLAT: How = How { wide: 0.0, ..PLAIN };
 
-/// A hand on the end of an arm: `w` along the fingers, `u` its back, `side`: 1 the right one.
-fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32, c: Rgb) {
+/// A hand on the end of an arm: `w` along the fingers, `u` its back, `side`: 1 the right one, on a wrist so thick.
+#[allow(clippy::too_many_arguments)]
+fn hand(to: &mut Clay, at: Vec3, w: Vec3, back: Vec3, side: f32, g: Grip, k: f32, wrist: f32, c: Rgb) {
     let w = w.normalize();
     let u = (back - w * back.dot(w)).normalize_or(w.any_orthonormal_vector());
     // Towards the thumb.
     let t = u.cross(w) * side;
-    let row = |x: f32, wide: f32, high: f32| -> Vec<Vec3> {
-        (0..12).map(|i| { let (s, q) = (i as f32 / 12.0 * TAU).sin_cos(); let p = |x: f32| x.signum() * x.abs().powf(0.62); at + (w * x + t * (wide * p(q) + 0.002) + u * high * p(s)) * k }).collect()
-    };
-    let palm = skin(&[row(-0.012, 0.018, 0.015), row(0.004, 0.023, 0.017), row(0.030, 0.036, 0.018), row(0.058, 0.041, 0.016), row(0.070, 0.038, 0.012)], true, [End::Flat; 2], false, &|_, _| c);
-    let vol: f32 = palm.tri.iter().map(|(q, _)| { let [a, b, c] = q.map(|i| palm.at[i as usize] - at); a.dot(b.cross(c)) }).sum();
-    let mut palm = palm;
-    if vol < 0.0 {
-        palm.tri.iter_mut().for_each(|(q, _)| q.swap(1, 2));
-    }
-    to.add(&palm, PLAIN);
-    for f in 0..5 {
-        let bend = g.0[f];
-        let (base, dir, long, r) = if f == 0 {
-            (w * 0.012 + t * 0.026 - u * 0.004, (w * 0.62 + t * 0.78 - u * 0.12 - (t * 1.05 + u * 0.55) * bend).normalize(), 0.062, 0.0125)
-        } else {
-            let x = [0.0, 0.030, 0.0105, -0.0095, -0.0285][f];
-            let a = [0.0, 0.17, 0.04, -0.10, -0.26][f] * g.1;
-            (w * 0.060 + t * x, w * a.cos() + t * a.sin(), [0.0, 0.066, 0.074, 0.068, 0.054][f], 0.0108)
-        };
-        // Three pieces, each bent a little further towards the palm.
-        let axis = dir.cross(-u).normalize_or(t);
-        let mut p = base;
-        let mut way = vec![at + p * k];
-        for (i, l) in [0.42, 0.32, 0.26].into_iter().enumerate() {
-            let deg = bend * [78.0, 172.0, 245.0][i] * if f == 0 { 0.32 } else { 1.0 };
-            let d = Quat::from_axis_angle(axis, deg.to_radians()) * dir;
-            p += d * long * l;
-            way.push(at + p * k);
-        }
-        // A closed hand has its thumb across the front of its fingers: out from the palm at its first joint, round the
-        // first finger at its second, and flat on the next one.
-        let shut = f == 0 && bend > 0.7;
-        if shut {
-            way = [(0.004, 0.020, -0.004), (0.022, 0.0385, -0.022), (0.0440, 0.0345, -0.0400), (0.0500, 0.0150, -0.0475), (0.0505, -0.0065, -0.0475)].map(|(a, b, d)| at + (w * a + t * b + u * d) * k).to_vec();
-        }
-        let r = if shut { 0.0118 } else { r };
-        let size = |x: f32| [r * 0.86 * k * along(if shut { &[(0.0, 1.35), (0.35, 1.18), (0.8, 1.0), (1.0, 0.78)] } else { &[(0.0, 1.0), (0.8, 0.92), (1.0, 0.70)] }, x), r * k * along(if shut { &[(0.0, 1.35), (0.35, 1.12), (0.8, 1.02), (1.0, 0.80)] } else { &[(0.0, 1.0), (0.75, 0.98), (1.0, 0.72)] }, x)];
-        let l = Limb { way: Way(way), up: u, size: &size, square: 0.72, rows: if shut { 14 } else { 9 }, cols: 10, ends: [End::Flat, End::Round] };
-        to.add(&l.raw(false, &|_, _| c), PLAIN);
-        if f > 0 && bend > 0.9 {
-            // (Nothing to see through between a closed finger and the palm.)
-            to.add(&ball(at + (base - w * 0.010 - u * 0.018) * k, Vec3::splat(0.0128 * k), c, 8), How { wide: 0.0, ..PLAIN });
-        }
-    }
+    let skin = crate::hands::made(g, wrist / k);
+    let turn = |p: Vec3| w * p.x + u * p.y + t * p.z;
+    // (One of the two hands is the other in a mirror.)
+    let swap = w.cross(u).dot(t) < 0.0;
+    to.melted(skin.at.iter().zip(&skin.out).map(|(p, n)| (at + turn(*p) * k, turn(*n))), skin.tri.iter().map(|q| if swap { [q[0], q[2], q[1]] } else { *q }), c);
 }
 
 /// A shoe: `at` the ankle, turned out by `out` degrees; how high its sole is, and its colours (upper, sole, cap).
@@ -1332,13 +1296,13 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
     let bell = |t: f32| rl * soft(&[(0.0, 0.080), (0.25, 0.071), (0.48, 0.053), (0.65, 0.066), (0.85, 0.100), (1.0, 0.128)], t);
     let stripes = |x: f32, n: f32| (x * n).fract() < 0.5;
     let dark = DARK;
-    let cut = look.cut as usize % CUTS.len();
+    let cut = if look.cut == FAN { CUTS.len() } else { look.cut as usize % CUTS.len() };
     // ---- Clothes ----
     // Trunk rows from `t0` to `t1`, off the body by `d`, both ends rolled in.
     let rows = |t0: f32, t1: f32, d: f32, n: usize| -> Vec<(f32, f32)> {
         std::iter::once((t0 + 0.002, d - 0.010)).chain((0..=n).map(|i| (t0 + (t1 - t0) * i as f32 / n as f32, d))).chain([(t1 - 0.002, d - 0.012)]).collect()
     };
-    let glove = if look.bare { skin_c } else { dye(look.glove).unwrap_or([WHITE, c, dark, c, dark, WHITE][cut]) };
+    let glove = if look.bare { skin_c } else { dye(look.glove).unwrap_or([WHITE, c, dark, c, dark, WHITE, skin_c][cut]) };
     let boots: [Rgb; 3];
     let (mut sole, mut heel) = (0.045f32, true);
     let sign = sign.then_some(SIGN);
@@ -1466,6 +1430,42 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
             to.add(&trunk.sign(0.69, 180.0, 0.20, 84.0, 0.0105, a, sign), FLAT);
             boots = [dark, WHITE, dark];
         }
+        // A jersey a few sizes too large, over jeans: it hangs from the shoulders and stands off everywhere below.
+        6 => {
+            let jeans = h([0x3d4a6b, 0x23283a, 0x6d7a94, 0x4a4038][look.tint as usize % 4]);
+            to.add(&trunk.wrap(&rows(0.0, 0.40, 0.007, 8), 0.0, false, &|_, _| jeans), PLAIN);
+            for i in 0..2 {
+                leg(to, i, 0.0, 1.0, &|t| rl * soft(&[(0.0, 0.058), (0.10, 0.070), (0.25, 0.076), (0.48, 0.062), (0.75, 0.068), (1.0, 0.075)], t), [End::Flat; 2], &|_, _| jeans, 16);
+                arm(to, i, 0.0, till, &bare, [End::Round, End::Flat], false, &|_| skin_c);
+                let sleeve = |t: f32| ra * soft(&[(0.0, 1.85), (0.15, 2.25), (0.35, 2.45), (0.50, 2.60)], t);
+                arm(to, i, 0.0, 0.50, &sleeve, [End::Round, End::Flat], true, &|t| if (0.36..0.40).contains(&t) || t > 0.445 { b } else { a });
+            }
+            let full = if w { 0.0 } else { -0.012 };
+            let hang: Vec<(f32, f32)> = vec![(0.012, 0.022), (0.016, 0.046), (0.05, 0.043), (0.075, 0.040), (0.10, 0.036), (0.16, 0.032), (0.22, 0.036), (0.30, 0.050 + full), (0.38, 0.062 + full), (0.46, 0.060 + full), (0.56, 0.046 + full * 0.5), (0.66, 0.034), (0.76, 0.026), (0.84, 0.020), (0.90, 0.015), (0.94, 0.010), (0.965, 0.003)];
+            to.add(&trunk.wrap(&hang, 0.0, true, &|t, _| if t < 0.045 || (0.075..0.10).contains(&t) { b } else { a }), PLAIN);
+            collar(to, &trunk, 0.012, 0.016, 26.0, b);
+            // A number on both sides, of seven strokes a figure.
+            let n = look.mark as usize % 90 + 10;
+            // (Which strokes: the top one, the upper left and right, the middle, the lower left and right, the lowest.)
+            const STROKES: [u8; 10] = [0b1110111, 0b0100100, 0b1011101, 0b1101101, 0b0101110, 0b1101011, 0b1111011, 0b0100101, 0b1111111, 0b1101111];
+            for (side, top, tall, wide) in [(0.0f32, 0.78f32, 0.29f32, 32.0f32), (180.0, 0.82, 0.40, 42.0)] {
+                for (k, d) in [n / 10, n % 10].into_iter().enumerate() {
+                    // (Whoever reads it has what comes first on their left: that is further round, before them and behind.)
+                    let mid = side + if k == 0 { 0.62 } else { -0.62 } * wide;
+                    let (l, r, e) = (mid + 0.5 * wide, mid - 0.5 * wide, 0.27 * wide);
+                    let (low, half, thick) = (top - tall, top - 0.5 * tall, 0.18 * tall);
+                    let bars = [(top - thick, top, l, r), (half, top, l, l - e), (half, top, r + e, r), (half - 0.5 * thick, half + 0.5 * thick, l, r), (low, half, l, l - e), (low, half, r + e, r), (low, low + thick, l, r)];
+                    for (t0, t1, a0, a1) in bars.into_iter().enumerate().filter(|(i, _)| STROKES[d] >> i & 1 == 1).map(|b| b.1) {
+                        let row = |t: f32| -> Vec<Vec3> { (0..=2).map(|j| trunk.on(t, a0 + (a1 - a0) * j as f32 / 2.0, soft(&hang, t) + 0.005)).collect() };
+                        let mut q = skin(&[row(t0), row((t0 + t1) * 0.5), row(t1)], false, [End::Open; 2], false, &|_, _| b);
+                        turn_to(&mut q, trunk.on(half, side, 0.1) - trunk.line.at(half));
+                        to.add(&q, FLAT);
+                    }
+                }
+            }
+            boots = [WHITE, h(0xd8dbe4), WHITE];
+            (sole, heel) = (0.036, false);
+        }
         // A long coat with two sharp tails.
         _ => {
             to.add(&trunk.wrap(&rows(0.0, 0.965, 0.004, 14), 0.0, false, &|_, _| dark), PLAIN);
@@ -1508,7 +1508,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
         let along_ = way.normalize();
         for (n, grip) in if grips.is_empty() { std::slice::from_ref(&grip) } else { grips }.iter().enumerate() {
             let from = mark(to);
-            hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, *grip, k * 1.38, glove);
+            hand(to, at + along_ * 0.004, along_, back, if i == 0 { 1.0 } else { -1.0 }, *grip, k * 1.38, if look.bare { ra * 1.10 } else { ra * 1.26 }, glove);
             notes(to, Of::Hand(i as u8), n as u8, from);
         }
         if !look.bare {

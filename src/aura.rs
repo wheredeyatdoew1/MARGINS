@@ -96,7 +96,7 @@ impl Aura {
         for (k, s) in set.bots.iter_mut().enumerate().take(shot.units()) {
             let (number, spec) = who[k];
             // (From very near its paint has to be fine.)
-            let dot = if shot == Rank { 0.007 } else { 0.0032 };
+            let dot = match shot { Rank => 0.0042, Head | Eyes | Arm => 0.0013, _ => 0.0018 };
             s.ask(key((club, number, shot == Rank)), move || stand::bot(spec, &paint, number, dot));
         }
         if shot.pilot() {
@@ -233,11 +233,11 @@ impl Aura {
         i.real = Some(Real {
             key: if edge { [0.80, 0.86, 1.05] } else { [1.30, 1.28, 1.36] },
             soft: 0.02,
-            sky: [0.045, 0.050, 0.085],
-            ground: [0.022, 0.018, 0.030],
+            sky: [0.075, 0.095, 0.190],
+            ground: [0.035, 0.032, 0.060],
             rim: own.map(|c| c * 2.4 * breath),
-            shine: 0.45,
-            contrast: 1.12,
+            shine: 0.35,
+            contrast: 1.02,
             saturation: 1.18,
             ..stand::real(at, if shot == Rank { 3.4 } else { 1.9 })
         });

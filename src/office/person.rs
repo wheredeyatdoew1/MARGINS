@@ -3,7 +3,8 @@
 
 use super::pages::{P, color, name, short, tint, worth};
 use super::{Do, Event, Office, Page};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW};
+use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, see};
+use russet_render::UiShape;
 use margins::crew::{BROWS, BUILDS, CUTS, DIPS, DYE, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
 use margins::forge::{SLOTS, Spec};
 use margins::league::notebook;
@@ -120,11 +121,9 @@ impl Office {
         let c = club.map_or(LIME, color);
         // The panels lie on the left: it is darker there.
         let left = (p.w * 0.52).min(1040.0);
-        for i in 0..14 {
-            let x = i as f32 * 34.0;
-            p.rect(left + x, 0.0, 34.0, p.h, INK, 0.92 - 0.066 * i as f32);
-        }
-        p.rect(0.0, 0.0, left, p.h, INK, 0.92);
+        // (One soft edge, so wide that nobody sees where it begins.)
+        let (k, w, h) = (p.k, p.w, p.h);
+        p.out.push(UiShape { soft: 560.0 * k, ..UiShape::panel(-2.0 * w * k, -2.0 * h * k, (2.0 * w + left - 40.0) * k, 5.0 * h * k, 0.0, see(INK, 0.93)) });
         // Who it is.
         p.rect(0.0, 0.0, 10.0, 92.0, c, 1.0);
         if let Some(k) = club {

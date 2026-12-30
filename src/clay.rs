@@ -378,6 +378,17 @@ impl Clay {
         }
     }
 
+    /// Takes in a skin that is round everywhere: places, each with which way out is.
+    pub fn melted(&mut self, at: impl Iterator<Item = (Vec3, Vec3)>, tri: impl Iterator<Item = [u32; 3]>, c: Rgb) {
+        let first = self.points.len() as u32;
+        self.points.extend(at.map(|(p, n)| {
+            let n = (n * 127.0).round().to_array().map(|x| x as i8);
+            let n = [n[0], n[1], n[2], 0];
+            Point { pos: p.to_array(), normal: n, rgba: [c[0], c[1], c[2], 255], uv: [-1.0; 2], line: n, ink: [0, 0, 0, 128] }
+        }));
+        self.idx.extend(tri.flatten().map(|i| i + first));
+    }
+
     pub fn model(self, image: Option<(u32, u32, Vec<u8>)>) -> Model {
         Model { points: self.points, idx: self.idx, image }
     }

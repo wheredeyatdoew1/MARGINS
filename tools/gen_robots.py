@@ -629,10 +629,13 @@ def material(name, k, club, number, away=False):
     lamp = "mix(%s, #ffffff, step(0.5, eyes))" % mixed(s["frame"], "#ffffff", 0.16)
     pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % ("select(%s, %s, role > 5.5)" % (s["sole"], lamp), "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), "mix(%s, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16))" % s["glass"], s["metal"], s["frame"])
     vars_ += [("skin", skin), ("sound", pick),
-              # What hits have left on it: scratches first, then paint gone down to the metal, then burnt patches.
-              ("cut", "sat(scratches(p + 3.0, vec3<f32>(0.5, 0.8, 0.3), 17.0) * step(0.02, battered) * smoothstep(0.0, 0.35, battered) + scratches(p + 9.0, vec3<f32>(-0.7, 0.4, 0.6), 13.0) * step(0.30, battered))"),
-              ("gone", "chipped(battered * 0.62, p + 1.7, 0.075)"), ("burnt", "chipped(max(battered - 0.55, 0.0) * 1.05, p + 5.3, 0.13)"),
-              ("flat0", "mix(mix(mix(sound, mix(#3a3550, #f4f5fa, step(lum(sound), 0.45)), 0.75 * cut), #a9adbd, gone), #2a2335, burnt)"),
+              # What hits have left on it: cuts with a bright lip first, then paint that flakes off down to the metal, then soot.
+              ("cut", "gouged(p + 3.0, m, 0.105) * smoothstep(0.02, 0.30, battered) + gouged(p + 9.0, m, 0.062) * smoothstep(0.35, 0.70, battered)"),
+              ("come", "battered * 0.60 - flaked(p + 1.7, 0.046)"),
+              ("soot", "smoothstep(0.10, 0.55, battered * 1.15 - 0.35 - 0.75 * noise((p + 5.3) / 0.17)) * step(0.4, battered)"),
+              ("cut0", "mix(mix(sound, sound * 0.30 + vec3<f32>(0.05, 0.04, 0.08), 0.85 * sat(cut.x)), mix(sound, vec3<f32>(1.0), 0.55), 0.7 * sat(cut.y) * step(0.01, battered))"),
+              ("rim", "mix(cut0, mix(sound, mix(#3a3550, #f4f5fa, step(lum(sound), 0.45)), 0.55), step(0.0, come))"),
+              ("flat0", "mix(rim, #8b8fa0 * (0.84 + 0.24 * noise(p * vec3<f32>(9.0, 140.0, 9.0))), step(0.055, come)) * mix(vec3<f32>(1.0), vec3<f32>(0.34, 0.30, 0.40), soot)"),
               # What looks up is a little lighter, what looks down darker: three tones, still flat.
               ("up", "step(0.55, m.y)"), ("dn", "step(m.y, -0.45)")]
     # (A lamp that is on is as bright in the shade.)

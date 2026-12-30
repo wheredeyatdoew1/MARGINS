@@ -110,7 +110,7 @@ impl Side {
         let number = Look::star(c);
         self.bot.ask(1, move || {
             let spec = SQUADS[c].iter().find(|s| s.0 == number).unwrap_or(&SQUADS[c][0]).1;
-            stand::bot(spec, &Paint::club(c, false), number, 0.0036)
+            stand::bot(spec, &Paint::club(c, false), number, 0.0022)
         });
         self.man.ask(1, move || {
             let (look, temper) = Look::regular(c, number);

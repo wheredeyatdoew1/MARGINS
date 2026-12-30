@@ -305,7 +305,7 @@ pub struct Field {
     soles: Vec<lines::Soles>,
 }
 
-fn entity(i: Id) -> Entity {
+pub(crate) fn entity(i: Id) -> Entity {
     Entity { index: i[0], generation: i[1] }
 }
 
@@ -373,6 +373,8 @@ pub fn step(w: &mut World, f: &mut Field) {
     let ball = entity(p.ball);
     let (Some(b), Some(t), Some(v)) = (w.get::<Ball>(ball).copied(), w.get::<Transform>(ball).copied(), w.get::<Velocity>(ball).copied()) else { return };
     let mut pig = Pig { e: ball, b, t, v };
+    // (In the stands it is as if it had come down.)
+    let gone = pig.b.state != HELD && crate::seats::meets(w, &p, ball, &mut pig.t, &mut pig.v);
     grip::all(w, &mut f.grips);
     if f.soles.len() != parts.len() {
         let hulls = w.try_resource::<Hulls>().map(|h| h.0.clone()).unwrap_or_default();
@@ -430,7 +432,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     }
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
     let met = pops(w, men, &mut f.grips, &mut pig, &p, &mut rng, dt);
-    referee(men, &mut pig, &mut p, &f.grips, met, dt);
+    referee(men, &mut pig, &mut p, &f.grips, met || gone, dt);
     kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
     if p.phase == OVER && p.clock == 0.0 {
         temper::decide(men, &p, &mut rng);

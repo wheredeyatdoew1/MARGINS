@@ -234,7 +234,7 @@ impl Man {
         let base = Piece { model, at: neck - turn * self.f.neck, turn, ..Default::default() };
         let cell = if face < 8 { face * 2 } else { 17 } + shut as usize;
         let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
-        [Piece { part: self.f.skull, ..base }, Piece { part: self.f.face, cells: [c, c], facing: 0.10, ..base }]
+        [Piece { part: self.f.skull, shine: HAIR, ..base }, Piece { part: self.f.face, cells: [c, c], facing: 0.10, shine: CLOTH, ..base }]
     }
     /// Standing at `at`, turned by `yaw` (radians), alive: they breathe, look about a little and blink. `face`: which of
     /// those they were made with.
@@ -252,7 +252,7 @@ impl Man {
         let on = Piece { at: at + q * (f.neck - head * f.neck), turn: q * head, ..base };
         let cell = face % 8 * 2 + (t % 4.1 < 0.12) as usize;
         let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
-        [Piece { part: f.body, ..base }, Piece { part: f.skull, ..on }, Piece { part: f.face, cells: [c, c], facing: 0.10, ..on }]
+        [Piece { part: f.body, shine: CLOTH, ..base }, Piece { part: f.skull, shine: HAIR, ..on }, Piece { part: f.face, cells: [c, c], facing: 0.10, shine: CLOTH, ..on }]
     }
 }
 
@@ -268,19 +268,31 @@ pub fn real(mid: Vec3, reach: f32) -> Real {
     Real {
         key: [1.55, 1.42, 1.24],
         soft: 0.035,
-        sky: [0.34, 0.37, 0.48],
-        ground: [0.17, 0.13, 0.12],
+        sky: [0.36, 0.41, 0.62],
+        ground: [0.18, 0.15, 0.17],
         rim: [0.55, 0.62, 0.85],
         mid, reach,
-        contrast: 1.08,
-        saturation: 1.14,
+        contrast: 1.0,
+        saturation: 1.16,
+        deep: DEEP,
         ..Default::default()
     }
 }
 
+/// What is left in the dark: a deep blue, as outside ([`crate::light`]).
+pub const DEEP: [f32; 3] = [0.0012, 0.0036, 0.0125];
+/// How much cloth, skin and hair shine, of what metal does.
+pub const CLOTH: f32 = 0.10;
+pub const HAIR: f32 = 0.45;
+
+/// The same, but only so far round one way (degrees): its light shows in the air.
+pub fn spot(at: Vec3, to: Vec3, wide: f32, reach: f32, c: [u8; 3], by: f32) -> Lamp {
+    Lamp { to: (to - at).normalize_or(Vec3::NEG_Y), cone: wide.to_radians().cos(), ..lamp(at, reach, c, by) }
+}
+
 /// A lamp of this colour, so strong.
 pub fn lamp(at: Vec3, reach: f32, c: [u8; 3], by: f32) -> Lamp {
-    Lamp { at, reach, color: c.map(|c| (c as f32 / 255.0).powf(2.2) * by) }
+    Lamp { at, reach, color: c.map(|c| (c as f32 / 255.0).powf(2.2) * by), ..Default::default() }
 }
 
 /// A large picture in the light of [`real`]; `back` is behind everything.
