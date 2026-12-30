@@ -362,6 +362,8 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (Not from under somebody, unless they never move.)
         DOWN if n.held < 0.5 && !n.waits && a.clock > rise::waits(a, n.over, n.urge) + if n.pinned { 1.5 } else { 0.0 } => RISE,
         RISE if a.rises >= 1.0 - 0.20 * n.urge && up.y > 0.93 - 0.20 * n.urge && spine.y > 0.9 - 0.25 * n.urge && hips.y > (0.88 - 0.12 * n.urge) * tall => UP,
+        // (All of the way and as good as upright, only bowed over a ball or on a stiff leg: that is up.)
+        RISE if a.rises >= 1.0 && a.clock > 2.4 && up.y > 0.80 && spine.y > 0.62 && hips.y > 0.74 * tall => UP,
         // (Nor against somebody who lies on it: those go first.)
         // (All of the way and still not upright: leaning on something. Once more, then.)
         RISE if a.clock > if a.rises >= 1.0 { 2.6 } else { 5.0 } || n.pinned && a.rises < 0.05 && a.clock > 0.75 && hips.y < 0.30 * tall => DOWN,
