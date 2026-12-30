@@ -68,16 +68,21 @@ pub struct Call {
     pub to: f32,
     /// Where they run: the wide one on the side of the slot, the other wide one, the slot, the runner, the tight end.
     pub routes: [Route; 5],
+    /// Who snaps it, and who gets it (slots).
+    pub snap: [u32; 2],
 }
+
+/// Out of the middle of the line, to the passer.
+const USUAL: [u32; 2] = [CENTER, 0];
 
 const STAYS: Route = &[];
 const UP_FIELD: Route = &[[6.0, 0.0]];
 
 const fn run(name: &'static str, from: u32, block: Block, to: f32) -> Call {
-    Call { name, from, kind: Kind::Run, block, to, routes: [UP_FIELD, UP_FIELD, UP_FIELD, STAYS, UP_FIELD] }
+    Call { snap: USUAL, name, from, kind: Kind::Run, block, to, routes: [UP_FIELD, UP_FIELD, UP_FIELD, STAYS, UP_FIELD] }
 }
 const fn pass(name: &'static str, from: u32, routes: [Route; 5]) -> Call {
-    Call { name, from, kind: Kind::Pass, block: Block::Inside, to: 1.0, routes }
+    Call { snap: USUAL, name, from, kind: Kind::Pass, block: Block::Inside, to: 1.0, routes }
 }
 
 pub const PLAYS: [Call; 23] = [
@@ -87,9 +92,9 @@ pub const PLAYS: [Call; 23] = [
     run("COUNTER", SPREAD, Block::Counter, 1.0),
     run("STRETCH WEAK", ACE, Block::Outside, -1.0),
     run("DIVE", ACE, Block::Inside, -1.0),
-    Call { name: "RPO SLANT", from: SPREAD, kind: Kind::Rpo, block: Block::Inside, to: 1.0, routes: [&[[2.5, 0.0], [12.0, 9.0]], &[[2.5, 0.0], [12.0, 9.0]], &[[2.0, 0.0], [9.0, 8.0]], STAYS, STAYS] },
-    Call { name: "RPO BUBBLE", from: TRIPS, kind: Kind::Rpo, block: Block::Inside, to: -1.0, routes: [&[[4.0, 0.5]], &[[2.5, 0.0], [12.0, 9.0]], &[[-0.6, -4.5], [3.5, -7.5]], STAYS, STAYS] },
-    Call { name: "ZONE READ", from: SPREAD, kind: Kind::Read, block: Block::Inside, to: 1.0, routes: [UP_FIELD, UP_FIELD, UP_FIELD, STAYS, UP_FIELD] },
+    Call { snap: USUAL, name: "RPO SLANT", from: SPREAD, kind: Kind::Rpo, block: Block::Inside, to: 1.0, routes: [&[[2.5, 0.0], [12.0, 9.0]], &[[2.5, 0.0], [12.0, 9.0]], &[[2.0, 0.0], [9.0, 8.0]], STAYS, STAYS] },
+    Call { snap: USUAL, name: "RPO BUBBLE", from: TRIPS, kind: Kind::Rpo, block: Block::Inside, to: -1.0, routes: [&[[4.0, 0.5]], &[[2.5, 0.0], [12.0, 9.0]], &[[-0.6, -4.5], [3.5, -7.5]], STAYS, STAYS] },
+    Call { snap: USUAL, name: "ZONE READ", from: SPREAD, kind: Kind::Read, block: Block::Inside, to: 1.0, routes: [UP_FIELD, UP_FIELD, UP_FIELD, STAYS, UP_FIELD] },
     pass("FOUR VERTS", SPREAD, [&[[42.0, 0.0]], &[[42.0, 0.0]], &[[42.0, 1.5]], &[[3.0, -5.0], [4.0, -6.0]], &[[42.0, -1.5]]]),
     pass("SLANTS", SPREAD, [&[[3.0, 0.0], [15.0, 10.0]], &[[3.0, 0.0], [15.0, 10.0]], &[[2.5, 0.0], [3.5, -8.0]], &[[-0.4, -4.4], [4.4, -4.0]], &[[3.0, 0.0], [4.0, -9.0]]]),
     pass("CURLS", TRIPS, [&[[11.5, 0.0], [9.0, 1.2]], &[[11.5, 0.0], [9.0, 1.2]], &[[7.0, 0.0], [5.4, 0.8]], &[[1.5, -7.0]], &[[6.0, 0.0], [4.8, 1.2]]]),
@@ -97,14 +102,14 @@ pub const PLAYS: [Call; 23] = [
     pass("MESH", SPREAD, [&[[13.0, 0.0], [28.0, 10.0]], &[[2.5, 1.0], [4.0, 24.0]], &[[4.0, 1.0], [5.5, 19.0]], &[[1.0, -7.0]], &[[8.0, 0.0], [6.6, 0.8]]]),
     pass("CORNERS", TRIPS, [&[[6.0, 0.0], [4.8, 0.8]], &[[13.0, 0.0], [13.8, 14.0]], &[[11.0, 0.0], [27.0, -11.0]], &[[-0.4, -4.4], [3.6, -3.6]], &[[9.0, 1.0], [30.0, 6.0]]]),
     pass("SCREEN", SPREAD, [&[[24.0, 3.0]], &[[24.0, 0.0]], &[[9.0, 4.0]], &[[-1.6, -6.0], [-1.0, -9.0]], &[[12.0, 3.0]]]),
-    Call { name: "ACTION POST", from: ACE, kind: Kind::Fake, block: Block::Outside, to: 1.0, routes: [&[[13.0, 0.0], [34.0, 11.0]], &[[42.0, 0.0]], &[[4.0, 2.0], [7.0, 16.0]], &[[2.0, -6.0]], &[[8.0, 0.0], [9.0, -9.0]]] },
-    Call { name: "ACTION CROSS", from: PISTOL, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[42.0, 0.0]], &[[14.0, 0.0], [12.0, 1.4]], &[[7.0, 2.0], [11.0, 20.0]], &[[1.5, -6.0]], &[[2.0, -2.0], [3.5, -9.0]]] },
+    Call { snap: USUAL, name: "ACTION POST", from: ACE, kind: Kind::Fake, block: Block::Outside, to: 1.0, routes: [&[[13.0, 0.0], [34.0, 11.0]], &[[42.0, 0.0]], &[[4.0, 2.0], [7.0, 16.0]], &[[2.0, -6.0]], &[[8.0, 0.0], [9.0, -9.0]]] },
+    Call { snap: USUAL, name: "ACTION CROSS", from: PISTOL, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[42.0, 0.0]], &[[14.0, 0.0], [12.0, 1.4]], &[[7.0, 2.0], [11.0, 20.0]], &[[1.5, -6.0]], &[[2.0, -2.0], [3.5, -9.0]]] },
     // (With a fullback: in front of the runner, or out into the flat where nobody looks for him.)
     run("LEAD", HEAVY, Block::Inside, 1.0),
     run("LEAD WEAK", HEAVY, Block::Inside, -1.0),
     run("POWER I", HEAVY, Block::Power, 1.0),
     run("LEAD TOSS", HEAVY, Block::Outside, 1.0),
-    Call { name: "ACTION FLAT", from: HEAVY, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[13.0, 0.0], [34.0, 11.0]], &[[42.0, 0.0]], &[[1.5, -5.0], [3.0, -11.0]], &[[2.0, -4.0]], &[[8.0, 0.0], [9.5, 9.0]]] },
+    Call { snap: USUAL, name: "ACTION FLAT", from: HEAVY, kind: Kind::Fake, block: Block::Inside, to: 1.0, routes: [&[[13.0, 0.0], [34.0, 11.0]], &[[42.0, 0.0]], &[[1.5, -5.0], [3.0, -11.0]], &[[2.0, -4.0]], &[[8.0, 0.0], [9.5, 9.0]]] },
 ];
 
 /// A play that is thrown, whatever else (for those that are none: [`crate::kicks`]).

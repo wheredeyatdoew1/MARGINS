@@ -575,7 +575,7 @@ pub fn step(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig
         return;
     }
     let Some(k) = men.iter().position(|m| m.a.slot == 0) else { return };
-    if pig.b.state == PLACED {
+    if pig.b.state == PLACED && !crate::snap::pending(p) {
         // It stands there: on a finger, or on its tee.
         if let Some(at) = stands(p) {
             (pig.t.pos, pig.t.rot, pig.v) = (at, upright(), Velocity::default());
@@ -750,14 +750,14 @@ fn boots(men: &[Man], i: usize, pig: &Pig, p: &mut Play, person: bool, dt: f32) 
         if p.load > 0.0 {
             o.go = on * 1.5;
         }
-        if goes && m.a.mode == UP {
+        if goes && m.a.mode == UP && !crate::snap::pending(p) {
             p.swing = 0.0;
             o.holds = false;
         }
         return o;
     }
     // Off the ground: the foot that stands goes beside the ball, the hips a little behind it.
-    let ball = level(pig.t.pos);
+    let ball = level(stands(p).filter(|_| crate::snap::pending(p)).unwrap_or(pig.t.pos));
     let to = ball - on * 0.30 - right * 0.20;
     let d = to - level(m.com);
     let far = d.length();

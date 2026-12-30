@@ -166,6 +166,29 @@ pub fn weight(s: &DollShape, b: &[Body]) -> (Vec3, Vec3) {
     russet_core::muscle::weight(s, b)
 }
 
+/// Puts every limb where its muscles would have it, its lowest sole on the grass.
+fn poses(w: &mut World, s: &DollShape, b: &mut [Body], want: &[Want]) {
+    let soles = |b: &[Body]| (0..2).map(|k| russet_core::muscle::lowest(&s.limbs[foot(k)], &b[foot(k)])).fold(9.0, f32::min);
+    for _ in 0..s.limbs.len() {
+        // (Whatever it hangs on first, in whichever order they are kept.)
+        for k in 0..s.limbs.len() {
+            let Some(on) = s.limbs[k].on else { continue };
+            let r = (b[on].r * want[k].to).unit();
+            let at = point(s, b, on, s.limbs[k].at);
+            b[k].r = r;
+            b[k].x.pos = at + r * (s.limbs[k].mid - s.limbs[k].at);
+            b[k].x.rot = (r * s.limbs[k].turn).unit();
+        }
+    }
+    let down = soles(b);
+    for x in b.iter_mut() {
+        x.x.pos.y -= down;
+        x.v = Velocity::default();
+        w.insert(x.e, x.x);
+        w.insert(x.e, x.v);
+    }
+}
+
 /// The last of a push off the ground for a leap: whatever spin a stride had goes out through the foot that
 /// pushes, but for what brings it upright on the way.
 pub fn sprung(s: &DollShape, b: &mut [Body], com: Vec3, vel: Vec3, ahead: Vec3) {
@@ -296,6 +319,8 @@ pub struct Intent {
     pub kneels: bool,
     /// Before the ball is snapped: nothing takes its footing, and arms and legs go by those of others.
     pub steady: bool,
+    /// It has only just come: it is as it wants to be at once, whatever it is built like at rest.
+    pub at_once: bool,
     /// Somebody else gets up first: it stays, and makes room that way.
     pub waits: bool,
     pub room: Vec3,
@@ -568,6 +593,9 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         a.stands = [0; 2];
     }
     pose(s, hands, a, b, n, want, (to, ahead, side, vel, hips, tall), (err.length(), calm), dt);
+    if n.at_once {
+        poses(w, s, b, want);
+    }
     // How far the hips still lie from how they should.
     let behind = vector((to * b[PELVIS].r.inverse()).unit()).length();
     // Getting up, and just after, joints are led to where they go: nothing snaps.

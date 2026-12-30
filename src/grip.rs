@@ -237,6 +237,12 @@ pub fn hand_over(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), h: 
     }
 }
 
+/// Hand `side` has the ball, from where it is to it now: it is drawn in from there.
+pub fn gets(w: &mut World, me: (Entity, &Athlete, &[Body]), side: usize, ball: (Entity, &Transform)) {
+    let g = Grip { by: id(me.0), side: side as u32, kind: ON_BALL, on: id(ball.0), limb: 0, ..Default::default() };
+    spawn(w, g, (&me.2[hand(side)], ball.1.pos), (ball.0, ball.1, ball.1.pos), on_ball(me.1, false));
+}
+
 /// Puts the forearm under a ball that hand `side` has.
 pub fn cradle(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), side: usize, ball: (Entity, &Transform)) {
     // (From where it is now: it is drawn in from there, not at once.)

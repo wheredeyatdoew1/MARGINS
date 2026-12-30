@@ -48,6 +48,7 @@ pub mod runner;
 pub mod seats;
 pub mod seven;
 pub mod sets;
+pub mod snap;
 pub mod stage;
 pub mod pace;
 pub mod pod;

@@ -169,10 +169,11 @@ fn ring(l: &Place, all: &[Place]) -> f32 {
     if front { [-56.0, -28.0, 0.0, 28.0, 56.0][before.min(4)] } else { [-88.0, -119.0, 149.0, 119.0, 88.0, -149.0][before.min(5)] }
 }
 
-/// Whether `m` still waits for the others to get to the line: whoever the ball goes to first comes last.
+/// Whether `m` still waits for the others to get to the line: whoever the ball goes to first comes once the line in front of
+/// them is there, and waits for nobody else.
 pub fn lingers_behind(men: &[Man], m: &Man, p: &Play) -> bool {
     let off = |m: &Man| (Vec3::new(m.a.post[0], 0.0, m.a.post[1]) - Vec3::new(m.com.x, 0.0, m.com.z)).length();
-    on(p) && p.eleven != 0 && p.phase == SET && p.kick == 0 && m.a.team == 0 && m.a.slot == 0 && p.waits() > 4.0 && men.iter().any(|x| x.a.team == 0 && x.a.slot != 0 && x.a.mode == UP && off(x) > if x.a.job == Job::Blocker as u32 { 0.7 } else { 2.5 })
+    on(p) && p.eleven != 0 && p.phase == SET && p.kick == 0 && m.a.team == 0 && m.a.slot == p.taker && p.waits() > 4.0 && men.iter().any(|x| x.a.team == 0 && x.a.job == Job::Blocker as u32 && x.a.mode == UP && off(x) > 0.7)
 }
 
 /// Where somebody comes from who belongs at `l`, one of `all`.

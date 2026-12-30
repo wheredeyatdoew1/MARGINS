@@ -196,6 +196,23 @@ pub fn pose(kind: u32, t: f32, own: f32, m: usize) -> Idle {
     }
 }
 
+/// A hand of somebody who is pleased with themselves after a play: each has a way of their own to show it.
+pub fn proud(slot: u32, count: u32, t: f32, k: usize) -> At {
+    let what = (die(slot, count) * 6.0) as u32;
+    let first = (k == 0) == (die(slot, count + 9) > 0.5);
+    let w = wave(t * 1.3 + 0.2 * k as f32);
+    match what {
+        // Both fists pumped; one up and the other on the hip; flexed; a finger to the sky; come on, louder; a nod to the chest.
+        0 => (v(0.16, 0.42 + 0.26 * w, 0.30), Shape::Fist),
+        1 if first => (v(0.12, 0.66 + 0.16 * w, 0.18), Shape::Fist),
+        1 | 3 if !first => (v(0.06, -0.62, 0.17), Shape::Fist),
+        2 => (v(0.14, 0.28 + 0.10 * w, 0.52), Shape::Fist),
+        3 => (v(0.12, 0.84, 0.10), Shape::Point),
+        4 => (v(0.40, 0.02 + 0.24 * w, 0.40), Shape::Flat),
+        _ => (v(0.38 - 0.10 * w.max(0.0), -0.18, if first { -0.20 } else { 0.18 }), Shape::Fist),
+    }
+}
+
 /// How often who does what (how much more than nothing; the same for everybody else).
 fn likes(kind: u32, temper: u32, puffs: f32, talks: bool, passes: bool) -> f32 {
     let of = |k: &[u32], much: f32| if k.contains(&kind) { much } else { 0.0 };
@@ -361,7 +378,7 @@ pub fn at_ease(men: &[Man], i: usize, pig: &Pig, p: &Play, now: f32) -> Option<I
         return None;
     }
     let asked = o.party.is_some() || o.reach.is_some() || o.tees.is_some() || o.wrap.is_some() || o.shove.is_some() || o.block.is_some() || o.gives.is_some() || o.takes.is_some() || o.throw.is_some() || o.shows_off || o.pinned;
-    if asked || a.carries != 0 && p.phase == OVER || a.met < 0.4 || crate::party::goes_on(a) && a.partied > 0.0 {
+    if asked || a.carries != 0 && (p.phase == OVER || !crate::snap::pending(p)) || a.met < 0.4 || crate::party::goes_on(a) && a.partied > 0.0 {
         return None;
     }
     let who = p.seed.wrapping_mul(31) ^ (a.team * 97 + a.slot * 13 + 5);
@@ -370,8 +387,12 @@ pub fn at_ease(men: &[Man], i: usize, pig: &Pig, p: &Play, now: f32) -> Option<I
     let job = Job::of(a.job);
     if is_set(m, p) && p.kick == 0 {
         let inside = a.slot == eleven::TIGHT && p.eleven != 0;
-        // (From how they came: not at once.)
-        return Some(at_line(job, inside, own, who, now));
+        let mut q = at_line(job, inside, own, who, now);
+        if p.snaps < 0.0 && a.team == 0 && a.slot == p.snapper {
+            // (Down to where a hand gets to the ball.)
+            (q.low, q.dips) = (0.62, 0.95);
+        }
+        return Some(q);
     }
     // (On their way their arms go along with them.)
     if speed > 0.9 || level(o.go).length() > 0.9 {
