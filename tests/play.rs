@@ -1218,7 +1218,8 @@ fn hands_light_up_with_the_ball() {
             if p.clock < 0.05 {
                 continue;
             }
-            let has = a.carries != 0;
+            // (Not yet while it is on its way back from the line.)
+            let has = a.carries != 0 && p.snaps == 0.0;
             on += has as u32;
             off += !has as u32;
             assert_eq!(s.clip, 1 + has as u32, "slot {}", a.slot);

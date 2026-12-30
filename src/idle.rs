@@ -106,7 +106,7 @@ pub fn pose(kind: u32, t: f32, own: f32, m: usize) -> Idle {
         ON_KNEES => Idle { hands: both(v(0.46, -0.80, 0.03), Shape::Flat), dips: 0.42 + 0.03 * wave(t * 0.55), low: 0.30 + 0.03 * wave(t * 0.55), look: Some([0.0, if t < 2.2 { -0.45 } else { 0.10 }]), ..o },
         SHAKES => {
             // Both arms loose from the shoulder down.
-            let hand = |s: f32| Some((v(0.10 + 0.05 * wave(t * 3.1 + 0.3 * s), -0.90 + 0.05 * wave(t * 4.3 + 0.2 * s), 0.17 + 0.06 * wave(t * 3.7 + 0.4 * s)), Shape::Wide));
+            let hand = |s: f32| Some((v(0.12 + 0.05 * wave(t * 3.1 + 0.3 * s), -0.86 + 0.05 * wave(t * 4.3 + 0.2 * s), 0.17 + 0.06 * wave(t * 3.7 + 0.4 * s)), Shape::Wide));
             Idle { hands: [hand(0.0), hand(1.0)], low: 0.08 + 0.05 * wave(t * 1.9), look: Some([0.0, -0.25]), ..o }
         }
         REACHES => {

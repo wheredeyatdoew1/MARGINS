@@ -353,6 +353,8 @@ mod tests {
         for worn in [0.0f32, 0.8] {
             let mut app = crate::alone(31, crate::ELEVEN, [0; 2], margins::stage::FIRST).unwrap();
             let (mut c, crew) = (Cockpit::default(), Crew::new());
+            // (All that ever stood there: with somebody else it begins anew.)
+            let mut all: Vec<Entry> = Vec::new();
             for n in 0..3600 {
                 app.frame(app.cfg.fixed_ns);
                 let p = crate::game(&app).1;
@@ -362,10 +364,12 @@ mod tests {
                 }
                 if n % 2 == 0 {
                     c.step(&app.world, &p, &crew, p.human, &View { eye: Vec3::Y, target: Vec3::Y + Vec3::X, fov_y_deg: 60.0, near: 0.1, far: 90.0 }, 1.0 / 60.0);
+                    assert!(c.log.len() <= KEEPS);
+                    all.extend(c.log.iter().filter(|e| e.at > all.last().map_or(-1.0, |l| l.at)).cloned().collect::<Vec<_>>());
                 }
             }
-            let asked: Vec<&Entry> = c.log.iter().filter(|e| ["MOVE", "SPRINT", "HANDS", "GET", "THROW", "PUSH", "GRAB", "BRAKE"].iter().any(|w| e.what.starts_with(w))).collect();
-            assert!(asked.len() > 3 && c.log.len() <= KEEPS, "{:?}", c.log);
+            let asked: Vec<&Entry> = all.iter().filter(|e| ["MOVE", "SPRINT", "HANDS", "GET", "THROW", "PUSH", "GRAB", "BRAKE"].iter().any(|w| e.what.starts_with(w))).collect();
+            assert!(asked.len() > 3, "{all:?}");
             if worn == 0.0 {
                 assert!(asked.iter().all(|e| !e.wrong && e.came == "OK"), "{asked:?}");
             } else {

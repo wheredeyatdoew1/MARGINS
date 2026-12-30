@@ -135,7 +135,7 @@ mod tests {
         }
         // Whoever is heavier sounds lower: the same step takes longer.
         let mut long = |heavy: f32| {
-            let all: Vec<Step> = (0..200).map(|_| Step { who: [1, 0], at: Vec3::ZERO, hard: 0.5, heavy }).collect();
+            let all: Vec<Step> = (0..200).map(|_| Step { at: Vec3::ZERO, hard: 0.5, heavy }).collect();
             s.steps(&all);
             let b = s.hear(Where::Field, ears(), 0.01).unwrap();
             let n: Vec<(usize, *const f32)> = b.cmds.iter().filter_map(|c| if let Cmd::Play { key: 0, make: Make::Clip { samples, .. }, .. } = &c.1 { Some((samples.len(), samples.as_ptr())) } else { None }).collect();
@@ -179,7 +179,7 @@ mod tests {
         let mut plays = |each: usize| {
             let (mut sum, mut top, mut block) = (0.0f64, 0.0f32, [[0.0f32; 2]; 800]);
             for f in 0..240u32 {
-                let all: Vec<Step> = (0..each).filter(|k| (f as usize + 7 * k) % 10 == 0).map(|k| Step { who: [k as u32, 0], at: Vec3::new(3.0 + k as f32, 0.0, k as f32 - 9.0), hard: 0.75, heavy: 100.0 }).collect();
+                let all: Vec<Step> = (0..each).filter(|k| (f as usize + 7 * k) % 10 == 0).map(|k| Step { at: Vec3::new(3.0 + k as f32, 0.0, k as f32 - 9.0), hard: 0.75, heavy: 100.0 }).collect();
                 s.steps(&all);
                 let b = s.hear(Where::Field, ears(), 1.0 / 60.0).unwrap();
                 b.cmds.into_iter().for_each(|(at, c)| mixer.push(at, c));
@@ -206,7 +206,7 @@ mod tests {
         (s.air_by, s.air) = (0.0, 0.0);
         let mut heard = |at: Vec3| {
             let mut mixer = russet_audio::Mixer::new(russet_audio::Out::Headphones);
-            s.steps(&[Step { who: [3, 0], at, hard: 0.8, heavy: 100.0 }]);
+            s.steps(&[Step { at, hard: 0.8, heavy: 100.0 }]);
             mixer.push(0, Cmd::Listen(ears()));
             s.hear(Where::Field, ears(), 0.01).unwrap().cmds.into_iter().for_each(|(_, c)| mixer.push(0, c));
             let mut out = vec![[0.0f32; 2]; 14400];

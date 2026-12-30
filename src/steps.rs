@@ -13,7 +13,6 @@ use std::collections::HashMap;
 
 /// A foot that came down.
 pub struct Step {
-    pub who: Id,
     pub at: Vec3,
     /// How hard (0 to 1).
     pub hard: f32,
@@ -48,7 +47,7 @@ impl Steps {
                 }
                 let hard = (0.07 * speed + 0.028 * push.length()).min(1.0);
                 let at = Vec3::new(a.spot[k][0], 0.0, a.spot[k][1]);
-                out.push(Step { who: l.of, at, hard, heavy: a.mass });
+                out.push(Step { at, hard, heavy: a.mass });
                 // Thrown against the push, or back along the run.
                 let back = -(level(v.lin) * 0.05 + push * 0.09);
                 let r = &mut self.rng;
@@ -113,7 +112,7 @@ impl Steps {
             let down = t.pos.y < least + if on { 0.05 } else { 0.03 };
             if down && !on && !jumps {
                 let hard = (0.30 + 0.05 * fast).min(0.8);
-                out.push(Step { who: l.of, at: t.pos, hard, heavy: a.mass });
+                out.push(Step { at: t.pos, hard, heavy: a.mass });
             }
             self.seen.insert((l.of, l.limb), (t.pos, least, down || jumps));
         }
