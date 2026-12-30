@@ -91,8 +91,10 @@ pub fn glass(v: &View, how: Taken, gone: f32) -> Option<russet_render::renderer:
         },
         eye: if how == Taken::Shot { 0.3 } else { 0.0 },
         gone,
+        // (A picture that is made larger is sharpened when that is done.)
+        crisp: if settings::of(Is::Scale) == 3 { settings::part(Is::Sharp) } else { 0.0 },
     };
-    (l.wide > 0.0 || l.shutter > 0.0).then_some(l)
+    (l.wide > 0.0 || l.shutter > 0.0 || l.crisp > 0.0).then_some(l)
 }
 
 /// A camera on its own legs: it swings after what it looks at.

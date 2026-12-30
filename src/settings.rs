@@ -114,7 +114,7 @@ const ROWS: [Row; N] = [
     row(Is::Quick, 1, "LOW LATENCY", SWITCH, 1, "Starts each picture as late as it can, so that it shows what your hands do right now."),
     row(Is::Scale, 1, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "Draws the field smaller and makes it as large as the screen. Faster, and softer. What is written stays sharp."),
     row(Is::Samples, 1, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "How closely the edges of things are looked at. More is smoother, and slower."),
-    row(Is::Sharp, 1, "SHARPNESS", Slide(0, 100, 10, "%"), 80, "How much the finished picture is sharpened."),
+    row(Is::Sharp, 1, "SHARPNESS", Slide(0, 100, 10, "%"), 40, "How much the finished picture is sharpened."),
     row(Is::Detail, 1, "DISTANT DETAIL", Pick(&["LOW", "MEDIUM", "HIGH"]), 2, "How closely things far away are made."),
     row(Is::Cameras, 1, "STADIUM SCREENS", Pick(&["SCORE ONLY", "LIVE CAMERAS"]), 1, "Live cameras draw the field again for the screens over the stands."),
     row(Is::Rate, 1, "SHOW FRAME RATE", SWITCH, 0, "Pictures a second, and how long one takes, at the lower edge."),
@@ -229,7 +229,7 @@ pub fn fit(r: &mut Renderer) {
     r.quality.grass = [0.0, 0.45, 0.7, 1.0, 1.6][of(Is::Grass) as usize];
     r.quality.shadow = if of(Is::Shadows) == 2 { 1.0 } else { 0.4 };
     r.quality.coarse = [3.0, 1.7, 1.0][of(Is::Detail) as usize];
-    r.sharpen = part(Is::Sharp);
+    r.sharpen = (1.6 * part(Is::Sharp)).min(1.0);
     r.set_samples(1 << of(Is::Samples));
     r.set_upscale([Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Off][of(Is::Scale) as usize]);
     r.track(on(Is::Smears));
@@ -275,7 +275,7 @@ fn written() -> String {
     }).collect()
 }
 
-fn read(text: &str) {
+fn read(text: &str, does: fn(Is, i32)) {
     for (name, v) in text.lines().filter_map(|l| l.split_once('=')) {
         let Some(r) = ROWS.iter().find(|r| format!("{:?}", r.is).eq_ignore_ascii_case(name.trim())) else { continue };
         let v = v.trim();
@@ -284,7 +284,7 @@ fn read(text: &str) {
             Slide(..) => v.parse().ok(),
         };
         if let Some(v) = v {
-            put(r.is, v);
+            does(r.is, v);
         }
     }
 }
@@ -292,7 +292,7 @@ fn read(text: &str) {
 /// Reads what was set the last time. (MARGINS_SET=Grass=LOW,Bright=3: for once.)
 pub fn load() {
     if let Some(t) = file().and_then(|f| std::fs::read_to_string(f).ok()) {
-        read(&t);
+        read(&t, put);
     } else if let Some(t) = russet_core::cache::folder().and_then(|f| std::fs::read_to_string(f.with_file_name("margins-mouse.txt")).ok()) {
         // (Before there was a page of them there were three.)
         let off = |w: &str| t.lines().any(|l| l.trim() == w);
@@ -303,7 +303,7 @@ pub fn load() {
 }
 pub fn once() {
     if let Ok(t) = std::env::var("MARGINS_SET") {
-        read(&t.replace(',', "\n"));
+        read(&t.replace(',', "\n"), change);
     }
 }
 
@@ -630,7 +630,7 @@ mod tests {
             s.act(Does::Usual);
         }
         assert!(written().is_empty(), "{}", written());
-        read(&text);
+        read(&text, put);
         assert_eq!(ROWS.iter().map(|r| of(r.is)).collect::<Vec<_>>(), all);
         // A quality sets what belongs to it; one of those by itself, and it is nobody's but theirs.
         for (q, _) in ["LOW", "MEDIUM", "HIGH", "ULTRA"].into_iter().enumerate() {
@@ -645,7 +645,7 @@ mod tests {
         s.act(Does::Tab(2));
         s.act(Does::To(1, 47));
         assert_eq!(of(Is::Loud), 45);
-        read("Loud = loud\nNobody = 3\nGrass = PLASTIC\nLoud = 999\n");
+        read("Loud = loud\nNobody = 3\nGrass = PLASTIC\nLoud = 999\n", put);
         assert!(of(Is::Loud) == 100 && of(Is::Grass) == 4);
         for tab in 0..TABS.len() {
             s.act(Does::Tab(tab));
