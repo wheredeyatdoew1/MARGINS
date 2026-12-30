@@ -936,6 +936,10 @@ impl Game {
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
         let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);
+        // (A menu covers all of it: then nothing of the field is drawn, once all of it has come in.)
+        let field = self.menu.at == Screen::Field && self.load.is_some();
+        r.covered = view.eye == SKY.eye && !field && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
+        let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if self.menu.at == Screen::Field && view.eye != SKY.eye { self.screens.show(&self.app.world, gone) } else { Vec::new() };
         let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
@@ -946,8 +950,10 @@ impl Game {
             self.eye.inside()
         };
         let world = &mut self.app.world;
-        crate::lens::sun(world);
-        crate::fans::step(world, gone);
+        if !covered {
+            crate::lens::sun(world);
+            crate::fans::step(world, gone);
+        }
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }

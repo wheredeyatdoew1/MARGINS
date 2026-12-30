@@ -31,6 +31,7 @@ pub struct Film {
 /// How long each part of a picture takes to draw, the middle one of so many.
 fn times(r: &mut Renderer, app: &mut App, view: &View) {
     let mut all: std::collections::BTreeMap<&'static str, Vec<u64>> = Default::default();
+    let began = std::time::Instant::now();
     for _ in 0..13 {
         r.render(&mut app.world, view);
         let mut one: std::collections::BTreeMap<&'static str, u64> = Default::default();
@@ -38,6 +39,7 @@ fn times(r: &mut Renderer, app: &mut App, view: &View) {
         one.insert("all", r.pass_times().iter().map(|x| x.1).sum());
         one.into_iter().for_each(|(k, t)| all.entry(k).or_default().push(t));
     }
+    eprintln!("[margins] ms a picture, by the clock: {:.1}", began.elapsed().as_secs_f64() * 1000.0 / 13.0);
     let mut all: Vec<_> = all.into_iter().map(|(k, mut t)| { t.sort(); (t[t.len() / 2] as f64 * 1e-6, k) }).collect();
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     eprintln!("[margins] ms: {}", all.iter().take(16).map(|(t, k)| format!("{k} {t:.1}")).collect::<Vec<_>>().join(", "));
@@ -49,8 +51,11 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
     r.shapes = shapes;
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
-    // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does.)
-    let own = std::env::var("MARGINS_EYE").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect::<Vec<f32>>()).filter(|v| v.len() == 7);
+    // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does. x,y,z,degrees: so far from the ball.)
+    let own = std::env::var("MARGINS_EYE").ok().map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect::<Vec<f32>>()).and_then(|v| match v[..] {
+        [x, y, z, fov] => crate::lens::ball(&app.world).map(|b| vec![b.x + x, b.y + y, b.z + z, b.x, b.y, b.z, fov]),
+        _ => (v.len() == 7).then_some(v),
+    });
     let own = own.map(|v| View { eye: glam::Vec3::new(v[0], v[1], v[2]), target: glam::Vec3::new(v[3], v[4], v[5]), fov_y_deg: v[6], ..*view });
     let view = own.as_ref().unwrap_or(view);
     crate::lens::sun(&mut app.world);
@@ -409,6 +414,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         }
         let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
         eye.about(&field.world, &p, 1.0 / 60.0);
+        r.covered = std::env::var_os("MARGINS_SCENE").is_none();
         written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None)?);
     }
     Ok(written)
