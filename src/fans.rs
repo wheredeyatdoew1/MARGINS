@@ -13,6 +13,7 @@ use margins::stage::CLUBS;
 use russet_core::components::Transform;
 use russet_core::throng::{FACE, FIRST, Figure, LEVELS, OWN, One, SECOND, Throng, fewer, on_face, seen};
 use russet_ecs::World;
+use russet_render::inset::Model;
 use std::sync::{Arc, LazyLock};
 
 // ---- What they can do ----
@@ -97,11 +98,17 @@ const FACES: [&str; 7] = ["grin", "laugh", "shout", "calm", "gasp", "smirk", "gr
 
 fn figure(sort: usize) -> Figure {
     let look = Look { cut: FAN, bare: true, gear: if sort % 5 == 0 { 2 } else { 3 }, mark: (sort * 37 % 89) as u8, ..Look::fresh(0xFA_5000 + sort as u64 * 7, sort % 2 == 0, [1, 0, 1, 2, 1][sort % 5], (sort * 3 % 7) as u8) };
-    let suit = Suit([JERSEY, TRIM, TRIM]);
-    let body = Actor::new(&look, &suit);
-    let f = crew::build(&look, &suit, Stance::Stands(0));
-    let face = margins::faces::named(FACES[sort % FACES.len()]);
-    let (w, _, px) = crew::picture(&look, &[(face, matches!(face.name, "grin" | "laugh" | "shout"))], 0, FACE_DOTS);
+    let acts: Vec<(Act, f32)> = (0..POSES as u8).map(|k| (act(k), ahead(k))).collect();
+    person(&look, &Suit([JERSEY, TRIM, TRIM]), FACES[sort % FACES.len()], &acts, [SITS, CHEERS, SPREADS, STANDS].map(|k| k as usize), true, None)
+}
+
+/// Somebody in each of these poses (so far ahead of where they are), as light as it goes. `picks`: two poses that show most
+/// of them, one with everything apart, one upright. `dark`: down between rows. `holds`: some of a model, and where it is.
+pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: [usize; 4], dark: bool, holds: Option<(&Model, [u32; 2], Vec3)>) -> Figure {
+    let body = Actor::new(look, suit);
+    let f = crew::build(look, suit, Stance::Stands(0));
+    let face = margins::faces::named(face);
+    let (w, _, px) = crew::picture(look, &[(face, matches!(face.name, "grin" | "laugh" | "shout"))], 0, FACE_DOTS);
     // The points in every pose: what always shows of the body, and both hands closed as they are (each of them a run of its
     // own, so all of them are there, and only those of the pose are drawn; here every pose has to have the same, so the
     // open ones do for all).
@@ -147,20 +154,35 @@ fn figure(sort: usize) -> Figure {
     }).collect());
     paint.extend(hues);
     tris.extend(more.iter().map(|t| t.map(|i| i + far as u32)));
+    // What they hold.
+    let had = holds.map(|(m, [from, n], at)| {
+        let first = paint.len() as u32;
+        let mut known = std::collections::HashMap::new();
+        let mut pts = Vec::new();
+        let idx: Vec<u32> = m.idx[from as usize..(from + n) as usize].iter().map(|i| *known.entry(*i).or_insert_with(|| {
+            let p = &m.points[*i as usize];
+            pts.push((Vec3::from(p.pos) + at, Vec3::new(p.normal[0] as f32, p.normal[1] as f32, p.normal[2] as f32).normalize_or(Vec3::Y)));
+            paint.push(dyed([p.rgba[0], p.rgba[1], p.rgba[2]]));
+            first + pts.len() as u32 - 1
+        })).collect();
+        tris.extend(idx.as_chunks::<3>().0);
+        pts
+    }).unwrap_or_default();
     let mut out = body.points().to_vec();
-    for k in 0..POSES as u8 {
-        let a = Act { grip: grips, ..act(k) };
+    for (a, by) in acts {
+        let a = Act { grip: grips, ..*a };
         let p = body.bend(&a, &mut out);
         let chest = Quat::from_rotation_y((a.chest.y * 0.6).to_radians()) * Quat::from_rotation_z((a.chest.z * 0.55).to_radians());
         let turn = chest * Quat::from_rotation_y(a.head.y.to_radians()) * Quat::from_rotation_z(a.head.z.to_radians()) * Quat::from_rotation_x(a.head.x.to_radians());
-        let by = Vec3::X * ahead(k);
+        let by = Vec3::X * *by;
         let mut pts: Vec<(Vec3, Vec3)> = out.iter().map(|q| (Vec3::from(q.pos) + by, Vec3::new(q.normal[0] as f32, q.normal[1] as f32, q.normal[2] as f32).normalize_or(Vec3::Y))).collect();
         pts.extend(head.iter().map(|(at, o)| (p.neck + turn * *at + by, turn * *o)));
+        pts.extend(had.iter().copied());
         poses.push(pts);
     }
     // Only what shows, in as few triangles as each distance needs, and only the points those have.
-    let tris = seen(&[&poses[SITS as usize], &poses[CHEERS as usize]], &tris);
-    let rest = &poses[SPREADS as usize];
+    let tris = seen(&[&poses[picks[0]], &poses[picks[1]]], &tris);
+    let rest = &poses[picks[2]];
     let mut levels: [Vec<[u32; 3]>; LEVELS] = Default::default();
     let mut from = tris;
     for (k, most) in MOST.into_iter().enumerate() {
@@ -178,9 +200,9 @@ fn figure(sort: usize) -> Figure {
         *t = *n;
     }
     // (It is darker down between the rows.)
-    let stand = &poses[STANDS as usize];
+    let stand = &poses[picks[3]];
     let low = |i: usize| { let y = stand[i].0.y; 0.52 + 0.48 * ((y - 0.10) / 0.75).clamp(0.0, 1.0) };
-    let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], low(*i)); if c[3] == FACE { return c; } [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
+    let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], if dark { low(*i) } else { 1.0 }); if c[3] == FACE { return c; } [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
     Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels, face, casts: false, reach: 0.0 }
 }
 

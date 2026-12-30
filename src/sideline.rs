@@ -20,7 +20,7 @@ use russet_core::grunge::Parts;
 use russet_core::look::{LightDef, Look};
 use russet_core::throng::{Figure, One, Throng, on_face};
 use russet_ecs::{Entity, World};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 // ---- Where ----
 /// They stand between these two lines, and walk along the third (m from the middle of the field).
@@ -193,6 +193,44 @@ fn made(all: &[Dressed]) -> Vec<Arc<Figure>> {
     out
 }
 
+// ---- Those who film ----
+/// So many along each sideline, on which line they stand, how fast they go, and how many poses of theirs are steps.
+const FILMS: usize = 2;
+const FILM: f32 = WIDE + 2.45;
+const FILM_FAST: f32 = 2.6;
+const FILM_STEPS: u8 = 8;
+/// How far a step of theirs takes them (m, for all of the poses once round).
+const FILM_STRIDE: f32 = 0.50 / 0.60;
+
+/// Two people with a camera on their shoulder: standing in two ways, and walking.
+static FILMERS: LazyLock<Vec<Arc<Figure>>> = LazyLock::new(|| {
+    use crate::acting;
+    use margins::crew::{Look as Face, Suit};
+    let (p, m) = margins::sets::props();
+    // (On the right shoulder; one hand at the lens, the other one under it.)
+    let on = Vec3::new(0.055, 1.075, 0.215);
+    let v = Vec3::new;
+    let hold = |a: &margins::actor::Act| (margins::actor::Act { hands: [[v(0.250, 1.110, 0.320), v(-0.2, -1.0, 0.5), v(0.55, 0.60, -0.45), v(0.4, 0.2, 1.0)], [v(0.290, 1.050, 0.120), v(-0.3, -1.0, -0.2), v(0.60, 0.55, 0.40), v(0.3, -0.6, -0.4)]], ..*a }, 0.0);
+    let mut acts = vec![hold(&acting::STAND), hold(&margins::actor::Act { chest: Vec3::new(2.0, 5.0, -5.0), ..acting::STAND })];
+    acts.extend((0..FILM_STEPS).map(|k| hold(&acting::walking(k as f32 / FILM_STEPS as f32, 0.50))));
+    (0..2u64).map(|k| {
+        let look = Face { gear: 0, cut: 4, ..Face::fresh(91 + 7 * k, k == 0, 1, 2 + 4 * k as u8) };
+        Arc::new(crate::fans::person(&look, &Suit([[36, 38, 50], [92, 96, 112], [226, 190, 70]]), "calm", &acts, [0, 4, 0, 0], false, Some((&m, p.shoulder, on))))
+    }).collect()
+});
+
+/// Somebody with a camera: where they are along their sideline and away from the middle, which way they look.
+struct Filmer {
+    club: usize,
+    figure: u16,
+    /// How far from the ball they like to be.
+    off: f32,
+    at: Vec2,
+    yaw: f32,
+    gait: f32,
+    pace: f32,
+}
+
 // ---- What they do ----
 /// Where somebody is on their way through the tent.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -232,6 +270,7 @@ struct Man {
 /// Everybody beside the field (a resource).
 pub struct Sideline {
     men: [Vec<Man>; 2],
+    films: Vec<Filmer>,
     first: usize,
     clock: f32,
     dice: Dice,
@@ -306,12 +345,15 @@ pub fn come(w: &mut World, fixture: Option<&Fixture>) {
     let lamps = [0, 1].map(|c| tent(w, &p, c));
     let Some(t) = w.try_resource_mut::<Throng>() else { return };
     let crowd = margins::seats::SORTS;
-    t.figures = Arc::new(t.figures.iter().take(crowd).cloned().chain(figures).collect());
+    let units = figures.len();
+    t.figures = Arc::new(t.figures.iter().take(crowd).cloned().chain(figures).chain(FILMERS.iter().cloned()).collect());
+    let films: Vec<Filmer> = (0..2 * FILMS).map(|i| Filmer { club: i / FILMS, figure: (crowd + units + (i + i / FILMS) % 2) as u16, off: [-7.5, 5.0][i % FILMS] + 3.0 * dice.roll(), at: Vec2::new([-9.0, 9.0][i % FILMS], FILM), yaw: -0.5 * std::f32::consts::PI, gait: 0.0, pace: 0.0 }).collect();
     men.iter_mut().flatten().for_each(|m| m.figure += crowd as u16);
     let first = margins::seats::SEATING.all.len();
     t.all.truncate(first);
     t.all.extend(men.iter().flatten().map(|m| One { figure: m.figure, size: 0.0, ..Default::default() }));
-    w.insert_resource(Sideline { men, first, clock: 0.0, dice, next: if std::env::var_os("MARGINS_TENT").is_some() { [0.0; 2] } else { [6.0, 9.0] }, glow: [0.0; 2], lamps, play: u32::MAX, begun: false });
+    t.all.extend(films.iter().map(|m| One { figure: m.figure, size: 0.0, ..Default::default() }));
+    w.insert_resource(Sideline { men, films, first, clock: 0.0, dice, next: if std::env::var_os("MARGINS_TENT").is_some() { [0.0; 2] } else { [6.0, 9.0] }, glow: [0.0; 2], lamps, play: u32::MAX, begun: false });
 }
 
 /// A club's tent; what comes back is what shines in it.
@@ -460,17 +502,18 @@ impl Sideline {
             self.glow[club] += (now - self.glow[club]) * (1.0 - (-3.0 * dt).exp());
         }
         self.shines(w, dt, side, still);
+        self.films(dt, &ball, &near);
         self.begun = true;
         let Some(t) = w.try_resource_mut::<Throng>() else { return };
         let half = if side < 0.0 { std::f32::consts::PI } else { 0.0 };
+        // (Nobody stands in front of whoever films from there.)
+        let hides = |at: Vec3| eye.is_some_and(|e| { let d = Vec2::new(at.x - e.x, at.z - e.z); e.y < 4.0 && (d.length() < 2.0 || e.z.abs() > WIDE + 2.0 && e.z.signum() == at.z.signum() && at.z.abs() < e.z.abs() + 0.8 && d.x.abs() < 9.0) });
         // (They are the last ones, however many sit in the stands.)
-        let first = self.first.min(t.all.len().saturating_sub(self.men.iter().map(|l| l.len()).sum()));
+        let first = self.first.min(t.all.len().saturating_sub(self.men.iter().map(|l| l.len()).sum::<usize>() + self.films.len()));
         for (club, (one, m)) in t.all[first..].iter_mut().zip(self.men.iter().enumerate().flat_map(|(c, l)| l.iter().map(move |m| (c, m)))).map(|(o, (c, m))| (c, (o, m))) {
             let s = if club == 0 { 1.0f32 } else { -1.0 };
             let at = Vec3::new(m.at.x * s * side, 0.0, m.at.y * s * side);
-            // (Nobody stands in front of whoever films from there.)
-            let hides = eye.is_some_and(|e| { let d = Vec2::new(at.x - e.x, at.z - e.z); e.y < 4.0 && (d.length() < 2.0 || e.z.abs() > WIDE + 2.0 && e.z.signum() == at.z.signum() && at.z.abs() < e.z.abs() + 0.8 && d.x.abs() < 9.0) });
-            one.size = if m.out || hides { 0.0 } else { 1.0 };
+            one.size = if m.out || hides(at) { 0.0 } else { 1.0 };
             one.at = at;
             one.yaw = m.yaw + half + if s < 0.0 { std::f32::consts::PI } else { 0.0 };
             if m.pace > 0.35 {
@@ -481,6 +524,56 @@ impl Sideline {
                 let u = ((self.clock - m.since) / m.long.max(1e-3)).clamp(0.0, 1.0);
                 (one.poses, one.mix) = ([m.from, m.to], u * u * (3.0 - 2.0 * u));
             }
+        }
+        let last = t.all.len().saturating_sub(self.films.len());
+        for (one, m) in t.all[last..].iter_mut().zip(&self.films) {
+            let s = if m.club == 0 { 1.0f32 } else { -1.0 };
+            let at = Vec3::new(m.at.x * s * side, 0.0, m.at.y * s * side);
+            one.size = if hides(at) { 0.0 } else { 1.0 };
+            one.at = at;
+            one.yaw = m.yaw + half + if s < 0.0 { std::f32::consts::PI } else { 0.0 };
+            (one.poses, one.mix) = if m.pace > 0.3 {
+                let g = m.gait * FILM_STEPS as f32;
+                let i = g as u8 % FILM_STEPS;
+                ([2 + i, 2 + (i + 1) % FILM_STEPS], g.fract())
+            } else {
+                ([0, 1], 0.5 + 0.5 * (self.clock * 0.7 + m.off).sin())
+            };
+        }
+    }
+
+    /// Whoever films goes along with the ball, and out of the way of everybody who comes near.
+    fn films(&mut self, dt: f32, ball: &Vec3, near: &[Vec2]) {
+        let ats: Vec<(usize, Vec2)> = self.films.iter().map(|f| (f.club, f.at)).collect();
+        for (i, f) in self.films.iter_mut().enumerate() {
+            let s = if f.club == 0 { 1.0f32 } else { -1.0 };
+            let b = Vec2::new(ball.x * s, ball.z * s);
+            // (In no hurry: only once it is some way off.)
+            let to = Vec2::new((b.x + f.off * s).clamp(-ALONG - 6.0, ALONG + 6.0), FILM);
+            let d = to - f.at;
+            let goes = d.x.abs() > if f.pace > 0.5 { 0.4 } else { 3.0 } || d.y.abs() > 0.15;
+            let mut v = if goes { Vec2::new(d.x * 1.2, d.y * 2.5).clamp_length_max(FILM_FAST) } else { Vec2::ZERO };
+            for o in near {
+                let e = f.at - Vec2::new(o.x * s, o.y * s);
+                if e.length() < 2.8 {
+                    v += Vec2::new(e.x * 0.6, e.y.abs().max(0.5)).normalize() * (2.8 - e.length()) * 3.5;
+                }
+            }
+            for (j, (club, o)) in ats.iter().enumerate() {
+                let e = f.at - *o;
+                if j != i && *club == f.club && e.length() < 1.6 {
+                    v.x += if e.x >= 0.0 { 1.0 } else { -1.0 } * (1.6 - e.length()) * 3.0;
+                }
+            }
+            let v = v.clamp_length_max(4.0);
+            f.at += v * dt;
+            // (Never in among those who stand behind them.)
+            f.at.y = f.at.y.min(FRONT - 0.55);
+            f.pace += (v.length() - f.pace) * (1.0 - (-8.0 * dt).exp());
+            let look = if f.pace > 0.6 && v.length() > 0.4 { v } else { b - f.at };
+            let turn = crate::lens::around(0.0, (-look.y).atan2(look.x) - f.yaw);
+            f.yaw = crate::lens::around(0.0, f.yaw + turn * (1.0 - (-5.0 * dt).exp()));
+            f.gait = (f.gait + f.pace * dt / FILM_STRIDE).fract();
         }
     }
 

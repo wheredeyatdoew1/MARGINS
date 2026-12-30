@@ -568,6 +568,8 @@ pub struct Props {
     pub card: [u32; 2],
     /// A microphone for one hand: that at its middle, its head along +y.
     pub mic: [u32; 2],
+    /// A large camera for the shoulder, as it is beside a field: where that shoulder is, the lens ahead.
+    pub shoulder: [u32; 2],
 }
 
 pub fn props() -> (Props, Model) {
@@ -610,6 +612,21 @@ pub fn props() -> (Props, Model) {
         r.rod(0.011, 0.95, Vec3::X, [0.75, 0.0, 0.0], dark, THIN);
         r.rod(0.045, 0.13, Vec3::X, [1.74, -0.05, 0.0], [92, 90, 104], THIN);
         r.rod(0.030, 0.16, Vec3::X, [1.74, -0.05, 0.0], [118, 116, 130], THIN);
+    });
+    part(&mut out.shoulder, &mut |r| {
+        r.block([0.19, 0.105, 0.075], [0.02, 0.115, 0.0], [70, 73, 88], FLAT);
+        r.block([0.075, 0.085, 0.070], [-0.21, 0.105, 0.0], [214, 186, 70], FLAT);
+        r.block([0.11, 0.016, 0.018], [0.02, 0.262, 0.0], dark, FLAT);
+        for x in [-0.07, 0.11] {
+            r.block([0.012, 0.030, 0.014], [x, 0.235, 0.0], dark, FLAT);
+        }
+        r.rod(0.066, 0.055, Vec3::X, [0.255, 0.115, 0.0], dark, THIN);
+        r.block([0.035, 0.075, 0.095], [0.325, 0.115, 0.0], [38, 40, 50], FLAT);
+        r.rod(0.052, 0.004, Vec3::X, [0.362, 0.115, 0.0], [120, 170, 220], THIN);
+        r.block([0.055, 0.032, 0.030], [0.13, 0.170, -0.105], dark, FLAT);
+        r.block([0.030, 0.045, 0.060], [0.15, 0.325, 0.0], grey, FLAT);
+        r.block([0.004, 0.038, 0.052], [0.182, 0.325, 0.0], [255, 250, 232], GLOW);
+        r.block([0.006, 0.016, 0.016], [0.212, 0.200, 0.045], [255, 60, 60], GLOW);
     });
     part(&mut out.mic, &mut |r| {
         r.rod(0.013, 0.085, Vec3::Y, [0.0, 0.0, 0.0], dark, THIN);
