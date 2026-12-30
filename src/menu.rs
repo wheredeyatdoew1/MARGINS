@@ -113,7 +113,7 @@ pub struct Menu {
 }
 
 /// What is settled before a quick match, and the minutes there are to choose from.
-const RULES: [&str; 3] = ["QUARTERS", "KICKOFF", "REPLAYS"];
+const RULES: [&str; 4] = ["CLOCK", "QUARTERS", "KICKOFF", "REPLAYS"];
 const LONG: [u32; 8] = [1, 2, 3, 5, 8, 10, 12, 15];
 
 impl Menu {
@@ -146,14 +146,15 @@ impl Menu {
         Hour::by(self.rule.time, self.scene as u32)
     }
     pub fn minutes(&self) -> u32 {
-        if self.rule.minutes > 0 { self.rule.minutes } else { (margins::seven::QUARTER / 60.0) as u32 }
+        self.rule.long((margins::seven::QUARTER / 60.0) as u32)
     }
 
     /// What a rule is at now.
     fn says(&self, k: usize) -> String {
         match k {
-            0 => format!("{} MIN", self.minutes()),
-            1 => self.hour().name().into(),
+            0 => margins::pace::NAMES[self.rule.pace as usize % 3].into(),
+            1 => format!("{} MIN", self.minutes()),
+            2 => self.hour().name().into(),
             _ => match self.rule.replays { LARGE => "BIG PLAYS", NONE => "NONE", _ => "EVERY PLAY" }.into(),
         }
     }
@@ -259,8 +260,10 @@ impl Menu {
             (Screen::Versus, Act::Next(k)) if k < RULES.len() => {
                 self.line = k;
                 match k {
-                    0 => self.rule.minutes = LONG[(LONG.iter().position(|m| *m == self.minutes()).unwrap_or(0) + 1) % LONG.len()],
-                    1 => self.rule.time = (self.hour() as u8 + 1) % 3 + 1,
+                    // (The quarters are as long as goes with it.)
+                    0 => (self.rule.pace, self.rule.minutes) = ((self.rule.pace + 1) % 3, 0),
+                    1 => self.rule.minutes = LONG[(LONG.iter().position(|m| *m == self.minutes()).unwrap_or(0) + 1) % LONG.len()],
+                    2 => self.rule.time = (self.hour() as u8 + 1) % 3 + 1,
                     _ => self.rule.replays = match self.rule.replays { EVERY => LARGE, LARGE => NONE, _ => EVERY },
                 }
             }
@@ -530,7 +533,7 @@ impl Menu {
             let (ink, dim) = if own { (INK, INK) } else { (LIT, DIM) };
             mid(out, Face::Mono.at(13.0 * k), what, x + 16.0 * k, m, see(dim, 1.0));
             let says = self.says(i);
-            let turned = self.watch.since(["rule 0", "rule 1", "rule 2"][i], says.bytes().fold(7u64, |h, b| h.wrapping_mul(31) + b as u64));
+            let turned = self.watch.since(["rule 0", "rule 1", "rule 2", "rule 3"][i], says.bytes().fold(7u64, |h, b| h.wrapping_mul(31) + b as u64));
             right(out, Face::Bold.at(16.0 * k), &decode(&says, turned), x + wide_ - 38.0 * k, m, see(ink, 1.0));
             chevron(out, x + wide_ - 18.0 * k, m, 13.0 * k, 1.0, see(ink, 1.0));
             comes(out, from, b, since - 0.28 - 0.05 * i as f32, 9.0, k, LIT);
@@ -617,7 +620,7 @@ mod tests {
             m.act(Act::Row(k));
             let from = m.says(k);
             let n = (1..20).find(|_| { assert!(m.leads(Act::Go).is_none() && !m.act(Act::Go)); m.says(k) == from });
-            assert_eq!(n, Some([LONG.len(), 3, 3][k]));
+            assert_eq!(n, Some([3, LONG.len(), 3, 3][k]));
         }
         m.act(Act::Row(RULES.len()));
         assert!(m.leads(Act::Go).is_some() && m.act(Act::Go) && m.at == Screen::Field);
@@ -629,7 +632,7 @@ mod tests {
         let right = Hands { left: [1.0, 0.0], ..Default::default() };
         assert_eq!(m.asks(right), [Act::Club(0, 1)]);
         assert_eq!(m.asks(right), []);
-        assert_eq!(m.asks(Hands { left: [0.0, 1.0], ..Default::default() }), [Act::Row(2)]);
+        assert_eq!(m.asks(Hands { left: [0.0, 1.0], ..Default::default() }), [Act::Row(3)]);
         assert_eq!(m.asks(Hands { right: [-1.0, 0.0], ..Default::default() }), [Act::Club(1, -1)]);
     }
 }

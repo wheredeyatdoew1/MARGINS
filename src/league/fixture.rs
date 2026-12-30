@@ -65,7 +65,7 @@ impl Fixture {
                 Dressed { paint: kit.paint, suit: kit.suit(), ..Dressed::of(l, *u) }
             }).collect::<Vec<_>>()
         });
-        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: if l.rule.minutes > 0 { l.rule.minutes } else { l.rules.minutes } as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
+        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: l.rule.long(l.rules.minutes) as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
     }
 
     pub fn uids(&self) -> [Vec<Uid>; 2] {

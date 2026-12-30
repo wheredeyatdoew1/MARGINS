@@ -722,11 +722,6 @@ impl Wipe {
         Wipe { word: word.into(), at: 0.0, on: true, full: None }
     }
 
-    /// At once: shut from the first picture on.
-    pub fn cut(word: &str) -> Wipe {
-        Wipe { word: word.into(), at: SHUT, on: true, full: None }
-    }
-
     /// Only its end, from a screen that covered everything.
     pub fn opens() -> Wipe {
         Wipe { word: String::new(), at: OPEN + 0.34 * (PAST - OPEN), on: true, full: None }

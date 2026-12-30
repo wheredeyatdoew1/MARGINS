@@ -100,7 +100,11 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     ui.crew.take(&mut r, true);
     eye.swap(crate::eye::Cam::ALL[f.cam % 4]);
     let mut steps = Steps::new();
+    // (MARGINS_QUIET: nothing is shown again.)
+    let quiet = std::env::var_os("MARGINS_QUIET").is_some();
     let mut replay = Replay::default();
+    replay.takes = if quiet { margins::league::closet::NONE } else { 0 };
+    eye.quiet = quiet;
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let size = (f.size.0 as f32, f.size.1 as f32);
     let mut written = Vec::new();
@@ -174,6 +178,84 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     }
     if check {
         eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    }
+    Ok(written)
+}
+
+/// `plays` plays of a match, and then pictures of all that is shown between the quarters: each page after so many
+/// hundredths of a second (`f.shots`).
+pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String> {
+    use crate::show::{self, Facts, Kind, Show, Sting, Wants};
+    use margins::league::book::Book;
+    let check = std::env::var_os("MARGINS_CHECK").is_some();
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None })?;
+    let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
+    let clubs = app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs);
+    crate::bowl::rise(app, clubs);
+    crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+    let mut ui = Ui::new();
+    ui.crew.bring(clubs);
+    ui.crew.take(&mut r, true);
+    let who: [Vec<margins::league::people::Uid>; 2] = [1u32, 2].map(|c| (0..64).map(|k| 1000 * c + k).collect());
+    let (mut book, mut replay, mut highs, mut last) = (Book::new(), Replay::default(), Vec::new(), 0);
+    let dt = app.cfg.frame_ns as f32 * 1e-9;
+    let of = |app: &App| app.world.query_ref::<&Play>().next().copied().unwrap_or_default();
+    while of(app).count <= plays {
+        app.frame(app.cfg.frame_ns);
+        let p = of(app);
+        book.look(&app.world, &p, &who);
+        replay.watch(&app.world, &p);
+        if p.phase == margins::play::OVER && last != p.count && let Some(tape) = replay.kept() {
+            last = p.count;
+            if let Some(h) = show::high(app, &ui.crew, &p, &book.snaps, &who, tape) {
+                println!("{}: {} ({}, {} kB)", h.weight, h.what, h.when, h.snap.size() / 1024);
+                show::keeps(&mut highs, h);
+            }
+        }
+    }
+    let p = of(app);
+    let before = app.world.state_hash();
+    let size = (f.size.0 as f32, f.size.1 as f32);
+    let (mut written, mut n) = (Vec::new(), 0);
+    for kind in [Kind::Opening, Kind::Quarter(1), Kind::Half, Kind::Final] {
+        let mut s = Show::new(kind, Facts::of(&p, &book.snaps, &who, "WEEK 4".into(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)), &highs, true);
+        s.begins(app, &highs);
+        loop {
+            let (mut t, mut done) = (0.0, false);
+            while !done && t < 30.0 {
+                done = s.step(&ui.crew, dt, Wants::Nothing);
+                let view = s.view(app, dt);
+                t += dt;
+                if f.shots.iter().any(|x| (t - *x as f32 * 0.01).abs() < 0.5 * dt) {
+                    n += 1;
+                    crate::fans::step(&mut app.world, dt);
+                    let (shapes, insets) = s.draw(&ui.crew, &highs, size, true);
+                    written.push(shot(&mut r, app, f, n, &view, shapes, &insets, None)?);
+                    println!("{n}: {kind:?} {:?} at {t:.2}", s.page());
+                }
+            }
+            if !s.turns(app, &highs) {
+                break;
+            }
+        }
+        s.home(app);
+        if app.world.state_hash() != before {
+            return Err(format!("{kind:?} left something behind"));
+        }
+    }
+    // And what crosses the picture.
+    let mut sting = Sting::new(Some((clubs[0], [margins::brand::hues(clubs[0] as usize)[0], margins::brand::hues(clubs[0] as usize)[1]])));
+    for k in 0..44 {
+        sting.step(dt);
+        if k % 6 == 5 {
+            n += 1;
+            let mut out = Vec::new();
+            sting.draw(&mut out, size, crate::ui::scale(size));
+            let view = Eye::new().view;
+            written.push(shot(&mut r, app, f, n, &view, out, &[], None)?);
+        }
     }
     Ok(written)
 }

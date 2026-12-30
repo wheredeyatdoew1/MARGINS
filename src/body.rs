@@ -202,7 +202,7 @@ pub fn heft(mass: f32, leg: f32) -> [f32; 3] {
 pub fn top_speed(a: &Athlete) -> f32 {
     // (With a ball under the arm a little less.)
     // (On one leg not half as fast.)
-    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.965 } else { 1.0 } * if wear::hops(a).is_some() { 0.52 } else { 1.0 }
+    (6.2 + 3.1 * a.live[SPEED] / 99.0) * a.pace * if a.carries != 0 { 0.94 } else { 1.0 } * if wear::hops(a).is_some() { 0.52 } else { 1.0 }
 }
 
 /// Rounds of both legs a second at `pace` (m/s), for legs of a metre: quick steps, long ones only at speed.

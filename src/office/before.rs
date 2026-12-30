@@ -160,7 +160,7 @@ const LONG: [u32; 8] = [1, 2, 3, 5, 8, 10, 12, 15];
 /// The rules of any game, and those that are about a team somebody runs. `plays`: they play from the start.
 fn lines(r: &Rule, league: u32, plays: bool, hour: Hour) -> [Vec<Line>; 2] {
     let line = |what, says, k, list: &[(&str, u8)], own| Line { what, says, k, list: list.iter().map(|x| (x.0.to_string(), x.1)).collect(), own };
-    let long = if r.minutes > 0 { r.minutes } else { league };
+    let long = r.long(league);
     let mut all: Vec<u32> = LONG.to_vec();
     if !all.contains(&long) {
         all.push(long);
@@ -169,6 +169,7 @@ fn lines(r: &Rule, league: u32, plays: bool, hour: Hour) -> [Vec<Line>; 2] {
     let view = if r.view > 0 { r.view } else if plays { 1 } else { 2 };
     [
         vec![
+            line("CLOCK", ["THE NEXT PLAY COMES AT ONCE", "IT RUNS AHEAD BETWEEN PLAYS", "FORTY SECONDS FROM PLAY TO PLAY"][r.pace as usize % 3], 7, &[("FAST", 0), ("BROADCAST", 1), ("FULL", 2)], r.pace),
             Line { what: "QUARTERS", says: "MINUTES, FOUR TIMES", k: 0, list: all.iter().map(|m| (m.to_string(), *m as u8)).collect(), own: long as u8 },
             line("REPLAYS", "WHAT IS SHOWN ONCE MORE", 1, &[("EVERY PLAY", EVERY), ("BIG PLAYS", LARGE), ("NONE", NONE)], r.replays),
             line("CAMERA", "C CHANGES IT DURING THE GAME", 2, &[("BROADCAST", 2), ("SIDELINE", 3), ("BEHIND", 1), ("FIRST PERSON", 4)], view),
@@ -199,7 +200,9 @@ impl Office {
             Do::Rule(k, v) => {
                 let (plays, r) = (l.rule.hands == PLAYS && l.you.is_some_and(|c| l.game(id).is_some_and(|g| g.has(c))), &mut l.rule);
                 match k {
-                    0 => r.minutes = if v as u32 == l.rules.minutes { 0 } else { v as u32 },
+                    0 => r.minutes = if v as u32 == margins::pace::fits(r.pace as u32, l.rules.minutes) { 0 } else { v as u32 },
+                    // (The quarters are as long as goes with it.)
+                    7 => (r.pace, r.minutes) = (v, 0),
                     1 => r.replays = v,
                     2 => r.view = if v == if plays { 1 } else { 2 } { 0 } else { v },
                     3 => r.hands = v,

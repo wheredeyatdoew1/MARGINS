@@ -288,14 +288,16 @@ pub fn whistle(p: &mut Play, at: f32) {
         }
     }
     // (It runs on after a tackle in the field, and stands until the next snap after everything else.)
-    p.runs = (matches!(p.result, TACKLED | FUMBLE | NO_TIME) && p.then_club == p.club) as u32;
+    // (With a clock like in a stadium also after somebody went out, unless a half is nearly over.)
+    let stays = matches!(p.result, TACKLED | FUMBLE | NO_TIME) || p.result == OUT && p.pace() != 0 && !crate::pace::late(p);
+    p.runs = (stays && p.then_club == p.club) as u32;
     if p.left <= 0.0 {
         quarter(p);
     }
 }
 
 /// How long a quarter of this match is.
-fn long(p: &Play) -> f32 {
+pub fn long(p: &Play) -> f32 {
     if p.long > 0.0 { p.long } else { QUARTER }
 }
 
@@ -353,8 +355,11 @@ pub fn between(p: &mut Play, asks: bool) {
 
 /// Held up and going nowhere: that is as far as he gets. (`stuck`: for how long, s.)
 pub fn stood_up(m: &Man, stuck: &mut f32, dt: f32) -> bool {
-    let on = m.a.mode == UP && m.n.held > 0.0 && level(m.vel).length() < 1.2;
-    *stuck = if on { *stuck + dt } else { (*stuck - 0.5 * dt).max(0.0) };
+    let pace = level(m.vel).length();
+    // (Or lying across a heap, neither up nor down.)
+    let on = m.a.mode == UP && m.n.held > 0.0 || matches!(m.a.mode, crate::LEAP | crate::FALL);
+    // (Pushed along by a heap it takes longer, but that is no way to get anywhere either.)
+    *stuck = if on && pace < 1.2 { *stuck + dt } else if on && pace < 2.2 { *stuck + 0.45 * dt } else { (*stuck - 0.5 * dt).max(0.0) };
     *stuck > 1.4
 }
 
@@ -431,6 +436,8 @@ pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f
     let m = &men[i];
     // What each of them is worth: room when it comes down, a free way there, and how far it gets them.
     let need = p.first - p.line;
+    // (Far down the field it has to be a good look, unless there is no other way to get as far as they need.)
+    let deep = if p.down >= 3 && need > 11.0 { 0.03 } else { 0.11 };
     let worth = |r: &Man| {
         let mut q = ahead_of(r, 0.8);
         let mut t = 0.8;
@@ -453,7 +460,7 @@ pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f
         let gain = q.x - p.line;
         // (Next to the line only for those who will have it in time.)
         let out = q.z.abs() > WIDE - 0.45 - 2.5 * crate::grip::takes(&r.a, 0.0).min(0.6) || q.x > END - 0.8 || long > 0.080 * flight::arm(&m.a).powi(2);
-        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.8) - 0.055 * (long - 15.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
+        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.6) - 0.055 * (long - 15.0).max(0.0) - deep * (gain - 14.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
         if out { -9.0 } else { good }
     };
     men.iter().filter(|x| eligible(x.a.slot) && x.a.places > 0 && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1))
