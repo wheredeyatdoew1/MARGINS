@@ -1404,7 +1404,7 @@ mod tests {
             assert!(on(&o) && o.places.iter().any(|p| p.1 == Do::Watch(id)));
             assert_eq!(o.places.iter().filter(|p| matches!(p.1, Do::Wear(..))).count(), if k == 1 { 8 } else { 0 });
             // (Nobody runs either of them: nothing about a team of theirs.)
-            assert!(!o.places.iter().any(|p| matches!(p.1, Do::Rule(3.., _))) && (k != 2 || o.places.iter().any(|p| p.1 == Do::Rule(0, 8))));
+            assert!(!o.places.iter().any(|p| matches!(p.1, Do::Rule(3..=5, _))) && (k != 2 || [Do::Rule(0, 8), Do::Rule(6, 3)].iter().all(|d| o.places.iter().any(|p| p.1 == *d))));
             let _ = o.act(Do::Back);
             assert!(on(&o) && o.sub() == 0, "back to the two of them first");
         }
