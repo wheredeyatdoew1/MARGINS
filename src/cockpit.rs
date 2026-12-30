@@ -312,7 +312,7 @@ impl Cockpit {
         let eye = v(0.0, k * (self.clock * 47.0).sin() + 0.0022 * (self.bob * 2.0).sin() * self.dials[0], k * (self.clock * 39.0).cos() + 0.0016 * self.bob.sin() * self.dials[0]);
         // (The seat comes after the head.)
         let to = crate::lens::toward(self.lag[0], self.lag[1] - DOWN);
-        let mut i = stand::lit([size.0, size.1], View { eye, target: eye + to, fov_y_deg: crate::lens::high(crate::lens::WIDEST), near: 0.05, far: 8.0 }, [8, 9, 12], self.pieces.clone());
+        let mut i = stand::lit([size.0, size.1], View { eye, target: eye + to, fov_y_deg: crate::lens::high(crate::lens::widest()), near: 0.05, far: 8.0 }, [8, 9, 12], self.pieces.clone());
         i.through = true;
         i.fine = i.fine.min(1.5);
         let own = mix(self.color, [255; 3], 0.12);

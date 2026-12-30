@@ -490,7 +490,7 @@ static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
         let base = if white { Vec3::new(0.70, 0.71, 0.71) } else if light { Vec3::new(0.263, 0.498, 0.184) } else { Vec3::new(0.208, 0.427, 0.157) };
         // (What is painted is cut shorter, so that its edges stay straight.)
         let high = if white { 0.70 } else { 1.0 };
-        let t = Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: (0.036 + 0.014 * h) * high, width: 0.0095, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean: 0.4 * lean, spread };
+        let t = Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: (0.036 + 0.014 * h) * high, width: 0.012, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean: 0.4 * lean, spread };
         if inside && !line && ax > LONG - TEN {
             zones.push(Tuft { height: t.height * 0.85, color: Vec3::splat(1.35 * shade), tip: Vec3::splat(1.05 * shade), ..t });
         } else {

@@ -95,6 +95,17 @@ pub fn falls(w: &mut World, hour: Hour) {
     if let Ok(t) = std::env::var("MARGINS_LOOK").map(|p| std::fs::read_to_string(p).unwrap_or_default()) {
         look = russet_core::scene::Scene::from_ron(&format!("(name: \"x\", look: Some({t}))")).ok().and_then(|s| s.look).unwrap_or(look);
     }
+    // What whoever plays wants of it.
+    use crate::settings::{Is, of, on, part};
+    (look.shadows.strength, look.shadows.ao) = (look.shadows.strength * on(Is::Shadows) as u8 as f32, look.shadows.ao * on(Is::Corners) as u8 as f32);
+    look.sky.clouds *= on(Is::Clouds) as u8 as f32;
+    (look.fog.density, look.fog.shafts) = (look.fog.density * part(Is::Fog), look.fog.shafts * part(Is::Fog).min(1.0));
+    (look.grade.bloom, look.grade.glare) = (look.grade.bloom * part(Is::Bloom), look.grade.glare * part(Is::Glare));
+    look.grade.exposure += 0.12 * of(Is::Bright) as f32;
+    look.grade.contrast *= 1.0 + 0.03 * of(Is::Contrast) as f32;
+    // (Down to no color at all, whatever is added to the pale ones.)
+    (look.grade.saturation, look.grade.vibrance) = (look.grade.saturation * part(Is::Color), look.grade.vibrance * part(Is::Color));
+    look.grade.vignette = (look.grade.vignette * part(Is::Edges)).min(0.9);
     // (MARGINS_LESS: without some of it, to see what each costs.)
     let less = std::env::var("MARGINS_LESS").unwrap_or_default();
     for l in less.split(',') {

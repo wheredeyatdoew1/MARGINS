@@ -424,7 +424,7 @@ impl Replay {
                     if first_ {
                         self.ride.cut();
                     }
-                    self.ride.see(w, self.who, [0.0; 2], crate::lens::WIDEST, dt)
+                    self.ride.see(w, self.who, [0.0; 2], crate::lens::widest(), dt)
                 }
             }
         };

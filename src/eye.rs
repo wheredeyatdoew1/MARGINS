@@ -1,7 +1,8 @@
 //! Where it is seen from. Which way that looks also says what "up" on the stick means.
 
 use glam::{Mat4, Vec3};
-use crate::lens::{FAR, Lens, Ride, WIDEST, around, behind, toward, yaw_of};
+use crate::lens::{FAR, Lens, Ride, around, behind, toward, widest, yaw_of};
+use crate::settings::{self, Is};
 use margins::flight::{Ball, THROWN};
 use margins::kicks;
 use margins::play::{MATCH, OVER, Play, passes};
@@ -150,8 +151,8 @@ impl Eye {
             self.pitch += (pitch - self.pitch) * ease(2.0);
         }
         // A hit shakes it, once.
-        if a.jolt > self.knock + 0.8 {
-            self.knock = a.jolt.min(5.0);
+        if a.jolt > self.knock + 0.8 && settings::on(Is::Shakes) {
+            self.knock = a.jolt.min(5.0) * settings::part(Is::Shakes);
         }
         self.knock *= (-7.0 * dt).exp();
         let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.0035;
@@ -199,7 +200,7 @@ impl Eye {
                 if fresh {
                     self.ride.cut();
                 }
-                self.ride.see(w, p.human, [0.0, self.pitch], WIDEST, dt)
+                self.ride.see(w, p.human, [0.0, self.pitch], widest(), dt)
             }
             Cam::Behind => None,
         };
@@ -211,6 +212,7 @@ impl Eye {
         }
         // Over the shoulder; further back and up for a passer, who has a field to read.
         let (back, up, wide) = if pocket { if p.drill == MATCH { (6.4, 2.85, 62.0) } else { (6.0, 2.35, 60.0) } } else { (4.2, 1.72, 54.0) };
+        let (back, wide) = (back * settings::part(Is::Back), wide * settings::part(Is::Wide));
         self.at += (level(hips) - self.at) * if fresh { 1.0 } else { 1.0 - (-18.0 * dt).exp() };
         // (Not left behind: somebody else of theirs is at once, a runner within a step.)
         if self.at.distance(level(hips)) > if other { 0.0 } else { 1.2 } {

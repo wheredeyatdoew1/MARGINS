@@ -3,6 +3,7 @@
 //! something to rely on, and slips to pieces the less there is. Between the two hangs a window: the robot's pilot, live
 //! ([`crate::pilot`]).
 
+use crate::settings::{self, Is};
 use crate::eye::{Eye, limb};
 use crate::figure;
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
@@ -67,7 +68,9 @@ const TEMPER: usize = traits::COUNT;
 const PANE: [f32; 2] = [184.0, 104.0];
 /// The pilot's window below it. The cards stand side by side in the lower right corner, so far from its edges and from
 /// each other.
-const PORT: [f32; 2] = [184.0, 192.0];
+fn port() -> [f32; 2] {
+    [184.0, if settings::on(Is::Pilots) { 192.0 } else { STRIP }]
+}
 const EDGE: f32 = 28.0;
 const GAP: f32 = 10.0;
 /// How wide the picture of what is worn is, in the lower left corner.
@@ -124,7 +127,6 @@ pub struct Ui {
     /// How long ago what changed.
     watch: Watch,
     pub keys: bool,
-    pub hints: bool,
     clock: f32,
     /// Something to say for a moment, and how long ago it was said.
     said: (f32, String),
@@ -140,7 +142,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: (0, String::new()) }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: (0, String::new()) }
     }
 
     /// Says who broke what, and who came in.
@@ -185,11 +187,11 @@ impl Ui {
     pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Out {
         let mut out = Vec::new();
         self.insets.clear();
-        let k = scale(size);
+        let k = scale(size) * settings::part(Is::Size);
         self.clock += dt;
         self.watch.step(dt.max(1.0 / 240.0));
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
-        if p.drill == MATCH {
+        if p.drill == MATCH && settings::on(Is::Routes) {
             self.routes(&mut out, w, p, eye, size, k);
         }
         // (While it is paused there is only what the pause says.)
@@ -197,7 +199,11 @@ impl Ui {
             if let Some(a) = &me {
                 self.places(&mut out, w, p, a, eye, size, k);
             }
-            self.cards(&mut out, w, p, eye, size, k, dt);
+            if settings::on(Is::Cards) {
+                self.cards(&mut out, w, p, eye, size, k, dt);
+            } else {
+                self.reach = 0.0;
+            }
             if let Some(a) = me.as_ref().filter(|a| p.auto == 0 && p.side == 0 && kicks::ready(p) && a.slot == 0 && a.team == 0) {
                 self.leg(&mut out, w, p, a, eye, size, k);
             }
@@ -223,7 +229,7 @@ impl Ui {
             }
             let e = Entity { index: self.bearer[0], generation: self.bearer[1] };
             // (Out of a pilot's seat the dashboard says all of that.)
-            if let Some(a) = w.get::<Athlete>(e).copied().filter(|_| eye.cam != crate::eye::Cam::First) {
+            if let Some(a) = w.get::<Athlete>(e).copied().filter(|_| eye.cam != crate::eye::Cam::First && settings::on(Is::Worn)) {
                 self.corner(&mut out, w, e, &a, p, size, k);
             }
             self.tidings(w, p);
@@ -232,7 +238,7 @@ impl Ui {
         if !paused {
             self.ending(&mut out, p, size, k);
         }
-        if self.hints && !paused && let Some(a) = &me {
+        if settings::on(Is::Hints) && !paused && let Some(a) = &me {
             self.help(&mut out, p, a, size, k);
         }
         let since = self.watch.since("pause", paused as u64);
@@ -251,7 +257,7 @@ impl Ui {
     pub fn replay(&mut self, w: &World, p: &Play, r: &Replay, size: (f32, f32), dt: f32) -> Out {
         let mut out = Vec::new();
         self.insets.clear();
-        let k = scale(size);
+        let k = scale(size) * settings::part(Is::Size);
         self.clock += dt;
         self.watch.step(dt);
         let bar = 66.0 * k;
@@ -360,7 +366,7 @@ impl Ui {
                 *t = Tag { whose: NOBODY, ..Default::default() };
                 continue;
             };
-            x -= PORT[0] * k;
+            x -= port()[0] * k;
             card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i], LINES[i]);
             self.reach = size.0 - x;
             x -= GAP * k;
@@ -915,6 +921,7 @@ impl Ui {
             ("PAD RIGHT", "I", "AI PLAYS YOUR PLAYER"),
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
             ("", "[ ]", "MOUSE SLOWER OR FASTER"),
+            ("Y", "O", "SETTINGS"),
             ("", "M", "SOUND ON OR OFF"),
             ("", "F8", "A REPORT OF WHAT WENT WRONG"),
             ("", "BACKSPACE", if self.crew.names.is_empty() { "QUIT TO THE MENU" } else { "LEAVE: THE REST IS WORKED OUT" }),
@@ -1018,7 +1025,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     }
     t.turned *= (-5.0 * dt).exp();
     let from = eye.on_screen(chest + Vec3::Y * 0.12, size).filter(|_| eye.on_screen(head, size).is_some());
-    let ([pw, ph], [_, wh]) = (PANE.map(|x| x * k), PORT.map(|x| x * k));
+    let ([pw, ph], [_, wh]) = (PANE.map(|x| x * k), port().map(|x| x * k));
     let goal = [x, size.1 - EDGE * k - wh];
     if !t.seen || t.open < 0.02 {
         (t.port, t.port_goes, t.seen, t.born) = (goal, [0.0; 2], true, 0.0);
@@ -1082,7 +1089,7 @@ fn last<'a>(names: &'a std::collections::HashMap<String, String>, robot: &str) -
 /// The pilot's window, and the line from their robot to it (to the tag, if there is one: `tall`, how much that adds).
 #[allow(clippy::too_many_arguments)]
 fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), hue: C, from: Option<[f32; 2]>, tall: f32, k: f32) {
-    let [ww, wh] = PORT.map(|x| x * k);
+    let [ww, wh] = port().map(|x| x * k);
     let (x, y) = (t.port[0].round(), t.port[1].round());
     if let Some(from) = from {
         let top = y - tall;
@@ -1109,7 +1116,7 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     }
     rect(out, x, y, ww, wh, see(INK, 1.0));
     let (m, strip) = (4.0 * k, STRIP * k);
-    if let Some(i) = t.mood.alive(crew, name, [ww - 2.0 * m, wh - strip - m]) {
+    if settings::on(Is::Pilots) && let Some(i) = t.mood.alive(crew, name, [ww - 2.0 * m, wh - strip - m]) {
         insets.push(i);
         out.push(UiShape { picture: insets.len() as u32, ..UiShape::panel(x + m, y + m, ww - 2.0 * m, wh - strip - m, 0.0, see(BONE, 1.0)) });
     }

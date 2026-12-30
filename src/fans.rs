@@ -441,7 +441,8 @@ impl Fans {
             }
         }
         let Some(t) = w.try_resource_mut::<Throng>() else { return };
-        for ((one, o), q) in t.all.iter_mut().zip(&self.own).zip(&SEATING.all) {
+        let taken = [0.0, 0.25, 0.55, 1.0][crate::settings::of(crate::settings::Is::Crowd) as usize & 3];
+        for (k, ((one, o), q)) in t.all.iter_mut().zip(&self.own).zip(&SEATING.all).enumerate() {
             let u = ((self.clock - o.since) / o.long.max(1e-3)).clamp(0.0, 1.0);
             one.poses = [o.from, o.to];
             one.mix = u * u * (3.0 - 2.0 * u);
@@ -450,7 +451,8 @@ impl Fans {
                 (one.at.x, one.at.z) = (q.at.x * side, q.at.z * side);
                 one.yaw = q.yaw + if side < 0.0 { std::f32::consts::PI } else { 0.0 };
             }
-            one.at.y = q.at.y + y;
+            // (A seat that is to stay empty: below the ground nobody is drawn.)
+            one.at.y = if taken < 1.0 && (k as f32 * 0.618_034 + 0.31).fract() >= taken { -400.0 } else { q.at.y + y };
         }
     }
 }

@@ -35,6 +35,7 @@ mod pen;
 mod pilot;
 mod replay;
 mod seat;
+mod settings;
 mod stand;
 mod sounds;
 mod steps;
@@ -80,7 +81,7 @@ margins crew [--size 2400x1350] [--out D]  pictures of pilots side by side, from
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot, 50 to 52 a referee;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused, 2: wear and tear; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive); --worn 0,0,100,0,0,0: that much gone of head, body, arms and legs once the play is on)";
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused, 2: wear and tear, 3 to 7: a page of the settings; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive); --worn 0,0,100,0,0,0: that much gone of head, body, arms and legs once the play is on)";
 
 struct Args {
     what: String,
@@ -107,6 +108,7 @@ struct Args {
     hand: bool,
     menu: bool,
     bench: bool,
+    sets: Option<usize>,
     cam: u32,
     theater: bool,
     /// For a film of one robot alone: its agility, and a run with turns (1) or jukes (2) in place of the measured one.
@@ -127,7 +129,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, sets: None, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" | "--kick" = x.as_str() {
@@ -151,7 +153,7 @@ fn args() -> Result<Args, String> {
             "--beside" => number(&mut v).map(|_| a.beside = v != 0)?,
             "--on" => number(&mut v).map(|_| (a.on, a.beside) = (Some(v as u32), true))?,
             "--hand" => number(&mut v).map(|_| a.hand = v != 0)?,
-            "--menu" => number(&mut v).map(|_| (a.menu, a.bench) = (v == 1, v == 2))?,
+            "--menu" => number(&mut v).map(|_| (a.menu, a.bench, a.sets) = (v == 1, v == 2, v.checked_sub(3).map(|t| t as usize)))?,
             "--cam" => number(&mut v).map(|_| a.cam = v as u32)?,
             "--theater" => number(&mut v).map(|_| a.theater = v != 0)?,
             "--agility" => number(&mut v).map(|_| a.agility = v as f32)?,
@@ -874,7 +876,7 @@ fn filmed(a: &Args) -> Result<(), String> {
         }
         app.world.insert(e, p);
     }
-    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, cam: a.cam as usize, theater: a.theater };
+    let f = film::Film { frames: a.at.iter().copied().max().unwrap_or(1), shots: a.at.clone(), size: a.size, out: a.out.clone(), beside: a.beside, on: a.on, menu: a.menu, bench: a.bench, sets: a.sets, cam: a.cam as usize, theater: a.theater };
     if a.tap.is_some() {
         // A pass and nothing else: the `--plays`th play, to the one `--side` says (from 0).
         app.frame(app.cfg.frame_ns);
@@ -957,6 +959,7 @@ fn sheet() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    settings::once();
     let done = args().and_then(|a| {
         if a.threads > 0 {
             let _ = rayon::ThreadPoolBuilder::new().num_threads(a.threads).build_global();
@@ -988,7 +991,7 @@ fn main() -> ExitCode {
             "trace" => trace(&a),
             "film" => filmed(&a),
             "shows" => alone(a.seed, ELEVEN, a.robots, a.clubs).and_then(|mut app| {
-                let f = film::Film { frames: 0, shots: if a.at == [120] { vec![200] } else { a.at.clone() }, size: a.size, out: a.out.clone(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+                let f = film::Film { frames: 0, shots: if a.at == [120] { vec![200] } else { a.at.clone() }, size: a.size, out: a.out.clone(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
                 film::shows(&mut app, &f, a.plays)
             }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),

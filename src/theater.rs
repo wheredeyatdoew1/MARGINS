@@ -262,7 +262,7 @@ impl Theater {
                     self.far = (self.far - f.go[2] * speed * 0.6 * dt).clamp(0.7, 40.0);
                     behind(p + Vec3::Y * 0.16, there, self.far, 54.0)
                 }
-                (Seat::First, Thing::Robot(i)) => self.ride.see(w, i, [self.yaw, self.pitch], crate::lens::WIDEST, dt).unwrap_or(self.view),
+                (Seat::First, Thing::Robot(i)) => self.ride.see(w, i, [self.yaw, self.pitch], crate::lens::widest(), dt).unwrap_or(self.view),
                 _ => {
                     self.off += goes;
                     self.off.y = self.off.y.max(0.12 - p.y);
