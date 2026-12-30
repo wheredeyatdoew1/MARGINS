@@ -10,6 +10,8 @@ use margins::flight::{Ball, HELD, LOOSE};
 use margins::play::{self, Play};
 use russet_core::App;
 use russet_core::components::Transform;
+use russet_core::look::Look;
+use russet_ecs::World;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::fs::File;
@@ -86,6 +88,8 @@ pub struct Teller {
     beat: Option<Instant>,
     /// What a picture takes as a rule (s).
     usual: f32,
+    /// Where the light comes from.
+    sun: Vec3,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -322,6 +326,17 @@ impl Teller {
             let each: Vec<String> = [At::Game, At::Draw, At::Wait].iter().map(|k| format!("{} {:.1}", NAMES[*k as usize], self.spent[*k as usize] / n)).collect();
             note(format!("{:.0} pictures a second, the longest {:.0} ms, {} slow ({} ms each); {}; {}", n / self.sum, self.worst * 1e3, self.slow, each.join(", "), held(), drawn()));
             (self.count, self.worst, self.sum, self.slow, self.spent) = (0, 0.0, 0.0, 0, Default::default());
+        }
+    }
+
+    /// The light has turned round between two pictures: that should only happen with the clubs' sides or another field.
+    pub fn lit(&mut self, w: &World) {
+        let Some(l) = w.try_resource::<Look>().map(|l| &l.0) else { return };
+        // (By the hour where there is one: then only its compass counts.)
+        let d = l.day.as_ref().map_or(l.sun.dir, |d| Vec3::new(d.azimuth.to_radians().sin(), 0.0, d.azimuth.to_radians().cos()));
+        let was = std::mem::replace(&mut self.sun, d);
+        if was.normalize_or_zero().dot(d.normalize_or_zero()) < 0.95 {
+            note(format!("the light comes from {:.2} {:.2} {:.2} (it was {:.2} {:.2} {:.2})", d.x, d.y, d.z, was.x, was.y, was.z));
         }
     }
 

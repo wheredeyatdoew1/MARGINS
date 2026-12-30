@@ -335,6 +335,8 @@ impl Game {
         let sc = Swapchain::new(&gpu, dh, wh, size.width, size.height, pacing.vsync)?;
         let mut r = Renderer::windowed(gpu, sc, 4);
         r.set_pacing(pacing);
+        // (Before anything is compiled, so that it is compiled once.)
+        r.track(self.glass.smears);
         kit::hand_over(&mut r, true);
         r.pacer.refresh = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).filter(|r| *r > 0).map(|r| Duration::from_secs_f64(1000.0 / r as f64));
         eprintln!("[margins] {} ({})", r.gpu.name, r.gpu.driver);
@@ -1316,6 +1318,7 @@ impl Game {
         let world = &mut self.app.world;
         if !covered {
             crate::lens::sun(world);
+            self.log.lit(world);
             crate::fans::step(world, gone);
             crate::sideline::step(world, gone, Some(view.eye), self.replay.on());
         }
