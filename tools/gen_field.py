@@ -128,7 +128,9 @@ def scene():
     mats = "// (robots)\n        " + materials(TEAMS) + "\n        // (all)"
     ref_mats, ref_parts = gen_refs.text()
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
-    turf = "mix(mix(#a9dc9a, #9bd392, %s), %s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
+    # (src/bowl.rs grows its blades in the same greens, and src/stage.rs changes the end zones.)
+    turf = "(0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.80, 0.80), zone) * mix(mix(#437f2f, #356d28, %s), %s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
+    zone = "step(%.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)" % (50 * YARD, WIDE, LONG)
     posts = []
     for s in (1, -1):
         x = s * (LONG + 0.4)
@@ -147,10 +149,19 @@ def scene():
     sound: Some((wild: Some(0.3), crowd: Some(0.25))),
     materials: [
         %s
-        (name: "turf", color: "%s", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
+        (name: "turf", vars: [("zone", "%s")], color: "%s", spec: "0.12", gloss: "9", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
         (name: "chalk", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "mark", color: "base", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),
+        (name: "concrete", color: "base * (0.90 + 0.20 * noise(w * 0.8))", spec: "0.2", gloss: "10"),
+        (name: "seats", color: "base * (0.80 + 0.25 * noise(w * 2.3))", spec: "0.4", gloss: "24"),
+        (name: "people", airy: true, color: "base", spec: "0.12", gloss: "8"),
+        (name: "steel", color: "base", spec: "0.9", gloss: "34"),
+        (name: "pane", vars: [("bar", "step(0.06, fract((w.x + w.z) / 1.6)) * step(0.10, fract(w.y / 1.7))"), ("lit", "step(0.35, hash3(floor(vec3<f32>(w.x / 4.8, w.y / 1.7, w.z / 4.8) + 40.0)))")],
+         color: "mix(#20242c, mix(#1a2430, #ffcf8a, lit * dark), bar)", spec: "1.6", gloss: "90", glow: "0.55 * bar * lit * dark"),
+        (name: "ribbon", color: "live(3.0, vec2<f32>((round(base.r * 255.0) * 256.0 + round(base.g * 255.0)) / 65535.0 + p.x / 109.45728, p.y / 1.9 + 0.5))", spec: "0.0", glow: "0.55 + 0.25 * dark"),
+        (name: "screen", vars: [("front", "step(0.5, n.z)")], color: "mix(#14161b, pow(live(round(base.r * 10.0), vec2<f32>(p.x / 24.0, p.y / 13.5) + 0.5), vec3<f32>(1.25)), front)", spec: "0.0", glow: "front * (0.42 + 0.16 * dark)"),
+        (name: "lamp", color: "mix(#c9ced6, #f4f8ff, dark)", spec: "0.5", glow: "14.0 * dark"),
         (name: "leather", vars: [("lace", "step(abs(p.x), 0.058) * step(abs(p.z), 0.007) * step(0.0, p.y) + step(abs(p.x), 0.05) * step(abs(p.z), 0.022) * step(0.0, p.y) * step(0.5, fract(p.x / 0.024))"), ("ring", "step(abs(abs(p.x) - 0.098), 0.008)")],
          color: "mix(#c9805a, #fff6e6, sat(lace + ring))", cel: Some((shade: "mix(#8a4f66, #b9a9cf, sat(lace + ring))", ink: "41", round: 0.05))),
         %s
@@ -173,7 +184,7 @@ def scene():
         %s
     ],
 )
-""" % (mats, turf, ref_mats, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", marks(), ref_parts, "\n        ".join(posts))
+""" % (mats, zone, turf, ref_mats, "        // (robots)\n" + parts(TEAMS) + "\n        // (all)", marks(), ref_parts, "\n        ".join(posts))
 
 
 if __name__ == "__main__":

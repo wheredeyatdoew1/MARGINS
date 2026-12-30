@@ -23,7 +23,6 @@ struct Side {
 #[derive(Default)]
 pub struct Duel {
     ground: Slot<()>,
-    shade: Slot<()>,
     sides: BTreeMap<u32, Side>,
 }
 
@@ -43,7 +42,6 @@ impl Duel {
     /// Has those made that aren't there yet: these two first, the rest once they are.
     pub fn ask(&mut self, clubs: [u32; 2]) {
         self.ground.ask(1, || whole(decor::ground()));
-        self.shade.ask(1, || whole(decor::shade([0x06, 0x07, 0x07])));
         for c in clubs {
             self.sides.entry(c).or_default().ask(c as usize);
         }
@@ -59,7 +57,6 @@ impl Duel {
 
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
         self.ground.take(r, all);
-        self.shade.take(r, all);
         for s in self.sides.values_mut() {
             s.wall.take(r, all);
             s.bot.take(r, all);
@@ -68,7 +65,7 @@ impl Duel {
     }
 
     pub fn there(&self, clubs: [u32; 2]) -> bool {
-        self.ground.there() && self.shade.there() && clubs.iter().all(|c| self.sides.get(c).is_some_and(|s| s.there()))
+        self.ground.there() && clubs.iter().all(|c| self.sides.get(c).is_some_and(|s| s.there()))
     }
 
     pub fn picture(&self, menu: &Menu, size: (f32, f32), clock: f32) -> Option<Inset> {
@@ -85,13 +82,11 @@ impl Duel {
                     if let (Some((m, b)), Some((_, (_, pose)))) = (s.bot.get(), s.man.get()) {
                         let places = b.unit.places(&Bent::posed(&b.kit, pose, t), at, Quat::from_rotation_y(yaw));
                         pieces.extend(b.unit.pieces(m, &places));
-                        pieces.extend(self.shade(at, 1.0));
                     }
                 }
                 What::Pilot => {
                     if let Some((m, (p, _))) = s.man.get() {
                         pieces.extend(p.pieces(m, at, yaw, 0, t));
-                        pieces.extend(self.shade(at, 0.62));
                     }
                 }
             }
@@ -101,12 +96,7 @@ impl Duel {
         view.fov_y_deg = 2.0 * ((view.fov_y_deg.to_radians() * 0.5).tan() * (1.78 / (size.0 / size.1.max(1.0))).min(1.0)).atan().to_degrees();
         let mut i = stand::lit([size.0, size.1], view, [10, 12, 11], pieces);
         i.key = Vec3::new(0.80, 0.52, 0.30);
-        i.ink_wide = 0.0030;
         Some(i)
-    }
-
-    fn shade(&self, at: Vec3, scale: f32) -> Option<Piece> {
-        self.shade.get().map(|(model, _)| Piece { model, part: [0, u32::MAX], at: at + Vec3::Y * 0.004, scale, ..Default::default() })
     }
 }
 

@@ -1,6 +1,7 @@
 //! Before a game: the two teams against each other, what they wear, by which rules it is played, and who starts. From here
 //! it kicks off.
 
+use crate::light::Hour;
 use super::pages::{EDGE, P, color, name, second, short, worth};
 use super::{Do, Office, Page};
 use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, on};
@@ -59,7 +60,6 @@ struct Rival {
 #[derive(Default)]
 pub struct Rivals {
     ground: Slot<()>,
-    shade: Slot<()>,
     sides: [Rival; 2],
     of: Option<u32>,
     clock: f32,
@@ -90,7 +90,6 @@ impl Rivals {
             (self.of, self.loads, self.done) = (Some(id), Some(0.0), 0.0);
         }
         self.ground.ask(1, || whole(decor::ground()));
-        self.shade.ask(1, || whole(decor::shade([0x06, 0x07, 0x07])));
         for ((s, c), set) in self.sides.iter_mut().zip(g.clubs()).zip(l.worn(g)) {
             // (The colours their pages have, too.)
             let (own, dark) = ([color(c), second(c)], l.kit(Some(c)).paint.dark);
@@ -110,7 +109,6 @@ impl Rivals {
 
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
         self.ground.take(r, all);
-        self.shade.take(r, all);
         for s in &mut self.sides {
             s.wall.take(r, all);
             s.bot.take(r, all);
@@ -134,7 +132,6 @@ impl Rivals {
     pub fn picture(&self) -> Option<Inset> {
         let size = self.box_.map(|b| [b[2], b[3]])?;
         let mut pieces: Vec<Piece> = self.ground.get().map(|(model, _)| Piece { model, part: [0, u32::MAX], ..Default::default() }).into_iter().collect();
-        let shade = |at: Vec3, scale: f32| self.shade.get().map(|(model, _)| Piece { model, part: [0, u32::MAX], at: at + Vec3::Y * 0.004, scale, ..Default::default() });
         for (k, s) in self.sides.iter().enumerate() {
             // (Left on the screen is +z.)
             let to = if k == 0 { 1.0 } else { -1.0 };
@@ -144,16 +141,13 @@ impl Rivals {
             if let (Some((m, b)), Some((_, (_, pose)))) = (s.bot.get(), s.man.get()) {
                 let places = b.unit.places(&Bent::posed(&b.kit, pose, t), at(0), Quat::from_rotation_y(to * PLACES[0].1));
                 pieces.extend(b.unit.pieces(m, &places));
-                pieces.extend(shade(at(0), 1.0));
             }
             if let Some((m, (p, _))) = s.man.get() {
                 pieces.extend(p.pieces(m, at(1), to * PLACES[1].1, 0, t));
-                pieces.extend(shade(at(1), 0.62));
             }
         }
         let mut i = stand::lit(size, view(self.clock, size[0] / size[1].max(1.0)), [10, 12, 11], pieces);
         i.key = Vec3::new(0.80, 0.52, 0.30);
-        i.ink_wide = 0.0030;
         Some(i)
     }
 
@@ -185,7 +179,7 @@ struct Line {
 const LONG: [u32; 8] = [1, 2, 3, 5, 8, 10, 12, 15];
 
 /// The rules of any game, and those that are about a team somebody runs. `plays`: they play from the start.
-fn lines(r: &Rule, league: u32, plays: bool) -> [Vec<Line>; 2] {
+fn lines(r: &Rule, league: u32, plays: bool, hour: Hour) -> [Vec<Line>; 2] {
     let line = |what, says, k, list: &[(&str, u8)], own| Line { what, says, k, list: list.iter().map(|x| (x.0.to_string(), x.1)).collect(), own };
     let long = if r.minutes > 0 { r.minutes } else { league };
     let mut all: Vec<u32> = LONG.to_vec();
@@ -199,6 +193,7 @@ fn lines(r: &Rule, league: u32, plays: bool) -> [Vec<Line>; 2] {
             Line { what: "QUARTERS", says: "MINUTES, FOUR TIMES", k: 0, list: all.iter().map(|m| (m.to_string(), *m as u8)).collect(), own: long as u8 },
             line("REPLAYS", "WHAT IS SHOWN ONCE MORE", 1, &[("EVERY PLAY", EVERY), ("BIG PLAYS", LARGE), ("NONE", NONE)], r.replays),
             line("CAMERA", "C CHANGES IT DURING THE GAME", 2, &[("BROADCAST", 2), ("SIDELINE", 3), ("BEHIND", 1), ("FIRST PERSON", 4)], view),
+            line("KICKOFF", "BY DAY OR UNDER THE LAMPS", 6, &[("DAY", 1), ("DUSK", 2), ("NIGHT", 3)], hour as u8 + 1),
         ],
         vec![
             line("WHO CONTROLS THEM", "I SWITCHES BETWEEN YOU AND AI DURING THE GAME", 3, &[("YOU", PLAYS), ("AI OR YOU", ANYTIME), ("ONLY AI", NEVER)], r.hands),
@@ -230,6 +225,7 @@ impl Office {
                     2 => r.view = if v == if plays { 1 } else { 2 } { 0 } else { v },
                     3 => r.hands = v,
                     4 => r.subs = v,
+                    6 => r.time = if v == Hour::of(id) as u8 + 1 { 0 } else { v },
                     _ => r.outs = v,
                 }
             }
@@ -288,10 +284,10 @@ impl Office {
             } else {
                 p.center(Face::Big, 104.0, "VS", mid, by + 80.0, INK);
                 p.center(Face::Bold, 14.0, &week_name(g.week), mid, by + 154.0, INK);
-                p.center(Face::Mono, 13.0, DAYS[g.day as usize % 7], mid, by + 178.0, INK);
+                p.center(Face::Mono, 13.0, &format!("{} / {}", DAYS[g.day as usize % 7], Hour::by(l.rule.time, id).name()), mid, by + 178.0, INK);
             }
         } else {
-            self.rules(p, l, ours.is_some(), py - 30.0);
+            self.rules(p, l, ours.is_some(), Hour::by(l.rule.time, id), py - 30.0);
         }
         // Either team: its plate, or what it can wear.
         let o = l.odds(two[0], two[1]);
@@ -365,11 +361,11 @@ impl Office {
     }
 
     /// By which rules it is played: those for everybody, and those for the team somebody runs, if it is one of them.
-    fn rules(&mut self, p: &mut P, l: &League, ours: bool, bottom: f32) {
+    fn rules(&mut self, p: &mut P, l: &League, ours: bool, hour: Hour, bottom: f32) {
         let w = 1240.0f32.min(p.w - 2.0 * EDGE);
         let (x, one) = ((p.w - w) * 0.5, 62.0);
-        let both = lines(&l.rule, l.rules.minutes, ours && l.rule.hands == PLAYS);
-        let h = 96.0 + 2.0 * 44.0 + 6.0 * one;
+        let both = lines(&l.rule, l.rules.minutes, ours && l.rule.hands == PLAYS, hour);
+        let h = 96.0 + 2.0 * 44.0 + 7.0 * one;
         let y = ((bottom - h) * 0.5).max(16.0);
         p.rect(x, y, w, h, INK, 1.0);
         p.frame(x, y, w, h, 1.4, LINE);

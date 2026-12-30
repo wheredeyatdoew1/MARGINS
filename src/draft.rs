@@ -4,7 +4,7 @@
 
 use crate::acting::{self, Beat, CALM, FIRM, GRIN, SMIRK, UP, plays};
 use crate::kit::{self, BONE, Face, INK, LIME, Out, rect, see};
-use crate::stand::{self, Bot, Man, Slot, key};
+use crate::stand::{self, Bot, Man, Slot, key, lamp};
 use glam::{Quat, Vec3};
 use margins::actor::{Act, Actor, Posed};
 use margins::clay::{Rgb, mix};
@@ -16,7 +16,7 @@ use margins::league::{League, people};
 use margins::sets::{self, Props, SOFA, Set, Shows};
 use margins::stage::CLUBS;
 use margins::unit::Bent;
-use russet_render::inset::{Inset, Model, Piece, Point};
+use russet_render::inset::{Inset, Lamp, Model, Piece, Point, Real};
 use russet_render::{Renderer, UiShape, View};
 use std::sync::Arc;
 
@@ -686,24 +686,37 @@ impl Draft {
         let w = self.who()?;
         let home = w.night.home && matches!(self.shots.get(self.at), Some((Hears | Says(_), _)));
         let mut i = stand::lit([size.0, size.1], view, [9, 9, 14], self.pieces.clone());
-        i.rim_color = mix(w.color(), [255; 3], 0.35).map(|c| c as f32 / 255.0);
+        let own = mix(w.color(), [255; 3], 0.15);
         if home {
-            // (A bulb, a screen somewhere that flickers, and the lamp of whoever films it.)
-            let f = 0.02 * ((self.clock * 7.3).sin() + (self.clock * 11.9).sin());
-            i.key = v(0.80, 0.45, -0.40).normalize();
-            i.from = 0.12;
-            i.lit = [0.90 + f, 0.80 + f, 0.70 + f];
-            i.dark = [0.34 + f, 0.29 + f, 0.42 + f];
-            i.rim = v(-0.45, 0.65, 0.61);
-            i.rim_color = [1.0, 0.72, 0.40];
-            i.rim_by = 0.30;
+            // (A bulb, the lamp in the corner, a screen somewhere that flickers, and the light of whoever films it.)
+            let f = 1.0 + 0.05 * ((self.clock * 7.3).sin() + (self.clock * 11.9).sin());
+            let [bulb, corner] = self.casts[self.n].home.get().map_or([Vec3::Y * 2.5; 2], |(_, s)| s.bulbs);
+            i.key = v(0.78, 0.50, -0.40).normalize();
+            i.rim = v(-0.45, 0.65, 0.61).normalize();
+            i.real = Some(Real {
+                key: [0.72, 0.64, 0.55],
+                sky: [0.085, 0.080, 0.125],
+                ground: [0.060, 0.045, 0.045],
+                rim: [0.34, 0.22, 0.12],
+                lamps: [lamp(bulb, 5.0, [255, 210, 150], 1.6), lamp(corner, 3.4, [255, 176, 96], 0.85), lamp(v(1.9, 0.7, 1.5), 3.6, [110, 150, 255], 0.55 * f), Lamp::default()],
+                soft: 0.05,
+                ..stand::real(v(0.0, 0.9, 0.0), 2.8)
+            });
         } else {
-            i.key = v(0.62, 0.62, 0.48).normalize();
-            i.from = 0.10;
-            i.lit = [1.0, 0.98, 1.0];
-            i.dark = [0.52, 0.47, 0.68];
-            i.rim = v(-0.72, 0.22, -0.66).normalize();
-            i.rim_by = 0.55;
+            // (The lamps of the stage from above, the screen behind them, and their colour from the sides.)
+            i.key = v(0.55, 0.74, 0.40).normalize();
+            i.rim = v(-0.72, 0.40, -0.56).normalize();
+            let back = own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.9);
+            let at = view.target;
+            i.real = Some(Real {
+                key: [1.85, 1.72, 1.58],
+                sky: [0.15, 0.16, 0.25],
+                ground: [0.09, 0.08, 0.12],
+                rim: back,
+                lamps: [lamp(v(at.x - 1.4, 2.6, at.z - 1.8), 6.0, own, 2.0), lamp(v(at.x - 1.4, 2.6, at.z + 1.8), 6.0, own, 2.0), Lamp::default(), Lamp::default()],
+                soft: 0.05,
+                ..stand::real(v(at.x, 1.1, at.z), 3.2)
+            });
         }
         Some(i)
     }

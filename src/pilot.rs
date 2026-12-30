@@ -10,7 +10,7 @@ use margins::stage::{CLUBS, who};
 use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, Play, SET, TACKLED, passes};
 use margins::traits::COUNT;
 use margins::{Athlete, DOWN, FALL, NOBODY, forge, temper};
-use russet_render::inset::{Inset, Model, Piece, Point};
+use russet_render::inset::{Inset, Model, Piece, Point, Real};
 use russet_render::{Renderer, View};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -425,16 +425,22 @@ impl Mood {
             size,
             view: View { eye, target: Vec3::new(0.0, 1.195 + 0.42 * tall, -0.01), fov_y_deg: fov, near: 0.1, far: 9.0 },
             back: hex(0x0b0912).map(|c| c as f32 / 255.0),
-            key: Vec3::new(0.62, -0.06, -0.78),
-            from: 0.30,
-            // (The screens' light goes red when it gets dangerous.)
-            lit: [0.95 + 0.05 * alarm, 1.0 - 0.20 * alarm, 0.96 - 0.20 * alarm],
-            dark: [0.70, 0.66, 0.80],
-            rim: Vec3::new(-0.55, 0.55, 0.75),
-            rim_color: who.head.a.map(|c| c as f32 / 255.0 * 0.65 + 0.35),
-            rim_by: 0.45,
-            ink: [0.09, 0.06, 0.14],
-            ink_wide: 0.0045,
+            key: Vec3::new(0.78, 0.22, -0.58).normalize(),
+            rim: Vec3::new(-0.55, 0.55, 0.62),
+            ink_wide: 0.0,
+            // (The light of their screens, red when it gets dangerous; the lamps of the cabin are in their colour.)
+            real: Some(Real {
+                key: [1.28 + 0.6 * alarm, 1.32 - 0.80 * alarm, 1.34 - 1.00 * alarm],
+                soft: 0.02,
+                sky: [0.34, 0.33, 0.45],
+                ground: [0.29, 0.27, 0.31],
+                rim: who.head.a.map(|c| (c as f32 / 255.0).powf(2.2) * 1.1 + 0.12),
+                mid: Vec3::new(0.0, 1.1, 0.0),
+                reach: 1.0,
+                contrast: 1.06,
+                saturation: 1.15,
+                ..Default::default()
+            }),
             pieces,
             ..Default::default()
         })

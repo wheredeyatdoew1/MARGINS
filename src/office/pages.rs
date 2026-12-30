@@ -411,7 +411,7 @@ impl Office {
         let k = p.k;
         self.faces.push(([(x * k).round(), (y * k).round(), (w * k).round(), (h * k).round()], Dressed::of(l, u), slot));
         let n = self.faces.len() as u32;
-        p.out.push(russet_render::UiShape { picture: n, ..russet_render::UiShape::panel((x * k).round(), (y * k).round(), (w * k).round(), (h * k).round(), 0.0, crate::kit::see(BONE, 1.0)) });
+        p.out.push(russet_render::UiShape { picture: n, ..russet_render::UiShape::panel((x * k).round(), (y * k).round(), (w * k).round(), (h * k).round(), 0.0, [255; 4]) });
     }
 
     #[allow(clippy::too_many_arguments)]

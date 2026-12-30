@@ -40,7 +40,12 @@ pub fn side(w: &World) -> f32 {
 /// The sun stays where it is over the stands, too.
 pub fn sun(w: &mut World) {
     let side = side(w);
+    crate::bowl::stands(w, side);
     if let Some(l) = w.try_resource_mut::<russet_core::look::Look>() {
+        // (Where there is an hour of the day, it says where the sun is.)
+        if let Some(d) = &mut l.0.day {
+            d.azimuth = d.azimuth.rem_euclid(180.0) + if side < 0.0 { 180.0 } else { 0.0 };
+        }
         let d = &mut l.0.sun.dir;
         // (From the field's file: to the left of whoever goes the first way.)
         if d.x * side > 0.0 {

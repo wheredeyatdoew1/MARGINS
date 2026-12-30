@@ -61,9 +61,8 @@ pub fn pieces(f: &Figure, model: u32, at: Vec3, yaw: f32, cell: usize) -> Vec<Pi
 pub fn lit(size: [f32; 2], fine: f32, view: View) -> Inset {
     Inset {
         size, fine, view, through: true,
-        key: Vec3::new(0.72, 0.52, 0.46), from: 0.02, lit: [1.0; 3], dark: [0.80, 0.74, 0.88],
-        rim: Vec3::new(-0.5, 0.5, -0.8), rim_color: [1.0; 3], rim_by: 0.0,
-        ink: [0.09, 0.066, 0.12], ink_wide: 0.0052, ..Default::default()
+key: Vec3::new(0.72, 0.52, 0.46).normalize(), rim: Vec3::new(-0.62, 0.50, -0.60),
+        ink_wide: 0.0, real: Some(crate::stand::real(Vec3::new(0.0, 0.9, 0.0), 2.0)), ..Default::default()
     }
 }
 
@@ -144,7 +143,6 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
                 let q = Quat::from_rotation_y((if page == 7 { [72.0f32, -84.0, 80.0, -72.0, 88.0, -78.0] } else { [16.0f32, -18.0, 14.0, -12.0, 18.0, -15.0] }[i % 6] * if page == 7 && i > 5 { -1.0 } else { 1.0 }).to_radians());
                 let side = if page == 7 { Vec3::Z * (q * Vec3::X).z * 0.06 } else { Vec3::ZERO };
                 let mut v = lit([cw, ch], 2.0, View { eye: mid + side + Vec3::new(4.2, 0.10, 0.0), target: mid + side, fov_y_deg: if page == 7 { 11.4 } else { 10.4 }, near: 0.5, far: 20.0 });
-                v.ink_wide = 0.0085;
                 v.pieces = pieces(f, *k, Vec3::ZERO, 0.0, cell).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
                 insets.push(v);
             }
@@ -179,7 +177,6 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
             let mid = f.neck + if page != 9 { Vec3::new(if page == 8 { 0.05 } else { 0.0 }, 0.16, 0.0) } else { Vec3::new(0.0, -0.02, 0.0) };
             let q = Quat::from_rotation_y([20.0f32, -35.0, 62.0, -90.0, 90.0, -62.0][i as usize % 6].to_radians() * [1.0, 0.7, 0.3, 0.8, 1.0, 1.5][page as usize - 8] + if page == 12 { 2.6 } else { 0.0 });
             let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, if page == 9 { 0.7 } else { 0.0 }, 0.0), target: mid, fov_y_deg: [9.0, 7.6, 10.5, 10.5, 10.5, 10.5][page as usize - 8], near: 0.5, far: 20.0 });
-            v.ink_wide = 0.0085;
             v.pieces = pieces(&f, k, Vec3::ZERO, 0.0, 0).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
             insets.push(v);
         }
@@ -201,7 +198,6 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
                 shapes.push(UiShape { picture: insets.len() as u32 + 1, ..panel([255; 3], x, y, cw, ch) });
                 let mid = Vec3::new(0.20, 1.19, 0.30);
                 let mut v = lit([cw, ch], 2.0, View { eye: mid + from.normalize() * 2.0, target: mid, fov_y_deg: 6.4, near: 0.2, far: 20.0 });
-                v.ink_wide = 0.0024;
                 v.pieces = vec![Piece { model: k, part: f.body, ..Default::default() }];
                 insets.push(v);
             }
@@ -226,7 +222,6 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
                 let mid = still.neck + Vec3::new(0.02, 0.17, 0.0);
                 let q = Quat::from_rotation_y(yaw.to_radians());
                 let mut v = lit([cw, ch], 2.0, View { eye: mid + Vec3::new(4.2, 0.0, 0.0), target: mid, fov_y_deg: 7.2, near: 0.5, far: 20.0 });
-                v.ink_wide = 0.0085;
                 v.pieces = pieces(&still, k, Vec3::ZERO, 0.0, 0).into_iter().map(|p| Piece { at: mid + q * (p.at - mid), turn: q * p.turn, ..p }).collect();
                 insets.push(v);
             }

@@ -9,7 +9,7 @@ use margins::forge::{HIP, LOOM, Paint, Pose, SQUADS};
 use margins::stage::CLUBS;
 use margins::clay::mix;
 use margins::unit::Bent;
-use russet_render::inset::Inset;
+use russet_render::inset::{Inset, Real};
 use russet_render::{Renderer, UiShape, View};
 
 /// How long a shot is, and how long it takes to come out of the dark and to go back into it (s).
@@ -224,17 +224,23 @@ impl Aura {
         }
         let mut i = stand::lit([w, h], view, [0; 3], pieces);
         i.through = true;
-        // (Hard light from one side; the rest is hardly there but for its edges.)
+        // (Hard light from one side, their colour from behind; the rest is hardly there.)
+        let front = matches!(shot, Eyes | Head);
         let edge = shot == Rank || shot == Back;
-        i.key = Vec3::new(0.12, 0.35, if matches!(shot, Eyes | Head) { 0.93 } else { -0.93 }).normalize();
-        i.from = if edge { 0.50 } else { 0.34 };
-        i.lit = [0.80, 0.82, 0.92];
-        i.dark = if edge { [0.085, 0.08, 0.12] } else { [0.17, 0.155, 0.235] };
-        i.rim = Vec3::new(-0.55, 0.55, if matches!(shot, Eyes | Head) { -0.63 } else { 0.63 });
-        i.rim_color = mix(color, [255; 3], 0.25).map(|c| c as f32 / 255.0);
-        i.rim_by = 0.95;
-        i.ink = [0.016, 0.018, 0.024];
-        i.ink_wide = 0.0022;
+        i.key = Vec3::new(0.12, 0.35, if front { 0.93 } else { -0.93 }).normalize();
+        i.rim = Vec3::new(-0.55, 0.55, if front { -0.63 } else { 0.63 }).normalize();
+        let own = mix(color, [255; 3], 0.12).map(|c| (c as f32 / 255.0).powf(2.2));
+        i.real = Some(Real {
+            key: if edge { [0.80, 0.86, 1.05] } else { [1.30, 1.28, 1.36] },
+            soft: 0.02,
+            sky: [0.045, 0.050, 0.085],
+            ground: [0.022, 0.018, 0.030],
+            rim: own.map(|c| c * 2.4 * breath),
+            shine: 0.45,
+            contrast: 1.12,
+            saturation: 1.18,
+            ..stand::real(at, if shot == Rank { 3.4 } else { 1.9 })
+        });
         Some(i)
     }
 

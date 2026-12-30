@@ -8,7 +8,7 @@ use margins::faces::{self, Face};
 use margins::forge::{self, Kit, Paint, Pose, Spec};
 use margins::unit::{self, Bent, Shape, Unit};
 use margins::wear::{ZONES, a_leg, an_arm};
-use russet_render::inset::{Inset, Model, Piece};
+use russet_render::inset::{Inset, Lamp, Model, Piece, Real};
 use russet_render::{Renderer, UiShape, View};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -262,18 +262,37 @@ fn fine(size: [f32; 2]) -> f32 {
     (3400.0 / size[1].max(1.0)).clamp(1.0, 2.0)
 }
 
-/// A large picture in even light; `back` is behind everything.
+/// The light of a large picture: a warm lamp from the right with soft shadows, the cool of the room round it. Its shadows
+/// go so far round `mid`.
+pub fn real(mid: Vec3, reach: f32) -> Real {
+    Real {
+        key: [1.55, 1.42, 1.24],
+        soft: 0.035,
+        sky: [0.34, 0.37, 0.48],
+        ground: [0.17, 0.13, 0.12],
+        rim: [0.55, 0.62, 0.85],
+        mid, reach,
+        contrast: 1.08,
+        saturation: 1.14,
+        ..Default::default()
+    }
+}
+
+/// A lamp of this colour, so strong.
+pub fn lamp(at: Vec3, reach: f32, c: [u8; 3], by: f32) -> Lamp {
+    Lamp { at, reach, color: c.map(|c| (c as f32 / 255.0).powf(2.2) * by) }
+}
+
+/// A large picture in the light of [`real`]; `back` is behind everything.
 pub fn lit(size: [f32; 2], view: View, back: [u8; 3], pieces: Vec<Piece>) -> Inset {
     Inset {
         size, view, pieces,
         fine: fine(size),
         back: back.map(|c| c as f32 / 255.0),
         key: Vec3::new(0.72, 0.52, 0.46),
-        from: 0.02,
-        dark: [0.74, 0.69, 0.84],
-        rim_by: 0.0,
-        ink: [0.075, 0.055, 0.11],
-        ink_wide: 0.0026,
+        rim: Vec3::new(-0.62, 0.50, -0.60),
+        ink_wide: 0.0,
+        real: Some(real(Vec3::new(0.0, 1.0, 0.0), 2.6)),
         ..Default::default()
     }
 }

@@ -32,6 +32,18 @@ pub fn club_of(p: &Play, i: u32) -> (&'static str, C) {
     CLUBS.get(p.clubs[i.min(1) as usize] as usize).map_or(("", BONE), |c| (c.short.as_str(), margins::brand::hues(p.clubs[i.min(1) as usize] as usize)[0]))
 }
 
+/// How many yards there are to go.
+fn goes(p: &Play) -> i32 {
+    ((p.first - p.line) / seven::YARD).round().max(1.0) as i32
+}
+
+/// Which try it is, and how far there is to go. (While the ball is dead: what comes next is not known to everyone yet, so
+/// it stays as it was.)
+pub fn down(p: &Play) -> String {
+    let nth = ["1ST", "2ND", "3RD", "4TH"][(p.down.max(1) - 1).min(3) as usize];
+    if kicks::off(p) { "KICKOFF".into() } else if p.tries != 0 { "TRY".into() } else if p.first >= seven::GOAL - 0.1 { format!("{nth} & GOAL") } else { format!("{nth} & {}", goes(p)) }
+}
+
 /// So large is everything on a screen this high.
 pub fn scale(size: (f32, f32)) -> f32 {
     (size.1 / 1080.0).max(0.45)
@@ -550,10 +562,8 @@ impl Ui {
         let (x, y, h) = (28.0 * k, 28.0 * k, 60.0 * k);
         let cy = y + h * 0.5;
         let (small, name, big) = (Face::Mono.at(11.0 * k), Face::Wide.at(15.0 * k), Face::Big.at(36.0 * k));
-        let to_go = ((p.first - p.line) / seven::YARD).round().max(1.0) as i32;
-        let nth = ["1ST", "2ND", "3RD", "4TH"][(p.down.max(1) - 1).min(3) as usize];
-        // (While the ball is dead: what comes next is not known to everyone yet, so it stays as it was.)
-        let down = if kicks::off(p) { "KICKOFF".into() } else if p.tries != 0 { "TRY".into() } else if p.first >= seven::GOAL - 0.1 { format!("{nth} & GOAL") } else { format!("{nth} & {to_go}") };
+        let to_go = goes(p);
+        let down = down(p);
         let mut at = x;
         for i in 0..2 {
             let (short, c) = club_of(p, i as u32);

@@ -40,10 +40,10 @@ impl Clay {
         turn_to(&mut r, Vec3::Y);
         self.add(&r, how);
     }
-    /// A round shadow under somebody.
-    pub(crate) fn shadow(&mut self, x: f32, z: f32, wide: f32, y: f32, c: Rgb) {
-        let pts: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); [x - 0.10 * wide + q * wide * 0.8, z - 0.10 * wide + s * wide] }).collect();
-        self.laid(&pts, y, c, GLOW);
+    /// A round stain on the floor.
+    pub(crate) fn stain(&mut self, x: f32, z: f32, wide: f32, y: f32, c: Rgb) {
+        let pts: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); [x + q * wide * 0.8, z + s * wide] }).collect();
+        self.laid(&pts, y, c, LAID);
     }
     /// A picture on something upright: its middle, half as wide and high, and which of the model's image.
     pub(crate) fn sign(&mut self, at: Vec3, half: [f32; 2], uv: [f32; 4], lean: f32) {
@@ -86,6 +86,8 @@ pub struct Garage {
     room: [u32; 2],
     work: [u32; 2],
     arm: [[u32; 2]; 5],
+    /// Whose it is: the colour of its lamps.
+    pub color: Rgb,
 }
 
 /// Where an arm's joints are, from its foot up (its foot, the turret, the upper arm, the forearm, the wrist).
@@ -119,7 +121,6 @@ pub fn garage(club: Option<u8>, paint: &Paint, spec: Spec) -> (Garage, Model) {
         let at = |a: usize, r: f32| { let (s, q) = (a as f32 / 48.0 * std::f32::consts::TAU).sin_cos(); [q * r, s * r] };
         r.laid(&[at(i, 1.40), at(i, 1.44), at(i + 1, 1.44), at(i + 1, 1.40)], 0.004, line, LAID);
     }
-    r.shadow(PILOT.x, PILOT.z, 0.34, 0.006, mix(floor, [0; 3], 0.55));
     // The back wall in plates, with seams of light between some of them.
     for i in 0..9 {
         let z = -5.6 + i as f32 * 1.4;
@@ -152,7 +153,6 @@ pub fn garage(club: Option<u8>, paint: &Paint, spec: Spec) -> (Garage, Model) {
     r.rod(1.00, 0.030, Vec3::Y, [UNIT.x, 0.085, UNIT.z], main, GLOW);
     let plate = mix(steel, dark, 0.45);
     r.rod(0.94, 0.045, Vec3::Y, [UNIT.x, STAND - 0.045, UNIT.z], plate, THIN);
-    r.shadow(UNIT.x, UNIT.z, 0.46, STAND + 0.003, mix(plate, [0; 3], 0.5));
     // Left of it: a bench with drawers, a screen on it, and tools on the wall.
     r.block([0.42, 0.04, 1.25], [-2.35, 0.92, 2.75], steel, FLAT);
     r.block([0.38, 0.44, 0.50], [-2.35, 0.44, 2.05], mix(main, deep, 0.35), FLAT);
@@ -211,7 +211,7 @@ pub fn garage(club: Option<u8>, paint: &Paint, spec: Spec) -> (Garage, Model) {
     }
     let own = forge::build(spec);
     unit::loose(&mut r, &own, paint, 5, true, v(-2.30, 1.36, 3.95), Quat::from_rotation_y(0.4));
-    let mut g = Garage { room: [0, r.len()], ..Default::default() };
+    let mut g = Garage { color: main, room: [0, r.len()], ..Default::default() };
     // (A core that turns while the arms work on it.)
     unit::loose(&mut r, &own, paint, 1, false, Vec3::ZERO, Quat::IDENTITY);
     g.work = [g.room[1], r.len() - g.room[1]];
@@ -377,7 +377,7 @@ pub fn wall_in(club: usize, color: Rgb, second: Rgb, dark: Rgb) -> Model {
 /// The ground before the walls: as dark as the pages, with fine lines that run towards whoever looks.
 pub fn ground() -> Model {
     let mut r = Clay::default();
-    r.laid(&[[-2.4, -14.0], [12.0, -14.0], [12.0, 14.0], [-2.4, 14.0]], 0.0, [0x10, 0x12, 0x12], GLOW);
+    r.laid(&[[-2.4, -14.0], [12.0, -14.0], [12.0, 14.0], [-2.4, 14.0]], 0.0, [0x15, 0x16, 0x18], LAID);
     let line = [0x26, 0x2a, 0x29];
     for i in -26..27 {
         let z = |x: f32, k: f32| i as f32 * 0.44 + k + 0.2 * x;
@@ -389,13 +389,6 @@ pub fn ground() -> Model {
     r.model(None)
 }
 
-/// A round shadow by itself, 1 m wide.
-pub fn shade(c: Rgb) -> Model {
-    let mut r = Clay::default();
-    r.shadow(0.0, 0.0, 0.5, 0.0, c);
-    r.model(None)
-}
-
 // ---- Behind a uniform ----
 /// Where the two stand whose uniform it is: the pilot in front, the unit behind and to a side of them.
 pub const PAIR: [Vec3; 2] = [Vec3::new(1.25, 0.0, 0.29), Vec3::new(0.0, 0.0, -0.36)];
@@ -403,8 +396,8 @@ pub const PAIR: [Vec3; 2] = [Vec3::new(1.25, 0.0, 0.29), Vec3::new(0.0, 0.0, -0.
 pub const MARK: [f32; 2] = [2.7, -3.0];
 
 /// A club's sign in front of nothing but one colour: it goes over into that colour from the left to the right. Its middle
-/// is at the origin; round it is only that colour, so that it has no edge. And the same colour on the ground, with the
-/// soft shadows of the two.
+/// is at the origin; round it is only that colour, so that it has no edge. And the same colour on the ground, where
+/// the shadows of the two fall.
 pub fn mark(club: usize, base: Rgb) -> (Model, [[u32; 2]; 2]) {
     let n = 1024usize;
     let (sw, _, sign) = unit::sign(club, n);
@@ -431,6 +424,7 @@ pub fn mark(club: usize, base: Rgb) -> (Model, [[u32; 2]; 2]) {
     let mut r = Clay::default();
     r.sign_(Vec3::ZERO, [MARK[0] * 0.5; 2], [0.0, 0.0, 0.5, 1.0], 0.0, glow);
     let first = r.idx.len() as u32;
+    let glow = How { back: true, ..glow };
     // (The ground: the same quad, laid down.)
     let q = |a: f32, b: f32| v(0.6 + b * 2.0, 0.0, -a * 2.0);
     let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], tri: vec![([0, 1, 2], [[0; 3]; 3]), ([0, 2, 3], [[0; 3]; 3])], uv: [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(a, b): (f32, f32)| Vec2::new(0.5 + a * 0.5, b)).to_vec() };
