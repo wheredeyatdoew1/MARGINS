@@ -1313,7 +1313,8 @@ impl Game {
 
     /// The picture of a frame.
     fn draw(&mut self, view: &View, mut shapes: Shapes) {
-        let since = self.frame.elapsed().as_secs_f32().min(0.1);
+        let whole = self.frame.elapsed().as_secs_f32();
+        let since = whole.min(0.1);
         let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
             None
         } else if self.replay.on() {
@@ -1344,10 +1345,13 @@ impl Game {
             }
             _ => self.cockpit.leaves(),
         }
-        self.sting.draw(&mut shapes, on, crate::ui::scale(on));
+        // (What a game that waits says is in front of it.)
+        if !self.paused {
+            self.sting.draw(&mut shapes, on, crate::ui::scale(on));
+        }
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
         if settings::on(Is::Rate) {
-            self.rate.draw(&mut shapes, on, since);
+            self.rate.draw(&mut shapes, on, whole);
         }
         kit::hand_over(r, false);
         kit::plain(&mut shapes);

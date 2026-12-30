@@ -114,10 +114,10 @@ const ROWS: [Row; N] = [
     row(Is::Quick, 1, "LOW LATENCY", SWITCH, 1, "Starts each picture as late as it can, so that it shows what your hands do right now."),
     row(Is::Scale, 1, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "Draws the field smaller and makes it as large as the screen. Faster, and softer. What is written stays sharp."),
     row(Is::Samples, 1, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "How closely the edges of things are looked at. More is smoother, and slower."),
-    row(Is::Sharp, 1, "SHARPNESS", Slide(0, 100, 10, "%"), 40, "How much the finished picture is sharpened."),
+    row(Is::Sharp, 1, "SHARPNESS", Slide(0, 100, 10, "%"), 30, "How much the finished picture is sharpened."),
     row(Is::Detail, 1, "DISTANT DETAIL", Pick(&["LOW", "MEDIUM", "HIGH"]), 2, "How closely things far away are made."),
     row(Is::Cameras, 1, "STADIUM SCREENS", Pick(&["SCORE ONLY", "LIVE CAMERAS"]), 1, "Live cameras draw the field again for the screens over the stands."),
-    row(Is::Rate, 1, "SHOW FRAME RATE", SWITCH, 0, "Pictures a second, and how long one takes, at the lower edge."),
+    row(Is::Rate, 1, "SHOW FRAME RATE", SWITCH, 0, "Pictures a second, and how long one takes, at the upper edge."),
     row(Is::Sound, 2, "SOUND", SWITCH, 1, "All of it, on or off. M does it too."),
     row(Is::Loud, 2, "VOLUME", Slide(0, 100, 5, "%"), 80, "How loud all of it is."),
     row(Is::Air, 2, "STADIUM", Slide(0, 200, 10, "%"), 100, "The sound of being outdoors."),
@@ -229,7 +229,7 @@ pub fn fit(r: &mut Renderer) {
     r.quality.grass = [0.0, 0.45, 0.7, 1.0, 1.6][of(Is::Grass) as usize];
     r.quality.shadow = if of(Is::Shadows) == 2 { 1.0 } else { 0.4 };
     r.quality.coarse = [3.0, 1.7, 1.0][of(Is::Detail) as usize];
-    r.sharpen = (1.6 * part(Is::Sharp)).min(1.0);
+    r.sharpen = (2.5 * part(Is::Sharp)).min(1.0);
     r.set_samples(1 << of(Is::Samples));
     r.set_upscale([Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Off][of(Is::Scale) as usize]);
     r.track(on(Is::Smears));
@@ -565,7 +565,7 @@ impl Settings {
     }
 }
 
-/// Pictures a second and how long one takes, at the lower edge.
+/// Pictures a second and how long one takes, at the upper edge.
 #[derive(Default)]
 pub struct Rate {
     n: u32,
@@ -584,8 +584,8 @@ impl Rate {
         let t = Face::Mono.at(13.0 * k);
         let (w, h) = (wide(t, &self.says) + 24.0 * k, 26.0 * k);
         if !self.says.is_empty() {
-            rect(out, (size.0 - w) * 0.5, size.1 - h, w, h, see(INK, 0.85));
-            center(out, t, &self.says, size.0 * 0.5, size.1 - h * 0.5, see(LIT, 1.0));
+            rect(out, (size.0 - w) * 0.5, 0.0, w, h, see(INK, 0.85));
+            center(out, t, &self.says, size.0 * 0.5, h * 0.5, see(LIT, 1.0));
         }
     }
 }
