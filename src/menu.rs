@@ -1,13 +1,13 @@
 //! What comes before a match: the menu, over shots of whoever plays, and the versus screen, where two clubs stand
-//! against each other until both are chosen ([`crate::duel`]).
+//! against each other until both are chosen ([`crate::duel`], [`crate::versus`]).
 
-use crate::kit::{self, BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, PLATE, ROW, Watch, barcode, center, chevron, comes, corners, decode, fit, frame, mid, plate, plus, rect, right, see, up, wide, write};
+use crate::kit::{self, BONE, DIM, Face, INK, LIT, LINE, Out, PANEL, ROW, Watch, barcode, center, chevron, comes, corners, decode, fit, frame, mid, plate, plus, rect, right, see, wide, write};
 use crate::pads::Hands;
 use crate::ui::{banner, heading};
-use crate::duel::What;
-use glam::Vec3;
+use crate::light::Hour;
+use crate::versus;
+use margins::league::closet::{EVERY, LARGE, NONE, Rule};
 use margins::stage::{CLUBS, FIRST};
-use russet_render::{UiShape, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -29,6 +29,9 @@ pub enum Act {
     Back,
     /// Another club on this side: the next one, or the one before.
     Club(usize, i32),
+    /// The next one there is of this rule; the match itself.
+    Next(usize),
+    Kick,
 }
 
 /// What a tile does.
@@ -75,7 +78,6 @@ const MODES: [Mode; 11] = [
 #[derive(Clone, Copy)]
 struct Side {
     now: u32,
-    before: u32,
     /// Seconds since it was chosen.
     since: f32,
 }
@@ -99,28 +101,25 @@ pub struct Menu {
     /// Something to know, and the key that has to do with it (at the top of the first screen).
     pub news: Option<(&'static str, &'static str)>,
     waits: bool,
+    /// By which rules a quick match is played, what it begins from, and which of the lines in the middle is chosen (the last
+    /// one: it kicks off).
+    pub rule: Rule,
+    pub scene: u64,
+    line: usize,
     /// How long ago what changed.
     watch: Watch,
     /// The hands a frame ago, for what is new in them.
     was: Hands,
 }
 
-/// How long a club takes to come in (s).
-const COMES: f32 = 0.55;
-/// Half as wide as a wall, and where a robot and its pilot stand from the middle.
-const WALL: f32 = 2.2;
-pub const BOT: f32 = 1.28;
-pub const PILOT: f32 = 2.08;
-
-fn ease(u: f32) -> f32 {
-    let u = 1.0 - u.clamp(0.0, 1.0);
-    1.0 - u * u * u
-}
+/// What is settled before a quick match, and the minutes there are to choose from.
+const RULES: [&str; 3] = ["QUARTERS", "KICKOFF", "REPLAYS"];
+const LONG: [u32; 8] = [1, 2, 3, 5, 8, 10, 12, 15];
 
 impl Menu {
     pub fn new(at: Screen) -> Menu {
-        let side = |now| Side { now, before: now, since: 9.0 };
-        Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, watch: Watch::default(), was: Hands::default() }
+        let side = |now| Side { now, since: 9.0 };
+        Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, rule: Rule::default(), scene: 1, line: RULES.len(), watch: Watch::default(), was: Hands::default() }
     }
 
     /// This screen has only just come up.
@@ -135,6 +134,28 @@ impl Menu {
     /// Whether it is to be eleven on each side.
     pub fn eleven(&self) -> bool {
         matches!(self.way(), Way::Match { eleven: true })
+    }
+
+    /// Whether it is to be seven on each side.
+    pub fn seven(&self) -> bool {
+        matches!(self.way(), Way::Match { eleven: false })
+    }
+
+    /// When it is on, and how long its quarters are (minutes).
+    pub fn hour(&self) -> Hour {
+        Hour::by(self.rule.time, self.scene as u32)
+    }
+    pub fn minutes(&self) -> u32 {
+        if self.rule.minutes > 0 { self.rule.minutes } else { (margins::seven::QUARTER / 60.0) as u32 }
+    }
+
+    /// What a rule is at now.
+    fn says(&self, k: usize) -> String {
+        match k {
+            0 => format!("{} MIN", self.minutes()),
+            1 => self.hour().name().into(),
+            _ => match self.rule.replays { LARGE => "BIG PLAYS", NONE => "NONE", _ => "EVERY PLAY" }.into(),
+        }
     }
 
     fn way(&self) -> Way {
@@ -183,6 +204,10 @@ impl Menu {
                         out.push(Act::Club(side, by));
                     }
                 }
+                let by = step(h.left[1], was.left[1]) + step(h.right[1], was.right[1]);
+                if by != 0 {
+                    out.push(Act::Row((self.line as i32 - by).rem_euclid(RULES.len() as i32 + 1) as usize));
+                }
             }
             Screen::Office | Screen::Field => {}
         }
@@ -227,9 +252,19 @@ impl Menu {
                         break;
                     }
                 }
-                *s = Side { now: to as u32, before: s.now, since: 0.0 };
+                *s = Side { now: to as u32, since: 0.0 };
             }
-            (Screen::Versus, Act::Go) if self.since > 0.3 => {
+            (Screen::Versus, Act::Row(k)) if k <= RULES.len() => self.line = k,
+            (Screen::Versus, Act::Go) if self.line < RULES.len() => return self.act(Act::Next(self.line)),
+            (Screen::Versus, Act::Next(k)) if k < RULES.len() => {
+                self.line = k;
+                match k {
+                    0 => self.rule.minutes = LONG[(LONG.iter().position(|m| *m == self.minutes()).unwrap_or(0) + 1) % LONG.len()],
+                    1 => self.rule.time = (self.hour() as u8 + 1) % 3 + 1,
+                    _ => self.rule.replays = match self.rule.replays { EVERY => LARGE, LARGE => NONE, _ => EVERY },
+                }
+            }
+            (Screen::Versus, Act::Go | Act::Kick) if self.since > 0.3 => {
                 self.show(Screen::Field);
                 return true;
             }
@@ -246,45 +281,9 @@ impl Menu {
             s.since += dt;
         }
         if self.waits && self.ready {
-            self.waits = false;
+            (self.waits, self.line) = (false, RULES.len());
             self.show(Screen::Versus);
         }
-    }
-
-    /// Where the walls, units and pilots of the chosen clubs stand, and those that go on their way out: what, whose, x, z
-    /// and how it is turned.
-    pub fn stands(&self) -> Vec<(What, u32, f32, f32, f32)> {
-        let first = ease((self.since - 0.05) / 0.7);
-        let mut out = Vec::new();
-        for (k, s) in self.sides.iter().enumerate() {
-            // (Left on the screen is +z.)
-            let to = if k == 0 { 1.0 } else { -1.0 };
-            let u = s.since / COMES;
-            let come = ease(u) * first;
-            for (club, old) in [(s.before, true), (s.now, false)] {
-                if old && (s.before == s.now || u >= 1.0) {
-                    continue;
-                }
-                // The new wall comes over the old one, from outside.
-                let (x, z) = if old { (-1.96, to * WALL) } else { (-1.90, to * (WALL + 4.6 * (1.0 - come))) };
-                out.push((What::Wall, club, x, z, 0.0));
-                for (what, at, near, late, yaw) in [(What::Bot, BOT, -0.15, 0.0, 0.40), (What::Pilot, PILOT, 1.35, 0.18, 0.32)] {
-                    // (The robot first, then its pilot.)
-                    let far = if old { 3.4 * (u * 2.4).powi(2) } else { 3.4 * (1.0 - ease((s.since - 0.12 - late) / 0.45) * ease((self.since - 0.12 - late) / 0.55)) };
-                    if !(old && u > 0.6) {
-                        out.push((what, club, near, to * (at + far), to * yaw));
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// Where the versus screen is seen from: it never quite stands still.
-    pub fn view(&self) -> View {
-        let (a, b) = ((self.clock * 0.45).sin(), (self.clock * 0.31).cos());
-        let push = 1.2 * (1.0 - ease(self.since / 0.9));
-        View { eye: Vec3::new(9.0 + push, 1.22 + 0.05 * b, 0.16 * a), target: Vec3::new(0.0, 1.10, 0.0), fov_y_deg: 22.0, near: 0.12, far: 120.0 }
     }
 
     /// Where this takes one, if that is another screen: its name, for the way there.
@@ -296,7 +295,8 @@ impl Menu {
                 _ => None,
             },
             (Screen::Versus, Act::Back) => Some("MARGINS"),
-            (Screen::Versus, Act::Go) if self.since > 0.3 => Some("KICK OFF"),
+            (Screen::Versus, Act::Go) if self.line < RULES.len() => None,
+            (Screen::Versus, Act::Go | Act::Kick) if self.since > 0.3 => Some("KICK OFF"),
             _ => None,
         }
     }
@@ -355,7 +355,7 @@ impl Menu {
             let act = Act::Row(i);
             let from = out.len();
             let lit = own && !self.beside;
-            rect(out, x, y, w, h, see(if lit { LIME } else if own { BONE } else if hot == Some(act) { ROW } else { PANEL }, 1.0));
+            rect(out, x, y, w, h, see(if lit { LIT } else if own { BONE } else if hot == Some(act) { ROW } else { PANEL }, 1.0));
             let ink = if own { INK } else if there { BONE } else { DIM };
             if m.large {
                 write(out, fit(Face::Big.at(52.0 * k), m.name, w - 110.0 * k), m.name, x + 24.0 * k, y + 20.0 * k, see(ink, 1.0));
@@ -369,7 +369,7 @@ impl Menu {
             }
             let b = [x, y, w, h];
             let came = since - 0.06 - 0.03 * i as f32;
-            comes(out, from, b, if lit { came.min(chose) } else { came }, 9.0, k, if lit && came > chose { BONE } else { LIME });
+            comes(out, from, b, if lit { came.min(chose) } else { came }, 9.0, k, if lit && came > chose { BONE } else { LIT });
             self.places.push((b, act));
             y += h + gap;
         }
@@ -385,7 +385,7 @@ impl Menu {
             let from = out.len();
             let there = *way != Way::Soon;
             let lit = own && self.beside && there;
-            rect(out, tx, ty, tw, th, see(if lit { LIME } else if hot == Some(Act::Tile(i)) && there { ROW } else { PANEL }, 1.0));
+            rect(out, tx, ty, tw, th, see(if lit { LIT } else if hot == Some(Act::Tile(i)) && there { ROW } else { PANEL }, 1.0));
             if own && !lit {
                 frame(out, tx, ty, tw, th, 2.0 * k, see(if there { BONE } else { LINE }, 1.0));
             }
@@ -430,7 +430,7 @@ impl Menu {
                 right(out, Face::Bold.at(13.0 * k), "SOON", tx + tw - p, foot, see(DIM, 1.0));
             }
             let b = [tx, ty, tw, th];
-            comes(out, from, b, (since - 0.18 - 0.05 * i as f32).min(chose - 0.03 * i as f32), 9.0, k, LIME);
+            comes(out, from, b, (since - 0.18 - 0.05 * i as f32).min(chose - 0.03 * i as f32), 9.0, k, LIT);
             // (A press on the tile that is chosen goes there.)
             self.places.push((b, if own && self.beside { Act::Go } else { Act::Tile(i) }));
         }
@@ -444,10 +444,10 @@ impl Menu {
             let since = self.watch.since("news", what.len() as u64).min(since - 0.4);
             let from = out.len();
             plate(out, x, y, w, h, k, 1.0);
-            rect(out, x, y, 8.0 * k, h, see(LIME, 1.0));
+            rect(out, x, y, 8.0 * k, h, see(LIT, 1.0));
             mid(out, t, what, x + 30.0 * k, y + 32.0 * k, see(BONE, 1.0));
             kit::does(out, "F8", does, x + 30.0 * k, y + 70.0 * k, 32.0 * k, 1.0);
-            comes(out, from, [x, y, w, h], since, 9.0, k, LIME);
+            comes(out, from, [x, y, w, h], since, 9.0, k, LIT);
         }
         // Along the lower edge: the keys.
         let bar = 56.0 * k;
@@ -460,104 +460,116 @@ impl Menu {
         right(out, Face::Mono.at(12.0 * k), if self.waits { "LOADING" } else { "READY" }, size.0 - 34.0 * k, size.1 - bar * 0.5, see(DIM, 1.0));
     }
 
+    /// Before a quick match: whoever plays stands behind this ([`crate::duel`]).
     fn versus(&mut self, out: &mut Out, size: (f32, f32), k: f32, hot: Option<Act>, keys: bool) {
         let (w, h) = size;
         let since = self.since;
-        // Where the two walls meet it leans as they do.
-        let at = |y: f32| [w * 0.5 + 0.20 * (0.375 * h - y), y];
-        let (a, b) = (at(h + 20.0), at(-20.0));
-        out.push(UiShape { round: 0.0, ..UiShape::line(a, b, 26.0 * k, see(INK, 1.0)) });
-        out.push(UiShape { round: 0.0, ..UiShape::line(a, b, 10.0 * k, see(LIME, 1.0)) });
-        // In the middle, on a block.
-        let (bw, bh) = (196.0 * k, 236.0 * k);
-        let (bx, by) = ((w - bw) * 0.5, h * 0.375 - bh * 0.5);
-        let from = out.len();
-        rect(out, bx, by, bw, bh, see(LIME, 1.0));
-        let t = Face::Big.at(124.0 * k);
-        center(out, t, "VS", w * 0.5, by + 36.0 * k + t.high * 0.5, see(INK, 1.0));
-        barcode(out, bx + 24.0 * k, by + bh - 48.0 * k, bw - 48.0 * k, 24.0 * k, self.sides[0].now * 8 + self.sides[1].now, see(INK, 1.0));
-        for (x, y) in [(bx + 14.0 * k, by + 14.0 * k), (bx + bw - 14.0 * k, by + 14.0 * k)] {
-            plus(out, x, y, 7.0 * k, 2.0 * k, see(INK, 1.0));
-        }
-        comes(out, from, [bx, by, bw, bh], since - 0.22, 9.0, k, BONE);
+        let mx = (w * 0.5).round();
         for i in 0..2 {
             let Some(c) = CLUBS.get(self.sides[i].now as usize) else { continue };
-            let back = self.sides[i].since;
-            let (pw, ph) = (660.0 * k, 156.0 * k);
-            let left = if i == 0 { 40.0 * k } else { w - 40.0 * k - pw };
-            let y = h - ph - 124.0 * k;
-            let b = [left, y, pw, ph];
+            let back = self.sides[i].since.min(since);
+            let foot = versus::title(out, i, w, k, &c.name, &c.town, "", back);
+            // Below the name: whose it is, and the way to the others.
             let from = out.len();
-            plate(out, left, y, pw, ph, k, 1.0);
-            // Its colour down the outer edge, its name big.
-            let bar = 16.0 * k;
-            rect(out, if i == 0 { left } else { left + pw - bar }, y, bar, ph, see(c.color, 1.0));
-            let arrows = 74.0 * k;
-            let (tx, room) = (left + if i == 0 { bar + 28.0 * k } else { 2.0 * arrows + 28.0 * k }, pw - bar - 2.0 * arrows - 56.0 * k);
-            mid(out, Face::Mono.at(13.0 * k), &decode(&c.town, back - 0.1), tx, y + 30.0 * k, see(DIM, 1.0));
-            let t = fit(Face::Big.at(66.0 * k), &c.name, room);
-            write(out, t, &c.name, tx, y + 54.0 * k + (66.0 * k - t.high) * 0.5, see(BONE, 1.0));
-            right(out, Face::Mono.at(11.0 * k), &format!("{:02} / {:02}", self.sides[i].now + 1, CLUBS.len()), tx + room, y + 30.0 * k, see(DIM, 0.8));
-            comes(out, from, b, (since - 0.14 - 0.08 * i as f32).min(back), 9.0, k, c.color);
-            // (The way to the others.)
+            let (high, t) = (40.0 * k, Face::Wide.at(14.0 * k));
+            let who = if i == 0 { "YOU" } else { "AI" };
+            let tw = wide(t, who) + 34.0 * k;
+            let (arrow, count) = (if keys && i == 1 { 116.0 } else { 84.0 } * k, 104.0 * k);
+            let all = tw + 2.0 * arrow + count + 16.0 * k;
+            let x0 = if i == 0 { 44.0 * k } else { w - 44.0 * k - all };
+            let y = foot - high * 0.5;
+            let tx = if i == 0 { x0 } else { x0 + all - tw };
+            rect(out, tx, y, tw, high, see(if i == 0 { LIT } else { INK }, 1.0));
+            if i == 1 {
+                frame(out, tx, y, tw, high, 2.0 * k, see(LIT, 1.0));
+            }
+            center(out, t, who, tx + tw * 0.5, foot, see(if i == 0 { INK } else { LIT }, 1.0));
+            let ax = if i == 0 { x0 + tw + 16.0 * k } else { x0 };
+            rect(out, ax, y, 2.0 * arrow + count, high, see(INK, 0.62));
             for (n, by) in [-1, 1].into_iter().enumerate() {
                 let act = Act::Club(i, by);
-                let lit = hot == Some(act) || back < 0.12;
-                let ax = if i == 0 { left + pw - 2.0 * arrows } else { left } + n as f32 * arrows;
-                let r = [ax, y, arrows, ph];
-                rect(out, ax + 3.0 * k, y + 6.0 * k, arrows - 9.0 * k, ph - 12.0 * k, see(if lit { LIME } else { ROW }, if since > 0.5 { 1.0 } else { 0.0 }));
-                let c = see(if lit { INK } else { BONE }, if since > 0.5 { 1.0 } else { 0.0 });
-                let mx = ax + arrows * 0.5 - 1.5 * k;
-                // (With its key under it.)
+                let lit = hot == Some(act) || back < 0.12 && since > 0.5;
+                let x = ax + n as f32 * (arrow + count);
+                if lit {
+                    rect(out, x, y, arrow, high, see(LIT, 1.0));
+                }
+                let c = see(if lit { INK } else { LIT }, 1.0);
                 let key = if !keys { "" } else if i == 0 { ["A", "D"][n] } else { ["LEFT", "RIGHT"][n] };
-                chevron(out, mx, y + ph * 0.5 - if key.is_empty() { 0.0 } else { 16.0 * k }, 40.0 * k, by as f32, c);
-                center(out, Face::Bold.at(11.0 * k), key, mx, y + ph - 34.0 * k, c);
-                self.places.push((r, act));
+                let off = if key.is_empty() { 0.0 } else { by as f32 * (arrow * 0.5 - 18.0 * k) };
+                chevron(out, x + arrow * 0.5 + off, foot, 22.0 * k, by as f32, c);
+                center(out, Face::Bold.at(12.0 * k), key, x + arrow * 0.5 - off * 0.22, foot, c);
+                self.places.push(([x, y, arrow, high], act));
             }
-            // Whose it is.
-            let who = if i == 0 { "YOU" } else { "AI" };
-            let t = Face::Wide.at(14.0 * k);
-            let (tw, th) = (wide(t, who) + 40.0 * k, 38.0 * k);
-            let tx = if i == 0 { left } else { left + pw - tw };
-            let from = out.len();
-            rect(out, tx, y - th, tw, th, see(if i == 0 { LIME } else { BONE }, 1.0));
-            center(out, t, who, tx + tw * 0.5, y - th * 0.5, see(INK, 1.0));
-            comes(out, from, [tx, y - th, tw, th], since - 0.30, 9.0, k, LIME);
+            center(out, Face::Mono.at(14.0 * k), &format!("{:02} / {:02}", self.sides[i].now + 1, CLUBS.len()), ax + arrow + count * 0.5, foot, see(LIT, 1.0));
+            comes(out, from, [x0, y, all, high], since - 0.20 - 0.06 * i as f32, 9.0, k, LIT);
         }
-        // Along the lower edge: back, and on with it.
-        let bar = 84.0 * k;
-        let y = h - bar;
-        rect(out, 0.0, y, w, bar, see(INK, 1.0));
-        rect(out, 0.0, y, w, kit::fine(k), see(LINE, 1.0));
-        let cy = y + bar * 0.5;
-        let lit = hot == Some(Act::Back);
-        let high = 34.0 * k;
-        let long = kit::does_wide(if keys { "ESC" } else { "B" }, "MENU", high) + 40.0 * k;
-        let r = [20.0 * k, y + 12.0 * k, long, bar - 24.0 * k];
-        if lit {
-            rect(out, r[0], r[1], r[2], r[3], see(ROW, 1.0));
-        }
-        kit::does(out, if keys { "ESC" } else { "B" }, "MENU", 40.0 * k, cy, high, 1.0);
-        self.places.push((r, Act::Back));
-        let (key, word, t) = (if keys { "SPACE" } else { "A" }, "KICK OFF", Face::Wide.at(22.0 * k));
-        let long = 460.0 * k;
-        let (gx, gy, gh) = ((w - long) * 0.5, y + 10.0 * k, bar - 20.0 * k);
-        let lit = hot == Some(Act::Go);
+        // The middle: how many a side, the two letters, by which rules, and on with it.
+        let (row, wide_) = (46.0 * k, 344.0 * k);
+        let button = 76.0 * k;
+        let by = h - 44.0 * k - 40.0 * k - button;
+        let top = by - 22.0 * k - RULES.len() as f32 * row;
+        versus::between(out, w, top - 22.0 * k, h * 0.36, k, since);
+        let word = if self.seven() { "7 ON 7" } else { "11 ON 11" };
+        let t = Face::Wide.at(17.0 * k);
+        let (tw, th) = (wide(t, word) + 40.0 * k, 42.0 * k);
         let from = out.len();
-        rect(out, gx, gy, long, gh, see(if lit { BONE } else { LIME }, 1.0));
-        chevron(out, gx + 34.0 * k, cy, 26.0 * k, 1.0, see(INK, 1.0));
-        mid(out, t, word, gx + 62.0 * k, cy, see(INK, 1.0));
-        let kw = (wide(Face::Bold.at(high * 0.42), key) + high * 0.62).max(high);
-        kit::key(out, key, gx + long - 24.0 * k - kw, cy, high, see(INK, 1.0));
-        comes(out, from, [gx, gy, long, gh], since - 0.36, 9.0, k, BONE);
-        if since > 0.8 && (self.clock * 1.4).fract() < 0.5 && !lit {
-            frame(out, gx - 5.0 * k, gy - 5.0 * k, long + 10.0 * k, gh + 10.0 * k, 2.0 * k, see(LIME, 1.0));
+        rect(out, mx - tw * 0.5, 40.0 * k, tw, th, see(INK, 1.0));
+        frame(out, mx - tw * 0.5, 40.0 * k, tw, th, 2.0 * k, see(LIT, 1.0));
+        center(out, t, word, mx, 40.0 * k + th * 0.5, see(LIT, 1.0));
+        comes(out, from, [mx - tw * 0.5, 40.0 * k, tw, th], since - 0.16, 9.0, k, LIT);
+        let x = mx - wide_ * 0.5;
+        for (i, what) in RULES.into_iter().enumerate() {
+            let y = top + i as f32 * row;
+            let act = Act::Next(i);
+            let (own, over) = (self.line == i, hot == Some(act));
+            let from = out.len();
+            let b = [x, y, wide_, row - 4.0 * k];
+            let m = y + b[3] * 0.5;
+            rect(out, x, y, wide_, b[3], see(if own { LIT } else if over { ROW } else { INK }, if own || over { 1.0 } else { 0.72 }));
+            rect(out, x, y + b[3], wide_, kit::fine(k), see(LINE, 1.0));
+            let (ink, dim) = if own { (INK, INK) } else { (LIT, DIM) };
+            mid(out, Face::Mono.at(13.0 * k), what, x + 16.0 * k, m, see(dim, 1.0));
+            let says = self.says(i);
+            let turned = self.watch.since(["rule 0", "rule 1", "rule 2"][i], says.bytes().fold(7u64, |h, b| h.wrapping_mul(31) + b as u64));
+            right(out, Face::Bold.at(16.0 * k), &decode(&says, turned), x + wide_ - 38.0 * k, m, see(ink, 1.0));
+            chevron(out, x + wide_ - 18.0 * k, m, 13.0 * k, 1.0, see(ink, 1.0));
+            comes(out, from, b, since - 0.28 - 0.05 * i as f32, 9.0, k, LIT);
+            self.places.push((b, act));
         }
-        self.places.push(([gx, gy, long, gh], Act::Go));
-        let n = out.len();
-        write(out, Face::Mono.at(11.0 * k), "MARGINS / VERSUS", 0.0, 0.0, see(BONE, 0.8));
-        up(out, n, w - 30.0 * k, 34.0 * k + wide(Face::Mono.at(11.0 * k), "MARGINS / VERSUS"));
-        let _ = PLATE;
+        let from = out.len();
+        let own = self.line == RULES.len();
+        let lit = own || hot == Some(Act::Kick);
+        let b = [x, by, wide_, button];
+        rect(out, x, by, wide_, button, see(if lit { LIT } else { INK }, 1.0));
+        if !lit {
+            frame(out, x, by, wide_, button, 2.0 * k, see(LIT, 1.0));
+        }
+        let ink = if lit { INK } else { LIT };
+        center(out, Face::Big.at(46.0 * k), "KICK OFF", mx, by + button * 0.5, see(ink, 1.0));
+        comes(out, from, b, since - 0.42, 9.0, k, LIT);
+        if own && since > 0.9 && (self.clock * 1.4).fract() < 0.5 {
+            frame(out, x - 6.0 * k, by - 6.0 * k, wide_ + 12.0 * k, button + 12.0 * k, 2.0 * k, see(LIT, 1.0));
+        }
+        self.places.push((b, Act::Kick));
+        // Below it, the keys.
+        let high = 26.0 * k;
+        let foot = by + button + 28.0 * k;
+        let list = if keys { [("W S", "RULES"), ("SPACE", "GO"), ("ESC", "MENU")] } else { [("LS", "RULES"), ("A", "GO"), ("B", "MENU")] };
+        let gap = 22.0 * k;
+        let long = list.iter().map(|l| kit::does_wide(l.0, l.1, high) + gap).sum::<f32>() - gap;
+        let mut at = mx - long * 0.5;
+        for (i, (key, what)) in list.into_iter().enumerate() {
+            let l = kit::does_wide(key, what, high);
+            if i == 2 {
+                let r = [at - 10.0 * k, foot - high * 0.5 - 6.0 * k, l + 20.0 * k, high + 12.0 * k];
+                if hot == Some(Act::Back) {
+                    rect(out, r[0], r[1], r[2], r[3], see(ROW, 1.0));
+                }
+                self.places.push((r, Act::Back));
+            }
+            kit::does(out, key, what, at, foot, high, 1.0);
+            at += l + gap;
+        }
     }
 }
 
@@ -600,7 +612,15 @@ mod tests {
             }
         }
         m.step(1.0);
-        assert!(m.act(Act::Go) && m.at == Screen::Field);
+        // Every rule goes all the way round, and none of them begins the match.
+        for k in 0..RULES.len() {
+            m.act(Act::Row(k));
+            let from = m.says(k);
+            let n = (1..20).find(|_| { assert!(m.leads(Act::Go).is_none() && !m.act(Act::Go)); m.says(k) == from });
+            assert_eq!(n, Some([LONG.len(), 3, 3][k]));
+        }
+        m.act(Act::Row(RULES.len()));
+        assert!(m.leads(Act::Go).is_some() && m.act(Act::Go) && m.at == Screen::Field);
     }
 
     #[test]
@@ -609,6 +629,7 @@ mod tests {
         let right = Hands { left: [1.0, 0.0], ..Default::default() };
         assert_eq!(m.asks(right), [Act::Club(0, 1)]);
         assert_eq!(m.asks(right), []);
+        assert_eq!(m.asks(Hands { left: [0.0, 1.0], ..Default::default() }), [Act::Row(2)]);
         assert_eq!(m.asks(Hands { right: [-1.0, 0.0], ..Default::default() }), [Act::Club(1, -1)]);
     }
 }

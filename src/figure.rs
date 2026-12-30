@@ -1,7 +1,7 @@
 //! A robot in large dots, seen from behind: the outlines of its own pieces, so that every one of them has the figure it
 //! has on the field. Each part of it is as coloured as it is worn; what is broken is only a shell, and hangs apart.
 
-use crate::kit::{BONE, C, LIME, Out, RED, chance, mix, rect, see};
+use crate::kit::{BONE, C, LIT, Out, RED, chance, mix, rect, see};
 use glam::{Vec2, Vec3};
 use margins::wear::{self, HIGH, SEVERE, SLIGHT, ZONES};
 use russet_core::grunge::Part;
@@ -16,7 +16,7 @@ const ORANGE: C = [255, 134, 36];
 /// The colour of a part worn so far.
 pub fn color(w: f32) -> C {
     let at = [0.0, SLIGHT + 0.10, HIGH + 0.10, SEVERE + 0.10];
-    let all = [LIME, AMBER, ORANGE, RED];
+    let all = [LIT, AMBER, ORANGE, RED];
     let k = at.iter().rposition(|x| w >= *x).unwrap_or(0);
     if k >= 3 { RED } else { mix(all[k], all[k + 1], (w - at[k]) / (at[k + 1] - at[k])) }
 }

@@ -44,7 +44,8 @@ fn times(r: &mut Renderer, app: &mut App, view: &View) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
+fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
+    crate::kit::plain(&mut shapes);
     r.shapes = shapes;
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
@@ -215,6 +216,18 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
         menu.step(dt);
         let on = (size.0 as f32, size.1 as f32);
         let mut shapes = menu.draw(on, None, true);
+        let mut insets = Vec::new();
+        if menu.at == Screen::Versus {
+            let t = std::time::Instant::now();
+            duel.ask(&menu);
+            let new = !duel.there(&menu);
+            duel.take(&mut r, true);
+            duel.step(&menu, dt);
+            if new {
+                eprintln!("[margins] two clubs for the versus screen: {:?}", t.elapsed());
+            }
+            duel.draw(on, n as f32 * dt, crate::ui::scale(on), &mut shapes, &mut insets);
+        }
         if let Some(l) = &mut load {
             // (As if there were less and less to wait for.)
             l.got = n > 640;
@@ -225,7 +238,6 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
         wipe.draw(&mut shapes, on, crate::ui::scale(on));
         let hub = menu.at == Screen::Hub;
         let app = &mut field;
-        let mut insets = Vec::new();
         let view = if hub {
             aura.step(dt);
             aura.take(&mut r, true);
@@ -235,16 +247,6 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             shapes = all;
             View { eye: glam::Vec3::new(0.0, 30.0, 0.0), target: glam::Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 }
         } else {
-            let t = std::time::Instant::now();
-            duel.ask(menu.clubs());
-            let new = !duel.there(menu.clubs());
-            duel.take(&mut r, true);
-            if new {
-                eprintln!("[margins] two clubs for the versus screen: {:?}", t.elapsed());
-            }
-            if let Some(i) = duel.picture(&menu, on, n as f32 * dt) {
-                crate::stand::behind(&mut shapes, &mut insets, i);
-            }
             View { eye: glam::Vec3::new(0.0, 30.0, 0.0), target: glam::Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 }
         };
         if shots.contains(&n) {
@@ -400,7 +402,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             }
             insets = o.portraits(&mut shapes, &mut crew, px, 1.0 / 60.0);
             crew.take(&mut r, true);
-            if i > if n == end { 5 } else { 90 } {
+            if i > if n == end { 5 } else { 190 } {
                 eprintln!("[margins] page {n} drawn in {:.2} ms at the most", drawn * 1000.0);
                 break;
             }

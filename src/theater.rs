@@ -4,7 +4,7 @@
 
 use crate::eye::level;
 use crate::lens::{Lens, around, ball, behind, first, head, toward, yaw_of};
-use crate::kit::{BONE, C, Face, INK, LIME, LINE, Out, PANEL, PLATE, Watch, barcode, center, chevron, comes, corners, decode, does, does_wide, fine, mid, on, plate, plus, rect, ruler, see, wide};
+use crate::kit::{BONE, C, Face, INK, LIT, LINE, Out, PANEL, PLATE, Watch, barcode, center, chevron, comes, corners, decode, does, does_wide, fine, mid, on, plate, plus, rect, ruler, see, wide};
 use crate::pads::Fly;
 use crate::replay::{Replay, faces};
 use crate::ui::club_of;
@@ -333,7 +333,7 @@ impl Theater {
     }
 
     fn name(w: &World, p: &Play, t: Thing) -> (String, C) {
-        let Thing::Robot(i) = t else { return ("BALL".into(), LIME) };
+        let Thing::Robot(i) = t else { return ("BALL".into(), LIT) };
         let e = Entity { index: i[0], generation: i[1] };
         let team = w.get::<Athlete>(e).map_or(0, |a| a.team);
         let (club, color) = club_of(p, if team == 0 { p.club } else { 1 - p.club.min(1) });
@@ -360,7 +360,7 @@ impl Theater {
                 if far < 9.0 && Some(t) != self.barred && let Some(c) = seen(q) {
                     let near = 1.0 - ((far - 1.2) / 7.8).clamp(0.0, 1.0);
                     let d = (if t == Thing::Ball { 26.0 } else { 40.0 } + 56.0 * (1.0 - near)) * k;
-                    corners(&mut out, c[0] - d * 0.5, c[1] - d * 0.5, d, d, d * 0.26, 2.4 * k, see(if t == Thing::Ball { LIME } else { BONE }, 0.9 * near));
+                    corners(&mut out, c[0] - d * 0.5, c[1] - d * 0.5, d, d, d * 0.26, 2.4 * k, see(if t == Thing::Ball { LIT } else { BONE }, 0.9 * near));
                 }
             }
             if !self.cursor {
@@ -374,7 +374,7 @@ impl Theater {
         let (title, bold) = (Face::Wide.at(16.0 * k), Face::Bold.at(14.0 * k));
         let long = wide(title, "THEATER") + 150.0 * k;
         let from = out.len();
-        rect(&mut out, x, y, long, h, see(LIME, 1.0));
+        rect(&mut out, x, y, long, h, see(LIT, 1.0));
         mid(&mut out, title, "THEATER", x + 22.0 * k, cy, see(INK, 1.0));
         barcode(&mut out, x + long - 108.0 * k, cy - 10.0 * k, 88.0 * k, 20.0 * k, p.count + 9, see(INK, 1.0));
         comes(&mut out, from, [x, y, long, h], since, 9.0, k, BONE);
@@ -385,9 +385,9 @@ impl Theater {
         let turned = self.watch.since("seat", self.seat as u64).min(since - 0.08);
         let from = out.len();
         plate(&mut out, x, y, long, h, k, 1.0);
-        crate::kit::key(&mut out, key, x + 14.0 * k, cy, 30.0 * k, see(LIME, 1.0));
+        crate::kit::key(&mut out, key, x + 14.0 * k, cy, 30.0 * k, see(LIT, 1.0));
         mid(&mut out, bold, name, x + 62.0 * k, cy, see(BONE, 1.0));
-        comes(&mut out, from, [x, y, long, h], turned, 9.0, k, LIME);
+        comes(&mut out, from, [x, y, long, h], turned, 9.0, k, LIT);
         self.places.push(([x, y, long, h], Press::View));
         x += long + 4.0 * k;
         let held = self.watch.since("hook", self.hook.map_or(0, |t| if let Thing::Robot(i) = t { 2 + i[0] as u64 } else { 1 }));
@@ -397,7 +397,7 @@ impl Theater {
             let from = out.len();
             rect(&mut out, x, y, long, h, see(color, 1.0));
             mid(&mut out, title, &name, x + 22.0 * k, cy, see(on(color), 1.0));
-            comes(&mut out, from, [x, y, long, h], held, 9.0, k, LIME);
+            comes(&mut out, from, [x, y, long, h], held, 9.0, k, LIT);
         }
         // What was just changed, for a moment.
         let stays = 1.4 - self.told.0;
@@ -406,9 +406,9 @@ impl Theater {
             let (bx, by) = ((size.0 - long) * 0.5, size.1 - 262.0 * k);
             let from = out.len();
             plate(&mut out, bx, by, long, h, k, 1.0);
-            rect(&mut out, bx, by, 6.0 * k, h, see(LIME, 1.0));
+            rect(&mut out, bx, by, 6.0 * k, h, see(LIT, 1.0));
             center(&mut out, bold, &decode(&self.told.1, self.told.0 - 0.1), bx + long * 0.5, by + h * 0.5, see(BONE, 1.0));
-            comes(&mut out, from, [bx, by, long, h], self.told.0, stays, k, LIME);
+            comes(&mut out, from, [bx, by, long, h], self.told.0, stays, k, LIT);
         }
         // Below: the play from its first moment to its last, with what happened when.
         let (px, pw, ph) = (28.0 * k, size.0 - 56.0 * k, 108.0 * k);
@@ -418,7 +418,7 @@ impl Theater {
         let mid_ = py + 70.0 * k;
         // Play or pause.
         let b = [px, py, 84.0 * k, ph];
-        rect(&mut out, b[0], b[1], b[2], b[3], see(LIME, 1.0));
+        rect(&mut out, b[0], b[1], b[2], b[3], see(LIT, 1.0));
         let c = [b[0] + b[2] * 0.5, py + ph * 0.5];
         if self.playing {
             for d in [-11.0, 3.0] {
@@ -446,14 +446,14 @@ impl Theater {
         center(&mut out, Face::Mono.at(10.0 * k), "SPEED", start + one + room * 0.5, py + 22.0 * k, see(BONE, 0.6));
         // The clock of the play, and the line.
         let time = format!("{:.1}", (r.at() - r.from).max(0.0));
-        mid(&mut out, Face::Big.at(30.0 * k), &time, px + 106.0 * k, mid_, see(LIME, 1.0));
+        mid(&mut out, Face::Big.at(30.0 * k), &time, px + 106.0 * k, mid_, see(LIT, 1.0));
         mid(&mut out, Face::Mono.at(10.0 * k), "SECONDS", px + 106.0 * k, py + 22.0 * k, see(BONE, 0.6));
         let (a, z) = (px + 206.0 * k, start - 34.0 * k);
         let long = (z - a).max(10.0);
         let at = |t: f32| a + long * ((t - r.from) / (r.to - r.from).max(0.1)).clamp(0.0, 1.0);
         let now = at(r.at());
         ruler(&mut out, a, mid_ - 11.0 * k, long, 22.0 * k, 60, fine(k), see(BONE, 0.38));
-        rect(&mut out, a, mid_ - 3.0 * k, now - a, 6.0 * k, see(LIME, 1.0));
+        rect(&mut out, a, mid_ - 3.0 * k, now - a, 6.0 * k, see(LIT, 1.0));
         let mut last = f32::MIN;
         for q in &r.marks {
             let x = at(q.t);
@@ -464,16 +464,16 @@ impl Theater {
             if x - half > last + 6.0 * k {
                 let own = (r.at() - q.t).abs() < 0.25;
                 if own {
-                    rect(&mut out, x - half, py + 12.0 * k, half * 2.0, 22.0 * k, see(LIME, 1.0));
+                    rect(&mut out, x - half, py + 12.0 * k, half * 2.0, 22.0 * k, see(LIT, 1.0));
                 }
                 center(&mut out, small, q.what.name(), x, py + 23.0 * k, see(if own { INK } else { BONE }, if own { 1.0 } else { 0.75 }));
                 last = x + half;
             }
         }
         rect(&mut out, now - 7.0 * k, mid_ - 18.0 * k, 14.0 * k, 36.0 * k, see(INK, 1.0));
-        rect(&mut out, now - 4.0 * k, mid_ - 18.0 * k, 8.0 * k, 36.0 * k, see(LIME, 1.0));
+        rect(&mut out, now - 4.0 * k, mid_ - 18.0 * k, 8.0 * k, 36.0 * k, see(LIT, 1.0));
         self.places.push(([a, mid_ - 24.0 * k, long, 48.0 * k], Press::Line));
-        comes(&mut out, from, [px, py, pw, ph], since - 0.10, 9.0, k, LIME);
+        comes(&mut out, from, [px, py, pw, ph], since - 0.10, 9.0, k, LIT);
         // What the keys do here.
         let hooked = self.hook.is_some();
         let along = self.seat == Seat::Along;
@@ -498,7 +498,7 @@ impl Theater {
             does(&mut out, key, what, x, y, high, 1.0);
             x += long + gap;
         }
-        comes(&mut out, from, [px, y - 25.0 * k, pw, 50.0 * k], since - 0.18, 9.0, k, LIME);
+        comes(&mut out, from, [px, y - 25.0 * k, pw, 50.0 * k], since - 0.18, 9.0, k, LIT);
         out
     }
 }

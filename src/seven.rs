@@ -82,6 +82,11 @@ pub(crate) fn series(p: &mut Play, club: u32, spot: f32) {
     (p.then_kick, p.then_try) = (0, 0);
 }
 
+/// What everybody is drawn from in the first match of a scene with this seed ([`kick_off`]).
+pub fn lots(scene: u64) -> u32 {
+    Rng::stream(scene, "margins").next_u64() as u32
+}
+
 /// A new match.
 pub fn kick_off(p: &mut Play, rng: &mut Rng) {
     (p.score, p.quarter, p.left, p.over) = ([0; 2], 1, long(p), 0);
@@ -232,7 +237,10 @@ pub fn drawn(p: &Play, cast: Option<&Cast>, club: u32, which: usize, full: bool)
         let o = c.one(club as usize, which);
         return (o.woman != 0, o.top, o.gap);
     }
-    let mut rng = Rng::stream(((p.seed as u64) << 8) | (club as u64) << if full { 7 } else { 4 } | which as u64, "roster");
+    // (Another club has other players, whichever side it is on.)
+    let k = club.min(1) as usize;
+    let whose = (p.clubs[k] ^ crate::stage::FIRST[k]) as u64;
+    let mut rng = Rng::stream((whose << 40) | ((p.seed as u64) << 8) | (club as u64) << if full { 7 } else { 4 } | which as u64, "roster");
     let woman = rng.next_u64() >> 63 == 1;
     if full {
         let (top, gap) = traits::draw_for(&mut rng, woman, crate::league::SHEET[which % crate::wear::MOST].jobs());

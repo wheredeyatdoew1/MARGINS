@@ -1,4 +1,5 @@
-//! The language of the interface, after the RUSSET hub's: near-black plates, bone text, one acid colour and one red;
+//! The language of the interface, after the RUSSET hub's: near-black plates, pale text, white for whatever is lit, and one
+//! red. Colour is the clubs' own: nothing that is nobody's has any;
 //! a tall face for what counts, a wide one for names, a typewriter for the rest. Everything on it is a box with straight
 //! edges on whole pixels, so everything can be cut: things slam in as blocks, their content comes out of rows of
 //! dashes, and they go the same way.
@@ -10,13 +11,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 pub type C = [u8; 3];
-pub const LIME: C = [200, 242, 54];
-pub const INK: C = [10, 12, 11];
-pub const PANEL: C = [17, 20, 19];
-pub const ROW: C = [32, 38, 35];
-pub const LINE: C = [62, 71, 65];
-pub const DIM: C = [142, 152, 143];
-pub const BONE: C = [226, 231, 220];
+/// Chosen, on, the one that counts: nothing else is as bright.
+pub const LIT: C = [255, 255, 255];
+pub const INK: C = [9, 9, 11];
+pub const PANEL: C = [18, 18, 21];
+pub const ROW: C = [36, 36, 40];
+pub const LINE: C = [70, 70, 76];
+pub const DIM: C = [146, 146, 153];
+pub const BONE: C = [218, 218, 223];
+/// What a plate in [`BONE`] is drawn in, so that a lit one beside it stands out ([`plain`]).
+pub const PALE: C = [194, 194, 201];
 pub const RED: C = [255, 76, 60];
 /// How much of a plate covers what is behind it.
 pub const PLATE: f32 = 0.985;
@@ -36,6 +40,13 @@ pub fn on(c: C) -> C {
     if c[0] as f32 * 0.30 + c[1] as f32 * 0.59 + c[2] as f32 * 0.11 > 118.0 { INK } else { BONE }
 }
 
+/// The last thing that happens to whatever is drawn: light plates are a step darker than light letters.
+pub fn plain(out: &mut Out) {
+    for s in out.iter_mut().filter(|s| s.letter[2] == 0 && s.rgba[..3] == BONE) {
+        s.rgba[..3].copy_from_slice(&PALE);
+    }
+}
+
 /// The same pages in two other colours: whatever shines on them, and the light plates. (As bright as it has to be to be read.)
 pub fn dyed(out: &mut Out, two: [C; 2]) {
     let [a, b] = two.map(|c| {
@@ -44,7 +55,7 @@ pub fn dyed(out: &mut Out, two: [C; 2]) {
     });
     for s in out {
         let c = &mut s.rgba;
-        if c[..3] == LIME {
+        if c[..3] == LIT {
             c[..3].copy_from_slice(&a);
         } else if c[..3] == BONE && s.letter[2] == 0 {
             c[..3].copy_from_slice(&b);
@@ -640,6 +651,8 @@ pub const GOES: f32 = 0.16;
 /// is: `since` it was to come (below 0: not yet), and how long it still stays.
 #[allow(clippy::too_many_arguments)]
 pub fn comes(out: &mut Out, from: usize, b: [f32; 4], since: f32, stays: f32, k: f32, c: C) {
+    // (Not as bright as what it turns into: many come at once.)
+    let c = if c == LIT { PALE } else { c };
     let block = |out: &mut Out, a: f32, z: f32| {
         out.truncate(from);
         rect(out, b[0] + a * b[2], b[1], (z - a) * b[2], b[3], see(c, 1.0));
@@ -694,8 +707,6 @@ pub struct Wipe {
     /// Seconds since it began; 0 to `SHUT` it closes, from `OPEN` on it opens.
     at: f32,
     on: bool,
-    /// Dark, for what comes often.
-    dark: bool,
     /// It stays shut as long as something is on its way: so much of that is there.
     pub full: Option<f32>,
 }
@@ -707,17 +718,17 @@ const PAST: f32 = 0.66;
 impl Wipe {
     /// Over whatever is there.
     pub fn over(word: &str) -> Wipe {
-        Wipe { word: word.into(), at: 0.0, on: true, dark: false, full: None }
+        Wipe { word: word.into(), at: 0.0, on: true, full: None }
     }
 
     /// At once: shut from the first picture on.
     pub fn cut(word: &str) -> Wipe {
-        Wipe { word: word.into(), at: SHUT, on: true, dark: true, full: None }
+        Wipe { word: word.into(), at: SHUT, on: true, full: None }
     }
 
     /// Only its end, from a screen that covered everything.
     pub fn opens() -> Wipe {
-        Wipe { word: String::new(), at: OPEN + 0.34 * (PAST - OPEN), on: true, dark: true, full: None }
+        Wipe { word: String::new(), at: OPEN + 0.34 * (PAST - OPEN), on: true, full: None }
     }
 
     pub fn on(&self) -> bool {
@@ -744,12 +755,12 @@ impl Wipe {
             return;
         }
         let (w, h) = size;
-        let (c, ink) = if self.dark { (INK, LIME) } else { (LIME, INK) };
+        let (c, ink) = (INK, LIT);
         if self.at < SHUT {
-            // Blocks from the sides, in their order; between them black ones.
+            // Blocks from the sides, in their order; between them a light one.
             let n = (self.at / SHUT * 6.0) as usize + 1;
             for (x, wide, tone) in [(0.62, 0.20, true), (0.0, 0.16, true), (0.42, 0.20, false), (0.16, 0.26, true), (0.82, 0.18, true), (0.42, 0.20, true)].into_iter().take(n) {
-                rect(out, x * w, 0.0, wide * w + 1.0, h, see(if tone { c } else { INK }, 1.0));
+                rect(out, x * w, 0.0, wide * w + 1.0, h, see(if tone { c } else { ink }, 1.0));
             }
             if n > 1 {
                 let from = out.len();
@@ -851,7 +862,7 @@ mod tests {
             plate(&mut out, 10.0, 10.0, 300.0, 60.0, 1.0, 1.0);
             write(&mut out, Face::Wide.at(20.0), "TOUCHDOWN", 20.0, 20.0, see(BONE, 1.0));
             let n = out.len();
-            comes(&mut out, 0, [10.0, 10.0, 300.0, 60.0], since, stays, 1.0, LIME);
+            comes(&mut out, 0, [10.0, 10.0, 300.0, 60.0], since, stays, 1.0, LIT);
             (n, out)
         };
         assert!(draw(-0.1, 9.0).1.is_empty() && draw(9.0, 0.0).1.is_empty());

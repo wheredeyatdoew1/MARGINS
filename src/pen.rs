@@ -1,7 +1,7 @@
 //! Draws a page in units of its own: the screen is always 1080 of them high, whatever it really is. Whatever can be
 //! chosen on it is written down where it is drawn, so that the mouse, the keys and a controller all find it.
 
-use crate::kit::{self, BONE, C, DIM, Face, INK, LIME, LINE, Out, PANEL, RED, ROW, see};
+use crate::kit::{self, BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, RED, ROW, see};
 use russet_render::UiShape;
 
 pub struct Pen<'a, D> {
@@ -106,7 +106,7 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
     pub fn row(&mut self, d: D, x: f32, y: f32, w: f32, h: f32, dark: bool) -> bool {
         let lit = self.place(d, x, y, w, h);
         if lit {
-            self.rect(x, y, w, h, LIME, 1.0);
+            self.rect(x, y, w, h, LIT, 1.0);
         } else if dark {
             self.rect(x, y, w, h, ROW, 0.45);
         }
@@ -117,7 +117,7 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
     pub fn reset(&mut self, d: D, x: f32, y: f32, side: f32, sure: bool, some: bool) {
         const ROUND: [&str; 10] = ["...#####..#", "..#.....#.#", ".#.......##", "#......####", "#..........", "#..........", "#.........#", ".#.......#.", "..#.....#..", "...#####..."];
         let lit = self.place(d, x, y, side, side);
-        self.rect(x, y, side, side, if sure { RED } else if lit { LIME } else { ROW }, 1.0);
+        self.rect(x, y, side, side, if sure { RED } else if lit { LIT } else { ROW }, 1.0);
         let c = if lit && !sure { INK } else if some || sure { BONE } else { DIM };
         // (Each of its dots is some whole ones of the screen.)
         let dot = (side * 0.56 / 11.0 * self.k).round().max(1.0);
@@ -128,14 +128,14 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
             }
         }
         if lit || sure {
-            self.right(Face::Bold, 11.0, if sure { "SURE?" } else { "RESET" }, x - 12.0, y + side * 0.5, if sure { RED } else { LIME });
+            self.right(Face::Bold, 11.0, if sure { "SURE?" } else { "RESET" }, x - 12.0, y + side * 0.5, if sure { RED } else { LIT });
         }
     }
     /// A button with a word on it.
     #[allow(clippy::too_many_arguments)]
     pub fn button(&mut self, d: D, word: &str, x: f32, y: f32, w: f32, h: f32, loud: bool) -> bool {
         let lit = self.place(d, x, y, w, h);
-        self.rect(x, y, w, h, if lit { LIME } else if loud { BONE } else { ROW }, 1.0);
+        self.rect(x, y, w, h, if lit { LIT } else if loud { BONE } else { ROW }, 1.0);
         let c = if lit || loud { INK } else { BONE };
         let high = 13.0;
         let room = w - 24.0;
@@ -146,7 +146,7 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
     }
     /// A heading with a line to its end.
     pub fn head(&mut self, what: &str, x: f32, y: f32, w: f32) {
-        self.rect(x, y - 6.0, 12.0, 12.0, LIME, 1.0);
+        self.rect(x, y - 6.0, 12.0, 12.0, LIT, 1.0);
         let l = self.t(Face::Wide, 13.0, what, x + 24.0, y, BONE);
         self.rule(x + l + 40.0, y, (w - l - 40.0).max(0.0));
     }
@@ -158,10 +158,10 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
             let w = self.wide(Face::Bold, size, word) + 2.0 * size;
             let lit = self.place(*d, at, y, w, high);
             if i == own {
-                self.rect(at, y, w, high, if lit { LIME } else { BONE }, 1.0);
+                self.rect(at, y, w, high, if lit { LIT } else { BONE }, 1.0);
             } else if lit {
                 self.rect(at, y, w, high, ROW, 1.0);
-                self.rect(at, y + high - 3.0, w, 3.0, LIME, 1.0);
+                self.rect(at, y + high - 3.0, w, 3.0, LIT, 1.0);
             }
             self.t(Face::Bold, size, word, at + size, y + high * 0.5, if i == own { INK } else if lit { BONE } else { DIM });
             at += w + 4.0;

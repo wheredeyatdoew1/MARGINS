@@ -6,7 +6,7 @@ use super::pages::{EDGE, P, TOP, color, name, short, tint};
 use super::setup::SPEEDS;
 use super::{CLASS, Do, HOME, Office, Page};
 use crate::draft::Who;
-use crate::kit::{self, BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, ROW, on, rect, see};
+use crate::kit::{self, BONE, DIM, Face, INK, LIT, LINE, Out, PANEL, ROW, on, rect, see};
 use margins::league::{DRAFT, League, speech};
 use russet_render::UiShape;
 use std::collections::VecDeque;
@@ -292,7 +292,7 @@ impl Office {
         p.rule(x, y, w);
         let mut at = x;
         if let Some((c, n)) = self.came() {
-            p.rect(at, y, 236.0, h, LIME, 1.0);
+            p.rect(at, y, 236.0, h, LIT, 1.0);
             p.logo(c, at + 32.0, y + h * 0.5, 34.0);
             p.t(Face::Mono, 10.0, &format!("PICK {n}, {}", short(c)), at + 58.0, y + 13.0, INK);
             p.fit(Face::Bold, 17.0, "THE PICK IS IN", at + 58.0, y + 31.0, 170.0, INK);
@@ -305,8 +305,8 @@ impl Office {
             p.rect(at, y, 6.0, h, color(c), 1.0);
             p.logo(c, at + 32.0, y + h * 0.5, 34.0);
             p.t(Face::Mono, 10.0, &format!("PICK {} NOW", l.draft.taken.len() + 1), at + 58.0, y + 13.0, DIM);
-            p.t(Face::Bold, 15.0, word, at + 58.0, y + 31.0, if yours { LIME } else { BONE });
-            p.right(Face::Big, 24.0, &time, at + 224.0, y + h * 0.5, if self.air.left < 10.0 { LIME } else { BONE });
+            p.t(Face::Bold, 15.0, word, at + 58.0, y + 31.0, if yours { LIT } else { BONE });
+            p.right(Face::Big, 24.0, &time, at + 224.0, y + h * 0.5, if self.air.left < 10.0 { LIT } else { BONE });
             at += 240.0;
         }
         let fresh = self.clock - self.air.news < 2.4;
@@ -321,7 +321,7 @@ impl Office {
             }
             // (It lights up as it comes in.)
             let lit = fresh && i + 1 == n && (self.clock * 5.0) as u32 % 2 == 0;
-            p.rect(at, y + 1.0, one - 4.0, h - 1.0, if lit { LIME } else { PANEL }, 1.0);
+            p.rect(at, y + 1.0, one - 4.0, h - 1.0, if lit { LIT } else { PANEL }, 1.0);
             let c = q.night.club;
             p.logo(c, at + 24.0, y + h * 0.5, 30.0);
             p.t(Face::Mono, 10.0, &format!("PICK {}", q.night.n), at + 46.0, y + 13.0, if lit { INK } else { DIM });
@@ -373,13 +373,13 @@ impl Office {
         self.window(p, l, [x, y, MINI[0], MINI[1]], 1.75);
         let c = l.on_the_clock().filter(|_| l.draft_goes_on()).map(|q| q.owner);
         let sy = y + MINI[1];
-        let ground = if yours { LIME } else { PANEL };
+        let ground = if yours { LIT } else { PANEL };
         p.rect(x, sy, w, STRIP, ground, 1.0);
         let ink = if yours { INK } else { BONE };
         match c {
             _ if self.came().is_some() => {
                 let (c, n) = self.air.inn;
-                p.rect(x, sy, w, STRIP, LIME, 1.0);
+                p.rect(x, sy, w, STRIP, LIT, 1.0);
                 p.logo(c, x + 34.0, sy + STRIP * 0.5, 36.0);
                 p.fit(Face::Bold, 14.0, name(c), x + 62.0, sy + 16.0, w - 260.0, INK);
                 p.t(Face::Mono, 11.0, &format!("PICK {n} OF {}", l.draft.order.len()), x + 62.0, sy + 34.0, INK);
@@ -394,13 +394,13 @@ impl Office {
             }
             None => drop(p.t(Face::Bold, 14.0, "THE LAST PICK", x + 18.0, sy + STRIP * 0.5, ink)),
         }
-        let edge = if lit || yours { LIME } else { LINE };
+        let edge = if lit || yours { LIT } else { LINE };
         kit::frame(p.out, x * k, y * k, w * k, h * k, kit::fine(k) * 2.0, see(edge, 1.0));
         // Closed by its corner.
         let s = 34.0;
         let (cx, cy) = (x + w - s, y);
         let lit = p.place(Do::Shut, cx, cy, s, s);
-        p.rect(cx, cy, s, s, if lit { LIME } else { INK }, if lit { 1.0 } else { 0.86 });
+        p.rect(cx, cy, s, s, if lit { LIT } else { INK }, if lit { 1.0 } else { 0.86 });
         let (mx, my, r, t) = ((cx + s * 0.5) * k, (cy + s * 0.5) * k, 6.5 * k, (2.4 * k).max(1.5));
         for q in [1.0f32, -1.0] {
             p.out.push(UiShape::line([mx - r, my - r * q], [mx + r, my + r * q], t, see(if lit { INK } else { BONE }, 1.0)));
@@ -453,7 +453,7 @@ impl Office {
         match now {
             _ if self.came().is_some() => {
                 let (c, n) = self.air.inn;
-                p.rect(x, TOP, left, h, LIME, 1.0);
+                p.rect(x, TOP, left, h, LIT, 1.0);
                 p.t(Face::Mono, 12.0, &format!("ROUND {}, PICK {n}", r.order.get(n as usize - 1).map_or(1, |k| k.round)), x + 22.0, TOP + 28.0, INK);
                 p.logo(c, x + 72.0, TOP + 100.0, 96.0);
                 p.fit(Face::Big, 60.0, "THE PICK IS IN", x + 128.0, TOP + 88.0, left - 148.0, INK);
@@ -550,7 +550,7 @@ impl Office {
             let sure = self.sure == Some(Do::Choose(*u));
             let lit = p.row(Do::Choose(*u), bx, yy, rw, one - 4.0, i % 2 == 0) || sure;
             if sure {
-                p.rect(bx, yy, rw, one - 4.0, LIME, 1.0);
+                p.rect(bx, yy, rw, one - 4.0, LIT, 1.0);
             }
             let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
             let m = yy + (one - 4.0) * 0.5;
@@ -585,13 +585,13 @@ impl Office {
             p.logo(k.owner, cx + 70.0, m, 28.0);
             match r.taken.get(i) {
                 // (Nobody reads it here before it has been called.)
-                Some(_) if self.untold(i as u32 + 1) => drop(p.fit(Face::Bold, 13.0, "THE PICK IS IN", cx + 96.0, m, cw - 106.0, LIME)),
+                Some(_) if self.untold(i as u32 + 1) => drop(p.fit(Face::Bold, 13.0, "THE PICK IS IN", cx + 96.0, m, cw - 106.0, LIT)),
                 Some(u) => {
                     let q = l.p(*u);
                     let lit = p.place(Do::Open(Page::Person(*u)), cx, yy, cw, one - 4.0);
-                    p.fit(Face::Bold, 13.0, &format!("{} {}", q.pos.short(), q.brief()), cx + 96.0, m, cw - 106.0, if lit { LIME } else { BONE });
+                    p.fit(Face::Bold, 13.0, &format!("{} {}", q.pos.short(), q.brief()), cx + 96.0, m, cw - 106.0, if lit { LIT } else { BONE });
                 }
-                None => drop(p.t(Face::Mono, 12.0, if i == r.taken.len() && self.air.stands <= 0.0 { "ON THE CLOCK" } else { short(k.owner) }, cx + 96.0, m, if i == r.taken.len() && self.air.stands <= 0.0 { LIME } else { LINE })),
+                None => drop(p.t(Face::Mono, 12.0, if i == r.taken.len() && self.air.stands <= 0.0 { "ON THE CLOCK" } else { short(k.owner) }, cx + 96.0, m, if i == r.taken.len() && self.air.stands <= 0.0 { LIT } else { LINE })),
             }
         }
     }

@@ -4,7 +4,7 @@
 
 use super::pages::{EDGE, P, color, name, short};
 use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, TABS};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, ROW, mix, on};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, ROW, mix, on};
 use margins::league::record::Snap;
 use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, OPENING, QUARTERS, SEMIS, week_name};
 use margins::league::founding::Step;
@@ -79,7 +79,7 @@ impl Office {
             let by = y + 12.0 + i as f32 * one;
             let lit = p.place(d, x, by, w, one - 10.0);
             let own = i > 0 && (self.at == Page::Tab(i as u8) || matches!(self.at, Page::Team(_) | Page::About(_)) && FRANCHISES == Page::Tab(i as u8));
-            p.rect(x, by, w, one - 10.0, if lit { LIME } else if own { BONE } else { ROW }, 1.0);
+            p.rect(x, by, w, one - 10.0, if lit { LIT } else if own { BONE } else { ROW }, 1.0);
             // (Free agency is only a week of its own; those left over can be signed all year.)
             let shut = Page::Tab(i as u8) == AGENCY && l.week != FREE && l.pool().next().is_none();
             let word = &title(i, l).unwrap_or(word);
@@ -87,7 +87,7 @@ impl Office {
             // Something waits there.
             let waits = l.draft_goes_on() && Page::Tab(i as u8) == CLASS || l.week == FREE && Page::Tab(i as u8) == AGENCY || l.week == DRAFT && Page::Tab(i as u8) == CLASS || l.you.is_some() && !l.offers.is_empty() && Page::Tab(i as u8) == FRANCHISES;
             if waits {
-                p.rect(x + w - 24.0, by + (one - 10.0) * 0.5 - 5.0, 10.0, 10.0, if lit || own { INK } else { LIME }, 1.0);
+                p.rect(x + w - 24.0, by + (one - 10.0) * 0.5 - 5.0, 10.0, 10.0, if lit || own { INK } else { LIT }, 1.0);
             }
         }
     }
@@ -116,7 +116,7 @@ impl Office {
         };
         p.t(Face::Big, 46.0, what, EDGE, 54.0, BONE);
         let x = p.w - EDGE;
-        p.right(Face::Big, 24.0, &when(l), x, 42.0, LIME);
+        p.right(Face::Big, 24.0, &when(l), x, 42.0, LIT);
         p.right(Face::Mono, 11.0, &format!("SEASON {} / {}", l.year, DAYS[l.day as usize % 7]), x, 68.0, DIM);
         if let Some(c) = l.you {
             let w = p.wide(Face::Big, 24.0, &when(l)).max(p.wide(Face::Mono, 11.0, &format!("SEASON {} / {}", l.year, DAYS[l.day as usize % 7])));
@@ -147,11 +147,11 @@ impl Office {
         let high = 326.0;
         let from = p.out.len();
         if l.founding.is_some() { self.building(p, l, x, EDGE, w, high) } else { self.watch_(p, l, x, EDGE, w, high) }
-        p.comes(from, x, EDGE, w, high, 0.0, LIME);
+        p.comes(from, x, EDGE, w, high, 0.0, LIT);
         let y = EDGE + high + GAP;
         let from = p.out.len();
         self.today_(p, l, x, y, w, bottom - y);
-        p.comes(from, x, y, w, bottom - y, 0.05, LIME);
+        p.comes(from, x, y, w, bottom - y, 0.05, LIT);
         // When it is.
         let rx = p.w - EDGE - right;
         let from = p.out.len();
@@ -159,19 +159,19 @@ impl Office {
         for (i, (d, word)) in [(Do::Open(PICTURE), if l.week > FINAL { "CHAMPION" } else { "PICTURE" }), (Do::Open(MEDIA), "MEDIA")].into_iter().enumerate() {
             let (bx, by, bw) = (rx + 14.0, EDGE + 14.0 + 80.0 * i as f32, right - 28.0);
             let lit = p.place(d, bx, by, bw, 70.0);
-            p.rect(bx, by, bw, 70.0, if lit { LIME } else { ROW }, 1.0);
+            p.rect(bx, by, bw, 70.0, if lit { LIT } else { ROW }, 1.0);
             p.center(Face::Wide, 21.0, word, bx + bw * 0.5, by + 35.0, if lit { INK } else { BONE });
         }
         let mid = rx + right * 0.5;
         let t = when(l);
         let size = (58.0 * (right - 40.0) / p.wide(Face::Big, 58.0, &t).max(1.0)).min(58.0);
         p.center(Face::Big, size, &t, mid, EDGE + 218.0, BONE);
-        p.center(Face::Bold, 17.0, DAYS[l.day as usize % 7], mid, EDGE + 270.0, LIME);
+        p.center(Face::Bold, 17.0, DAYS[l.day as usize % 7], mid, EDGE + 270.0, LIT);
         p.center(Face::Mono, 11.0, &format!("SEASON {}", l.year), mid, EDGE + 298.0, DIM);
-        p.comes(from, rx, EDGE, right, high, 0.08, LIME);
+        p.comes(from, rx, EDGE, right, high, 0.08, LIT);
         let from = p.out.len();
         self.moved(p, l, rx, y, right, bottom - y);
-        p.comes(from, rx, y, right, bottom - y, 0.12, LIME);
+        p.comes(from, rx, y, right, bottom - y, 0.12, LIT);
     }
 
     /// The game that is looked at.
@@ -182,7 +182,7 @@ impl Office {
         let o = l.odds(g.home, g.away).home;
         let mid = x + w * 0.5;
         let what = if g.week == FINAL { "THE FINAL" } else if g.week == SEMIS { "SEMI FINAL" } else if g.week == QUARTERS { "QUARTER FINAL" } else if g.week == OPENING { "FIRST ROUND" } else if yours { "YOUR GAME" } else { "WATCH" };
-        p.center(Face::Wide, 14.0, what, mid, y + 26.0, LIME);
+        p.center(Face::Wide, 14.0, what, mid, y + 26.0, LIT);
         let n = p.t(Face::Mono, 11.0, "ODDS", x + 24.0, y + 26.0, DIM);
         p.t(Face::Bold, 12.0, &odds(o), x + 34.0 + n, y + 26.0, BONE);
         let n = p.right(Face::Mono, 11.0, "ODDS", x + w - 24.0, y + 26.0, DIM);
@@ -220,7 +220,7 @@ impl Office {
             }
             p.rect(if i == 0 { tx } else { tx - long }, by + bh * 0.56 + size * 0.60, long, 6.0, color(c), 1.0);
         }
-        p.center(Face::Big, 56.0, "VS", mid, by + bh * 0.54, LIME);
+        p.center(Face::Big, 56.0, "VS", mid, by + bh * 0.54, LIT);
         // What can be done about it, or how it went.
         let yy = y + h - 72.0;
         if let Some(q) = &g.played {
@@ -257,7 +257,7 @@ impl Office {
                 let asked = self.sure == Some(d);
                 let bx = sx + i as f32 * (one + 10.0);
                 let lit = p.place(d, bx, y + 14.0, one, 60.0);
-                p.rect(bx, y + 14.0, one, 60.0, if asked { BONE } else if lit { LIME } else { ROW }, 1.0);
+                p.rect(bx, y + 14.0, one, 60.0, if asked { BONE } else if lit { LIT } else { ROW }, 1.0);
                 for (j, t) in if asked { sure } else { words }.into_iter().enumerate() {
                     p.center(Face::Bold, 14.0, t, bx + one * 0.5, y + 34.0 + 20.0 * j as f32, if asked || lit { INK } else { BONE });
                 }
@@ -306,7 +306,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn ticket(&self, p: &mut P, g: &Game, own: bool, x: f32, y: f32, w: f32, h: f32) {
         let lit = p.place(Do::Look(g.id), x, y, w, h);
-        p.rect(x, y, w, h, if own { BONE } else if lit { LIME } else { ROW }, 1.0);
+        p.rect(x, y, w, h, if own { BONE } else if lit { LIT } else { ROW }, 1.0);
         let ink = if own || lit { INK } else { BONE };
         let m = y + h * 0.5;
         for (i, c) in g.clubs().into_iter().enumerate() {
@@ -343,7 +343,7 @@ impl Office {
             let yy = y + 78.0 + i as f32 * one;
             let (bx, bw, bh) = (x + 14.0, w - 28.0, one - 10.0);
             let lit = p.place(Do::Open(Page::Person(m.uid)), bx, yy, bw, bh);
-            p.rect(bx, yy, bw, bh, if lit { LIME } else { ROW }, 1.0);
+            p.rect(bx, yy, bw, bh, if lit { LIT } else { ROW }, 1.0);
             let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
             p.fit(Face::Bold, 14.0, &q.name(), bx + 14.0, yy + 20.0, bw - 74.0, ink);
             p.right(Face::Mono, 11.0, q.pos.short(), bx + bw - 14.0, yy + 20.0, dim);
@@ -392,10 +392,10 @@ impl Office {
             let win = over && score[i] > score[1 - i];
             if i == 0 {
                 p.t(Face::Big, 54.0, name(c), tx, y + 28.0, BONE);
-                p.t(Face::Big, 110.0, &score[0].to_string(), tx, y + 122.0, if win { LIME } else { BONE });
+                p.t(Face::Big, 110.0, &score[0].to_string(), tx, y + 122.0, if win { LIT } else { BONE });
             } else {
                 p.right(Face::Big, 54.0, name(c), tx, y + 28.0, BONE);
-                p.right(Face::Big, 110.0, &score[1].to_string(), tx, y + 122.0, if win { LIME } else { BONE });
+                p.right(Face::Big, 110.0, &score[1].to_string(), tx, y + 122.0, if win { LIT } else { BONE });
             }
         }
         // The field between their goals: each one's colour as far as the ball is from it.
@@ -415,7 +415,7 @@ impl Office {
         p.rect(ball - 9.0, by - 4.0, 18.0, bh + 8.0, [0x9a, 0x50, 0x2b], 1.0);
         p.rect(ball - 1.5, by + 8.0, 3.0, bh - 16.0, [0xf6, 0xf1, 0xe6], 1.0);
         let t = if over { "FINAL".to_string() } else { s.map_or(String::new(), |s| format!("Q{} / {}:{:02}", s.quarter, s.left as u32 / 60, s.left as u32 % 60)) };
-        p.center(Face::Bold, 18.0, &t, p.w * 0.5, by + bh + 44.0, if over { LIME } else { DIM });
+        p.center(Face::Bold, 18.0, &t, p.w * 0.5, by + bh + 44.0, if over { LIT } else { DIM });
         // What just happened, if it was something.
         if let Some(s) = q.snaps[..q.snaps.len().min(((q.t / GOES) * q.snaps.len() as f32) as usize + 1)].iter().rev().take(4).find(|s| s.weight() > 2).filter(|_| !over) {
             let c = q.clubs[s.side as usize & 1];

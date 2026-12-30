@@ -36,6 +36,7 @@ mod steps;
 mod theater;
 mod throws;
 mod ui;
+mod versus;
 mod window;
 
 use margins::flight::{Ball, THROWN};

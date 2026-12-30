@@ -152,8 +152,8 @@ fn notes() -> Option<PathBuf> {
 }
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
-fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, Hour::of(seed as u32), set)
+fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<Hour>, set: impl FnOnce(&mut Play)) -> Result<App, String> {
+    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, hour.unwrap_or_else(|| Hour::of(seed as u32)), set)
 }
 
 /// The same with whoever stands in this text, in their stadium.
@@ -173,10 +173,10 @@ fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64,
 }
 
 /// [`stage`], while something else is on the screen.
-fn staged(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
+fn staged(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<Hour>, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
     let (to, coming) = channel();
     let scenes = scenes.to_path_buf();
-    std::thread::spawn(move || drop(to.send(stage(&scenes, clubs, eleven, seed, set))));
+    std::thread::spawn(move || drop(to.send(stage(&scenes, clubs, eleven, seed, hour, set))));
     coming
 }
 
@@ -190,7 +190,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     let fell = logbook::open();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let next = staged(&scenes, margins::stage::FIRST, false, seed.unwrap_or_else(chance), move |p| match drill {
+    let next = staged(&scenes, margins::stage::FIRST, false, seed.unwrap_or_else(chance), None, move |p| match drill {
         Some((drill, side)) => (p.drill, p.side, p.opens) = (drill, side, 2),
         // (Behind the menu a match plays by itself.)
         None => (p.drill, p.auto) = (MATCH, 1),
@@ -253,6 +253,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         fault: (fault, Instant::now()),
     };
     // (What isn't there yet has a loading screen, so a choice in the menu goes through at once.)
+    g.menu.scene = seed.unwrap_or_else(chance);
     g.menu.ready = true;
     if let Some(f) = fell.and_then(|p| logbook::report(Some(&p))) {
         g.menu.news = Some(("THE GAME STOPPED BY ITSELF LAST TIME", "SHOWS THE REPORT TO SEND"));
@@ -573,8 +574,11 @@ impl Game {
     /// A match between the chosen clubs.
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
-        (self.night, self.ui.watches, self.takes) = (None, false, 0);
-        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.seed.unwrap_or_else(chance), |p| (p.drill, p.auto) = (MATCH, 0)));
+        (self.night, self.ui.watches, self.takes) = (None, false, self.menu.rule.replays);
+        let long = self.menu.minutes() as f32 * 60.0;
+        // (What it begins from was settled when the two came up: they show who is the best in it.)
+        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| (p.drill, p.auto, p.long) = (MATCH, 0, long)));
+        self.menu.scene = self.seed.unwrap_or_else(chance);
         self.ui.crew.bring(clubs);
         self.wait(Some(clubs), 0.9);
     }
@@ -594,8 +598,8 @@ impl Game {
         let Some(mut l) = self.load.take() else { return };
         if !l.got {
             let come = if front {
-                self.duel.ask(self.menu.clubs());
-                if self.duel.there(self.menu.clubs()) { Ok(None) } else { Err(std::sync::mpsc::TryRecvError::Empty) }
+                self.duel.ask(&self.menu);
+                if self.duel.there(&self.menu) { Ok(None) } else { Err(std::sync::mpsc::TryRecvError::Empty) }
             } else if let Some(n) = &self.next {
                 n.try_recv().map(Some)
             } else {
@@ -769,9 +773,9 @@ impl Game {
         }
         self.menu.step(dt);
         self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch)];
-        self.duel.ask(self.menu.clubs());
+        self.duel.ask(&self.menu);
         // (Not before those who stand there are.)
-        if self.load.as_ref().is_none_or(|l| l.over()) && self.menu.at == Screen::Versus && self.menu.new_here() && !self.duel.there(self.menu.clubs()) {
+        if self.load.as_ref().is_none_or(|l| l.over()) && self.menu.at == Screen::Versus && self.menu.new_here() && !self.duel.there(&self.menu) {
             self.wait(None, 0.4);
         }
         if self.load.as_ref().is_some_and(|l| !l.over()) {
@@ -783,16 +787,17 @@ impl Game {
         };
         let hot = self.menu.under(self.ui.mouse);
         let mut shapes = self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys);
-        self.lift(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.ui.insets.clear();
+        if self.menu.at == Screen::Versus {
+            self.standing += dt;
+            let on = (size.width as f32, size.height as f32);
+            self.duel.step(&self.menu, dt);
+            self.duel.draw(on, self.standing, crate::ui::scale(on), &mut shapes, &mut self.ui.insets);
+        }
+        // (What covers a screen on the way to the next one covers all of it.)
+        self.lift(&mut shapes, (size.width as f32, size.height as f32), dt);
         match self.menu.at {
-            Screen::Versus => {
-                self.standing += dt;
-                if let Some(i) = self.duel.picture(&self.menu, (size.width as f32, size.height as f32), self.standing) {
-                    crate::stand::behind(&mut shapes, &mut self.ui.insets, i);
-                }
-                self.draw(&SKY, shapes);
-            }
+            Screen::Versus => self.draw(&SKY, shapes),
             Screen::Hub => {
                 self.aura.step(dt);
                 let mut all = Vec::new();
@@ -927,6 +932,7 @@ impl Game {
         let on = (size.width as f32, size.height as f32);
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
         kit::hand_over(r, false);
+        kit::plain(&mut shapes);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
         let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);

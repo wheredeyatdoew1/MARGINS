@@ -556,6 +556,12 @@ fn pieces(name: &str, k: &Kit) -> String {
 }
 
 /// A robot that plays: drawn, with a body, and one clip that does nothing (physics moves it).
+/// What a unit of these parts weighs (kg).
+pub fn weighs(spec: Spec) -> f32 {
+    let t = player("", &build(spec));
+    t.split_once("doll: Some((mass: ").and_then(|t| t.1.split(',').next()?.trim().parse().ok()).unwrap_or(0.0)
+}
+
 pub fn player(name: &str, k: &Kit) -> String {
     // (Two of them, the same but for the lamps on its hands: `eyes` in its material.)
     let still = [("still", "off"), ("holds", "on")].map(|(n, l)| format!("(name: \"{n}\", length: 1, loop: true, face: [(0, \"{l}\")], tracks: [(bone: \"head\", turn: [(0, (0, 0, 0))])])")).join(", ");

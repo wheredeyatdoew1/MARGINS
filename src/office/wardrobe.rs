@@ -4,7 +4,7 @@
 use super::pages::{P, name, worth};
 use super::person::INKS;
 use super::{Do, Office};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, ROW, on};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, ROW, on};
 use crate::stand::{self, Bot, Man, Slot, key};
 use glam::{Quat, Vec3};
 use margins::crew::Suit;
@@ -141,12 +141,12 @@ impl Office {
             let (cx, cy) = (x + (i % cols) as f32 * (cw + gap), y + (i / cols) as f32 * (ch + gap));
             let lit = p.place(Do::Tint(i as u8), cx, cy, cw, ch);
             // (One of them is that of the pages themselves, which may have another one: this stays what it is.)
-            p.rect(cx, cy, cw, ch, if *c == LIME { [c[0], c[1], c[2] + 1] } else { *c }, 1.0);
+            p.rect(cx, cy, cw, ch, if *c == LIT { [c[0], c[1], c[2] + 1] } else { *c }, 1.0);
             if own == *c {
                 p.rect(cx + cw * 0.5 - 6.0, cy + ch * 0.5 - 6.0, 12.0, 12.0, on(*c), 1.0);
             }
             if lit {
-                p.frame(cx - 4.0, cy - 4.0, cw + 8.0, ch + 8.0, 3.0, LIME);
+                p.frame(cx - 4.0, cy - 4.0, cw + 8.0, ch + 8.0, 3.0, LIT);
             }
         }
     }
@@ -168,7 +168,7 @@ impl Office {
         for (i, by) in [-1i8, 1].into_iter().enumerate() {
             let to = by as f32;
             let lit = p.place(Do::Next(by), if i == 0 { mx - 150.0 } else { mx }, my - 32.0, 150.0, 64.0);
-            let c = if lit { LIME } else { on(paint.base) };
+            let c = if lit { LIT } else { on(paint.base) };
             p.rect(if i == 0 { mx - 92.0 } else { mx }, my - 9.0, 92.0, 18.0, c, 1.0);
             for j in 0..32 {
                 // (Its head, a line at a time.)
@@ -186,7 +186,7 @@ impl Office {
         for (i, word) in WEARS.iter().enumerate() {
             let (cx, own) = (x + i as f32 * (cw + 8.0), set as usize == i);
             let lit = p.place(Do::Side(i as u8), cx, 136.0, cw, 40.0);
-            p.rect(cx, 136.0, cw, 40.0, if own { BONE } else if lit { LIME } else { ROW }, 1.0);
+            p.rect(cx, 136.0, cw, 40.0, if own { BONE } else if lit { LIT } else { ROW }, 1.0);
             p.rect(cx, 136.0, 10.0, 40.0, l.wears(club, i as u8).paint.base, 1.0);
             p.center(Face::Bold, 13.0, word, cx + cw * 0.5 + 5.0, 156.0, if own || lit { INK } else { BONE });
         }
@@ -196,7 +196,7 @@ impl Office {
             let own = pilots == (i == 1);
             let bx = x + i as f32 * (one + 12.0);
             let lit = p.place(d, bx, 186.0, one, 46.0);
-            p.rect(bx, 186.0, one, 46.0, if own { LIME } else if lit { BONE } else { ROW }, 1.0);
+            p.rect(bx, 186.0, one, 46.0, if own { LIT } else if lit { BONE } else { ROW }, 1.0);
             p.center(Face::Wide, 17.0, word, bx + one * 0.5, 209.0, if own || lit { INK } else { BONE });
         }
         let slots: Vec<(&str, C)> = if pilots { SUIT.iter().copied().zip(suit.0).collect() } else { SLOT.iter().copied().zip([paint.base, paint.second, paint.third, paint.number, paint.edge, paint.dark]).collect() };
@@ -208,9 +208,9 @@ impl Office {
             let lit = p.place(Do::Slot(i as u8), cx, y, cw, 104.0);
             p.rect(cx, y, cw, 72.0, *c, 1.0);
             p.frame(cx, y, cw, 72.0, 1.4, LINE);
-            p.fit(Face::Bold, 12.0, word, cx, y + 92.0, cw, if i == own { LIME } else if lit { BONE } else { DIM });
+            p.fit(Face::Bold, 12.0, word, cx, y + 92.0, cw, if i == own { LIT } else if lit { BONE } else { DIM });
             if i == own || lit {
-                p.frame(cx - 5.0, y - 5.0, cw + 10.0, 82.0, 3.0, if i == own { LIME } else { BONE });
+                p.frame(cx - 5.0, y - 5.0, cw + 10.0, 82.0, 3.0, if i == own { LIT } else { BONE });
             }
         }
         y += 138.0;
