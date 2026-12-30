@@ -1000,6 +1000,8 @@ pub const FIST: Grip = Grip([0.9, 1.0, 1.0, 1.0, 1.0], 0.0);
 pub const POINT: Grip = Grip([0.75, 0.0, 1.0, 1.0, 1.0], 0.0);
 pub const PEACE: Grip = Grip([0.95, 0.0, 0.0, 1.0, 1.0], 1.7);
 pub const HOLD: Grip = Grip([0.55, 0.62, 0.62, 0.62, 0.62], 0.1);
+/// Round a stick as thick as [`crate::dash::THICK`]: its middle is where [`crate::dash::held`] has it.
+pub const STICK: Grip = Grip([0.45, 0.50, 0.52, 0.53, 0.53], 0.0);
 
 /// Joints: hips, how the pelvis and the chest are turned (degrees: leans to its left, turns to its left, tips back), the
 /// head the same way, ankles with how far the toes turn out, wrists, where elbows go, which way the fingers point and
@@ -1064,7 +1066,12 @@ pub fn pose(s: Stance) -> Pose {
             hip: v(0.0, 0.795, 0.0), pelvis: [0.0; 3], chest: [0.0, 0.0, 0.0], head: [0.0; 3],
             feet: [(v(0.0, 0.085, 0.12), 0.0), (v(0.0, 0.085, -0.12), 0.0)],
             knees: [0.25; 2],
-            hands: [(v(0.255, 0.930, 0.170), v(-0.1, -1.0, 0.7), v(0.8, 0.35, -0.3), v(0.1, 0.8, 0.5), HOLD), (v(0.255, 0.930, -0.170), v(-0.1, -1.0, -0.7), v(0.8, 0.35, 0.3), v(0.1, 0.8, -0.5), HOLD)],
+hands: [1.0f32, -1.0].map(|s| {
+                // (Where the sticks of a cockpit are for whoever's neck is here.)
+                let g = crate::dash::grip((s > 0.0) as usize, [0.0; 2]).0 - crate::dash::NECK + v(0.004, 1.145, 0.0);
+                let h = crate::dash::held(g, Quat::IDENTITY, s, 0.0);
+                (h[0], h[1], h[2], h[3], STICK)
+            }),
         },
     }
 }

@@ -71,7 +71,7 @@ pub fn way(a: f32, e: f32) -> Vec3 {
 }
 
 /// A stretch of a ball round [`MID`]. `out`: seen from outside. `uv`: where in the image a way lies.
-fn cap(r: f32, [a, b]: [f32; 2], [lo, hi]: [f32; 2], step: f32, out: bool, c: Rgb, uv: Option<&dyn Fn(f32, f32) -> Vec2>) -> Raw {
+pub(crate) fn cap(r: f32, [a, b]: [f32; 2], [lo, hi]: [f32; 2], step: f32, out: bool, c: Rgb, uv: Option<&dyn Fn(f32, f32) -> Vec2>) -> Raw {
     let n = (((b - a) / step).ceil() as usize).max(1);
     let m = (((hi - lo) / step).ceil() as usize).max(1);
     let mut raw = Raw::default();
@@ -156,12 +156,12 @@ impl Clay {
 }
 
 /// The screen as it lies in the image: round once, from [`LOW`] up to right above.
-fn place(a: f32, e: f32) -> Vec2 {
+pub(crate) fn place(a: f32, e: f32) -> Vec2 {
     Vec2::new((a.rem_euclid(360.0) / 360.0).clamp(0.0005, 0.9995), 0.5 * (0.002 + 0.996 * (90.0 - e) / (90.0 - LOW)))
 }
 
 /// What a unit sees at night, all round it: the lamps, the stands, the field with its lines, and others on it.
-fn seen(w: usize, h: usize, home: [Rgb; 2], others: [Rgb; 2]) -> Vec<u8> {
+pub(crate) fn seen(w: usize, h: usize, home: [Rgb; 2], others: [Rgb; 2]) -> Vec<u8> {
     use rayon::prelude::*;
     let f = |x: f32| x - x.floor();
     let hash = |x: i32, y: i32| {
@@ -404,8 +404,12 @@ fn console(r: &mut Clay, g: &mut Clay, rest: &mut Clay, paint: &Paint) {
     let side = |r: &mut Clay, g: &mut Clay, s: f32| {
         r.add(&slab([[-0.30, f + 0.14], [0.42, f + 0.14], [0.50, f + 0.44], [-0.24, f + 0.40]], [s * 0.31, s * 0.55], body), FLAT);
         r.add(&slab([[-0.24, f + 0.40], [0.48, f + 0.44], [0.46, f + 0.462], [-0.22, f + 0.422]], [s * 0.30, s * 0.56], mix(body, DARK, 0.5)), FLAT);
-        r.rod(0.036, 0.016, Vec3::Y, [0.235, f + 0.462, s * 0.40], deep, THIN);
-        r.rod(0.016, 0.055, Vec3::Y, [0.235, f + 0.525, s * 0.40], [22, 22, 28], THIN);
+        // (The stick stands on a bracket of its own, where a hand comes to by itself.)
+        let [x, y, z] = STICKS[if s > 0.0 { 0 } else { 1 }].to_array();
+        r.block([0.050, 0.014, 0.075], [x, f + 0.445, s * 0.280], mix(body, DARK, 0.4), FLAT);
+        r.rod(0.034, 0.014, Vec3::Y, [x, f + 0.466, z], deep, THIN);
+        r.rod(0.009, 0.050, Vec3::Y, [x, f + 0.500, z], STEEL, THIN);
+        r.rod(crate::dash::THICK, 0.055, Vec3::Y, [x, f + y, z], [22, 22, 28], THIN);
         for k in 0..3 {
             g.block([0.016, 0.003, 0.014], [0.06 - 0.07 * k as f32, f + 0.448 - 0.004 * k as f32, s * 0.50], LAMP, GLOW);
         }
@@ -420,8 +424,8 @@ fn console(r: &mut Clay, g: &mut Clay, rest: &mut Clay, paint: &Paint) {
     rest.idx.extend(none.idx.iter().map(|i| i + n));
 }
 
-/// Where hands are while somebody plays: on both sticks (a wrist, right and left), over their feet.
-pub const STICKS: [Vec3; 2] = [v(0.175, 0.555, 0.40), v(0.175, 0.555, -0.40)];
+/// The middle of the grip of both sticks (right and left), over their feet.
+pub const STICKS: [Vec3; 2] = [v(0.245, 0.590, 0.245), v(0.245, 0.590, -0.245)];
 
 // ---- The bay ----
 /// Where a pod stands in the bay: the place, how it is turned, and in which row (0: near).

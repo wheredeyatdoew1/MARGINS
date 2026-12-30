@@ -1,11 +1,11 @@
 //! What a pilot has before them while their unit plays: a heavy dashboard in three parts with dials, switches, keys and
-//! screens, a stick on each side, and the frame of the dome's screen round it. Models for [`russet_render::inset`]; the
-//! eye is at the origin, +x is ahead, y up, +z to their right. And what its screens say, dot by dot.
+//! screens, a stick on each side, and the frame of the dome's screen round it; and what is round and behind them, for
+//! whoever looks in. Models for [`russet_render::inset`]; the eye is at the origin, +x is ahead, y up, +z to their right.
+//! And what its screens say, dot by dot.
 
 use crate::canvas::lettering;
 use crate::clay::{Clay, Look, Rgb, block, mix};
 use crate::decor::{FLAT, GLOW, LAID, THIN};
-use crate::forge::Paint;
 use crate::unit::rod;
 use crate::wear::{ZONES, an_arm, a_leg, SKULL, TRUNK};
 use glam::{Mat3, Quat, Vec3};
@@ -42,7 +42,7 @@ impl Panel {
 
 /// Middle, left, right.
 fn panels() -> [Panel; 3] {
-    [Panel::new(0.0, 0.80, -0.335, 38.0), Panel::new(-37.0, 0.82, -0.315, 36.0), Panel::new(37.0, 0.82, -0.315, 36.0)]
+    [Panel::new(0.0, 0.70, -0.365, 38.0), Panel::new(-39.0, 0.74, -0.340, 36.0), Panel::new(39.0, 0.74, -0.340, 36.0)]
 }
 /// Half as wide and high as each is.
 const SIZE: [[f32; 2]; 3] = [[0.270, 0.165], [0.225, 0.165], [0.225, 0.165]];
@@ -75,9 +75,16 @@ const SWITCHES: [(usize, [f32; 2]); 10] = [
     (1, [-0.150, -0.085]), (1, [-0.120, -0.085]), (1, [-0.090, -0.085]), (1, [-0.060, -0.085]), (1, [-0.030, -0.085]),
     (2, [0.115, -0.050]), (2, [0.145, -0.050]), (2, [0.175, -0.050]), (0, [-0.040, -0.125]), (0, [0.040, -0.125]),
 ];
-/// Where the sticks stand (left, right), and where a hand is on one (a wrist).
-pub const STICKS: [Vec3; 2] = [v(0.475, -0.430, -0.232), v(0.475, -0.430, 0.232)];
-const STICK: f32 = 0.135;
+/// Where the sticks stand (left, right): as far off as arms reach that are still bent. How long one is up to the middle of
+/// its grip, and how thick that is.
+pub const STICKS: [Vec3; 2] = [v(0.270, -0.390, -0.165), v(0.270, -0.390, 0.165)];
+const STICK: f32 = 0.130;
+pub const THICK: f32 = 0.0165;
+/// Where a pilot's neck is, and the floor under their feet.
+pub const NECK: Vec3 = v(-0.050, -0.150, 0.0);
+pub const FLOOR: f32 = -1.020;
+/// The middle of the dome.
+const MIDDLE: Vec3 = v(0.05, 0.04, 0.0);
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Dash {
@@ -90,6 +97,10 @@ pub struct Dash {
     switch: [u32; 2],
     stick: [u32; 2],
     dome: [u32; 2],
+    /// What is behind the pilot: the seat and the wall, what of that has the club's colour, and the dome's screen there.
+    room: [u32; 2],
+    cloth: [u32; 2],
+    screen: [u32; 2],
 }
 
 /// What moves on it.
@@ -126,8 +137,22 @@ impl Dash {
         for (at, s) in STICKS.into_iter().zip(m.sticks) {
             out.push(Piece { part: self.stick, at, turn: lean(s), ..base });
         }
+        out.push(Piece { part: self.room, ..base });
+        out.push(Piece { part: self.cloth, tint: color.map(|c| 0.05 + 0.42 * c as f32 / 255.0), shine: 0.12, ..base });
         out
     }
+    /// The dome's screen behind the pilot, for whoever looks at them; `day`: how bright it is out there.
+    pub fn behind(&self, model: u32, day: f32) -> Piece {
+        Piece { model, part: self.screen, tint: [0.55 + 0.60 * day; 3], shine: 0.0, ..Default::default() }
+    }
+}
+
+/// A hand round something upright as thick as [`THICK`], its middle at `at` and its own way up `q`: the wrist, where the
+/// elbow goes, along the fingers, out of the back. `s`: 1 the right one, -1 the left; `more`: turned in further (radians).
+pub fn held(at: Vec3, q: Quat, s: f32, more: f32) -> [Vec3; 4] {
+    let (z, x) = (0.34 + more).sin_cos();
+    let (f, b) = (q * v(x, 0.0, -s * z), q * v(z, 0.0, s * x));
+    [at - f * 0.0975 + b * 0.0475, v(-0.45, -1.0, 0.75 * s), f, b]
 }
 
 /// How a stick stands that is pushed ahead and to the right.
@@ -150,12 +175,12 @@ impl Clay {
     }
 }
 
-/// The dashboard of a club.
-pub fn dash(paint: &Paint) -> (Dash, Model) {
-    let mut lots: [Clay; 10] = Default::default();
-    let [r, g, k0, k1, k2, red, needle, switch, stick, dome] = &mut lots;
+/// All of it. What has a club's colour gets that later.
+pub fn dash() -> (Dash, Model) {
+    let mut lots: [Clay; 13] = Default::default();
+    let [r, g, k0, k1, k2, red, needle, switch, stick, dome, room, cloth, screen] = &mut lots;
     let p = panels();
-    let own = mix(paint.base, DARK, 0.35);
+    behind(room, cloth, screen);
     for (i, p) in p.iter().enumerate() {
         let [w, h] = SIZE[i];
         // The part itself, a rim round it, screws in its corners.
@@ -230,7 +255,7 @@ pub fn dash(paint: &Paint) -> (Dash, Model) {
     // Along the top: a cowl with three red keys behind glass, and a strip of light.
     let top = Panel { at: p[0].on(0.0, SIZE[0][1] + 0.012, -0.030), q: Quat::from_rotation_z(-0.30) * Quat::from_rotation_y(std::f32::consts::PI) };
     r.put(&top, [0.0, 0.0], [0.052, 0.015, SIZE[0][0] + 0.01], 0.0, mix(BODY, DARK, 0.30), FLAT);
-    r.put(&top, [0.0, 0.0155], [0.040, 0.001, 0.055], 0.0, own, LAID);
+    cloth.put(&top, [0.0, 0.0155], [0.040, 0.001, 0.055], 0.0, LAMP, LAID);
     for (i, p) in p.iter().enumerate().skip(1) {
         r.put(p, [0.0, SIZE[i][1] + 0.010], [0.038, 0.012, SIZE[i][0] + 0.006], -0.022, mix(BODY, DARK, 0.45), FLAT);
         g.put(p, [0.0, SIZE[i][1] - 0.0145], [0.0008, 0.0011, SIZE[i][0] - 0.035], 0.001, LAMP, GLOW);
@@ -244,16 +269,16 @@ pub fn dash(paint: &Paint) -> (Dash, Model) {
     // Between the parts, and down to the floor.
     for s in [1.0f32, -1.0] {
         r.add(&block(v(0.030, 0.16, 0.012), Vec3::ZERO, DARK).turned(p[0].q * Quat::from_rotation_y(s * 0.33), p[0].on(s * (SIZE[0][0] + 0.024), -0.01, -0.030)), FLAT);
-        // The console a stick stands on, with keys and switches of its own.
-        r.block([0.24, 0.10, 0.115], [0.42, -0.530, s * 0.345], mix(BODY, DARK, 0.35), FLAT);
-        r.block([0.235, 0.004, 0.110], [0.42, -0.428, s * 0.345], mix(BODY, DARK, 0.12), FLAT);
-        r.block([0.24, 0.030, 0.010], [0.42, -0.425, s * 0.465], DARK, FLAT);
-        r.rod(0.030, 0.10, Vec3::Y, [0.475, -0.535, s * 0.232], DARK, THIN);
+        // The console a stick stands on: a shelf over the knees, a box beside them, keys and switches of its own.
+        r.block([0.215, 0.022, 0.175], [0.330, -0.412, s * 0.290], mix(BODY, DARK, 0.35), FLAT);
+        r.block([0.210, 0.004, 0.168], [0.330, -0.389, s * 0.290], mix(BODY, DARK, 0.12), FLAT);
+        r.block([0.215, 0.026, 0.010], [0.330, -0.390, s * 0.470], DARK, FLAT);
+        r.block([0.235, 0.270, 0.130], [0.330, -0.700, s * 0.350], mix(BODY, DARK, 0.65), FLAT);
         for i in 0..4 {
-            k1.block([0.0085, 0.004, 0.0105], [0.60 - 0.026 * i as f32, -0.424, s * 0.425], LAMP, GLOW);
-            k2.block([0.0085, 0.004, 0.0105], [0.60 - 0.026 * i as f32, -0.424, s * 0.398], LAMP, GLOW);
+            k1.block([0.0085, 0.004, 0.0105], [0.440 - 0.026 * i as f32, -0.385, s * 0.425], LAMP, GLOW);
+            k2.block([0.0085, 0.004, 0.0105], [0.440 - 0.026 * i as f32, -0.385, s * 0.398], LAMP, GLOW);
         }
-        r.rod(0.042, 0.010, Vec3::Y, [0.475, -0.433, s * 0.232], BLACK, THIN);
+        r.rod(0.042, 0.010, Vec3::Y, [STICKS[0].x, STICKS[0].y - 0.003, s * STICKS[1].z], BLACK, THIN);
         // The sides of the pod, up to the elbows.
         r.block([0.55, 0.20, 0.03], [0.25, -0.56, s * 0.63], mix(BODY, DARK, 0.6), FLAT);
         g.block([0.50, 0.0016, 0.002], [0.25, -0.375, s * 0.598], LAMP, GLOW);
@@ -263,10 +288,11 @@ pub fn dash(paint: &Paint) -> (Dash, Model) {
         stick.rod(w, 0.007, Vec3::Y, [0.0, y, 0.0], BLACK, THIN);
     }
     stick.rod(0.009, 0.045, Vec3::Y, [0.0, 0.070, 0.0], STEEL, THIN);
-    stick.rod(0.0185, 0.052, v(0.16, 1.0, 0.0).normalize(), [0.0, STICK, 0.0], [34, 35, 42], THIN);
-    stick.block([0.020, 0.016, 0.022], [0.012, STICK + 0.060, 0.0], [44, 45, 54], FLAT);
-    stick.rod(0.0065, 0.004, Vec3::Y, [0.012, STICK + 0.078, 0.007], [214, 52, 48], THIN);
-    stick.rod(0.0050, 0.004, Vec3::Y, [0.012, STICK + 0.078, -0.010], [190, 192, 204], THIN);
+    stick.rod(THICK, 0.056, Vec3::Y, [0.0, STICK, 0.0], [34, 35, 42], THIN);
+    stick.rod(THICK + 0.004, 0.005, Vec3::Y, [0.0, STICK - 0.058, 0.0], BLACK, THIN);
+    stick.block([0.026, 0.017, 0.026], [0.004, STICK + 0.070, 0.0], [52, 54, 64], FLAT);
+    stick.rod(0.0075, 0.005, Vec3::Y, [0.010, STICK + 0.090, 0.009], [214, 52, 48], THIN);
+    stick.rod(0.0060, 0.005, Vec3::Y, [0.010, STICK + 0.090, -0.011], [190, 192, 204], THIN);
     // The frame between the sections of the screen all round: thin dark lines far out.
     let way = |a: f32, e: f32| { let ((s, c), (h, k)) = (a.to_radians().sin_cos(), e.to_radians().sin_cos()); v(k * c, h, k * s) * 2.4 };
     for a in [-93.0f32, -31.0, 31.0, 93.0] {
@@ -283,14 +309,88 @@ pub fn dash(paint: &Paint) -> (Dash, Model) {
     }
     let mut out = Dash::default();
     let mut all = Clay::default();
-    let parts = [&mut out.body, &mut out.lamps].into_iter().chain(&mut out.keys).chain([&mut out.reds, &mut out.needle, &mut out.switch, &mut out.stick, &mut out.dome]);
+    let parts = [&mut out.body, &mut out.lamps].into_iter().chain(&mut out.keys).chain([&mut out.reds, &mut out.needle, &mut out.switch, &mut out.stick, &mut out.dome, &mut out.room, &mut out.cloth, &mut out.screen]);
     for (c, part) in lots.into_iter().zip(parts) {
         let (first, n) = (all.len(), all.points.len() as u32);
         *part = [first, c.len()];
         all.points.extend(c.points);
         all.idx.extend(c.idx.iter().map(|i| i + n));
     }
-    (out, all.model(None))
+    let [w, h] = OUTSIDE;
+    // (Nobody's colours: what is out there is far off, and the same for everybody.)
+    let px = crate::pod::seen(w, h, [[96, 100, 118], [168, 170, 180]], [[72, 74, 90], [120, 122, 134]]);
+    (out, all.model(Some((w as u32, h as u32, px))))
+}
+
+/// The picture on the dome's screen.
+const OUTSIDE: [usize; 2] = [1024, 400];
+
+/// The seat, the wall behind it with what hums in there, the floor with its pedals, and the dome's screen over all that.
+fn behind(r: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
+    use std::f32::consts::TAU;
+    let (n, f) = (NECK, FLOOR);
+    // The seat: a shell, cushions, wings at the shoulders and beside the head, belts that hang ready.
+    let hips = n.y - 0.345;
+    r.block([0.215, 0.050, 0.190], [n.x + 0.045, hips - 0.150, 0.0], DARK, FLAT);
+    r.add(&crate::pod::slab([[n.x - 0.13, f], [n.x + 0.16, f], [n.x + 0.13, hips - 0.19], [n.x - 0.17, hips - 0.19]], [-0.12, 0.12], BLACK), FLAT);
+    cloth.block([0.205, 0.030, 0.165], [n.x + 0.050, hips - 0.095, 0.0], LAMP, FLAT);
+    let tip = Quat::from_rotation_z(0.10);
+    let back = |x: f32, y: f32, z: f32| v(n.x - 0.215, n.y - 0.10, 0.0) + tip * v(x, y, z);
+    r.turned_block([0.050, 0.330, 0.185], back(-0.045, -0.02, 0.0), tip, DARK, FLAT);
+    r.turned_block([0.038, 0.130, 0.120], back(-0.050, 0.420, 0.0), tip, mix(BODY, DARK, 0.4), FLAT);
+    cloth.turned_block([0.022, 0.270, 0.135], back(0.010, -0.03, 0.0), tip, LAMP, FLAT);
+    cloth.turned_block([0.020, 0.095, 0.090], back(-0.008, 0.420, 0.0), tip, LAMP, FLAT);
+    for s in [1.0f32, -1.0] {
+        r.turned_block([0.080, 0.190, 0.022], back(0.030, 0.080, s * 0.205), tip, mix(BODY, DARK, 0.25), FLAT);
+        r.turned_block([0.070, 0.105, 0.018], back(-0.010, 0.420, s * 0.140), tip, mix(BODY, DARK, 0.25), FLAT);
+        cloth.turned_block([0.006, 0.150, 0.020], back(0.036, 0.120, s * 0.075), tip, [150, 150, 150], FLAT);
+        r.turned_block([0.008, 0.018, 0.026], back(0.046, 0.000, s * 0.075), tip, STEEL, FLAT);
+        r.rod(0.012, 0.36, Vec3::Y, [n.x - 0.330, n.y + 0.16, s * 0.095], STEEL, THIN);
+    }
+    // The wall behind: ribs, boxes, pipes, small lamps in the club's colour.
+    let x = -0.86;
+    r.block([0.05, 0.56, 0.62], [x - 0.05, -0.72, 0.0], mix(DARK, BLACK, 0.5), FLAT);
+    r.block([0.09, 0.030, 0.66], [x, -0.155, 0.0], mix(BODY, DARK, 0.3), FLAT);
+    for i in 0..5 {
+        let z = -0.52 + 0.26 * i as f32;
+        r.block([0.045, 0.30, 0.080], [x + 0.03, -0.49, z], mix(BODY, DARK, [0.2, 0.6, 0.4, 0.7, 0.3][i]), FLAT);
+        for k in 0..3 {
+            r.block([0.004, 0.008, 0.056], [x + 0.078, -0.34 - 0.030 * k as f32, z], BLACK, LAID);
+        }
+        cloth.block([0.004, 0.010, 0.020], [x + 0.079, -0.245, z + 0.030], LAMP, GLOW);
+    }
+    for (z, w) in [(-0.39f32, 0.018f32), (-0.13, 0.024), (0.13, 0.018), (0.39, 0.024)] {
+        r.rod(w, 0.32, Vec3::Y, [x + 0.05, -0.49, z], mix(STEEL, DARK, 0.45), THIN);
+    }
+    // The sides, from the consoles back to the wall, and a rail along them.
+    for s in [1.0f32, -1.0] {
+        r.block([0.40, 0.33, 0.030], [-0.42, -0.70, s * 0.63], mix(BODY, DARK, 0.6), FLAT);
+        r.rod(0.014, 0.42, Vec3::X, [-0.42, -0.330, s * 0.61], STEEL, THIN);
+        cloth.block([0.38, 0.004, 0.004], [-0.42, -0.395, s * 0.598], LAMP, GLOW);
+        // Pedals.
+        r.turned_block([0.075, 0.010, 0.048], v(n.x + 0.420, f + 0.055, s * 0.105), Quat::from_rotation_z(0.22), STEEL, FLAT);
+        r.block([0.020, 0.030, 0.020], [n.x + 0.450, f + 0.025, s * 0.105], BLACK, FLAT);
+    }
+    let ring: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * TAU).sin_cos(); [MIDDLE.x + q * 1.05, s * 1.05] }).collect();
+    r.laid(&ring, f, mix(DARK, BODY, 0.2), LAID);
+    // The dome: its screen where the pilot doesn't look, and the frame between its sections.
+    let by = MIDDLE - crate::pod::MID;
+    let mut raw = crate::pod::cap(1.36, [92.0, 268.0], [-51.0, 90.0], 5.0, false, [0; 3], Some(&crate::pod::place));
+    raw.at.iter_mut().for_each(|p| *p += by);
+    screen.add(&raw, Look { crease: -1.0, ..GLOW });
+    let way = |a: f32, e: f32| MIDDLE + crate::pod::way(a, e) * 1.345;
+    for a in [98.0f32, 126.0, 162.0, 198.0, 234.0, 262.0] {
+        for i in 0..26 {
+            let e = |i: i32| -51.0 + i as f32 * 5.2;
+            r.add(&rod(way(a, e(i)), way(a, e(i + 1)), 0.0065, 5, [10, 11, 16]), GLOW);
+        }
+    }
+    for e in [-14.0f32, 24.0, 58.0] {
+        for i in 0..30 {
+            let a = |i: i32| 92.0 + i as f32 * 5.87;
+            r.add(&rod(way(a(i), e), way(a(i + 1), e), 0.0065, 5, [10, 11, 16]), GLOW);
+        }
+    }
 }
 
 // ---- What its screens say -------------------------------------------------------------------------------------------
@@ -595,7 +695,7 @@ mod tests {
             screens(&s);
         }
         println!("{:?} each", t.elapsed() / 5);
-        let (d, m) = dash(&Paint::club(1, false));
+        let (d, m) = dash();
         println!("{} points, {} triangles, {d:?}", m.points.len(), m.idx.len() / 3);
         for (_, _, _, [x, y, w, h]) in SCREENS {
             assert!(x + w <= SHEET[0] && y + h <= SHEET[1]);

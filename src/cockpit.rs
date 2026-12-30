@@ -2,15 +2,14 @@
 //! the dashboard with what the unit is, what it was asked for and what came of that. Nothing here changes the game; it only
 //! looks at whoever it is about.
 
-use crate::acting;
-use crate::draft::{Player, players};
 use crate::eye::{level, limb};
 use crate::lens::{around, yaw_of};
 use crate::light::Hour;
 use crate::pilot::Crew;
+use crate::seat::{ROOT, Seat};
 use crate::stand::{self, Slot, key, lamp};
 use glam::Vec3;
-use margins::actor::{Act, ROUND};
+use margins::actor::Actor;
 use margins::clay::{Rgb, mix};
 use margins::crew::Suit;
 use margins::dash::{self, Dash, Entry, Moves, Says};
@@ -33,18 +32,16 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
 /// How often the screens are written anew (Hz), and how many lines the log keeps.
 const OFTEN: f32 = 12.0;
 const KEEPS: usize = 40;
-/// How much larger their body is than it stands elsewhere: here one looks out of it.
-const GROWN: f32 = 0.98;
+/// So far down the cockpit is seen (radians): hands and screens are below what one looks at.
+const DOWN: f32 = 0.10;
 
 #[derive(Default)]
 pub struct Cockpit {
     dash: Slot<Dash>,
-    pilot: Slot<Player>,
+    pilot: Slot<Actor>,
     screens: Slot<()>,
-    live: Option<u32>,
     made: Model,
-    /// Where their neck is over their feet, as they sit.
-    neck: Option<Vec3>,
+    seat: Seat,
     who: Option<Id>,
     was: Option<Athlete>,
     color: Rgb,
@@ -58,7 +55,6 @@ pub struct Cockpit {
     waved: f32,
     /// What it shows, evened out.
     dials: [f32; 4],
-    sticks: [[f32; 2]; 2],
     keys: [f32; 3],
     switches: u32,
     /// Which way it looked, and how far the seat lags behind.
@@ -124,14 +120,17 @@ impl Cockpit {
             let robot = margins::stage::who(name);
             let club = p.clubs[wear::club(p, &a)] as usize;
             let own = Paint::club(club, false);
+            self.seat = Seat::of(robot);
             let sits = crew.who.iter().find(|s| s.robot == robot);
             let suit = sits.map_or(Suit([own.base, own.second, own.third]), |s| s.suit);
             self.color = suit.0[0];
-            let paint = Paint { base: suit.0[0], second: suit.0[1], ..own };
-            self.dash.ask(key(paint.base), move || { let (d, m) = dash::dash(&paint); (m, d) });
+            self.dash.ask(1, || { let (d, m) = dash::dash(); (m, d) });
             if let Some(s) = sits.or(crew.who.first()) {
-                let (look, club) = (s.look, s.club);
-                self.pilot.ask(key((look, suit)), move || players(look, suit, club, 32));
+                let look = s.look;
+                self.pilot.ask(key((look, suit)), move || {
+                    let k = Actor::new(&look, &suit);
+                    (Model { points: k.points().to_vec(), idx: k.idx.clone(), image: None }, k)
+                });
             }
             let number = robot.rsplit('_').next().unwrap_or("");
             self.says(&format!("LINK UNIT {number}"), "OK".into(), false);
@@ -161,11 +160,7 @@ impl Cockpit {
         let steer = [push.dot(f) / 9.0 + fast / 16.0, push.dot(r) / 7.0].map(|x| x.clamp(-1.0, 1.0));
         let busy = (a.throws >= 0.0 || a.boom >= 0.0 || a.juke >= 0.0) as u32 as f32;
         let looks = if dt > 0.0 && !cut { [turns[1] / dt * 0.5, turns[0] / dt * 0.35] } else { [0.0; 2] }.map(|x: f32| x.clamp(-1.0, 1.0));
-        for (k, to) in [steer, [looks[0] + busy, looks[1]]].into_iter().enumerate() {
-            for i in 0..2 {
-                near(&mut self.sticks[k][i], to[i].clamp(-1.0, 1.0), 11.0);
-            }
-        }
+        self.seat.step([steer, [looks[0] + busy, looks[1]]], p.phase != LIVE, self.shake * 0.25, dt);
         let strain = (push.length() / 14.0 + 0.55 * a.drag + 0.10 * (self.shake).min(3.0)).clamp(0.0, 1.0);
         for (d, to) in self.dials.iter_mut().zip([fast / 11.0, a.wind, strain, 0.12 + 0.70 * a.heat + 0.18 * wear::tired(a.wind)]) {
             near(d, to.clamp(0.0, 1.0), 7.0);
@@ -282,46 +277,30 @@ impl Cockpit {
         self.dash.take(r, all);
         self.pilot.take(r, all);
         self.screens.take(r, all);
-        let (Some((dm, d)), Some((_, p)), Some((sm, _))) = (self.dash.get(), self.pilot.get(), self.screens.get()) else { return };
+        let (Some((dm, d)), Some((pm, k)), Some((sm, _))) = (self.dash.get(), self.pilot.get(), self.screens.get()) else { return };
         let blink = 0.5 + 0.5 * (self.clock * 7.0).sin();
         let bad = self.says.worn.iter().copied().fold(0.0, f32::max);
         let moves = Moves {
-            dials: std::array::from_fn(|i| self.dials[i] + 0.006 * (self.clock * (17.0 + 5.0 * i as f32)).sin()), switches: 0b1011010110 ^ self.switches, sticks: self.sticks,
+            dials: std::array::from_fn(|i| self.dials[i] + 0.006 * (self.clock * (17.0 + 5.0 * i as f32)).sin()), switches: 0b1011010110 ^ self.switches, sticks: self.seat.sticks,
             alarm: if bad > wear::SEVERE { blink } else { (self.shake * 0.4).min(1.0) },
             keys: std::array::from_fn(|k| (self.keys[k] + 0.55 + 0.45 * (self.clock * [0.9, 1.7, 0.6][k] + k as f32 * 2.0).sin().signum()).min(1.0)),
         };
         let glow = mix(self.color, [255; 3], 0.30);
         let mut pieces = d.pieces(dm, &moves, glow);
         pieces.push(Piece { model: sm, part: [0, 6 * 10], ..Default::default() });
-        // ---- The pilot: only what one sees of oneself. ----
-        let act = |root: Vec3| {
-            let hand = |side: usize, s: f32| {
-                let (g, q) = dash::grip(side, self.sticks[side]);
-                let to = (g - q * Vec3::Y * 0.012 - root) / GROWN;
-                // (Fingers round it from outside, the back of the hand outward.)
-                [to + v(-0.070, -0.012, 0.030 * s), v(-0.4, -0.8, 0.7 * s), v(0.88, 0.02, -0.40 * s), v(0.36, 0.20, 0.90 * s)]
-            };
-            Act { hands: [hand(1, 1.0), hand(0, -1.0)], grip: [ROUND; 2], chest: v(0.0, 0.0, -6.0), pelvis: v(0.0, 0.0, 2.0), ..acting::SIT }
-        };
+        // ---- The pilot, all of them but the head one looks out of. ----
+        let act = self.seat.act();
         let mut m = std::mem::take(&mut self.made);
-        m.points.resize(p.actor.len(), Point::default());
-        let neck = self.neck.unwrap_or_else(|| p.actor.bend(&act(Vec3::ZERO), &mut m.points).neck);
-        // (The eye is over it, and a little ahead.)
-        let root = v(0.105, -0.215, 0.0) - neck * GROWN;
-        let a = act(root);
-        p.actor.bend(&a, &mut m.points);
-        if m.idx.is_empty() || m.idx.len() != p.actor.idx.len() {
-            m.idx = p.actor.idx.clone();
+        m.points.resize(k.len(), Point::default());
+        k.bend(&act, &mut m.points);
+        if m.idx.len() != k.idx.len() {
+            m.idx = k.idx.clone();
         }
-        let there = match self.live {
-            None => { self.live = r.add_model(&m); self.live.is_some() }
-            Some(old) => r.swap_model(old, &m),
-        };
-        pieces.extend(p.actor.pieces(&a, 0, Piece { model: self.live.unwrap_or(0), at: root, scale: GROWN, shine: stand::CLOTH, ..Default::default() }));
-        (self.made, self.neck) = (m, Some(neck));
-        if there {
+        pieces.extend(k.pieces(&act, 0, Piece { model: pm, at: *ROOT, shine: stand::CLOTH, ..Default::default() }));
+        if r.swap_model(pm, &m) {
             (self.pieces, self.ready) = (pieces, true);
         }
+        self.made = m;
     }
 
     /// The picture of it: nothing where the dome's screen is.
@@ -332,8 +311,8 @@ impl Cockpit {
         let k = self.shake * 0.0022;
         let eye = v(0.0, k * (self.clock * 47.0).sin() + 0.0022 * (self.bob * 2.0).sin() * self.dials[0], k * (self.clock * 39.0).cos() + 0.0016 * self.bob.sin() * self.dials[0]);
         // (The seat comes after the head.)
-        let to = crate::lens::toward(self.lag[0], self.lag[1]);
-        let mut i = stand::lit([size.0, size.1], View { eye, target: eye + to, fov_y_deg: 66.0, near: 0.05, far: 8.0 }, [8, 9, 12], self.pieces.clone());
+        let to = crate::lens::toward(self.lag[0], self.lag[1] - DOWN);
+        let mut i = stand::lit([size.0, size.1], View { eye, target: eye + to, fov_y_deg: crate::lens::high(crate::lens::WIDEST), near: 0.05, far: 8.0 }, [8, 9, 12], self.pieces.clone());
         i.through = true;
         i.fine = i.fine.min(1.5);
         let own = mix(self.color, [255; 3], 0.12);
@@ -347,7 +326,7 @@ impl Cockpit {
             sky: [0.045 + 0.20 * day, 0.050 + 0.21 * day, 0.065 + 0.25 * day],
             ground: dim(own, 0.16).map(|x| x + 0.015),
             rim: [0.32 * day, 0.34 * day, 0.38 * day],
-            lamps: [lamp(v(0.46, -0.16, -0.20), 1.7, own, 0.26), lamp(v(0.46, -0.16, 0.20), 1.7, own, 0.26), Lamp::default(), Lamp::default()],
+            lamps: [lamp(v(0.42, -0.14, -0.20), 1.5, own, 0.22), lamp(v(0.42, -0.14, 0.20), 1.5, own, 0.22), Lamp::default(), Lamp::default()],
             soft: 0.012,
             deep: [0.011, 0.012, 0.016],
             thick: 0.0,
@@ -382,7 +361,7 @@ mod tests {
                     a.worn = [worn; ZONES];
                 }
                 if n % 2 == 0 {
-                    c.step(&app.world, &p, &crew, p.human, &crate::lens::first(Vec3::Y, Vec3::X, 60.0), 1.0 / 60.0);
+                    c.step(&app.world, &p, &crew, p.human, &View { eye: Vec3::Y, target: Vec3::Y + Vec3::X, fov_y_deg: 60.0, near: 0.1, far: 90.0 }, 1.0 / 60.0);
                 }
             }
             let asked: Vec<&Entry> = c.log.iter().filter(|e| ["MOVE", "SPRINT", "HANDS", "GET", "THROW", "PUSH", "GRAB", "BRAKE"].iter().any(|w| e.what.starts_with(w))).collect();

@@ -142,6 +142,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
                 let shapes = t.draw(&app.world, &p, &replay, size, true);
                 replay.theater = Some(t);
                 if f.shots.contains(&n) {
+                    r.up = replay.up();
                     written.push(shot(&mut r, app, f, n, &view, shapes, &[], replay.inside())?);
                 }
                 continue;
@@ -151,6 +152,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if let Some(view) = again {
             let shapes = ui.replay(&app.world, &p, &replay, size, dt);
             if f.shots.contains(&n) {
+                r.up = replay.up();
+                ui.crew.take(&mut r, true);
                 written.push(shot(&mut r, app, f, n, &view, shapes, &ui.insets, replay.inside())?);
             }
             continue;
@@ -195,6 +198,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             b.draw(&mut shapes, &app.world, &p, size, None, true, 2.0);
             ui.insets.clear();
         }
+        r.up = if f.beside { glam::Vec3::Y } else { eye.up() };
+        ui.crew.take(&mut r, true);
         written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, if f.beside { None } else { eye.inside() })?);
     }
     if check {

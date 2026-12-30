@@ -576,7 +576,7 @@ mod tests {
                     crate::fans::step(&mut app.world, 1.0 / 60.0);
                     crate::sideline::step(&mut app.world, 1.0 / 60.0, None, false);
                     let p = crate::game(&app).1;
-                    let view = crate::lens::first(Vec3::Y, Vec3::X, 60.0);
+                    let view = russet_render::View { eye: Vec3::Y, target: Vec3::Y + Vec3::X, fov_y_deg: 60.0, near: 0.1, far: 900.0 };
                     cockpit.step(&app.world, &p, &crew, p.human, &view, 1.0 / 60.0);
                 }
             }

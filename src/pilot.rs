@@ -1,9 +1,13 @@
-//! The pilots in their windows: close up in a dark cockpit, looking up into the camera. What they feel comes in slots
+//! The pilots in their windows: in their cockpit ([`margins::dash`]), hands on the sticks, seen from over the dashboard. What they feel comes in slots
 //! (robots/minds.json): the game calls a slot, never a face, and each pilot has a face of their own for it. Only looks:
 //! nothing here gets back into the game.
 
 use glam::{Quat, Vec3};
+use crate::seat::{self, ROOT, Seat};
+use crate::stand::Slot;
+use margins::actor::{Act, Actor};
 use margins::crew::{self, Look, Stance, Suit};
+use margins::dash::{self, Dash, Moves, NECK};
 use margins::faces::{self, Face};
 use margins::league::fixture::Dressed;
 use margins::stage::{CLUBS, who};
@@ -12,6 +16,7 @@ use margins::traits::COUNT;
 use margins::{Athlete, DOWN, FALL, NOBODY, forge, temper};
 use russet_render::inset::{Inset, Model, Piece, Point, Real};
 use russet_render::{Renderer, View};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -47,6 +52,7 @@ struct Ready {
     head: Head,
     model: Model,
     parts: Parts,
+    looks: (Look, Suit),
 }
 
 /// Which indices are what: (first, how many).
@@ -55,15 +61,27 @@ struct Parts {
     body: [u32; 2],
     skull: [u32; 2],
     face: [u32; 2],
-    room: [u32; 2],
-    lamps: Vec<[u32; 2]>,
 }
 
 struct Pilot {
     model: u32,
     head: Head,
     parts: Parts,
+    looks: (Look, Suit),
 }
+
+/// Somebody whose body moves: those in the windows of a game. The others are as they were made, but for their head.
+#[derive(Default)]
+struct Body {
+    who: String,
+    actor: Slot<Actor>,
+    /// Their pose in the picture that comes, and when they were last looked at.
+    act: Option<Act>,
+    seen: u64,
+    made: Model,
+}
+/// So many at once: three in the corner, one in a replay.
+const BODIES: usize = 4;
 
 /// Everybody's, by club and number. They come in while the game already runs.
 pub struct Crew {
@@ -79,6 +97,9 @@ pub struct Crew {
     /// numbers for the renderer, who has them, and when they were last seen.
     places: Vec<(u32, String, u64)>,
     now: u64,
+    /// The cockpit they all sit in, and whose bodies move.
+    cabin: Slot<Dash>,
+    bodies: RefCell<[Body; BODIES]>,
 }
 
 /// How many of those drawn here are kept at once.
@@ -87,7 +108,7 @@ const KEPT: usize = 100;
 impl Crew {
     /// Nobody yet.
     pub fn new() -> Crew {
-        Crew { ready: HashMap::new(), coming: None, drawn: HashSet::new(), seats: HashMap::new(), who: Vec::new(), names: HashMap::new(), places: Vec::new(), now: 0 }
+        Crew { ready: HashMap::new(), coming: None, drawn: HashSet::new(), seats: HashMap::new(), who: Vec::new(), names: HashMap::new(), places: Vec::new(), now: 0, cabin: Slot::default(), bodies: RefCell::default() }
     }
 
     /// Begins to draw those these clubs began with.
@@ -179,12 +200,25 @@ impl Crew {
     /// Hands those that are there to the graphics card: one a frame, or `all` of them, waited for.
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
         self.now += 1;
+        self.cabin.ask(1, || { let (d, m) = dash::dash(); (m, d) });
+        self.cabin.take(r, all);
+        for b in self.bodies.get_mut() {
+            b.actor.take(r, all);
+            // (Bent for the picture that is drawn now.)
+            let (Some(act), Some((model, actor))) = (b.act.take(), b.actor.get()) else { continue };
+            b.made.points.resize(actor.len(), Point::default());
+            actor.bend(&act, &mut b.made.points);
+            if b.made.idx.len() != actor.idx.len() {
+                b.made.idx = actor.idx.clone();
+            }
+            r.swap_model(model, &b.made);
+        }
         while let Some(c) = &self.coming {
             let next = if all { c.recv().map_err(|_| true) } else { c.try_recv().map_err(|e| e == std::sync::mpsc::TryRecvError::Disconnected) };
             match next {
                 Ok((name, x)) => {
                     if let Some(model) = self.place(r, &name, &x.model) {
-                        self.ready.insert(name, Pilot { model, head: x.head, parts: x.parts });
+                        self.ready.insert(name, Pilot { model, head: x.head, parts: x.parts, looks: x.looks });
                     } else {
                         // (Another time.)
                         self.drawn.remove(&name);
@@ -200,24 +234,6 @@ impl Crew {
                     return;
                 }
             }
-        }
-    }
-}
-
-/// A box that shines by itself: its middle, its size, its colour, and how it leans (about z).
-fn slab(m: &mut Model, at: [f32; 3], size: [f32; 3], c: [u8; 3], lean: f32) {
-    let q = Quat::from_rotation_z(lean);
-    for axis in 0..3 {
-        for s in [1.0f32, -1.0] {
-            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-            let first = m.points.len() as u32;
-            for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let mut p = Vec3::ZERO;
-                (p[axis], p[u], p[v]) = (s, a * s, b);
-                let p = Vec3::from(at) + q * (p * Vec3::from(size) * 0.5);
-                m.points.push(Point { pos: p.to_array(), normal: [0, 127, 0, 0], rgba: [c[0], c[1], c[2], 0], ..Default::default() });
-            }
-            m.idx.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
         }
     }
 }
@@ -267,33 +283,8 @@ fn drawn(s: &Sitter) -> Ready {
     let top = f.clay.idx[f.skull[0] as usize..(f.skull[0] + f.skull[1]) as usize].iter().map(|i| f.clay.points[*i as usize].pos[1]).fold(0.0, f32::max);
     let head = Head { slots: faces::SLOTS.iter().map(|x| [x.rank, x.hold]).collect(), neck: f.neck, top, a: s.suit.0[0], faces: own.iter().map(|f| [f.nod, f.turn, f.roll, f.shake]).collect() };
     let list: Vec<(Face, bool)> = [false, true].iter().flat_map(|shut| own.map(|f| (f, *shut))).collect();
-    let mut m = std::mem::take(&mut f.clay).model(Some(crew::picture(&s.look, &list, s.club, FINE)));
-    let mut parts = Parts { body: f.body, skull: f.skull, face: f.face, ..Default::default() };
-    // The cockpit: a seat, posts, rails and small lights.
-    parts.room[0] = m.idx.len() as u32;
-    slab(&mut m, [-0.42, 1.26, 0.0], [0.10, 0.50, 0.46], hex(0x1b1728), 0.0);
-    slab(&mut m, [-0.42, 0.82, 0.0], [0.12, 0.52, 0.62], hex(0x15121f), 0.0);
-    for s in [1.0, -1.0] {
-        slab(&mut m, [-0.40, 1.26, 0.20 * s], [0.10, 0.40, 0.05], hex(0x262038), 0.0);
-        slab(&mut m, [-0.9, 1.2, 0.62 * s], [0.05, 2.4, 0.05], hex(0x181425), 0.0);
-        slab(&mut m, [-0.30, 0.80, 0.52 * s], [1.5, 0.07, 0.16], hex(0x1d192b), 0.0);
-        slab(&mut m, [-0.9, 1.60, 0.30 * s], [0.05, 0.04, 0.7], hex(0x181425), 0.0);
-        slab(&mut m, [0.29, 0.86, 0.17 * s], [0.04, 0.13, 0.04], hex(0x2a2540), -0.2);
-    }
-    parts.room[1] = m.idx.len() as u32 - parts.room[0];
-    for side in [1.0, -1.0] {
-        for i in 0..9 {
-            let first = m.idx.len() as u32;
-            let k = i as f32;
-            if i < 5 {
-                slab(&mut m, [-0.46 + k * 0.16, 0.84, side * (0.50 + 0.05 * (i % 2) as f32)], [0.05, 0.014, 0.035], if i % 3 != 0 { hex(0x4d4668) } else { s.suit.0[0] }, 0.0);
-            } else {
-                slab(&mut m, [-0.86, 1.05 + (k - 5.0) * 0.13, side * 0.62], [0.02, 0.05, 0.022], if i == 7 { s.suit.0[2] } else { hex(0x3b3553) }, 0.0);
-            }
-            parts.lamps.push([first, m.idx.len() as u32 - first]);
-        }
-    }
-    Ready { head, model: m, parts }
+    let m = std::mem::take(&mut f.clay).model(Some(crew::picture(&s.look, &list, s.club, FINE)));
+    Ready { head, model: m, parts: Parts { body: f.body, skull: f.skull, face: f.face }, looks: (s.look, s.suit) }
 }
 
 /// How somebody feels: the slot that shows, since when, and how long it stays without another call.
@@ -310,6 +301,8 @@ pub struct Mood {
     clock: f32,
     /// How hard they were hit, a frame ago.
     jolt: f32,
+    /// What their hands and their back do.
+    seat: Option<Seat>,
 }
 
 /// Whose way the play went: the team's number.
@@ -350,11 +343,18 @@ impl Mood {
     pub fn feel(&mut self, crew: &Crew, name: &str, slot: usize, dt: f32) {
         self.left = self.left.min(0.0);
         self.go(crew, name, dt, |_, out| out.push(slot));
+        // (In the middle of it their hands are busy, before and after they aren't.)
+        let (busy, t) = (slot == STRAINING, self.clock);
+        let to = if busy { [[0.7 + 0.3 * (t * 1.3).sin(), 0.8 * (t * 2.1).sin()], [0.5 * (t * 1.7).sin(), 0.4 * (t * 2.9).cos()]] } else { [[0.0; 2]; 2] };
+        let shaken = self.shaken;
+        self.seat.get_or_insert_with(|| Seat::of(name)).step(to, !busy, shaken, dt);
     }
 
     /// Goes on by `dt`; `near`: how far off the nearest of the others is (m).
     pub fn step(&mut self, crew: &Crew, name: &str, a: &Athlete, p: &Play, near: f32, dt: f32) {
         self.go(crew, name, dt, |m, out| m.calls(a, p, near, out));
+        let shaken = self.shaken;
+        self.seat.get_or_insert_with(|| Seat::of(name)).step(seat::steers(a), p.phase != LIVE, shaken, dt);
     }
 
     fn go(&mut self, crew: &Crew, name: &str, dt: f32, asks: impl FnOnce(&mut Mood, &mut Vec<usize>)) {
@@ -392,9 +392,34 @@ impl Mood {
         self.alarm += (alarm - self.alarm) * k;
     }
 
+    /// The same, with a body that moves: for whoever is in a game.
+    pub fn alive(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
+        let (who, seat) = (crew.of(name)?, self.seat.unwrap_or_default());
+        let act = seat.act();
+        let mut all = crew.bodies.borrow_mut();
+        let k = all.iter().position(|b| b.who == name).unwrap_or_else(|| {
+            let k = (0..BODIES).min_by_key(|k| all[*k].seen).unwrap();
+            all[k].who = name.into();
+            k
+        });
+        let b = &mut all[k];
+        (b.seen, b.act) = (crew.now + 1, Some(act));
+        let (look, suit) = who.looks;
+        b.actor.ask(crate::stand::key((look, suit)), move || {
+            let k = Actor::new(&look, &suit);
+            (Model { points: k.points().to_vec(), idx: k.idx.clone(), image: None }, k)
+        });
+        let body = b.actor.there().then(|| b.actor.get()).flatten();
+        self.drawn(crew, who, size, body.map(|(m, k)| (m, k, act)))
+    }
+
     /// The window's picture, `size` pixels.
     pub fn picture(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
-        let who = crew.of(name)?;
+        self.drawn(crew, crew.of(name)?, size, None)
+    }
+
+    fn drawn(&self, crew: &Crew, who: &Pilot, size: [f32; 2], body: Option<(u32, &Actor, Act)>) -> Option<Inset> {
+        let (cabin, dash) = crew.cabin.get()?;
         let (t, jolt) = (self.clock, self.shaken);
         let [nod, turn, roll, shake] = self.held;
         let tremble = shake * 0.8;
@@ -402,31 +427,43 @@ impl Mood {
         let head = Quat::from_rotation_y((12.0 - turn + 1.5 * sin(t * 0.6)).to_radians())
             * Quat::from_rotation_z((17.0 - nod + sin(t * 1.5) + tremble * sin(t * 39.0)).to_radians())
             * Quat::from_rotation_x((roll + 1.2 * sin(t * 0.9) + tremble * sin(t * 47.0) + jolt * 9.0 * sin(t * 26.0)).to_radians());
-        let body = Quat::from_rotation_x((roll * 0.25 + jolt * 3.0 * sin(t * 21.0)).to_radians());
-        let at = Vec3::Y * (0.004 * sin(t * 1.9) - 0.02 * jolt);
-        let neck = who.head.neck;
-        let base = Piece { model: who.model, ..Default::default() };
-        let on_neck = Piece { at: at + body * (neck - head * neck), turn: body * head, ..base };
+        let lean = Quat::from_rotation_x((roll * 0.25 + jolt * 3.0 * sin(t * 21.0)).to_radians());
+        let glow = margins::clay::mix(who.head.a, [255; 3], 0.30);
+        let seat = self.seat.unwrap_or_default();
+        let blinks = |k: usize| 0.6 + 0.4 * (t * [0.9, 1.7, 0.6][k] + k as f32 * 2.0).sin().signum();
+        let mut pieces = dash.pieces(cabin, &Moves { dials: [0.5; 4], switches: 0b1011010110, sticks: if body.is_some() { seat.sticks } else { [[0.0; 2]; 2] }, alarm: self.alarm, keys: std::array::from_fn(blinks) }, glow);
+        pieces.push(dash.behind(cabin, 0.4));
+        let own = Piece { model: who.model, ..Default::default() };
+        // Where their neck is, and how what is on it is turned.
+        let (neck, head) = match body {
+            Some((model, k, act)) => {
+                let n = *ROOT + crew::joints(&who.looks.0, &act.pose()).neck;
+                pieces.extend(k.pieces(&act, 0, Piece { model, at: *ROOT, shine: crate::stand::CLOTH, ..own }));
+                // (The head keeps to the camera more than the chest does.)
+                (n, Quat::from_rotation_y(act.head.y.to_radians()) * Quat::from_rotation_z(act.head.z.to_radians()) * Quat::from_rotation_x((-0.6 * act.head.x).to_radians()) * head)
+            }
+            None => {
+                let at = NECK + Vec3::Y * (0.004 * sin(t * 1.9) - 0.02 * jolt);
+                pieces.push(Piece { part: who.parts.body, at: at - lean * who.head.neck, turn: lean, shine: crate::stand::CLOTH, ..own });
+                (at, lean * head)
+            }
+        };
+        let on_neck = Piece { at: neck - head * who.head.neck, turn: head, ..own };
         // (Every few seconds they blink.)
         let shut = if t % 3.7 < 0.11 { 8 } else { 0 };
         let cell = |slot: usize| [((slot + shut) % 4) as f32 * CELL[0], ((slot + shut) / 4) as f32 * CELL[1]];
         let p = &who.parts;
-        let mut pieces = vec![
-            Piece { part: p.room, ..base },
-            Piece { part: p.body, at, turn: body, shine: crate::stand::CLOTH, ..base },
-            Piece { part: p.skull, shine: crate::stand::HAIR, ..on_neck },
-            Piece { part: p.face, cells: [cell(self.before), cell(self.slot)], mix: (self.since / TURN).clamp(0.0, 1.0), facing: 0.12, shine: crate::stand::CLOTH, ..on_neck },
-        ];
-        pieces.extend(p.lamps.iter().enumerate().filter(|(i, _)| sin(t * (1 + i % 4) as f32 + *i as f32 * 2.1) > -0.75).map(|(_, l)| Piece { part: *l, ..base }));
+        pieces.push(Piece { part: p.skull, shine: crate::stand::HAIR, ..on_neck });
+        pieces.push(Piece { part: p.face, cells: [cell(self.before), cell(self.slot)], mix: (self.since / TURN).clamp(0.0, 1.0), facing: 0.12, shine: crate::stand::CLOTH, ..on_neck });
         let alarm = self.alarm * (0.6 + 0.4 * sin(t * 9.0));
         // (Tall hair and narrow windows: a little higher, and a little more of it.)
-        let tall = (who.head.top - neck.y - 0.37).clamp(0.0, 0.16);
+        let tall = (who.head.top - who.head.neck.y - 0.37).clamp(0.0, 0.16);
         let narrow = (size[1] / size[0].max(1.0)).clamp(1.0, 1.45);
-        let fov = 2.0 * ((15.25f32.to_radians().tan() * narrow) * (1.05 + 1.1 * tall)).atan().to_degrees();
-        let eye = Vec3::new(1.02 + jolt * 0.02 * sin(t * 31.0), 1.565 + jolt * 0.03 * sin(t * 37.0), -0.27);
+        let fov = 2.0 * ((15.25f32.to_radians().tan() * narrow) * (1.26 + 1.1 * tall)).atan().to_degrees();
+        let eye = NECK + Vec3::new(1.02 + jolt * 0.02 * sin(t * 31.0), 0.42 + jolt * 0.03 * sin(t * 37.0), -0.27);
         Some(Inset {
             size,
-            view: View { eye, target: Vec3::new(0.0, 1.195 + 0.42 * tall, -0.01), fov_y_deg: fov, near: 0.1, far: 9.0 },
+            view: View { eye, target: NECK + Vec3::new(0.0, 0.42 * tall, -0.01), fov_y_deg: fov, near: 0.1, far: 9.0 },
             back: hex(0x0b0912).map(|c| c as f32 / 255.0),
             key: Vec3::new(0.78, 0.22, -0.58).normalize(),
             rim: Vec3::new(-0.55, 0.55, 0.62),
@@ -438,8 +475,9 @@ impl Mood {
                 sky: [0.34, 0.33, 0.45],
                 ground: [0.29, 0.27, 0.31],
                 rim: who.head.a.map(|c| (c as f32 / 255.0).powf(2.2) * 1.1 + 0.12),
-                mid: Vec3::new(0.0, 1.1, 0.0),
-                reach: 1.0,
+                mid: Vec3::new(0.05, -0.35, 0.0),
+                reach: 1.1,
+                lamps: [crate::stand::lamp(Vec3::new(0.52, -0.16, -0.16), 1.3, glow, 0.20), crate::stand::lamp(Vec3::new(-0.62, -0.10, 0.30), 0.9, glow, 0.16), Default::default(), Default::default()],
                 contrast: 1.0,
                 deep: crate::stand::DEEP,
                 saturation: 1.15,
@@ -467,7 +505,7 @@ mod tests {
         for s in all.iter().step_by(41) {
             let r = drawn(s);
             assert!(r.model.idx.iter().all(|i| (*i as usize) < r.model.points.len()));
-            assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0 && r.parts.lamps.len() == 18);
+            assert!(r.parts.face[1] > 0 && r.parts.body[1] > 0);
         }
     }
 }

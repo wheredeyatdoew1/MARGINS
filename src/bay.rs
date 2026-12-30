@@ -8,7 +8,7 @@ use crate::kit::{self, BONE, Face, INK, LIT, Out, rect, see};
 use crate::pilot::{Crew, Sitter};
 use crate::stand::{self, Slot, key, lamp, spot};
 use glam::{Quat, Vec3};
-use margins::actor::{Act, OPEN, Posed, ROUND};
+use margins::actor::{Act, OPEN, Posed, ROUND, STEERS};
 use margins::clay::{Rgb, mix};
 use margins::crew::{Look, Suit};
 use margins::forge::Paint;
@@ -161,9 +161,10 @@ fn reads(t: &str) -> f32 {
 /// Somebody who plays: hands on both sticks, which are never quite still, eyes on the screen.
 fn plays(clock: f32, much: f32) -> Act {
     let f = |a: f32, b: f32| ((clock * a).sin() * (clock * b + 1.0).sin()) * much;
-    let hand = |s: f32, k: f32| [STICKS[0] * v(1.0, 1.0, s) + v(0.018 * f(5.1 + k, 2.3), 0.0, 0.014 * f(3.7, 4.9 + k)), v(-0.55, -0.35, s), v(0.72, -0.62, -0.10 * s), v(0.62, 0.72, 0.25 * s)];
+    // (The sticks there don't move: the hands stay round them, elbows and shoulders do the work.)
+    let hand = |s: f32, k: f32| margins::dash::held(STICKS[if s > 0.0 { 0 } else { 1 }], Quat::IDENTITY, s, 0.10 * f(5.1 + k, 2.3));
     Act {
-        hands: [hand(1.0, 0.0), hand(-1.0, 0.7)], grip: [ROUND; 2],
+        hands: [hand(1.0, 0.0), hand(-1.0, 0.7)], grip: [STEERS; 2],
         chest: v(2.5 * f(1.3, 0.7), 2.0 * f(0.9, 1.7), -3.0 + 2.0 * f(1.1, 0.5)),
         head: v(3.0 * f(0.8, 1.9), 13.0 * f(0.6, 1.1), 2.0 + 4.0 * f(0.7, 1.3)),
         ..acting::SIT

@@ -1280,6 +1280,7 @@ impl Game {
             self.bay.take(r, false, bay.then_some(size.width as f32 / size.height.max(1) as f32));
         }
         let on = (size.width as f32, size.height as f32);
+        crate::lens::shape(on);
         // (The dashboard, under everything that is written over the picture.)
         match (inside, self.app.world.get::<Play>(self.seat).copied()) {
             (Some(who), Some(p)) => {
@@ -1308,6 +1309,7 @@ impl Game {
             self.player.play(b);
         }
         logbook::at(At::Draw);
+        r.up = if inside.is_none() { glam::Vec3::Y } else if self.replay.on() { self.replay.up() } else { self.eye.up() };
         r.covered = (view.eye == SKY.eye && !field || bay) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)

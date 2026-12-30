@@ -34,6 +34,7 @@ mod pads;
 mod pen;
 mod pilot;
 mod replay;
+mod seat;
 mod stand;
 mod sounds;
 mod steps;

@@ -1102,7 +1102,7 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     }
     rect(out, x, y, ww, wh, see(INK, 1.0));
     let (m, strip) = (4.0 * k, STRIP * k);
-    if let Some(i) = t.mood.picture(crew, name, [ww - 2.0 * m, wh - strip - m]) {
+    if let Some(i) = t.mood.alive(crew, name, [ww - 2.0 * m, wh - strip - m]) {
         insets.push(i);
         out.push(UiShape { picture: insets.len() as u32, ..UiShape::panel(x + m, y + m, ww - 2.0 * m, wh - strip - m, 0.0, see(BONE, 1.0)) });
     }

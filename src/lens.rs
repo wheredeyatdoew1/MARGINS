@@ -2,7 +2,7 @@
 //! camera at the edge of the grass, and out of a robot's own head. The game, its replays and the theater share them.
 
 use crate::eye::{level, limb};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use margins::flight::Ball;
 use margins::play::{MATCH, Play, WIDE};
 use margins::{Id, body};
@@ -10,6 +10,7 @@ use russet_core::components::Transform;
 use russet_core::doll::Limb;
 use russet_ecs::{Entity, World};
 use russet_render::View;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const FAR: f32 = 900.0;
 
@@ -105,11 +106,6 @@ pub fn glass(v: &View, how: Taken, on: Glass, gone: f32) -> Option<russet_render
         gone,
     };
     (l.wide > 0.0 || l.shutter > 0.0).then_some(l)
-}
-
-/// Where a robot's head is and which way its face points.
-pub fn head(w: &World, who: Id) -> Option<(Vec3, Vec3)> {
-    w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == who && l.limb == body::HEAD as u32).map(|(_, t)| (t.pos, t.rot * Vec3::X))
 }
 
 /// A camera on its own legs: it swings after what it looks at.
@@ -209,11 +205,53 @@ pub fn headless<T>(w: &mut World, who: Option<Id>, f: impl FnOnce(&mut World) ->
     out
 }
 
-/// Out of the head of a robot that looks along `way`.
-pub fn first(head: Vec3, way: Vec3, fov: f32) -> View {
-    let eye = head + level(way).normalize_or(Vec3::X) * 0.17 + way * 0.06 + Vec3::Y * 0.11;
-    let eye = Vec3::new(eye.x, eye.y.max(0.14), eye.z);
-    View { eye, target: eye + way, fov_y_deg: fov, near: 0.06, far: FAR }
+/// How wide the picture is over high, for views that are so many degrees wide whatever they are shown on.
+static ASPECT: AtomicU32 = AtomicU32::new(0);
+pub fn shape(size: (f32, f32)) {
+    ASPECT.store((size.0 / size.1.max(1.0)).to_bits(), Relaxed);
+}
+/// How high a view is (degrees) that is so wide.
+pub fn high(wide: f32) -> f32 {
+    let a = f32::from_bits(ASPECT.load(Relaxed));
+    let a = if a > 0.2 { a } else { 16.0 / 9.0 };
+    (2.0 * ((wide.to_radians() * 0.5).tan() / a).atan()).to_degrees()
+}
+/// How wide one sees out of a cockpit (degrees).
+pub const WIDEST: f32 = 120.0;
+
+/// A camera in a robot's head: it goes wherever that goes, lies on its side with it and turns over with it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ride {
+    who: Option<Id>,
+    turn: Quat,
+    high: f32,
+    /// Which way is up for it.
+    pub up: Vec3,
+}
+impl Ride {
+    /// The next picture is there at once.
+    pub fn cut(&mut self) {
+        self.who = None;
+    }
+    /// Out of this one's head; `pitch`: how far up whoever looks wants to look (radians), `yaw`: and to the side.
+    pub fn see(&mut self, w: &World, who: Id, [yaw, pitch]: [f32; 2], wide: f32, dt: f32) -> Option<View> {
+        let t = w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == who && l.limb == body::HEAD as u32).map(|x| *x.1)?;
+        let cut = self.who.replace(who) != Some(who);
+        // (Each step shakes a head; a neck takes the worst out of it, and nothing of where it is turned to.)
+        let ease = |rate: f32| if cut { 1.0 } else { 1.0 - (-rate * dt).exp() };
+        self.turn = if cut { t.rot } else { self.turn.slerp(t.rot, ease(15.0)).normalize() };
+        self.high = if cut { t.pos.y } else { self.high + (t.pos.y - self.high) * ease(16.0) };
+        let (ahead, up) = (self.turn * Vec3::X, self.turn * Vec3::Y);
+        // The head looks up or down by itself, too: the further of the two counts, and none of it for one who lies there.
+        let own = ahead.y.clamp(-1.0, 1.0).asin();
+        let more = if own * pitch <= 0.0 { pitch } else if pitch.abs() > own.abs() { pitch - own } else { 0.0 };
+        let stands = ((up.y - 0.35) / 0.35).clamp(0.0, 1.0);
+        let q = self.turn * Quat::from_rotation_y(-yaw) * Quat::from_rotation_z(more * stands);
+        let eye = Vec3::new(t.pos.x, self.high, t.pos.z) + self.turn * Vec3::new(0.21, 0.11, 0.0);
+        let eye = Vec3::new(eye.x, eye.y.max(0.14), eye.z);
+        self.up = q * Vec3::Y;
+        Some(View { eye, target: eye + q * Vec3::X, fov_y_deg: high(wide), near: 0.06, far: FAR })
+    }
 }
 
 /// Behind somebody, along `way`, so far back.
