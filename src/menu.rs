@@ -72,7 +72,7 @@ const MODES: [Mode; 11] = [
     Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
     Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
     Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
-    Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse)), ("MOTION BLUR", "What goes by fast smears a little. Whoever you follow stays sharp.", Way::Set(Set::Smears)), ("DEPTH OF FIELD", "The stands far behind are soft, and so is what lies behind somebody in a replay.", Way::Set(Set::Focus))] },
+    Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse)), ("MOTION BLUR", "Fast things smear. Whoever you follow stays sharp.", Way::Set(Set::Smears)), ("DEPTH OF FIELD", "Softens the stands far behind, and more in replays.", Way::Set(Set::Focus))] },
     Mode { name: "ACCESSIBILITY", large: false, tiles: &[("EASIER TO SEE AND HOLD", "Colors, sizes, fewer keys.", Way::Soon)] },
 ];
 
@@ -396,18 +396,21 @@ impl Menu {
             }
             let (ink, dim) = if lit { (INK, INK) } else if there { (BONE, DIM) } else { (DIM, DIM) };
             let p = 30.0 * k;
-            mid(out, Face::Mono.at(11.0 * k), &format!("{:02} / {:02}", i + 1, mode.tiles.len()), tx + p, ty + 30.0 * k, see(dim, 1.0));
+            // (Many tiles are low ones: no more in them than fits, and the key beside the number.)
+            let low = th < 200.0 * k;
+            let (first, name_at, line) = if low { (22.0 * k, 36.0 * k, 21.0 * k) } else { (30.0 * k, 52.0 * k, 25.0 * k) };
+            mid(out, Face::Mono.at(11.0 * k), &format!("{:02} / {:02}", i + 1, mode.tiles.len()), tx + p, ty + first, see(dim, 1.0));
             let word = match way {
                 Way::Set(s) => format!("{name}: {}", self.sets[*s as usize]),
                 _ => name.to_string(),
             };
-            let t = fit(Face::Big.at((74.0 * k).min(th * 0.34)), &word, tw - 2.0 * p);
-            write(out, t, &word, tx + p, ty + 52.0 * k, see(ink, 1.0));
-            let s = Face::Mono.at(14.0 * k);
+            let t = fit(Face::Big.at((74.0 * k).min(th * if low { 0.29 } else { 0.34 })), &word, tw - 2.0 * p);
+            write(out, t, &word, tx + p, ty + name_at, see(ink, 1.0));
+            let s = Face::Mono.at(if low { 13.0 } else { 14.0 } * k);
             for (j, l) in kit::wrap(s, what, tw - 2.0 * p).iter().enumerate() {
-                mid(out, s, l, tx + p, ty + 52.0 * k + t.high + (30.0 + 25.0 * j as f32) * k, see(dim, 1.0));
+                mid(out, s, l, tx + p, ty + name_at + t.high + if low { 18.0 } else { 30.0 } * k + line * j as f32, see(dim, 1.0));
             }
-            let foot = ty + th - 34.0 * k;
+            let foot = if low { ty + first - 3.0 * k } else { ty + th - 34.0 * k };
             if *way == Way::Franchise {
                 // (Everybody who is in it.)
                 let one = (tw - 2.0 * p) / 8.0;
@@ -420,15 +423,16 @@ impl Menu {
             if there {
                 let key = if keys { "SPACE" } else { "A" };
                 if own {
-                    let l = kit::key(out, key, tx + p, foot, 34.0 * k, see(ink, 1.0));
-                    mid(out, Face::Bold.at(13.0 * k), if matches!(way, Way::Set(_)) { "CHANGE" } else { "GO" }, tx + p + l + 12.0 * k, foot, see(ink, 1.0));
+                    let from = if low { tx + tw - p - 150.0 * k } else { tx + p };
+                    let l = kit::key(out, key, from, foot, if low { 26.0 } else { 34.0 } * k, see(ink, 1.0));
+                    mid(out, Face::Bold.at(13.0 * k), if matches!(way, Way::Set(_)) { "CHANGE" } else { "GO" }, from + l + 12.0 * k, foot, see(ink, 1.0));
                 }
                 if self.waits && own {
                     for j in 0..3 {
                         let d = 9.0 * k;
                         rect(out, tx + tw - p - d - j as f32 * 16.0 * k, foot - d * 0.5, d, d, see(ink, if (self.clock * 5.0) as i32 % 3 == 2 - j { 1.0 } else { 0.25 }));
                     }
-                } else {
+                } else if !low {
                     barcode(out, tx + tw - p - 96.0 * k, foot - 10.0 * k, 96.0 * k, 20.0 * k, (self.row * 3 + i) as u32 + 5, see(ink, 1.0));
                 }
             } else {
