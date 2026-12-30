@@ -263,6 +263,8 @@ pub fn hand_over(r: &mut Renderer, new: bool) {
             r.set_sheet(WIDE as u32, &s.dots);
         }
     });
+    // (Blades this short are gone before the engine would leave them out.)
+    r.quality.grass = 0.72;
 }
 
 pub fn wide(t: Type, text: &str) -> f32 {

@@ -1,5 +1,7 @@
 //! The game in its window.
 
+use crate::light::Hour;
+use crate::screens::Screens;
 use crate::bench::{Bench, Does};
 use crate::chime::Chime;
 use crate::aura::Aura;
@@ -91,6 +93,9 @@ struct Game {
     loads: usize,
     /// The match before (what the graphics card was given stays until the next one's is there).
     old: Option<App>,
+    /// What the stadium's own screens show.
+    screens: Screens,
+    frame: Instant,
     scenes: PathBuf,
     seed: Option<u64>,
     keys: Keys,
@@ -148,11 +153,11 @@ fn notes() -> Option<PathBuf> {
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
 fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, set)
+    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, Hour::of(seed as u32), set)
 }
 
-/// The same with whoever stands in this text.
-fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64, set: impl FnOnce(&mut Play)) -> Result<App, String> {
+/// The same with whoever stands in this text, in their stadium.
+fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64, hour: Hour, set: impl FnOnce(&mut Play)) -> Result<App, String> {
     let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), text)?;
     scene.seed = seed;
     eprintln!("[margins] seed {seed}");
@@ -161,6 +166,9 @@ fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64,
     (p.clubs, p.eleven) = (clubs, eleven as u32);
     set(&mut p);
     app.world.insert(seat, p);
+    crate::bowl::rise(&mut app, clubs);
+    // (Whoever practises does so by day.)
+    crate::light::falls(&mut app.world, if p.drill == MATCH { hour } else { Hour::Day });
     Ok(app)
 }
 
@@ -192,6 +200,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     // (The figures on the units, once for all of them.)
     let tex = scenes.clone();
     std::thread::spawn(move || margins::unit::reads(&tex));
+    std::thread::spawn(crate::bowl::ready);
     let mut g = Game {
         app: App::new(LoopConfig::from_hz(120, 60, 8)),
         seat: Entity { index: 0, generation: u32::MAX },
@@ -212,6 +221,8 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         load: Some(Load::new(None, 0.9, chance() as usize)),
         loads: chance() as usize,
         old: None,
+        screens: Screens::default(),
+        frame: Instant::now(),
         scenes,
         seed,
         keys: Keys::default(),
@@ -465,6 +476,7 @@ impl Game {
         let auto = plays.is_none() || rule.hands != closet::PLAYS;
         let coached = if rule.subs == closet::COACHES { margins::play::SUBS } else { 0 } | if rule.outs == closet::COACHES { margins::play::TIMES } else { 0 };
         logbook::note(format!("a game of the league: {game}, {}, {rule:?}", if plays.is_some() { "played" } else { "watched" }));
+        let hour = Hour::by(rule.time, game);
         let (night, long) = (Night::new(f.clone()), f.long);
         self.takes = rule.replays;
         self.cams = [Cam::Behind, Cam::Broadcast];
@@ -479,7 +491,7 @@ impl Game {
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
         let (to, coming) = channel();
         std::thread::spawn(move || {
-            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, |p| (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached))).map(|mut app| {
+            let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, hour, |p| (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached))).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
                 if let Some(e) = seat {
                     app.world.insert(e, f.cast);
@@ -704,6 +716,7 @@ impl Game {
     fn begin(&mut self) {
         // (The camera stays the one that was chosen: one for whoever plays, one for whoever watches.)
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
+        self.screens.cut();
         self.replay.takes = self.takes;
         self.seated = None;
         self.sits();
@@ -916,6 +929,9 @@ impl Game {
         kit::hand_over(r, false);
         r.shapes = shapes;
         r.insets = std::mem::take(&mut self.ui.insets);
+        let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);
+        // (They only cost something while there is a field to see.)
+        r.boards = if self.menu.at == Screen::Field && view.eye != SKY.eye { self.screens.show(&self.app.world, gone) } else { Vec::new() };
         let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
             None
         } else if self.replay.on() {

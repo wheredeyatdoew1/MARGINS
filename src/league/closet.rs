@@ -76,11 +76,13 @@ pub struct Rule {
     /// Whether the coaches change the players, or only the person does; and the same for time outs.
     pub subs: u8,
     pub outs: u8,
+    /// When it is played, counted from 1: by day, at dusk, at night (0: as it is on the schedule).
+    pub time: u8,
 }
 
 impl Default for Rule {
     fn default() -> Self {
-        Rule { minutes: 0, replays: EVERY, view: 0, hands: PLAYS, subs: YOURS, outs: YOURS }
+        Rule { minutes: 0, replays: EVERY, view: 0, hands: PLAYS, subs: YOURS, outs: YOURS, time: 0 }
     }
 }
 

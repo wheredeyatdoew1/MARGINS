@@ -43,6 +43,8 @@ impl Dice {
 pub struct Set {
     pub plain: [u32; 2],
     pub lamps: [u32; 2],
+    /// Where a home has its light from: the bulb, and the lamp on the floor.
+    pub bulbs: [Vec3; 2],
 }
 
 impl Set {
@@ -57,7 +59,7 @@ fn both(plain: Clay, lamps: Clay) -> (Set, Clay) {
     let mut r = plain;
     let first = r.len();
     let n = r.points.len() as u32;
-    let set = Set { plain: [0, first], lamps: [first, lamps.len()] };
+    let set = Set { plain: [0, first], lamps: [first, lamps.len()], ..Default::default() };
     r.points.extend(lamps.points);
     r.idx.extend(lamps.idx.iter().map(|i| i + n));
     (set, r)
@@ -323,7 +325,6 @@ pub fn lounge() -> (Set, Model) {
     }
     r.rod(0.034, 0.075, Vec3::Y, [0.92, 0.385, -0.08], [56, 116, 92], THIN);
     r.rod(0.013, 0.035, Vec3::Y, [0.92, 0.495, -0.08], [56, 116, 92], THIN);
-    r.shadow(0.0, 0.0, 1.1, 0.008, [40, 36, 56]);
     let (s, r) = both(r, g);
     (s, r.model(None))
 }
@@ -352,7 +353,7 @@ pub fn home(seed: u64) -> (Set, Model) {
         },
         _ => for _ in 0..7 {
             let (x, z, w) = (q.in_(-0.4, 2.4), q.in_(-2.4, 2.4), q.in_(0.10, 0.34));
-            r.shadow(x, z, w, 0.003, mix(floor, [24, 22, 26], q.in_(0.2, 0.5)));
+            r.stain(x, z, w, 0.003, mix(floor, [24, 22, 26], q.in_(0.2, 0.5)));
         },
     }
     r.block([0.06, 1.7, 4.2], [back - 0.06, 1.7, 0.0], wall, FLAT);
@@ -446,7 +447,6 @@ pub fn home(seed: u64) -> (Set, Model) {
     // What they sit on, and the shadow of it.
     let cloth: [Rgb; 5] = [[112, 82, 66], [86, 96, 72], [96, 74, 96], [74, 84, 104], [128, 98, 60]];
     sofa(&mut r, COUCH, cloth[q.of(5)], INK, Some(&mut q));
-    r.shadow(0.05, 0.0, 1.2, 0.006, mix(floor, [0; 3], 0.45));
     // A low table: a crate, boxes of pizza, cans.
     let tx = 1.12;
     let tz = -1.18;
@@ -548,7 +548,8 @@ pub fn home(seed: u64) -> (Set, Model) {
             r.block([0.014, 0.020, 0.014], [back + 0.05, y, z], if q.is(22) { [60, 58, 66] } else { bulbs[i % 4] }, GLOW);
         }
     }
-    let (s, r) = both(r, g);
+    let (mut s, r) = both(r, g);
+    s.bulbs = [v(0.7, 2.50, side * 0.4), v(-0.38, 1.44, lz)];
     (s, r.model(None))
 }
 

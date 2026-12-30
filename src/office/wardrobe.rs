@@ -127,9 +127,7 @@ impl Wardrobe {
             pieces.extend(p.pieces(m, PAIR[0], self.turn, 0, self.clock));
         }
         let back = self.base;
-        let mut i = stand::lit(size, View { eye, target: Vec3::new(0.0, eye.y - 0.17, 0.0), fov_y_deg: fov, near: 1.0, far: 40.0 }, back, pieces);
-        i.ink_wide = 0.0030;
-        i
+        stand::lit(size, View { eye, target: Vec3::new(0.0, eye.y - 0.17, 0.0), fov_y_deg: fov, near: 1.0, far: 40.0 }, back, pieces)
     }
 }
 

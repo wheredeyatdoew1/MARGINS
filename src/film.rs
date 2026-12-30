@@ -28,12 +28,37 @@ pub struct Film {
     pub theater: bool,
 }
 
+/// How long each part of a picture takes to draw, the middle one of so many.
+fn times(r: &mut Renderer, app: &mut App, view: &View) {
+    let mut all: std::collections::BTreeMap<&'static str, Vec<u64>> = Default::default();
+    for _ in 0..13 {
+        r.render(&mut app.world, view);
+        let mut one: std::collections::BTreeMap<&'static str, u64> = Default::default();
+        r.pass_times().iter().for_each(|(k, t)| *one.entry(*k).or_default() += t);
+        one.insert("all", r.pass_times().iter().map(|x| x.1).sum());
+        one.into_iter().for_each(|(k, t)| all.entry(k).or_default().push(t));
+    }
+    let mut all: Vec<_> = all.into_iter().map(|(k, mut t)| { t.sort(); (t[t.len() / 2] as f64 * 1e-6, k) }).collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    eprintln!("[margins] ms: {}", all.iter().take(16).map(|(t, k)| format!("{k} {t:.1}")).collect::<Vec<_>>().join(", "));
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>) -> Result<String, String> {
     r.shapes = shapes;
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
     crate::lens::sun(&mut app.world);
+    let mut screens = crate::screens::Screens::default();
+    // (Each has its turn first, so that none is dark.)
+    r.boards = screens.show(&app.world, 0.02);
+    crate::kit::hand_over(r, false);
+    for _ in 0..if r.boards.is_empty() { 0 } else { 3 } {
+        r.render(&mut app.world, view);
+    }
+    if std::env::var_os("MARGINS_TIMES").is_some() {
+        times(r, app, view);
+    }
     crate::lens::headless(&mut app.world, inside, |w| r.render(w, view)).ok_or("no picture came out")?;
     let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));
     let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
@@ -49,6 +74,17 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
+    let clubs = app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs);
+    let t = std::time::Instant::now();
+    // (MARGINS_BARE: a field and nothing round it, drawn as it once was.)
+    let bare = std::env::var_os("MARGINS_BARE").is_some();
+    if !bare {
+        crate::bowl::rise(app, clubs);
+    }
+    eprintln!("[margins] the stadium: {:?}", t.elapsed());
+    if !bare {
+        crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+    }
     let (mut eye, mut ui) = (Eye::new(), Ui::new());
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
     ui.crew.take(&mut r, true);
@@ -395,6 +431,8 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     let (e, p) = app.world.query_ref::<(russet_ecs::Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("no Play")?;
     app.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, clubs: f.clubs, eleven: 1, ..p });
     app.world.insert(e, f.cast);
+    crate::bowl::rise(&mut app, f.clubs);
+    crate::light::falls(&mut app.world, crate::light::Hour::by(0, id));
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);

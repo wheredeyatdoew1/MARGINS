@@ -53,6 +53,9 @@ a tackle they look at whoever they go for. C goes through the cameras: behind, b
 starts behind their player, whoever only watches from the stands: always the same side of them, so one club goes to the right and the
 other one to the left.
 
+A match is played in a stadium: about 15,000 people on two tiers, a strip of light all the way round between them with both clubs,
+the score and the clock, and three large screens, each with a camera of its own on the game as it is just now.
+
 | | Xbox | Keyboard |
 |---|---|---|
 | Run | left stick | W A S D |
@@ -150,7 +153,7 @@ A league of 8 to 32 clubs that runs by itself: every line-up, trade, signing, sa
 page has the list of all the others on the left. In the middle is the game one looks at, with TODAY'S GAMES below it: choose
 one of them and it goes on top. SPECTATE (or PLAY IT) shows the two teams first. UNIFORMS
 is what they wear: four for each club, on the two in front, and it says CLASH when they look alike; by itself the away team takes
-whatever can be told from the home one. GAME RULES has the length of a quarter, replays and the camera, and for whoever runs one of
+whatever can be told from the home one. GAME RULES has the length of a quarter, replays, the camera and whether it is played by day, at dusk or at night, and for whoever runs one of
 the two, who controls it, who makes substitutions and who calls time outs. LINEUPS has the season so far, who starts and who is out.
 KICK OFF puts it on the field, with the pilots and units who play for the clubs that week; QUICK SIM lets it go by in a few seconds, with the ball on its way up and down between the two. ADVANCE DAY and ADVANCE WEEK
 ask once more before anything happens. On the right are PICTURE (the playoffs as a bracket, as if the season ended today until they begin, and THE HUNT for a place; a game or a round is simmed from there after a question), MEDIA, what
@@ -273,6 +276,9 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `src/brand.rs` what clubs are called and show once somebody has changed that; `src/league/about.rs` their lore, history, records and the Hall of Fame; `src/league/squad.rs` the practice squad; `src/finder.rs` asks the system for a file
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, what the uniforms are shown in front of; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
 - `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `before.rs` before a game: the two teams, uniforms, rules, lineups, `bracket.rs` the playoffs, `who.rs` names and everything beside them, `room.rs` the draft room, `pages.rs`, `about.rs` for who a club is, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/bowl.rs` the stadium, its people and the grass (all of it only to look at: a match goes the same without it); `src/screens.rs` what its
+  screens and the strip show; `src/light.rs` the light of day, dusk and night. The drawn look of builds up to 27 is still in every material (`cel`):
+  `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `chime.rs`, `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`: edit that. Kits come from `clubs/clubs.json`.

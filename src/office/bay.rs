@@ -1,12 +1,12 @@
 //! The garage behind a person's page: whoever is looked at with their unit, and from where that is seen. Whoever the page
 //! is about just now stands in the middle of it, the pilot or the unit.
 
-use crate::stand::{self, Bot, Man, Slot, key};
+use crate::stand::{self, Bot, Man, Slot, key, lamp};
 use glam::{Quat, Vec3};
 use margins::decor::{self, Garage, PILOT, STAND, UNIT};
 use margins::forge::SHOWN;
 use margins::league::fixture::Dressed;
-use russet_render::inset::Inset;
+use russet_render::inset::{Inset, Real};
 use russet_render::{Renderer, View};
 
 #[derive(Default)]
@@ -119,7 +119,17 @@ impl Bay {
         if let Some((m, p)) = self.pilot.get() {
             pieces.extend(p.pieces(m, PILOT, -0.10 + self.turn[0], 0, self.clock));
         }
-        Some(stand::lit([size.0, size.1], self.view(size.0 / size.1), [16, 17, 26], pieces))
+        let mut i = stand::lit([size.0, size.1], self.view(size.0 / size.1), [16, 17, 26], pieces);
+        // (A lamp over the stand, their colour from the wall, something warm where the arms work.)
+        let own = g.color;
+        i.real = Some(Real {
+            key: [1.45, 1.36, 1.22],
+            sky: [0.20, 0.22, 0.31],
+            ground: [0.10, 0.085, 0.09],
+            lamps: [lamp(Vec3::new(0.7, 3.3, 0.0), 5.5, [255, 236, 208], 3.2), lamp(Vec3::new(-2.0, 2.3, 2.4), 5.0, own, 3.2), lamp(Vec3::new(-1.6, 1.9, -2.1), 3.6, [255, 170, 90], 1.3), lamp(Vec3::new(-2.0, 2.3, -4.6), 5.0, own, 2.6)],
+            ..stand::real(Vec3::new(0.5, 1.2, 0.3), 3.4)
+        });
+        Some(i)
     }
 
     /// Where it is seen from. The panels are on the left, so whoever it is about stands right of the middle.

@@ -79,8 +79,10 @@ pub struct Look {
     pub ink: Rgb,
     pub wide: f32,
     pub shines: bool,
+    /// It is as it is painted, but shadows fall on it.
+    pub back: bool,
 }
-pub const PLAIN: Look = Look { crease: 0.55, ink: [0; 3], wide: 1.0, shines: false };
+pub const PLAIN: Look = Look { crease: 0.55, ink: [0; 3], wide: 1.0, shines: false, back: false };
 
 /// What lies between two ends of a limb.
 #[derive(Clone, Copy, PartialEq)]
@@ -366,7 +368,7 @@ impl Clay {
                 let m = small(m);
                 let p = *made.entry((t[k], m, c[k])).or_insert_with(|| {
                     self.points.push(Point {
-                        pos: r.at[i].to_array(), normal: m, rgba: [c[k][0], c[k][1], c[k][2], if look.shines { 0 } else { 255 }],
+                        pos: r.at[i].to_array(), normal: m, rgba: [c[k][0], c[k][1], c[k][2], if look.back { 96 } else if look.shines { 0 } else { 255 }],
                         uv: r.uv.get(i).map_or([-1.0; 2], |v| v.to_array()), line: small(line[w]), ink: [look.ink[0], look.ink[1], look.ink[2], (look.wide * 128.0).clamp(0.0, 255.0) as u8],
                     });
                     self.points.len() as u32 - 1
