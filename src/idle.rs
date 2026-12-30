@@ -4,10 +4,10 @@
 //! are to be, how low it gets and where it looks. Always the same for the same play.
 
 use crate::fingers::Shape;
-use crate::play::{LIVE, Man, OVER, Pig, Play, SET};
+use crate::play::{LIVE, Man, OVER, Play, SET};
 use crate::temper::{COOL, GRITTY, HOT, SHOWY};
 use crate::traits::Job;
-use crate::{UP, eleven, seven};
+use crate::{UP, eleven, kicks};
 use glam::Vec3;
 use russet_core::muscle::level;
 use std::f32::consts::TAU;
@@ -371,7 +371,7 @@ fn is_set(m: &Man, p: &Play) -> bool {
 }
 
 /// What somebody does of their own while nothing else is asked of them; `None`: something is.
-pub fn at_ease(men: &[Man], i: usize, pig: &Pig, p: &Play, now: f32) -> Option<Idle> {
+pub fn at_ease(men: &[Man], i: usize, p: &Play, now: f32) -> Option<Idle> {
     let m = &men[i];
     let (a, o) = (&m.a, &m.o);
     if p.phase == LIVE || a.mode != UP || a.throws >= 0.0 || a.shook > 0.0 || a.fits >= 0.0 || a.juke >= 0.0 || a.swaps >= 0.0 {
@@ -398,14 +398,18 @@ pub fn at_ease(men: &[Man], i: usize, pig: &Pig, p: &Play, now: f32) -> Option<I
     if speed > 0.9 || level(o.go).length() > 0.9 {
         return None;
     }
-    if p.kick != 0 && is_set(m, p) && matches!(job, Job::Blocker | Job::Rusher) {
-        return Some(at_line(job, false, own, who, now));
+    let near = (a.post[0] - p.line).abs() < 1.5 && a.post[1].abs() < 5.5;
+    if matches!(p.kick, kicks::GOAL | kicks::PUNT) && is_set(m, p) && near {
+        let mut q = at_line(if a.team == 0 { Job::Blocker } else { Job::Rusher }, false, own, who, now);
+        if p.snaps < 0.0 && a.team == 0 && a.slot == p.snapper {
+            (q.low, q.dips) = (0.62, 0.95);
+        }
+        return Some(q);
     }
     let puffs = ((0.86 - a.wind) / 0.35).clamp(0.0, 1.0);
     let talks = crate::pace::huddles(p) && a.team == 0;
     let passes = job == Job::Passer;
     let (kind, t, hand) = does(who, now, |k| likes(k, a.temper, puffs, talks, passes));
-    let _ = (pig, seven::RUNNER);
     // In and out of it.
     let u = from(t, 0.0, 0.55);
     Some(mixed(stands(now, own), pose(kind, t, own, hand), u))

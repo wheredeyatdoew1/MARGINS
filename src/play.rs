@@ -449,7 +449,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     meets(men, &f.grips, &parts, p.phase == OVER, dt);
     let now = w.resource::<Time>().tick as f32 * dt;
     for i in 0..men.len() {
-        men[i].o.idle = crate::idle::at_ease(men, i, &pig, &p, now);
+        men[i].o.idle = crate::idle::at_ease(men, i, &p, now);
     }
     let met = pops(w, men, &mut f.grips, &mut pig, &p, &mut rng, dt);
     referee(men, &mut pig, &mut p, &f.grips, met || gone, dt);
@@ -1908,7 +1908,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         let ball = (pig.t.pos - m.b[body::hand(k)].x.pos).normalize_or(ahead);
         n.fingers[k] = if m.a.hurdle >= 0.0 || speed > 3.0 { fingers::Shape::Half } else { fingers::Shape::Loose };
         let mut palm = None;
-        n.arms[k] = if let Some(at) = crate::snap::on_it(m, p, pig.t.pos, k).filter(|_| p.phase == SET && m.a.mode == UP && crate::pace::huddles(p) == false) {
+        n.arms[k] = if let Some(at) = crate::snap::on_it(m, p, pig.t.pos, k).filter(|_| p.phase == SET && m.a.mode == UP && !crate::pace::huddles(p)) {
             (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, ahead)), fingers::Shape::Close);
             Arm { at: Some(at), tone: 1.0, firm: 1.3 }
         } else if gets && let (at, s) = crate::snap::waits(m, p, pig.t.pos, z) {
