@@ -176,7 +176,7 @@ pub fn screen(shows: Shows, colors: [Rgb; 3], text: &str, small: &str) -> Model 
     let n = 1400usize;
     let m = (n as f32 * h / w) as usize;
     let (club, [main, second, deep]) = match shows {
-        Shows::Sign => (None, [[48, 50, 74], [200, 242, 54], [24, 25, 36]]),
+        Shows::Sign => (None, [[48, 50, 74], [240, 240, 246], [24, 25, 36]]),
         Shows::In(c) | Shows::Whom(c) => (Some(c as usize % CLUBS.len()), colors),
     };
     let dark = mix(main, deep, 0.72);

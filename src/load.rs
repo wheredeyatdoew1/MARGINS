@@ -1,7 +1,7 @@
 //! What is on the screen while something is loaded: it goes once the scene, its meshes, its pictures, its shaders and the
 //! pilots are all there, and not before.
 
-use crate::kit::{BONE, Face, INK, LIME, LINE, Out, PANEL, bands, barcode, center, chance, clip, comes, dashes, decode, fine, mid, plus, rect, right, ruler, see, slips, wide, write};
+use crate::kit::{BONE, Face, INK, LIT, LINE, Out, PANEL, bands, barcode, center, chance, clip, comes, dashes, decode, fine, mid, plus, rect, right, ruler, see, slips, wide, write};
 use margins::stage::CLUBS;
 
 /// So many pictures in a row have to come out with nothing left to wait for.
@@ -93,7 +93,7 @@ impl Load {
         let from = out.len();
         // Full, it turns over once: black on the colour.
         let flash = self.gone.is_some();
-        let (back, ink) = if flash { (LIME, INK) } else { (INK, LIME) };
+        let (back, ink) = if flash { (LIT, INK) } else { (INK, LIT) };
         rect(out, 0.0, 0.0, size.0, size.1, see(back, 1.0));
         if !flash {
             // Fine lines from top to bottom that move apart as things arrive.
@@ -110,7 +110,7 @@ impl Load {
         let (x, y) = (((size.0 - long) * 0.5).round(), (size.1 * 0.5 - 150.0 * k).round());
         if !flash {
             rect(out, x - 26.0 * k, y - 26.0 * k, long + 52.0 * k, t.high + 52.0 * k, see(INK, 1.0));
-            write(out, Face::Hollow.at(236.0 * k), "MARGINS", x, y, see(LIME, 0.8));
+            write(out, Face::Hollow.at(236.0 * k), "MARGINS", x, y, see(LIT, 0.8));
         }
         let n = out.len();
         write(out, t, "MARGINS", x, y, see(ink, 1.0));
@@ -160,7 +160,7 @@ impl Load {
                 bands(out, from, (0..n).filter(|i| chance(*i, 77) > u * 1.7).map(|i| (i as f32 * band, (i + 1) as f32 * band, if chance(i, 78) > 0.7 { 0.05 * size.0 } else { 0.0 })));
             } else {
                 out.truncate(from);
-                dashes(out, from, [0.0, 0.0, size.0, size.1], 0.25 + 0.80 * (u - 0.35) / 0.65, 13.0 * k, LIME);
+                dashes(out, from, [0.0, 0.0, size.0, size.1], 0.25 + 0.80 * (u - 0.35) / 0.65, 13.0 * k, LIT);
             }
         }
     }

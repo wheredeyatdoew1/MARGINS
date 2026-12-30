@@ -3,7 +3,7 @@
 //! have to say, in large letters beside their head. Whoever comes next is made while this one is still talking.
 
 use crate::acting::{self, Beat, CALM, FIRM, GRIN, SMIRK, UP, plays};
-use crate::kit::{self, BONE, Face, INK, LIME, Out, rect, see};
+use crate::kit::{self, BONE, Face, INK, LIT, Out, rect, see};
 use crate::stand::{self, Bot, Man, Slot, key, lamp, spot};
 use glam::{Quat, Vec3};
 use margins::actor::{Act, Actor, Posed};
@@ -807,7 +807,7 @@ fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
     rect(out, x, y, 7.0 * k, high * come, see(mix(s.color, [255; 3], 0.12), 1.0));
     let tx = x + 26.0 * k;
     let name = kit::fit(Face::Big.at(62.0 * k), &s.name, inner);
-    kit::mid(out, name, &kit::decode(&s.name, s.since - 0.05), tx, y + 32.0 * k, see(LIME, come));
+    kit::mid(out, name, &kit::decode(&s.name, s.since - 0.05), tx, y + 32.0 * k, see(LIT, come));
     kit::mid(out, kit::fit(Face::Mono.at(21.0 * k), &s.what, inner), &s.what, tx, y + 83.0 * k, see(BONE, 0.78 * come));
     // Word after word, as fast as somebody speaks.
     let mut left = ((s.since - 0.15).max(0.0) * 34.0) as usize;

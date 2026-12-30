@@ -13,7 +13,7 @@ mod setup;
 mod wardrobe;
 mod who;
 
-use crate::kit::{self, LIME, Out, Watch, see};
+use crate::kit::{self, LIT, Out, Watch, see};
 use crate::pads::Hands;
 use crate::pen::Pen;
 use margins::league::fixture::{Dressed, Fixture};
@@ -1145,8 +1145,9 @@ impl Office {
         let l = self.l.take();
         let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
         self.whole(&mut p, l.as_ref(), keys);
-        // (The pages of a club that has colours of its own for them, and all of them for whoever runs it.)
-        if let Some(two) = l.as_ref().filter(|_| self.at != Page::Start).and_then(|l| {
+        // (The pages of a club that has colours of its own for them, and all of them for whoever runs it. What is between two
+        // clubs is neither's.)
+        if let Some(two) = l.as_ref().filter(|_| !matches!(self.at, Page::Start | Page::Before(_))).and_then(|l| {
             let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
             l.club(c).brand.ui
         }) {
@@ -1168,9 +1169,9 @@ impl Office {
             let (x, y) = ((size.0 - w) * 0.5, size.1 - 122.0 * k);
             let from = out.len();
             kit::plate(&mut out, x, y, w, h, k, 1.0);
-            kit::rect(&mut out, x, y, 6.0 * k, h, see(LIME, 1.0));
+            kit::rect(&mut out, x, y, 6.0 * k, h, see(LIT, 1.0));
             kit::mid(&mut out, t, &self.said.1, x + 38.0 * k, y + h * 0.5, see(kit::BONE, 1.0));
-            kit::comes(&mut out, from, [x, y, w, h], self.said.0, stays, k, LIME);
+            kit::comes(&mut out, from, [x, y, w, h], self.said.0, stays, k, LIT);
         }
         out
     }
@@ -1251,9 +1252,9 @@ impl Office {
                 }
                 return s.picture != 0;
             }
-            if was == before::BOTH_ as usize {
+            if let Some(k) = (before::BOTH_ as usize).checked_sub(was).filter(|k| *k < 2) {
                 s.picture = 0;
-                if let Some(i) = self.rivals.picture() {
+                if let Some(i) = self.rivals.made[k].take() {
                     insets.push(i);
                     s.picture = insets.len() as u32;
                 }

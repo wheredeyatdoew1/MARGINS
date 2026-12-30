@@ -2,7 +2,7 @@
 //! whom on the next play. B opens it, and the game waits meanwhile.
 
 use crate::figure::{self, color, word};
-use crate::kit::{BONE, DIM, Face, INK, LIME, LINE, Out, PANEL, RED, ROW, Watch, cells, center, comes, corners, decode, fine, frame, mid, plus, rect, right, see, write};
+use crate::kit::{BONE, DIM, Face, INK, LIT, LINE, Out, PANEL, RED, ROW, Watch, cells, center, comes, corners, decode, fine, frame, mid, plus, rect, right, see, write};
 use crate::ui::{banner, heading};
 use margins::play::{self, Play};
 use margins::traits::{self, STAMINA, TOUGHNESS};
@@ -211,7 +211,7 @@ impl Bench {
             for (u, word) in PARTS.into_iter().enumerate() {
                 let (tx, ty, tw, th) = (x + 250.0 * k * u as f32, head - 58.0 * k, 240.0 * k, 34.0 * k);
                 let own = u == self.unit;
-                rect(out, tx, ty, tw, th, see(if own { BONE } else if hot == Some(Does::Unit(u)) { LIME } else { PANEL }, 1.0));
+                rect(out, tx, ty, tw, th, see(if own { BONE } else if hot == Some(Does::Unit(u)) { LIT } else { PANEL }, 1.0));
                 center(out, Face::Bold.at(14.0 * k), word, tx + tw * 0.5, ty + th * 0.5, see(if own || hot == Some(Does::Unit(u)) { INK } else { BONE }, 1.0));
                 self.places.push(([tx, ty, tw, th], Does::Unit(u)));
             }
@@ -237,7 +237,7 @@ impl Bench {
             let from = out.len();
             let h = high - 4.0 * k;
             let cy = y + h * 0.5;
-            rect(out, x, y, wide_, h, see(if own { LIME } else if taken { BONE } else if hot == Some(Does::Row(i)) || i % 2 == 1 { ROW } else { PANEL }, 1.0));
+            rect(out, x, y, wide_, h, see(if own { LIT } else if taken { BONE } else if hot == Some(Does::Row(i)) || i % 2 == 1 { ROW } else { PANEL }, 1.0));
             let (ink, dim) = if own || taken { (INK, INK) } else if out_of_it { (LINE, LINE) } else { (BONE, DIM) };
             mid(out, small, &format!("{:02}", i + 1), x + 18.0 * k, cy, see(dim, 1.0));
             mid(out, Face::Big.at(24.0 * k), &m.number, x + 62.0 * k, cy, see(ink, 1.0));
@@ -268,7 +268,7 @@ impl Bench {
                 right(out, Face::Big.at(20.0 * k), &format!("{:.0}%", m.fit * 100.0), fit_, cy, see(ink, 1.0));
             }
             let came = since - 0.08 - 0.018 * i as f32;
-            comes(out, from, [x, y, wide_, h], if own { came.min(chose) } else { came }, 9.0, k, if own && came > chose { BONE } else { LIME });
+            comes(out, from, [x, y, wide_, h], if own { came.min(chose) } else { came }, 9.0, k, if own && came > chose { BONE } else { LIT });
             self.places.push(([x, y, wide_, high], Does::Row(i)));
         }
         // The one that is looked at.
@@ -282,8 +282,8 @@ impl Bench {
         rect(out, band, y, size.0 - band, fine(k), see(LINE, 1.0));
         let said = if !self.said.is_empty() { self.said } else if self.taken.is_some() { "NOW WHOM IT CHANGES PLACES WITH" } else { "CHOOSE TWO TO CHANGE PLACES" };
         let spoke = self.watch.since("said", said.len() as u64);
-        rect(out, x, y + bar * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIME, 1.0));
-        mid(out, bold, &decode(said, spoke), x + 26.0 * k, y + bar * 0.5, see(LIME, 1.0));
+        rect(out, x, y + bar * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIT, 1.0));
+        mid(out, bold, &decode(said, spoke), x + 26.0 * k, y + bar * 0.5, see(LIT, 1.0));
         let mut at = size.0 - 34.0 * k;
         for (key, does) in [("B", "BACK"), (if keys { "SPACE" } else { "A" }, "CHOOSE")] {
             at -= crate::kit::does_wide(key, does, 30.0 * k);
@@ -311,7 +311,7 @@ impl Bench {
             }
         }
         f.draw(out, mid_, top, one, &m.worn, &[0.0; ZONES], self.since, 1.0);
-        write(out, Face::Big.at(44.0 * k), &m.number, x + 22.0 * k, y + 22.0 * k, see(LIME, 1.0));
+        write(out, Face::Big.at(44.0 * k), &m.number, x + 22.0 * k, y + 22.0 * k, see(LIT, 1.0));
         right(out, Face::Wide.at(16.0 * k), m.job, x + wide_ - 22.0 * k, y + 34.0 * k, see(BONE, 1.0));
         // What each part takes, beside it, with a line to it.
         let small = Face::Mono.at(11.0 * k);
@@ -346,9 +346,9 @@ impl Bench {
         for (i, (name, text, full)) in [("STAMINA", format!("OF {:.0}", m.has), m.wind), ("ARM", if m.throws == 1 { "1 THROW".into() } else { format!("{} THROWS", m.throws) }, m.arm), ("TOUGHNESS", format!("{:.0}", m.tough), m.tough / 99.0)].into_iter().enumerate() {
             let y = by + 32.0 * i as f32 * k;
             mid(out, small, name, x + 22.0 * k, y, see(DIM, 1.0));
-            cells(out, x + 130.0 * k, y - 6.0 * k, wide_ - 270.0 * k, 12.0 * k, 20, full, if i == 2 { BONE } else if full < 0.25 { RED } else { LIME }, 1.0);
+            cells(out, x + 130.0 * k, y - 6.0 * k, wide_ - 270.0 * k, 12.0 * k, 20, full, if i == 2 { BONE } else if full < 0.25 { RED } else { LIT }, 1.0);
             right(out, bold, &text, x + wide_ - 22.0 * k, y, see(BONE, 1.0));
         }
-        comes(out, from, [x, y, wide_, h], since - 0.05, 9.0, k, LIME);
+        comes(out, from, [x, y, wide_, h], since - 0.05, 9.0, k, LIT);
     }
 }

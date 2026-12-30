@@ -3,7 +3,7 @@
 
 use super::pages::{P, color, name, short, tint, worth};
 use super::{Do, Event, Office, Page};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, see};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, see};
 use russet_render::UiShape;
 use margins::crew::{BROWS, BUILDS, CUTS, DIPS, DYE, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
 use margins::forge::{SLOTS, Spec};
@@ -118,7 +118,7 @@ impl Office {
     pub(super) fn person(&mut self, p: &mut P, l: &League, u: u32, keys: bool) {
         let q = l.p(u);
         let club = q.club;
-        let c = club.map_or(LIME, color);
+        let c = club.map_or(LIT, color);
         // The panels lie on the left: it is darker there.
         let left = (p.w * 0.52).min(1040.0);
         // (One soft edge, so wide that nobody sees where it begins.)
@@ -135,7 +135,7 @@ impl Office {
         // All in all, in a ring: how good they are taken for, and how far they are to the next step.
         let o = worth(l, q);
         let (rx, ry) = (left - 66.0, 64.0);
-        p.ring(rx, ry, 54.0, 9.0, 48, q.xp as f32 / STEP as f32, LIME);
+        p.ring(rx, ry, 54.0, 9.0, 48, q.xp as f32 / STEP as f32, LIT);
         p.center(Face::Big, 38.0, &o.to_string(), rx, ry, tint(o as f32));
         if self.bay.shapes {
             self.looks(p, l, q, left);
@@ -212,7 +212,7 @@ impl Office {
         for (i, (d, word)) in list.iter().enumerate() {
             let h = if i == 0 { 56.0 } else { 44.0 };
             let lit = p.place(*d, EDGE, y, MENU, h);
-            p.rect(EDGE, y, MENU, h, if lit { LIME } else if i == 0 { BONE } else { PANEL }, 1.0);
+            p.rect(EDGE, y, MENU, h, if lit { LIT } else if i == 0 { BONE } else { PANEL }, 1.0);
             let ink = if lit || i == 0 { INK } else { BONE };
             p.fit(Face::Bold, if i == 0 { 16.0 } else { 13.0 }, word, EDGE + 20.0, y + h * 0.5, MENU - 32.0, ink);
             y += h + 6.0;
@@ -227,7 +227,7 @@ impl Office {
                     break;
                 }
                 let lit = p.place(Do::Deal(i as u8), EDGE, y, MENU, 58.0);
-                p.rect(EDGE, y, MENU, 58.0, if lit { LIME } else { PANEL }, 1.0);
+                p.rect(EDGE, y, MENU, 58.0, if lit { LIT } else { PANEL }, 1.0);
                 p.rect(EDGE, y, 5.0, 58.0, color(s.with), 1.0);
                 let r = l.p(if yours { s.gets[0] } else { s.gives[0] });
                 let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
@@ -272,9 +272,9 @@ impl Office {
         let half = w * 0.5 - 12.0;
         p.head("DEVELOPMENT", x, yy, half);
         p.head("MORALE", x + half + 24.0, yy, half);
-        p.t(Face::Big, 30.0, GROWTH[q.growth as usize % 4], x, yy + 38.0, if q.growth > 1 { LIME } else { BONE });
+        p.t(Face::Big, 30.0, GROWTH[q.growth as usize % 4], x, yy + 38.0, if q.growth > 1 { LIT } else { BONE });
         p.t(Face::Mono, 11.0, &format!("{} OF {STEP} TO THE NEXT STEP", q.xp.min(STEP)), x, yy + 70.0, DIM);
-        p.cells(x, yy + 82.0, half, 9.0, 26, q.xp as f32 / STEP as f32, LIME);
+        p.cells(x, yy + 82.0, half, 9.0, 26, q.xp as f32 / STEP as f32, LIT);
         let mood = q.mood.iter().sum::<f32>() / 3.0;
         p.t(Face::Big, 30.0, &format!("{mood:.0}"), x + half + 24.0, yy + 38.0, tint(40.0 + mood * 0.6));
         for (i, word) in MOODS.iter().enumerate() {
@@ -291,8 +291,8 @@ impl Office {
                 return;
             }
             p.t(Face::Mono, 12.0, &what, x, yy + 6.0, BONE);
-            p.right(Face::Bold, 13.0, &format!("{now:.0} / {to:.0}"), x + w, yy + 6.0, if now >= to { LIME } else { BONE });
-            p.bar(x, yy + 20.0, w, 8.0, now / to, if now >= to { LIME } else { BONE });
+            p.right(Face::Bold, 13.0, &format!("{now:.0} / {to:.0}"), x + w, yy + 6.0, if now >= to { LIT } else { BONE });
+            p.bar(x, yy + 20.0, w, 8.0, now / to, if now >= to { LIT } else { BONE });
             yy += 44.0;
         }
         yy += 14.0;
@@ -305,7 +305,7 @@ impl Office {
             if yy + 24.0 > y + h {
                 break;
             }
-            p.t(Face::Bold, 12.0, &notebook::result(d), x, yy, if d.score[0] > d.score[1] { LIME } else { BONE });
+            p.t(Face::Bold, 12.0, &notebook::result(d), x, yy, if d.score[0] > d.score[1] { LIT } else { BONE });
             p.fit(Face::Mono, 11.0, &if d.line.games == 0 { "DIDN'T PLAY".into() } else { margins::league::press::did(&d.line).to_uppercase() }, x + 256.0, yy, w - 256.0, DIM);
             yy += 24.0;
         }
@@ -324,7 +324,7 @@ impl Office {
         let sets = l.step_is(margins::league::founding::Step::Setup);
         let b = l.eyes(q);
         p.fit(Face::Mono, 11.0, "LOWEST TO HIGHEST POSSIBLE", x, y + 6.0, w * 0.52, DIM);
-        p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIME } else if b > 6.5 { RED } else { BONE });
+        p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIT } else if b > 6.5 { RED } else { BONE });
         let weights = q.pos.weights();
         let mut main: Vec<(usize, f32)> = weights.to_vec();
         main.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -343,7 +343,7 @@ impl Office {
         }
         if !sets {
             let lit = p.place(Do::Rest, x, yy + 2.0, w, fold - 8.0);
-            p.rect(x, yy + 2.0, w, fold - 8.0, if lit { LIME } else { PANEL }, 1.0);
+            p.rect(x, yy + 2.0, w, fold - 8.0, if lit { LIT } else { PANEL }, 1.0);
             p.t(Face::Bold, 12.0, "THE REST OF THEM", x + 14.0, yy + fold * 0.5 - 2.0, if lit { INK } else { DIM });
             p.right(Face::Bold, 12.0, if open { "FOLD AWAY" } else { "SHOW" }, x + w - 14.0, yy + fold * 0.5 - 2.0, if lit { INK } else { BONE });
         }
@@ -362,7 +362,7 @@ impl Office {
         match coach {
             Some((s, weeks)) => {
                 p.fit(Face::Wide, 16.0, &s.name(), x, yy + 28.0, w * 0.5, BONE);
-                p.right(Face::Bold, 12.0, &if weeks == 0 { "FROM THIS WEEK ON".to_string() } else { format!("{weeks} WEEK{} NOW", if weeks == 1 { "" } else { "S" }) }, x + w, yy + 28.0, LIME);
+                p.right(Face::Bold, 12.0, &if weeks == 0 { "FROM THIS WEEK ON".to_string() } else { format!("{weeks} WEEK{} NOW", if weeks == 1 { "" } else { "S" }) }, x + w, yy + 28.0, LIT);
                 let list: Vec<&str> = s.works.iter().map(|t| traits::NAMES[*t as usize % COUNT]).collect();
                 p.fit(Face::Mono, 11.0, &format!("PUTS {} FIRST", list.join(", ")), x, yy + 52.0, w, DIM);
                 p.fit(Face::Mono, 11.0, &format!("{}. NOBODY GETS STEADIER THAN: {}", s.role.name(), sure(s.least())), x, yy + 74.0, w, DIM);
@@ -377,10 +377,10 @@ impl Office {
         // (Looked at, it shows whose it is: the pilot's or the unit's.)
         let lit = p.place(Do::Next(k as i8), x, y, w, h);
         let big = h > 34.0;
-        p.rect(x, y, w, h, if lit { LIME } else { ROW }, if lit { 1.0 } else if big { 0.75 } else { 0.40 });
+        p.rect(x, y, w, h, if lit { LIT } else { ROW }, if lit { 1.0 } else if big { 0.75 } else { 0.40 });
         let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
         let first = coach.is_some_and(|c| c.works.contains(&(k as u8)));
-        p.rect(x, y, 4.0, h, if first { LIME } else { LINE }, 1.0);
+        p.rect(x, y, 4.0, h, if first { LIT } else { LINE }, 1.0);
         let (v, g) = (q.seen(k, blur), q.seen_gap(k, blur));
         let top = (v + g * 0.42).min(99.0);
         let moods = h > 46.0;
@@ -392,7 +392,7 @@ impl Office {
             let up = |i: usize| q.mood[i] > 56.0;
             let short = |i: usize| MOODS[i].split(' ').next().unwrap_or("");
             let plus = format!("+{}", short(less));
-            p.t(Face::Mono, 9.0, &plus, x + 14.0, y + h * 0.74, if lit { INK } else if up(less) { LIME } else { DIM });
+            p.t(Face::Mono, 9.0, &plus, x + 14.0, y + h * 0.74, if lit { INK } else if up(less) { LIT } else { DIM });
             p.t(Face::Mono, 9.0, &format!("-{}", short(more)), x + 22.0 + p.wide(Face::Mono, 9.0, &plus), y + h * 0.74, if lit { INK } else if up(more) { RED } else { DIM });
         }
         // The picture.
@@ -404,7 +404,7 @@ impl Office {
             // (Where one word ends and the next one begins.)
             p.rect(at(margins::league::people::STEPS[i]), mid - high * 0.5, 1.0, high, if lit { INK } else { LINE }, 0.7);
         }
-        let how = crate::kit::mix(crate::kit::mix(LIME, [255, 176, 46], ((g - 9.0) / 9.0).clamp(0.0, 1.0)), RED, ((g - 20.0) / 12.0).clamp(0.0, 1.0));
+        let how = crate::kit::mix(crate::kit::mix(LIT, [255, 176, 46], ((g - 9.0) / 9.0).clamp(0.0, 1.0)), RED, ((g - 20.0) / 12.0).clamp(0.0, 1.0));
         let c = if lit { INK } else { how };
         let (a, e) = (at(top - g), at(top));
         // (The less they have been seen, the less there is an edge to it.)
@@ -440,7 +440,7 @@ impl Office {
             for (j, by) in [-1i8, 1].into_iter().enumerate() {
                 let bx = x + w - 60.0 + j as f32 * 30.0;
                 let on = p.place(Do::Trait(k as u8, by), bx, y + 2.0, 26.0, h - 4.0);
-                p.rect(bx, y + 2.0, 26.0, h - 4.0, if on { LIME } else { LINE }, 1.0);
+                p.rect(bx, y + 2.0, 26.0, h - 4.0, if on { LIT } else { LINE }, 1.0);
                 p.center(Face::Bold, 13.0, if j == 0 { "-" } else { "+" }, bx + 13.0, y + h * 0.5, if on { INK } else { BONE });
             }
         }
@@ -449,7 +449,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn health(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let days = q.days_out();
-        p.t(Face::Big, 40.0, &if days == 0 { "CAN PLAY".to_string() } else { format!("OUT FOR {days} DAY{}", if days == 1 { "" } else { "S" }) }, x, y + 30.0, if days == 0 { LIME } else { RED });
+        p.t(Face::Big, 40.0, &if days == 0 { "CAN PLAY".to_string() } else { format!("OUT FOR {days} DAY{}", if days == 1 { "" } else { "S" }) }, x, y + 30.0, if days == 0 { LIT } else { RED });
         p.para(Face::Mono, 12.0, "What a game leaves on a unit stays there until it is mended, a little each day, faster for tough ones.", x, y + 74.0, w, 3, DIM);
         let mut yy = y + 130.0;
         for z in 0..wear::ZONES {
@@ -489,10 +489,10 @@ impl Office {
                 p.rect(x, yy + 44.0 + gh * j as f32 / 4.0, w, 1.0, LINE, 0.5);
             }
             if v.len() > 1 {
-                p.graph(&v, lo, hi, x + 14.0, yy + 56.0, w - 28.0, gh - 24.0, if i == 0 { LIME } else { BONE });
+                p.graph(&v, lo, hi, x + 14.0, yy + 56.0, w - 28.0, gh - 24.0, if i == 0 { LIT } else { BONE });
                 let by = v[v.len() - 1] - v[0];
                 let good = (by > 0.0) == (i == 0);
-                p.right(Face::Big, 24.0, if by.abs() < 0.6 { "ABOUT THE SAME" } else if good { "BETTER" } else { "WORSE" }, x + w - 16.0, yy + 70.0, if by.abs() < 0.6 { BONE } else if good { LIME } else { RED });
+                p.right(Face::Big, 24.0, if by.abs() < 0.6 { "ABOUT THE SAME" } else if good { "BETTER" } else { "WORSE" }, x + w - 16.0, yy + 70.0, if by.abs() < 0.6 { BONE } else if good { LIT } else { RED });
             } else {
                 p.t(Face::Mono, 12.0, "NOT ENOUGH WEEKS YET.", x + 20.0, yy + 80.0, DIM);
             }
@@ -515,7 +515,7 @@ impl Office {
         }
         let k = q.club.map(|c| l.club(c).worked.iter().filter(|w| w.uid == q.uid).map(|w| traits::NAMES[w.trait_ as usize]).collect::<Vec<_>>()).unwrap_or_default();
         if !k.is_empty() && yy + 40.0 < y + h {
-            p.fit(Face::Mono, 12.0, &format!("LAST WEEK THE COACHES WORKED ON THEIR {}.", k.join(" AND ")), x, y + h - 8.0, w, LIME);
+            p.fit(Face::Mono, 12.0, &format!("LAST WEEK THE COACHES WORKED ON THEIR {}.", k.join(" AND ")), x, y + h - 8.0, w, LIT);
         }
     }
 
@@ -530,7 +530,7 @@ impl Office {
             p.rect(x, yy, w, 92.0, PANEL, 1.0);
             p.t(Face::Bold, 14.0, word, x + 20.0, yy + 22.0, BONE);
             p.right(Face::Big, 30.0, &format!("{:.0}", q.mood[i]), x + w - 18.0, yy + 30.0, tint(40.0 + q.mood[i] * 0.6));
-            p.cells(x + 20.0, yy + 40.0, w - 110.0, 10.0, 40, q.mood[i] / 100.0, if q.mood[i] < 30.0 { RED } else { LIME });
+            p.cells(x + 20.0, yy + 40.0, w - 110.0, 10.0, 40, q.mood[i] / 100.0, if q.mood[i] < 30.0 { RED } else { LIT });
             // What hangs on it.
             let good: Vec<&str> = (0..COUNT).filter(|k| WIRED[*k].0 == i).take(7).map(|k| traits::NAMES[k]).collect();
             let bad: Vec<&str> = (0..COUNT).filter(|k| WIRED[*k].1 == i).take(7).map(|k| traits::NAMES[k]).collect();
@@ -568,7 +568,7 @@ impl Office {
                 (at, yy) = (x, yy + 42.0);
             }
             p.rect(at, yy, tw, 34.0, ROW, 1.0);
-            p.rect(at, yy, 5.0, 34.0, if good { LIME } else { RED }, 1.0);
+            p.rect(at, yy, 5.0, 34.0, if good { LIT } else { RED }, 1.0);
             p.t(Face::Bold, 12.0, &t, at + 18.0, yy + 17.0, BONE);
             at += tw + 8.0;
         }
@@ -601,7 +601,7 @@ impl Office {
             for (i, (year, week, t)) in list.iter().enumerate().skip(first).take(shown) {
                 let yy = y + (i - first) as f32 * one;
                 p.rect(x, yy, 3.0, one, LINE, 1.0);
-                p.rect(x - 4.0, yy + 11.0, 11.0, 11.0, LIME, 1.0);
+                p.rect(x - 4.0, yy + 11.0, 11.0, 11.0, LIT, 1.0);
                 p.t(Face::Mono, 11.0, &if *week == 0 { "BEFORE".to_string() } else { format!("S{year} {}", margins::league::week_short(*week)) }, x + 24.0, yy + 17.0, DIM);
                 p.fit(Face::Bold, 13.0, t, x + 110.0, yy + 17.0, w - 120.0, BONE);
             }
@@ -625,7 +625,7 @@ impl Office {
             let yy = y + i as f32 * one;
             let own = k == self.old;
             let lit = p.place(Do::Old(k as u16), x, yy, sw, one - 4.0);
-            p.rect(x, yy, sw, one - 4.0, if lit { LIME } else if own { BONE } else { PANEL }, 1.0);
+            p.rect(x, yy, sw, one - 4.0, if lit { LIT } else if own { BONE } else { PANEL }, 1.0);
             let ink = if lit || own { INK } else { BONE };
             p.t(Face::Mono, 10.0, &format!("S{} W{}", d.year, d.week), x + 12.0, yy + 15.0, ink);
             p.right(Face::Bold, 11.0, &format!("{}-{} {}", d.score[0], d.score[1], short(d.foe)), x + sw - 10.0, yy + 15.0, ink);
@@ -719,7 +719,7 @@ impl Office {
             let own = unit == (i == 1);
             let bx = EDGE + i as f32 * (one + 8.0);
             let lit = p.place(d, bx, 104.0, one, 48.0);
-            p.rect(bx, 104.0, one, 48.0, if own { LIME } else if lit { BONE } else { ROW }, 1.0);
+            p.rect(bx, 104.0, one, 48.0, if own { LIT } else if lit { BONE } else { ROW }, 1.0);
             p.center(Face::Wide, 16.0, word, bx + one * 0.5, 128.0, if own || lit { INK } else { BONE });
         }
         if let Some(c) = q.club {
@@ -770,7 +770,7 @@ impl Office {
                     let cell = ((w - from) / c.inks.len() as f32 - 8.0).min(74.0);
                     if more {
                         let lit = p.place(Do::Part(32 + *i as u8, 0), x, y, from - 8.0, high);
-                        p.rect(x, y, from - 8.0, high, if lit { LIME } else if own == 0 { BONE } else { PANEL }, 1.0);
+                        p.rect(x, y, from - 8.0, high, if lit { LIT } else if own == 0 { BONE } else { PANEL }, 1.0);
                         p.center(Face::Bold, 11.0, "STOCK", x + from * 0.5 - 4.0, y + high * 0.5, if lit || own == 0 { INK } else { BONE });
                     }
                     for (k, ink) in c.inks.iter().enumerate() {
@@ -778,7 +778,7 @@ impl Office {
                         let lit = p.place(Do::Part(32 + *i as u8, k as i8), cx, y, cell, high);
                         p.rect(cx, y, cell, high, *ink, 1.0);
                         if k == own as usize || lit {
-                            p.frame(cx - 4.0, y - 4.0, cell + 8.0, high + 8.0, 3.0, if lit { LIME } else { BONE });
+                            p.frame(cx - 4.0, y - 4.0, cell + 8.0, high + 8.0, 3.0, if lit { LIT } else { BONE });
                         }
                     }
                     y += high + 28.0;
@@ -801,7 +801,7 @@ impl Office {
             let ch = one - 8.0;
             let lit = p.place(Do::Part(slot, i as i8), cx, cy, cw, ch);
             let it = i == own as usize;
-            p.rect(cx, cy, cw, ch, if lit { LIME } else if it { BONE } else { PANEL }, 1.0);
+            p.rect(cx, cy, cw, ch, if lit { LIT } else if it { BONE } else { PANEL }, 1.0);
             p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + ch * 0.5, cw - 26.0, if lit || it { INK } else { BONE });
         }
         y + names.len().div_ceil(cols) as f32 * one

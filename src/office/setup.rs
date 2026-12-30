@@ -3,7 +3,7 @@
 
 use super::pages::{EDGE, P, TOP, color, name};
 use super::{AGENCY, about, CLASS, Do, Office, Page, SLOTS};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, RED, ROW, on};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, on};
 use margins::brand::Sign;
 use margins::league::founding::Step;
 use margins::league::shape::{DIALS, Dial, SET, SHAPES, When, shaped};
@@ -141,13 +141,13 @@ impl Office {
         let lit = p.place(d, x, y, w, h);
         let writes = self.typing.as_ref().filter(|t| t.0 == k);
         p.rect(x, y, w, h, INK, 1.0);
-        p.frame(x, y, w, h, 1.6, if lit || writes.is_some() { LIME } else { LINE });
+        p.frame(x, y, w, h, 1.6, if lit || writes.is_some() { LIT } else { LINE });
         let t = writes.map_or(what, |t| t.1.as_str());
         let long = p.fit(Face::Bold, 15.0, t, x + 16.0, y + h * 0.5, w - 110.0, BONE);
         if writes.is_some() && (self.clock * 2.0) as u32 % 2 == 0 {
-            p.rect(x + 20.0 + long, y + 9.0, 3.0, h - 18.0, LIME, 1.0);
+            p.rect(x + 20.0 + long, y + 9.0, 3.0, h - 18.0, LIT, 1.0);
         }
-        p.right(Face::Mono, 10.0, if writes.is_some() { "ENTER" } else { "RENAME" }, x + w - 14.0, y + h * 0.5, if lit { LIME } else { DIM });
+        p.right(Face::Mono, 10.0, if writes.is_some() { "ENTER" } else { "RENAME" }, x + w - 14.0, y + h * 0.5, if lit { LIT } else { DIM });
     }
 
     // ---- Which league ----
@@ -166,7 +166,7 @@ impl Office {
             let there = self.slots.get(i).and_then(|s| s.as_ref());
             let Some(s) = there else {
                 let lit = p.place(Do::New(i as u8), cx, y, cw, h);
-                p.rect(cx, y, cw, h, if lit { LIME } else { PANEL }, 1.0);
+                p.rect(cx, y, cw, h, if lit { LIT } else { PANEL }, 1.0);
                 if !lit {
                     p.frame(cx, y, cw, h, 1.4, LINE);
                 }
@@ -174,9 +174,9 @@ impl Office {
                 p.t(Face::Mono, 12.0, &format!("SLOT {}", i + 1), cx + 28.0, y + 34.0, dim);
                 p.t(Face::Big, 58.0, "NEW LEAGUE", cx + 28.0, y + 100.0, ink);
                 p.para(Face::Mono, 13.0, "Nothing here yet. Pick a shape, set the rules, and deal the squads or build them yourself.", cx + 28.0, y + 160.0, cw - 56.0, 5, dim);
-                p.rect(cx + cw * 0.5 - 4.0, y + h - 150.0, 8.0, 84.0, if lit { INK } else { LIME }, 1.0);
-                p.rect(cx + cw * 0.5 - 42.0, y + h - 112.0, 84.0, 8.0, if lit { INK } else { LIME }, 1.0);
-                p.comes(from, cx, y, cw, h, 0.10 + 0.07 * i as f32, LIME);
+                p.rect(cx + cw * 0.5 - 4.0, y + h - 150.0, 8.0, 84.0, if lit { INK } else { LIT }, 1.0);
+                p.rect(cx + cw * 0.5 - 42.0, y + h - 112.0, 84.0, 8.0, if lit { INK } else { LIT }, 1.0);
+                p.comes(from, cx, y, cw, h, 0.10 + 0.07 * i as f32, LIT);
                 continue;
             };
             p.panel(cx, y, cw, h);
@@ -189,7 +189,7 @@ impl Office {
             }
             let step = s.step.map(|s| ["BEING SET UP", "THE HIRINGS", "THE FIRST DRAFT"][s as usize].to_string());
             let at = step.unwrap_or_else(|| format!("SEASON {}, {}", s.year, week_name(s.week)));
-            p.t(Face::Bold, 14.0, &at, cx + 28.0, y + 144.0, LIME);
+            p.t(Face::Bold, 14.0, &at, cx + 28.0, y + 144.0, LIT);
             p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.club.as_ref().map_or("WATCHING".into(), |c| format!("YOU RUN THE {}", c.0))), cx + 28.0, y + 172.0, DIM);
             p.para(Face::Mono, 12.0, &s.says, cx + 28.0, y + 206.0, cw - 56.0, 3, DIM);
             for (j, t) in s.past.iter().enumerate() {
@@ -203,12 +203,12 @@ impl Office {
             p.button(Do::Load(i as u8), "OPEN", cx + 28.0, y + h - 96.0, one * 0.6, 62.0, true);
             let bx = cx + 40.0 + one * 0.6;
             let lit = p.place(d, bx, y + h - 96.0, one * 0.4, 62.0);
-            p.rect(bx, y + h - 96.0, one * 0.4, 62.0, if sure { RED } else if lit { LIME } else { ROW }, 1.0);
+            p.rect(bx, y + h - 96.0, one * 0.4, 62.0, if sure { RED } else if lit { LIT } else { ROW }, 1.0);
             p.center(Face::Bold, 12.0, if sure { "CONFIRM" } else { "DELETE" }, bx + one * 0.2, y + h - if sure { 74.0 } else { 65.0 }, if lit && !sure { INK } else { BONE });
             if sure {
                 p.center(Face::Bold, 12.0, "DELETE", bx + one * 0.2, y + h - 56.0, BONE);
             }
-            p.comes(from, cx, y, cw, h, 0.10 + 0.07 * i as f32, LIME);
+            p.comes(from, cx, y, cw, h, 0.10 + 0.07 * i as f32, LIT);
         }
         self.foot(p, keys, &[]);
     }
@@ -243,11 +243,11 @@ impl Office {
             self.choice(p, Do::Build(b), plan.build == b, word, about, EDGE, y, left, one - 9.0);
             y += one;
         }
-        p.comes(from, EDGE, TOP, left, bottom - TOP, 0.0, LIME);
+        p.comes(from, EDGE, TOP, left, bottom - TOP, 0.0, LIT);
         let x = EDGE + left + 32.0;
         let from = p.out.len();
         self.dials(p, &plan.rules, None, x, TOP, p.w - EDGE - x, bottom - TOP - 12.0);
-        p.comes(from, x, TOP, p.w - EDGE - x, bottom - TOP, 0.06, LIME);
+        p.comes(from, x, TOP, p.w - EDGE - x, bottom - TOP, 0.06, LIT);
         // What it comes to.
         p.panel(EDGE, bottom, p.w - 2.0 * EDGE, bar - 10.0);
         let bw = 330.0;
@@ -260,7 +260,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn choice(&self, p: &mut P, d: Do, own: bool, word: &str, about: &str, x: f32, y: f32, w: f32, h: f32) {
         let lit = p.place(d, x, y, w, h);
-        p.rect(x, y, w, h, if lit { LIME } else if own { BONE } else { PANEL }, 1.0);
+        p.rect(x, y, w, h, if lit { LIT } else if own { BONE } else { PANEL }, 1.0);
         if !lit && !own {
             p.frame(x, y, w, h, 1.4, LINE);
         }
@@ -313,7 +313,7 @@ impl Office {
         let nw = p.wide(Face::Bold, 14.0, d.name);
         let tag = match (l, d.when) {
             (_, When::Never) => RED,
-            (Some(_), _) if can => LIME,
+            (Some(_), _) if can => LIT,
             _ => DIM,
         };
         if nw + 50.0 + p.wide(Face::Mono, 10.0, d.when.name()) < w - side {
@@ -327,7 +327,7 @@ impl Office {
             let on_ = v == "YES";
             let dd = Do::Dial(k, 1);
             let lit = can && p.place(dd, bx, by, side - 14.0, bh);
-            p.rect(bx, by, side - 14.0, bh, if lit { LIME } else if on_ { BONE } else { ROW }, 1.0);
+            p.rect(bx, by, side - 14.0, bh, if lit { LIT } else if on_ { BONE } else { ROW }, 1.0);
             p.center(Face::Bold, 15.0, &v, bx + (side - 14.0) * 0.5, by + bh * 0.5, if lit || on_ { INK } else { BONE });
             return;
         }
@@ -338,7 +338,7 @@ impl Office {
             }
             let qx = bx + i as f32 * (bh + vw + 12.0);
             let lit = p.place(Do::Dial(k, by_), qx, by, bh, bh);
-            p.rect(qx, by, bh, bh, if lit { LIME } else { ROW }, 1.0);
+            p.rect(qx, by, bh, bh, if lit { LIT } else { ROW }, 1.0);
             let (mx, my, c) = (qx + bh * 0.5, by + bh * 0.5, if lit { INK } else { BONE });
             p.rect(mx - 8.0, my - 1.5, 16.0, 3.0, c, 1.0);
             if i == 1 {
@@ -355,7 +355,7 @@ impl Office {
     pub(super) fn building(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
         let Some(f) = &l.founding else { return };
         p.panel(x, y, w, h);
-        p.rect(x, y, 10.0, h, LIME, 1.0);
+        p.rect(x, y, 10.0, h, LIT, 1.0);
         let (what, text): (&str, &str) = match f.step {
             Step::Setup => ("SETUP", "Every player and every coach in the league, before anybody owns either. Look at whom you like and change them: how they look, what they wear and what they can do."),
             Step::Hirings => ("THE HIRINGS", "Clubs with nobody in the building, and a room full of people who want the job. A manager first, then everybody they work with."),
@@ -377,7 +377,7 @@ impl Office {
         for (i, word) in ["SETUP", "HIRINGS", "DRAFT"].into_iter().enumerate() {
             let yy = y + 50.0 + i as f32 * 40.0;
             let now = f.step as usize;
-            p.rect(mx - 14.0, yy - 7.0, 14.0, 14.0, if i <= now { LIME } else { LINE }, 1.0);
+            p.rect(mx - 14.0, yy - 7.0, 14.0, 14.0, if i <= now { LIT } else { LINE }, 1.0);
             if i == now {
                 p.rect(mx - 10.0, yy - 3.0, 6.0, 6.0, INK, 1.0);
             }
@@ -392,7 +392,7 @@ impl Office {
         let n = l.founding.as_ref().filter(|f| f.step == Step::Hirings).map_or(all, |f| f.given);
         let mid = p.w * 0.5;
         p.t(Face::Mono, 14.0, &format!("{n} OF {all}"), EDGE, 54.0, DIM);
-        p.cells(EDGE, 74.0, 320.0, 10.0, all, n as f32 / all as f32, LIME);
+        p.cells(EDGE, 74.0, 320.0, 10.0, all, n as f32 / all as f32, LIT);
         if n < all {
             for i in 0..SPEEDS.len() {
                 p.button(Do::Speed(i as u8), &format!("{}X", SPEEDS[i]), p.w - EDGE - 330.0 + 72.0 * i as f32 - 72.0 * 3.0 + 40.0, 30.0, 64.0, 48.0, self.hire.speed as usize == i);
@@ -483,7 +483,7 @@ impl Office {
             x -= 6.0;
         }
         if let Some(w) = self.night.who().filter(|w| shows && !w.why.is_empty()) {
-            p.rect(EDGE, 100.0, p.wide(Face::Bold, 12.0, w.why) + 28.0, 30.0, LIME, 1.0);
+            p.rect(EDGE, 100.0, p.wide(Face::Bold, 12.0, w.why) + 28.0, 30.0, LIT, 1.0);
             p.t(Face::Bold, 12.0, w.why, EDGE + 14.0, 115.0, INK);
         }
         // Who chooses meanwhile, and whose picks are in.

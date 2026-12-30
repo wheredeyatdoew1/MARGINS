@@ -5,7 +5,7 @@
 
 use crate::eye::{Eye, limb};
 use crate::figure;
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
 use crate::pilot::{Crew, Mood};
 use crate::replay::Replay;
 use glam::Vec3;
@@ -24,7 +24,7 @@ use russet_render::{Inset, UiShape};
 
 /// Near the bottom of what it has, in the middle, near its ceiling.
 fn level(u: f32) -> C {
-    if u < 0.5 { mix(RED, BONE, u * 2.0) } else { mix(BONE, LIME, u * 2.0 - 1.0) }
+    if u < 0.5 { mix(RED, BONE, u * 2.0) } else { mix(BONE, LIT, u * 2.0 - 1.0) }
 }
 
 /// Which club side `i` of a match is: what it is called for short, and its color.
@@ -173,10 +173,10 @@ impl Ui {
             let (x, y) = ((size.0 - w) * 0.5, size.1 - 158.0 * k);
             let from = out.len();
             plate(out, x, y, w, h, k, 1.0);
-            rect(out, x, y, 6.0 * k, h, see(LIME, 1.0));
-            rect(out, x + 24.0 * k, y + h * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIME, 1.0));
+            rect(out, x, y, 6.0 * k, h, see(LIT, 1.0));
+            rect(out, x + 24.0 * k, y + h * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIT, 1.0));
             mid(out, t, &decode(&self.said.1, self.said.0 - 0.12), x + 50.0 * k, y + h * 0.5, see(BONE, 1.0));
-            comes(out, from, [x, y, w, h], self.said.0, stays, k, LIME);
+            comes(out, from, [x, y, w, h], self.said.0, stays, k, LIT);
         }
     }
 
@@ -258,7 +258,7 @@ impl Ui {
         // What it is, on a block of its own.
         let t = Face::Wide.at(18.0 * k);
         let long = wide(t, "REPLAY") + 78.0 * k;
-        rect(&mut out, 0.0, 0.0, long + 28.0 * k, bar, see(LIME, 1.0));
+        rect(&mut out, 0.0, 0.0, long + 28.0 * k, bar, see(LIT, 1.0));
         if (self.clock * 2.5).fract() < 0.6 {
             rect(&mut out, 28.0 * k, y - 7.0 * k, 14.0 * k, 14.0 * k, see(INK, 1.0));
         }
@@ -271,7 +271,7 @@ impl Ui {
         // How far it is, along the edge of the lower bar.
         let u = ((r.at() - r.from) / (r.to - r.from).max(0.1)).clamp(0.0, 1.0);
         ruler(&mut out, 0.0, size.1 - bar - 9.0 * k, size.0, 9.0 * k, 60, fine(k), see(BONE, 0.45));
-        rect(&mut out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIME, 1.0));
+        rect(&mut out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIT, 1.0));
         let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "GO ON")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "GO ON")] };
         let (y, high) = (size.1 - bar * 0.5 + 2.0 * k, 30.0 * k);
         let mut x = 34.0 * k;
@@ -299,7 +299,7 @@ impl Ui {
             self.insets.push(i);
             out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 0.0, see(BONE, 1.0)) });
         }
-        corners(&mut out, x, y, ww, wh, 18.0 * k, 3.0 * k, see(LIME, 1.0));
+        corners(&mut out, x, y, ww, wh, 18.0 * k, 3.0 * k, see(LIT, 1.0));
         let club = club_of(p, if a.team == 0 { p.club } else { 1 - p.club.min(1) });
         let number = name.rsplit('_').next().unwrap_or("").to_string();
         // (The one trait that counted: hands for whoever caught it, strength for whoever only ran.)
@@ -320,8 +320,8 @@ impl Ui {
         plate(&mut out, x + one, y, two, h, k, 1.0);
         let at = x + one + 18.0 * k;
         let l = mid(&mut out, s, word, at, y + h * 0.5, see(DIM, 1.0));
-        mid(&mut out, n, &worth, at + l + 16.0 * k, y + h * 0.5, see(LIME, 1.0));
-        comes(&mut out, from, [x, y, one + two, h], since, 9.0, k, LIME);
+        mid(&mut out, n, &worth, at + l + 16.0 * k, y + h * 0.5, see(LIT, 1.0));
+        comes(&mut out, from, [x, y, one + two, h], since, 9.0, k, LIT);
         out
     }
 
@@ -381,17 +381,17 @@ impl Ui {
             let (bx, by, bw, bh) = (x + lead + head + i as f32 * one, y + 4.0 * k, one - 4.0 * k, h - 8.0 * k);
             let from = out.len();
             if own {
-                rect(out, bx, by, bw, bh, see(if i == 1 { LIME } else { BONE }, 1.0));
+                rect(out, bx, by, bw, bh, see(if i == 1 { LIT } else { BONE }, 1.0));
             } else if hot {
                 rect(out, bx, by, bw, bh, see(ROW, 1.0));
             }
             center(out, t, word, bx + bw * 0.5, y + h * 0.5, see(if own { INK } else { DIM }, 1.0));
             if own && since < 0.3 {
-                comes(out, from, [bx, by, bw, bh], since, 9.0, k, LIME);
+                comes(out, from, [bx, by, bw, bh], since, 9.0, k, LIT);
             }
         }
         if hot {
-            frame(out, x, y, w, h, 2.0 * k, see(LIME, 1.0));
+            frame(out, x, y, w, h, 2.0 * k, see(LIT, 1.0));
         }
         if self.keys {
             crate::kit::key(out, "I", x + 7.0 * k, y + h * 0.5, 28.0 * k, see(BONE, 1.0));
@@ -418,12 +418,12 @@ impl Ui {
                 rect(out, x, y, d, d, see(PANEL, 0.94));
                 // (It fills as the throw goes from a bullet to a lob.)
                 let hard = if lit { (p.held / 0.40).clamp(0.0, 1.0) } else { 0.0 };
-                rect(out, x, y + d * (1.0 - hard), d, d * hard, see(LIME, 1.0));
-                frame(out, x, y, d, d, 2.0 * k, see(if lit { LIME } else { BONE }, 1.0));
-                rect(out, at[0] - k, y + d, 2.0 * k, 9.0 * k, see(if lit { LIME } else { BONE }, 1.0));
+                rect(out, x, y + d * (1.0 - hard), d, d * hard, see(LIT, 1.0));
+                frame(out, x, y, d, d, 2.0 * k, see(if lit { LIT } else { BONE }, 1.0));
+                rect(out, at[0] - k, y + d, 2.0 * k, 9.0 * k, see(if lit { LIT } else { BONE }, 1.0));
                 center(out, Face::Bold.at(17.0 * k), name, at[0], at[1], see(if hard > 0.5 { INK } else { BONE }, 1.0));
                 if lit {
-                    corners(out, x - 7.0 * k, y - 7.0 * k, d + 14.0 * k, d + 14.0 * k, 9.0 * k, 2.0 * k, see(LIME, 1.0));
+                    corners(out, x - 7.0 * k, y - 7.0 * k, d + 14.0 * k, d + 14.0 * k, 9.0 * k, 2.0 * k, see(LIT, 1.0));
                 }
             }
         }
@@ -439,7 +439,7 @@ impl Ui {
             for [a, b] in [[Vec3::X, -Vec3::X], [Vec3::Z, -Vec3::Z]] {
                 line(aim + a * 0.22, aim + b * 0.22, 2.0 * k, see(BONE, 0.9), out);
             }
-            for (half, turn, thick, c) in [(0.50, 0.0, 2.2, see(BONE, 0.9)), (0.50 + 1.6 * left, left * 0.9, 3.4, see(LIME, 1.0))] {
+            for (half, turn, thick, c) in [(0.50, 0.0, 2.2, see(BONE, 0.9)), (0.50 + 1.6 * left, left * 0.9, 3.4, see(LIT, 1.0))] {
                 for [a, b, c_] in corners_on(aim, half, turn) {
                     line(a, b, thick * k, c, out);
                     line(b, c_, thick * k, c, out);
@@ -469,21 +469,21 @@ impl Ui {
         let n = 22;
         for i in 1..n {
             let (u, q) = (i as f32 / n as f32, (i as f32 + 0.5) / n as f32);
-            line(at(u), at(q), (3.4 - 2.0 * u) * k, see(if hot { LIME } else { BONE }, 0.30 + 0.55 * (1.0 - u)), out);
+            line(at(u), at(q), (3.4 - 2.0 * u) * k, see(if hot { LIT } else { BONE }, 0.30 + 0.55 * (1.0 - u)), out);
         }
         if p.kick == kicks::GOAL {
             // Between the posts: a frame that hangs where it would come through.
             let good = to.z.abs() < kicks::APART && to.y > kicks::BAR;
             if let Some(s) = eye.on_screen(to, size) {
                 let d = 15.0 * k;
-                corners(out, s[0] - d, s[1] - d, 2.0 * d, 2.0 * d, 9.0 * k, 3.0 * k, see(if good { LIME } else { RED }, 1.0));
+                corners(out, s[0] - d, s[1] - d, 2.0 * d, 2.0 * d, 9.0 * k, 3.0 * k, see(if good { LIT } else { RED }, 1.0));
                 rect(out, s[0] - 2.0 * k, s[1] - 2.0 * k, 4.0 * k, 4.0 * k, see(BONE, 1.0));
             }
         } else {
             for (half, turn, thick) in [(0.9, self.clock * 0.6, 3.0), (0.35, 0.0, 2.0)] {
                 for [a, b, c_] in corners_on(Vec3::new(to.x, 0.02, to.z), half, turn) {
-                    line(a, b, thick * k, see(if hot { LIME } else { BONE }, 1.0), out);
-                    line(b, c_, thick * k, see(if hot { LIME } else { BONE }, 1.0), out);
+                    line(a, b, thick * k, see(if hot { LIT } else { BONE }, 1.0), out);
+                    line(b, c_, thick * k, see(if hot { LIT } else { BONE }, 1.0), out);
                 }
             }
         }
@@ -499,9 +499,9 @@ impl Ui {
         let on = |v: f32| x + w_ * (v / all).clamp(0.0, 1.0);
         let clean = kicks::margin(a.live[traits::KICK_ACCURACY]);
         rect(out, x, y, w_, h, see(ROW, 1.0));
-        rect(out, on(1.0 - clean), y, on(1.02) - on(1.0 - clean), h, see(LIME, 0.38));
+        rect(out, on(1.0 - clean), y, on(1.02) - on(1.0 - clean), h, see(LIT, 0.38));
         rect(out, on(1.02), y, x + w_ - on(1.02), h, see(RED, 0.45));
-        let c = if p.load > 1.02 { RED } else if p.load > 1.0 - clean { LIME } else { BONE };
+        let c = if p.load > 1.02 { RED } else if p.load > 1.0 - clean { LIT } else { BONE };
         rect(out, x, y + 6.0 * k, on(p.load) - x, h - 12.0 * k, see(c, 1.0));
         ruler(out, x, y, w_, h, 23, fine(k), see(INK, 0.55));
         rect(out, on(1.0) - k, y - 5.0 * k, 3.0 * k, h + 10.0 * k, see(BONE, 1.0));
@@ -546,12 +546,12 @@ impl Ui {
             for q in way.windows(2) {
                 // (A light runs along it, the way it goes.)
                 let run = 1.0 - (q[0].0 - self.clock * 12.0).rem_euclid(18.0) / 4.0;
-                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else { 2.6 } * q[0].2, see(if run > 0.0 { LIME } else { BONE }, fade(q[0].0))) });
+                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else { 2.6 } * q[0].2, see(if run > 0.0 { LIT } else { BONE }, fade(q[0].0))) });
             }
             if let Some(q) = way.last() {
                 let d = 13.0 * q.2;
                 rect(out, q.1[0] - d * 0.5 - 2.0, q.1[1] - d * 0.5 - 2.0, d + 4.0, d + 4.0, see(INK, 0.6 * fade(q.0)));
-                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(LIME, fade(q.0)));
+                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(LIT, fade(q.0)));
             }
         }
     }
@@ -583,12 +583,12 @@ impl Ui {
             }
             let since = self.watch.since(["score 0", "score 1"][i], p.score[i] as u64);
             let n = out.len();
-            right(out, big, &p.score[i].to_string(), at + long - 16.0 * k, cy, see(if since < 1.5 && (since * 8.0).fract() < 0.5 { LIME } else { ink }, 1.0));
+            right(out, big, &p.score[i].to_string(), at + long - 16.0 * k, cy, see(if since < 1.5 && (since * 8.0).fract() < 0.5 { LIT } else { ink }, 1.0));
             slips(out, n, [at, cy - big.high * 0.5, long, big.high], (1.0 - since / 0.8).max(0.0) * 22.0 * k, (since * 24.0) as u32);
             // (The ball changes hands.)
             let turned = self.watch.since(["has 0", "has 1"][i], has as u64);
             if turned < 0.3 && has {
-                comes(out, from, [at, y, long, h], turned, 9.0, k, LIME);
+                comes(out, from, [at, y, long, h], turned, 9.0, k, LIT);
             }
             at += long + 4.0 * k;
         }
@@ -605,7 +605,7 @@ impl Ui {
         let long = wide(name, &down) + 40.0 * k;
         let since = self.watch.since("down", p.down as u64 * 1000 + to_go as u64 + 100_000 * p.club as u64);
         let from = out.len();
-        rect(out, at, y, long, h, see(LIME, 1.0));
+        rect(out, at, y, long, h, see(LIT, 1.0));
         mid(out, name, &down, at + 20.0 * k, cy, see(INK, 1.0));
         comes(out, from, [at, y, long, h], since, 9.0, k, BONE);
         at += long;
@@ -618,10 +618,10 @@ impl Ui {
         let (a, b) = (on(p.line), on(p.first));
         let goes = !kicks::off(p) && p.tries == 0;
         if goes {
-            rect(out, a.min(b), fy, (b - a).abs(), 20.0 * k, see(LIME, 0.26));
+            rect(out, a.min(b), fy, (b - a).abs(), 20.0 * k, see(LIT, 0.26));
         }
         ruler(out, x, fy + 4.0 * k, fw, 12.0 * k, 20, fine(k), see(BONE, 0.40));
-        rect(out, if goes { b } else { a } - k, fy, 3.0 * k, 20.0 * k, see(LIME, 1.0));
+        rect(out, if goes { b } else { a } - k, fy, 3.0 * k, 20.0 * k, see(LIT, 1.0));
         if let Some((_, t)) = w.query_ref::<(&Ball, &Transform)>().next() {
             rect(out, on(t.pos.x) - 5.0 * k, fy + 4.0 * k, 10.0 * k, 12.0 * k, see(BONE, 1.0));
         }
@@ -642,7 +642,7 @@ impl Ui {
             let from = out.len();
             rect(out, x, y, long, h, see(c, 1.0));
             mid(out, name, &word, x + 20.0 * k, cy, see(INK, 1.0));
-            comes(out, from, [x, y, long, h], since, 9.0, k, LIME);
+            comes(out, from, [x, y, long, h], since, 9.0, k, LIT);
         }
         if p.phase == play::SET && p.side == 0 {
             let call = seven::name(p);
@@ -659,10 +659,10 @@ impl Ui {
             let long = wide(name, call) + gap + wide(small, from) + 48.0 * k;
             let n = out.len();
             plate(out, x, y, long, h, k, 1.0);
-            rect(out, x, y, 9.0 * k, h, see(LIME, 1.0));
-            let l = mid(out, name, call, x + 26.0 * k, y + h * 0.5, see(LIME, 1.0));
+            rect(out, x, y, 9.0 * k, h, see(LIT, 1.0));
+            let l = mid(out, name, call, x + 26.0 * k, y + h * 0.5, see(LIT, 1.0));
             mid(out, small, from, x + 26.0 * k + l + gap, y + h * 0.5, see(DIM, 1.0));
-            comes(out, n, [x, y, long, h], since, 9.0, k, LIME);
+            comes(out, n, [x, y, long, h], since, 9.0, k, LIT);
         }
     }
 
@@ -693,10 +693,10 @@ impl Ui {
         for (i, (word, full)) in [("STA", a.wind), ("ARM", a.arm)].into_iter().take(1 + throws as usize).enumerate() {
             let y = y + (206.0 + 32.0 * i as f32) * k;
             mid(out, small, word, x + 14.0 * k, y, see(DIM, 1.0));
-            cells(out, x + 50.0 * k, y - 6.0 * k, w_ - 64.0 * k, 12.0 * k, 12, full, if full < 0.25 { RED } else if full < 0.5 { BONE } else { LIME }, 1.0);
+            cells(out, x + 50.0 * k, y - 6.0 * k, w_ - 64.0 * k, 12.0 * k, 12, full, if full < 0.25 { RED } else if full < 0.5 { BONE } else { LIT }, 1.0);
         }
         if since < 0.3 {
-            comes(out, from, [x, y, w_, h], since, 9.0, k, LIME);
+            comes(out, from, [x, y, w_, h], since, 9.0, k, LIT);
         }
     }
 
@@ -751,7 +751,7 @@ impl Ui {
             // Right across the picture.
             let (y, h) = (size.1 * 0.17, 176.0 * k);
             let b = [0.0, y, size.0, h];
-            rect(out, 0.0, y, size.0, h, see(LIME, 1.0));
+            rect(out, 0.0, y, size.0, h, see(LIT, 1.0));
             let t = Face::Big.at(104.0 * k);
             let n = out.len();
             // (Its outline first, then all of it.)
@@ -764,7 +764,7 @@ impl Ui {
             for (x, y) in [(24.0 * k, y + 24.0 * k), (size.0 - 24.0 * k, y + 24.0 * k), (24.0 * k, y + h - 24.0 * k), (size.0 - 24.0 * k, y + h - 24.0 * k)] {
                 plus(out, x, y, 9.0 * k, 2.0 * k, see(INK, 1.0));
             }
-            comes(out, from, b, since, stays, k, LIME);
+            comes(out, from, b, since, stays, k, LIT);
             return;
         }
         let (t, n) = (Face::Wide.at(26.0 * k), Face::Big.at(40.0 * k));
@@ -775,11 +775,11 @@ impl Ui {
         rect(out, x, y, one, h, see(BONE, 1.0));
         mid(out, t, word, x + 30.0 * k, y + h * 0.5, see(INK, 1.0));
         if two > 0.0 {
-            let c = if yards < 0 && far.ends_with("YD") { RED } else { LIME };
+            let c = if yards < 0 && far.ends_with("YD") { RED } else { LIT };
             rect(out, x + one, y, two, h, see(c, 1.0));
             mid(out, n, &far, x + one + 24.0 * k, y + h * 0.5, see(INK, 1.0));
         }
-        comes(out, from, [x, y, one + two, h], since, stays, k, LIME);
+        comes(out, from, [x, y, one + two, h], since, stays, k, LIT);
     }
 
     /// What the buttons do just now, in one quiet line.
@@ -858,9 +858,9 @@ impl Ui {
             let from = out.len();
             rect(out, x, y, w, high, see(if i % 2 == 0 { PANEL } else { ROW }, PLATE));
             mid(out, Face::Mono.at(11.0 * k), &format!("{:02}", i + 1), x + 20.0 * k, y + high * 0.5, see(DIM, 0.8));
-            crate::kit::key(out, if self.keys { r.1 } else { r.0 }, x + 66.0 * k, y + high * 0.5, 34.0 * k, see(LIME, 1.0));
+            crate::kit::key(out, if self.keys { r.1 } else { r.0 }, x + 66.0 * k, y + high * 0.5, 34.0 * k, see(LIT, 1.0));
             mid(out, Face::Bold.at(14.0 * k), r.2, x + 250.0 * k, y + high * 0.5, see(BONE, 1.0));
-            comes(out, from, [x, y, w, high], since - 0.06 - 0.022 * i as f32, 9.0, k, LIME);
+            comes(out, from, [x, y, w, high], since - 0.06 - 0.022 * i as f32, 9.0, k, LIT);
         }
     }
 }
@@ -868,7 +868,7 @@ impl Ui {
 /// A band of colour down the left edge with a word that reads upwards, as on the hub.
 pub fn banner(out: &mut Out, band: f32, word: &str, small: &str, size: (f32, f32), k: f32, since: f32) {
     let from = out.len();
-    rect(out, 0.0, 0.0, band, size.1, see(LIME, 1.0));
+    rect(out, 0.0, 0.0, band, size.1, see(LIT, 1.0));
     plus(out, band * 0.5, 44.0 * k, 11.0 * k, 2.4 * k, see(INK, 1.0));
     let n = out.len();
     let t = fit(Face::Big.at(band * 0.68), word, size.1 * 0.66);
@@ -880,7 +880,7 @@ pub fn banner(out: &mut Out, band: f32, word: &str, small: &str, size: (f32, f32
     write(out, s, small, 0.0, 0.0, see(INK, 1.0));
     up(out, n, (band - t.high) * 0.5, 84.0 * k + long + 26.0 * k + wide(s, small));
     barcode(out, (band - t.high) * 0.5, size.1 - 66.0 * k, t.high, 30.0 * k, word.len() as u32 * 5 + 2, see(INK, 1.0));
-    comes(out, from, [0.0, 0.0, band, size.1], since, 9.0, k * 2.0, LIME);
+    comes(out, from, [0.0, 0.0, band, size.1], since, 9.0, k * 2.0, LIT);
 }
 
 /// A small line over a list: what it is, and how many.
@@ -969,7 +969,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     let (x, y) = (t.port[0].round(), (t.port[1] - tall).round());
     let first = out.len();
     plate(out, x, y, pw, ph, k, 1.0);
-    let c = if after { mix(LIME, RED, a.heat) } else { level(up) };
+    let c = if after { mix(LIT, RED, a.heat) } else { level(up) };
     let name = if after { "TEMPER" } else { traits::NAMES[now] };
     let (word, big) = if after { (temper::NAMES[a.temper as usize % 4].to_string(), Face::Wide.at(17.0 * k)) } else { (format!("{:.0}", a.live[now]), Face::Big.at(36.0 * k)) };
     let edge = 14.0 * k;
@@ -993,9 +993,9 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
         rect(out, rx + u * (rw - 3.0 * k), ry - h, 3.0 * k, h, if i == n - 1 { see(BONE, 1.0) } else if on { see(c, 1.0) } else { see(BONE, 0.35) });
     }
     if t.turned > 0.55 {
-        rect(out, x, y, pw, ph, see(LIME, 0.75 * t.turned));
+        rect(out, x, y, pw, ph, see(LIT, 0.75 * t.turned));
     }
-    comes(out, first, [x, y, pw, ph], t.came, if asked && t.open > 0.9 { 9.0 } else { ((t.show - 0.30) * 0.8).min(if t.open > 0.9 { 9.0 } else { t.open * crate::kit::GOES }) }, k, LIME);
+    comes(out, first, [x, y, pw, ph], t.came, if asked && t.open > 0.9 { 9.0 } else { ((t.show - 0.30) * 0.8).min(if t.open > 0.9 { 9.0 } else { t.open * crate::kit::GOES }) }, k, LIT);
 }
 
 /// The last name of whoever sits in that robot.
@@ -1026,8 +1026,8 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     let stays = if t.open > 0.98 || t.born < 0.4 { 9.0 } else { t.open * crate::kit::GOES };
     let b = [x, y, ww, wh];
     if t.born < 0.10 || stays < 0.05 {
-        rect(out, x, y, ww, wh, see(LIME, 1.0));
-        comes(out, first, b, t.born, stays, k, LIME);
+        rect(out, x, y, ww, wh, see(LIT, 1.0));
+        comes(out, first, b, t.born, stays, k, LIT);
         return;
     }
     rect(out, x, y, ww, wh, see(INK, 1.0));
@@ -1047,5 +1047,5 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(BONE, 1.0));
     let u = if stays < 1.0 { (stays - 0.05) / (crate::kit::GOES - 0.05) } else { (t.born - 0.10) / (crate::kit::COMES - 0.10) };
     let veil = out.len();
-    dashes(out, veil, b, u, 9.0 * k, LIME);
+    dashes(out, veil, b, u, 9.0 * k, LIT);
 }

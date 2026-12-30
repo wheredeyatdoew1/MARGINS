@@ -3,7 +3,7 @@
 
 use super::pages::P;
 use super::{Do, Office, Page};
-use crate::kit::{BONE, DIM, Face, LIME, PANEL};
+use crate::kit::{BONE, DIM, Face, LIT, PANEL};
 use margins::league::names;
 use margins::league::people::Person;
 
@@ -89,12 +89,12 @@ impl Office {
         let lit = p.place(Do::Named(k), x, y, w, h);
         let writes = self.typing.as_ref().filter(|t| t.0 == k);
         p.rect(x, y, w, h, PANEL, 1.0);
-        p.frame(x, y, w, h, 1.4, if lit || writes.is_some() { LIME } else { crate::kit::LINE });
+        p.frame(x, y, w, h, 1.4, if lit || writes.is_some() { LIT } else { crate::kit::LINE });
         let t = writes.map_or(what, |t| t.1.as_str());
         let empty = t.is_empty() && writes.is_none();
         let long = p.fit(if empty { Face::Mono } else { Face::Bold }, if empty { 11.0 } else { 14.0 }, if empty { if k == SAYS { "YOUR OWN" } else { "NONE" } } else { t }, x + 12.0, y + h * 0.5, w - 24.0, if empty { DIM } else { BONE });
         if writes.is_some() && (self.clock * 2.0) as u32 % 2 == 0 {
-            p.rect(x + 14.0 + if t.is_empty() { 0.0 } else { long }, y + 9.0, 3.0, h - 18.0, LIME, 1.0);
+            p.rect(x + 14.0 + if t.is_empty() { 0.0 } else { long }, y + 9.0, 3.0, h - 18.0, LIT, 1.0);
         }
     }
 

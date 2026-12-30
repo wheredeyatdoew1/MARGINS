@@ -1,7 +1,7 @@
 //! What is behind the menu: units and pilots in the dark, from very near or from far below, one shot after the other.
 //! Whoever is in the next one is made while this one goes on.
 
-use crate::kit::{self, BONE, DIM, Face, INK, LIME, Out, rect, see};
+use crate::kit::{self, BONE, DIM, Face, INK, LIT, Out, rect, see};
 use crate::stand::{self, Bot, Man, Slot, key};
 use glam::{Quat, Vec3};
 use margins::crew::{Look, Suit};
@@ -256,7 +256,7 @@ impl Aura {
             let y = h * (1.05 - 1.12 * life);
             let d = (2.0 + 4.0 * of(6)).round() * k.max(0.5);
             let a = (life * std::f32::consts::PI).sin() * (0.15 + 0.45 * of(7));
-            rect(out, x.round(), y.round(), d, d, see(if i % 7 == 0 { LIME } else { BONE }, a));
+            rect(out, x.round(), y.round(), d, d, see(if i % 7 == 0 { LIT } else { BONE }, a));
         }
         // (Darker towards the upper and the lower edge.)
         for y in [-h, h] {

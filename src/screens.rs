@@ -1,7 +1,7 @@
 //! What the stadium's screens and its strip of light show ([`crate::bowl`]): three cameras of their own on the game as it
 //! is just now, with the score under it, and the score all the way round.
 
-use crate::kit::{BONE, C, Face, INK, LIME, Out, center, fit, logo, mid, on, rect, right, see, wide};
+use crate::kit::{BONE, C, Face, INK, LIT, Out, center, fit, logo, mid, on, rect, right, see, wide};
 use crate::lens::{FAR, Lens, ball, side};
 use crate::ui::{club_of, down};
 use glam::Vec3;
@@ -86,7 +86,7 @@ fn caption(out: &mut Out, p: &Play, k: usize, [w, h]: [f32; 2]) {
     rect(out, half, y, mid_, high, see(INK, 1.0));
     let left = p.left.ceil() as u32;
     center(out, Face::Bold.at(22.0), &format!("{}:{:02}", left / 60, left % 60), w * 0.5, y + 21.0, see(BONE, 1.0));
-    center(out, Face::Mono.at(12.0), &format!("QTR {}", p.quarter), w * 0.5, y + 44.0, see(LIME, 1.0));
+    center(out, Face::Mono.at(12.0), &format!("QTR {}", p.quarter), w * 0.5, y + 44.0, see(LIT, 1.0));
     // (Whose eye it is.)
     let name = ["SIDELINE", "END ZONE", "OVERHEAD"][k.min(2)];
     let t = Face::Mono.at(15.0);
@@ -116,7 +116,7 @@ fn strip(out: &mut Out, p: &Play, [w, h]: [f32; 2]) {
     rect(out, 0.0, 0.0, w, h, see(INK, 1.0));
     let cy = h * 0.5;
     if p.drill != MATCH {
-        (0..6).for_each(|k| center(out, Face::Wide.at(20.0), "MARGINS", w * (k as f32 + 0.5) / 6.0, cy, see(LIME, 1.0)));
+        (0..6).for_each(|k| center(out, Face::Wide.at(20.0), "MARGINS", w * (k as f32 + 0.5) / 6.0, cy, see(LIT, 1.0)));
         return;
     }
     const TIMES: usize = 2;
@@ -143,7 +143,7 @@ fn strip(out: &mut Out, p: &Play, [w, h]: [f32; 2]) {
         let at = x + 2.0 * tile + 24.0;
         let long = mid(out, own, &format!("Q{}  {}:{:02}", p.quarter, left / 60, left % 60), at, cy, see(BONE, 1.0));
         let to = down(p);
-        rect(out, at + long + 28.0, 4.0, wide(own, &to) + 36.0, h - 8.0, see(LIME, 1.0));
+        rect(out, at + long + 28.0, 4.0, wide(own, &to) + 36.0, h - 8.0, see(LIT, 1.0));
         mid(out, own, &to, at + long + 46.0, cy, see(INK, 1.0));
     }
 }

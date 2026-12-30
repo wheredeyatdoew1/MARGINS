@@ -4,7 +4,7 @@
 
 use super::pages::{EDGE, P, TOP, color, name, short};
 use super::{Do, Office, Page};
-use crate::kit::{BONE, C, DIM, Face, INK, LIME, LINE, PANEL, ROW, on};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, ROW, on};
 use margins::league::shape::{Spot, Tie};
 use margins::league::{DAYS, FINAL, HALVES, League, OPENING, week_name};
 
@@ -148,7 +148,7 @@ impl Office {
             let ry = y + (h - rh) * 0.5;
             let s = t.two.iter().find(|s| !s.nobody).copied().unwrap_or_default();
             let lit = s.club.is_some_and(|c| p.place(Do::Open(Page::Team(c)), x, ry, w, rh));
-            p.rect(x, ry, w, rh, if lit { LIME } else { PANEL }, 1.0);
+            p.rect(x, ry, w, rh, if lit { LIT } else { PANEL }, 1.0);
             self.side_of(p, &s, [x, ry, w, rh], Some("BYE"), lit, false, whole);
             return;
         }
@@ -159,9 +159,9 @@ impl Office {
         let rh = (h - strip) * 0.5;
         p.rect(x, y, w, h, if lit { ROW } else { PANEL }, 1.0);
         let what = g.map_or("OPEN", |g| if g.played.is_some() { "FINAL" } else if now { "TODAY" } else { DAYS[g.day as usize % 7] });
-        p.t(Face::Mono, 10.0, what, x + 12.0, y + strip * 0.5, if now { LIME } else { DIM });
+        p.t(Face::Mono, 10.0, what, x + 12.0, y + strip * 0.5, if now { LIT } else { DIM });
         if own {
-            p.right(Face::Bold, 10.0, "YOU", x + w - 12.0, y + strip * 0.5, LIME);
+            p.right(Face::Bold, 10.0, "YOU", x + w - 12.0, y + strip * 0.5, LIT);
         }
         let win = g.and_then(|g| g.winner());
         for (i, s) in t.two.iter().enumerate() {
@@ -170,12 +170,12 @@ impl Office {
             // (Before there is a game, each of them leads to its club.)
             let lit = g.is_none() && s.club.is_some_and(|c| p.place(Do::Open(Page::Team(c)), x, y + strip + i as f32 * rh, w, rh));
             if lit {
-                p.rect(x, y + strip + i as f32 * rh, w, rh, LIME, 1.0);
+                p.rect(x, y + strip + i as f32 * rh, w, rh, LIT, 1.0);
             }
             self.side_of(p, s, [x, y + strip + i as f32 * rh, w, rh], score.as_deref(), lit, out, whole);
         }
         p.rule(x, y + strip + rh, w);
-        p.frame(x, y, w, h, if lit || now { 2.0 } else { 1.2 }, if lit || now { LIME } else { LINE });
+        p.frame(x, y, w, h, if lit || now { 2.0 } else { 1.2 }, if lit || now { LIT } else { LINE });
     }
 
     /// One of the two: its colour, how it came in, who it is, and how many points or that it has nobody to play.
@@ -208,8 +208,8 @@ impl Office {
         let g = t.game.and_then(|g| l.game(g));
         let lit = g.is_some_and(|g| p.place(if g.played.is_some() { Do::Open(Page::Game(g.id)) } else { Do::Tie(g.id) }, x, y, w, h));
         p.rect(x, y, w, h, if lit { ROW } else { PANEL }, 1.0);
-        p.frame(x, y, w, h, 2.4, LIME);
-        p.center(Face::Wide, 13.0, "THE FINAL", x + w * 0.5, y + 24.0, LIME);
+        p.frame(x, y, w, h, 2.4, LIT);
+        p.center(Face::Wide, 13.0, "THE FINAL", x + w * 0.5, y + 24.0, LIT);
         let win = g.and_then(|g| g.winner());
         let size = (w * 0.34).min(104.0);
         for (i, s) in t.two.iter().enumerate() {
@@ -224,12 +224,12 @@ impl Office {
             let word = p.wide(Face::Bold, 13.0, name(c)).min(w * 0.46);
             p.fit(Face::Bold, 13.0, name(c), cx - word * 0.5, y + 164.0, w * 0.46, if win.is_some_and(|k| k != c) { DIM } else { BONE });
             if let Some(q) = g.and_then(|g| g.played.as_ref().map(|q| q.score[g.side(c)])) {
-                p.center(Face::Big, 38.0, &q.to_string(), cx, y + 202.0, if win == Some(c) { LIME } else { DIM });
+                p.center(Face::Big, 38.0, &q.to_string(), cx, y + 202.0, if win == Some(c) { LIT } else { DIM });
             }
         }
         if g.is_none_or(|g| g.played.is_none()) {
             let what = g.map_or("STILL OPEN", |g| if g.day == l.day { "TODAY" } else { DAYS[g.day as usize % 7] });
-            p.center(Face::Mono, 12.0, what, x + w * 0.5, y + 204.0, if g.is_some_and(|g| g.day == l.day) { LIME } else { DIM });
+            p.center(Face::Mono, 12.0, what, x + w * 0.5, y + 204.0, if g.is_some_and(|g| g.day == l.day) { LIT } else { DIM });
         }
     }
 
@@ -247,7 +247,7 @@ impl Office {
         let h = 226.0 + games.len() as f32 * one;
         let y = ((p.h - h) * 0.5).max(20.0);
         p.rect(x, y, w, h, PANEL, 1.0);
-        p.frame(x, y, w, h, 2.0, LIME);
+        p.frame(x, y, w, h, 2.0, LIT);
         let title = match ask {
             Asks::Game(_) => "GO TO THIS GAME".to_string(),
             Asks::Round => format!("SIM {}", match games.len() { 1 => "THIS GAME".into(), n => format!("THESE {n} GAMES") }),
@@ -263,7 +263,7 @@ impl Office {
                 p.fit(Face::Bold, 14.0, name(c), cx + 44.0, m, (w - 64.0 - 110.0) * 0.5 - 76.0, BONE);
             }
             p.center(Face::Mono, 11.0, "AT", x + 32.0 + (w - 174.0) * 0.5 - 18.0, m, DIM);
-            p.right(Face::Mono, 11.0, if g.day == l.day { "TODAY" } else { DAYS[g.day as usize % 7] }, x + w - 32.0, m, if g.day == l.day { LIME } else { DIM });
+            p.right(Face::Mono, 11.0, if g.day == l.day { "TODAY" } else { DAYS[g.day as usize % 7] }, x + w - 32.0, m, if g.day == l.day { LIT } else { DIM });
             yy += one;
         }
         p.rule(x + 32.0, yy, w - 64.0);

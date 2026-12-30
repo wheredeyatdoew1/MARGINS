@@ -1,7 +1,7 @@
 //! A game of a league while it is really played: who is on the field, the book somebody keeps of it, and what everybody
 //! writes on their phones meanwhile.
 
-use crate::kit::{BONE, DIM, Face, INK, LIME, Out, fine, fit, mid, rect, right, see, wrap};
+use crate::kit::{BONE, DIM, Face, INK, LIT, Out, fine, fit, mid, rect, right, see, wrap};
 use margins::league::League;
 use margins::league::book::Book;
 use margins::league::crowd::{self, APART, Post};
@@ -71,8 +71,8 @@ impl Phones {
             let a = come * ((STAYS - age) / 0.6).clamp(0.0, 1.0);
             let x = x + (1.0 - come) * 40.0 * k;
             rect(out, x, y, w, h, see(INK, 0.80 * a));
-            rect(out, x + w - 4.0 * k, y, 4.0 * k, h, see(if *age < 0.4 { LIME } else { DIM }, a));
-            mid(out, fit(Face::Bold.at(11.0 * k), p.handle, w), p.handle, x + 16.0 * k, y + 14.0 * k, see(LIME, a));
+            rect(out, x + w - 4.0 * k, y, 4.0 * k, h, see(if *age < 0.4 { LIT } else { DIM }, a));
+            mid(out, fit(Face::Bold.at(11.0 * k), p.handle, w), p.handle, x + 16.0 * k, y + 14.0 * k, see(LIT, a));
             for (i, l) in lines.iter().enumerate() {
                 mid(out, t, l, x + 16.0 * k, y + (32.0 + 18.0 * i as f32) * k, see(BONE, a));
             }
