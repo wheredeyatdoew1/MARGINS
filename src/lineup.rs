@@ -55,7 +55,7 @@ pub fn pieces(f: &Figure, model: u32, at: Vec3, yaw: f32, cell: usize) -> Vec<Pi
     let head = Quat::from_rotation_y(h.y.to_radians()) * Quat::from_rotation_z(h.z.to_radians()) * Quat::from_rotation_x(h.x.to_radians());
     let on = Piece { at: at + q * (f.neck - head * f.neck), turn: q * head, ..base };
     let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
-    vec![Piece { part: f.body, ..base }, Piece { part: f.skull, ..on }, Piece { part: f.face, cells: [c, c], facing: 0.10, ..on }]
+    vec![Piece { part: f.body, shine: 0.10, ..base }, Piece { part: f.skull, shine: 0.45, ..on }, Piece { part: f.face, cells: [c, c], facing: 0.10, shine: 0.10, ..on }]
 }
 
 pub fn lit(size: [f32; 2], fine: f32, view: View) -> Inset {

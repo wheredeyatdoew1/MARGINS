@@ -410,9 +410,9 @@ impl Mood {
         let p = &who.parts;
         let mut pieces = vec![
             Piece { part: p.room, ..base },
-            Piece { part: p.body, at, turn: body, ..base },
-            Piece { part: p.skull, ..on_neck },
-            Piece { part: p.face, cells: [cell(self.before), cell(self.slot)], mix: (self.since / TURN).clamp(0.0, 1.0), facing: 0.12, ..on_neck },
+            Piece { part: p.body, at, turn: body, shine: crate::stand::CLOTH, ..base },
+            Piece { part: p.skull, shine: crate::stand::HAIR, ..on_neck },
+            Piece { part: p.face, cells: [cell(self.before), cell(self.slot)], mix: (self.since / TURN).clamp(0.0, 1.0), facing: 0.12, shine: crate::stand::CLOTH, ..on_neck },
         ];
         pieces.extend(p.lamps.iter().enumerate().filter(|(i, _)| sin(t * (1 + i % 4) as f32 + *i as f32 * 2.1) > -0.75).map(|(_, l)| Piece { part: *l, ..base }));
         let alarm = self.alarm * (0.6 + 0.4 * sin(t * 9.0));
@@ -437,7 +437,8 @@ impl Mood {
                 rim: who.head.a.map(|c| (c as f32 / 255.0).powf(2.2) * 1.1 + 0.12),
                 mid: Vec3::new(0.0, 1.1, 0.0),
                 reach: 1.0,
-                contrast: 1.06,
+                contrast: 1.0,
+                deep: crate::stand::DEEP,
                 saturation: 1.15,
                 ..Default::default()
             }),

@@ -20,7 +20,7 @@ const EDGE: f32 = 56.0;
 const SLOT: [&str; 6] = ["BASE", "SECOND", "THIRD", "NUMBER", "OUTLINE", "SKELETON"];
 const SUIT: [&str; 3] = ["BASE", "SECOND", "THIRD"];
 /// How fine the paint is there (m), and which of a pilot's stances goes with [`POISE`].
-const DOT: f32 = 0.0036;
+const DOT: f32 = 0.0022;
 const STANCE: usize = 4;
 /// How high the bar with the keys is.
 const FOOT: f32 = 56.0;

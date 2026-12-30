@@ -941,6 +941,7 @@ impl Game {
         };
         let world = &mut self.app.world;
         crate::lens::sun(world);
+        crate::fans::step(world, gone);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }

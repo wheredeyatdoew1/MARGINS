@@ -4,7 +4,7 @@
 
 use crate::acting::{self, Beat, CALM, FIRM, GRIN, SMIRK, UP, plays};
 use crate::kit::{self, BONE, Face, INK, LIME, Out, rect, see};
-use crate::stand::{self, Bot, Man, Slot, key, lamp};
+use crate::stand::{self, Bot, Man, Slot, key, lamp, spot};
 use glam::{Quat, Vec3};
 use margins::actor::{Act, Actor, Posed};
 use margins::clay::{Rgb, mix};
@@ -574,7 +574,7 @@ impl Draft {
         let mut heads = Vec::new();
         for (((p, own, b), done), start) in acts.iter().zip(&done).zip(&starts) {
             let q = turned(b.yaw);
-            pieces.extend(p.actor.pieces(&b.act, *start, Piece { model, at: b.at, turn: q, ..Default::default() }));
+            pieces.extend(p.actor.pieces(&b.act, *start, Piece { model, at: b.at, turn: q, shine: stand::CLOTH, ..Default::default() }));
             let neck = b.at + q * done.neck;
             let h = b.act.head;
             let turn = q * Quat::from_rotation_y(h.y.to_radians()) * Quat::from_rotation_z(h.z.to_radians()) * Quat::from_rotation_x(h.x.to_radians());
@@ -695,8 +695,11 @@ impl Draft {
             i.rim = v(-0.45, 0.65, 0.61).normalize();
             i.real = Some(Real {
                 key: [0.72, 0.64, 0.55],
-                sky: [0.085, 0.080, 0.125],
-                ground: [0.060, 0.045, 0.045],
+                sky: [0.10, 0.11, 0.21],
+                ground: [0.070, 0.055, 0.060],
+                haze: [0.020, 0.018, 0.026],
+                thick: 0.05,
+                beams: 0.35,
                 rim: [0.34, 0.22, 0.12],
                 lamps: [lamp(bulb, 5.0, [255, 210, 150], 1.6), lamp(corner, 3.4, [255, 176, 96], 0.85), lamp(v(1.9, 0.7, 1.5), 3.6, [110, 150, 255], 0.55 * f), Lamp::default()],
                 soft: 0.05,
@@ -709,11 +712,14 @@ impl Draft {
             let back = own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.9);
             let at = view.target;
             i.real = Some(Real {
-                key: [1.85, 1.72, 1.58],
-                sky: [0.15, 0.16, 0.25],
-                ground: [0.09, 0.08, 0.12],
+                key: [1.75, 1.64, 1.52],
+                sky: [0.18, 0.21, 0.38],
+                ground: [0.11, 0.10, 0.15],
                 rim: back,
-                lamps: [lamp(v(at.x - 1.4, 2.6, at.z - 1.8), 6.0, own, 2.0), lamp(v(at.x - 1.4, 2.6, at.z + 1.8), 6.0, own, 2.0), Lamp::default(), Lamp::default()],
+                lamps: [spot(v(at.x - 1.9, 3.4, at.z - 2.2), v(at.x + 0.3, 0.6, at.z), 21.0, 7.5, own, 11.0), spot(v(at.x - 1.9, 3.4, at.z + 2.2), v(at.x + 0.3, 0.6, at.z), 21.0, 7.5, own, 11.0), Lamp::default(), Lamp::default()],
+                haze: own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.035 + 0.012),
+                thick: 0.055,
+                beams: 0.42,
                 soft: 0.05,
                 ..stand::real(v(at.x, 1.1, at.z), 3.2)
             });

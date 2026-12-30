@@ -19,6 +19,7 @@ pub mod cover;
 pub mod clay;
 pub mod craft;
 pub mod crew;
+pub mod hands;
 #[allow(clippy::approx_constant)]
 pub mod faces;
 pub mod fingers;
@@ -42,6 +43,7 @@ pub mod play;
 pub mod refs;
 pub mod rise;
 pub mod runner;
+pub mod seats;
 pub mod seven;
 pub mod sets;
 pub mod stage;

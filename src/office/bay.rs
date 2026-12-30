@@ -1,7 +1,7 @@
 //! The garage behind a person's page: whoever is looked at with their unit, and from where that is seen. Whoever the page
 //! is about just now stands in the middle of it, the pilot or the unit.
 
-use crate::stand::{self, Bot, Man, Slot, key, lamp};
+use crate::stand::{self, Bot, Man, Slot, key, spot};
 use glam::{Quat, Vec3};
 use margins::decor::{self, Garage, PILOT, STAND, UNIT};
 use margins::forge::SHOWN;
@@ -36,7 +36,7 @@ pub struct Bay {
 pub const LEAST: f32 = 0.30;
 pub const GOES: f32 = 0.22;
 /// How fine a unit's paint is there (m).
-const DOT: f32 = 0.0036;
+const DOT: f32 = 0.0022;
 
 impl Bay {
     /// This one is to stand there.
@@ -120,13 +120,22 @@ impl Bay {
             pieces.extend(p.pieces(m, PILOT, -0.10 + self.turn[0], 0, self.clock));
         }
         let mut i = stand::lit([size.0, size.1], self.view(size.0 / size.1), [16, 17, 26], pieces);
-        // (A lamp over the stand, their colour from the wall, something warm where the arms work.)
+        // (A lamp over the stand and one over whoever stands before it; their colour comes in long beams from the wall.
+        // There is smoke in the air, so all of it shows on its way.)
         let own = g.color;
         i.real = Some(Real {
-            key: [1.45, 1.36, 1.22],
-            sky: [0.20, 0.22, 0.31],
-            ground: [0.10, 0.085, 0.09],
-            lamps: [lamp(Vec3::new(0.7, 3.3, 0.0), 5.5, [255, 236, 208], 3.2), lamp(Vec3::new(-2.0, 2.3, 2.4), 5.0, own, 3.2), lamp(Vec3::new(-1.6, 1.9, -2.1), 3.6, [255, 170, 90], 1.3), lamp(Vec3::new(-2.0, 2.3, -4.6), 5.0, own, 2.6)],
+            key: [0.98, 0.94, 0.90],
+            sky: [0.15, 0.19, 0.36],
+            ground: [0.085, 0.080, 0.115],
+            lamps: [
+                spot(decor::SPOTS[0], UNIT + Vec3::Y * 0.6, 24.0, 7.0, [255, 240, 218], 17.0),
+                spot(decor::SPOTS[1], PILOT + Vec3::Y * 0.8, 15.0, 7.0, [255, 240, 218], 8.0),
+                spot(decor::SPOTS[2], Vec3::new(2.4, 0.3, -1.2), 17.0, 9.0, own, 30.0),
+                spot(decor::SPOTS[3], Vec3::new(2.4, 0.3, 1.6), 17.0, 9.0, own, 30.0),
+            ],
+            haze: own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.030).into_iter().zip([0.010, 0.017, 0.042]).map(|(a, b)| a + b).collect::<Vec<_>>().try_into().unwrap_or([0.03; 3]),
+            thick: 0.080,
+            beams: 0.33,
             ..stand::real(Vec3::new(0.5, 1.2, 0.3), 3.4)
         });
         Some(i)

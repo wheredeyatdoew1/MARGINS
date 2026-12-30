@@ -1,9 +1,11 @@
-//! The stadium round the field: two tiers of people under a roof, a strip of light all the way round between them, three
-//! large screens and the floodlights. Only looks: nothing of it can be touched, and nothing of the game knows of it.
+//! The stadium round the field: two tiers of seats under a roof ([`crate::fans`] has the people), a strip of light all the
+//! way round between them, three large screens and the floodlights. Only looks: what a ball does there is in
+//! [`margins::seats`], and nothing else of the game knows of it.
 //! It is made once, in pieces, and every match puts the same pieces up in its own two clubs' colours.
 
 use glam::{Quat, Vec3};
 use margins::play::WIDE;
+use margins::seats::{CORNER, HIGH, IN, LONG, LOW, SIT, Stands};
 use margins::stage::CLUBS;
 use russet_core::App;
 use russet_core::components::{Material, Transform};
@@ -13,30 +15,16 @@ use russet_core::trimesh::{Meshes, TriMesh};
 use russet_ecs::{Entity, World};
 use std::sync::{Arc, LazyLock};
 
-/// Half the field, end zones and all.
-const LONG: f32 = 60.0 * 0.9144;
-/// Half the ground inside the wall, and how round its corners are.
-const IN: [f32; 2] = [LONG + 9.0, WIDE + 9.6];
-const CORNER: f32 = 14.0;
-/// The lower tier: where it starts, how many rows, how deep and high each.
-const LOW: Tier = Tier { from: 1.0, base: 1.3, rows: 14, deep: 0.85, high: 0.38 };
-const HIGH: Tier = Tier { from: 12.4, base: 10.6, rows: 17, deep: 0.85, high: 0.52 };
 /// The strip of light: how far out, from where to where, and how much of it the picture on it is (m; tools/gen_field.py has
 /// the last two too).
 const STRIP: [f32; 3] = [11.35, 8.45, 10.35];
-const ROUND: f32 = 109.45728;
+const ROUND: f32 = 109.53346;
 /// The screens (m, the same).
 pub const SCREEN: [f32; 2] = [24.0, 13.5];
+/// Into how many pieces each corner is cut: enough that nobody sees them.
+const BENDS: usize = 24;
 /// Pixels of the boards they show: three screens, then the strip.
 pub const BOARDS: [[u32; 2]; 4] = [[768, 432], [768, 432], [768, 432], [2304, 40]];
-
-struct Tier {
-    from: f32,
-    base: f32,
-    rows: usize,
-    deep: f32,
-    high: f32,
-}
 
 /// Something of the stadium; `side` says which way it is turned (the attack always goes towards +x, so with the other club
 /// everything else turns round).
@@ -52,9 +40,7 @@ pub struct Bowl {
 enum Ink {
     Plain([u8; 3]),
     Home,
-    HomeToo,
     HomeDark,
-    Away,
 }
 
 struct Piece {
@@ -93,6 +79,47 @@ impl Heap {
         }
     }
 
+    /// A round pole from one end to the other, so thick at each, closed at both (a bowl, which gets much wider, stays open).
+    fn pole(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize) {
+        let up = (b - a).normalize();
+        let x = up.any_orthonormal_vector();
+        let z = x.cross(up);
+        let at = |m: Vec3, r: f32, i: usize| {
+            let (s, c) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+            m + (x * c + z * s) * r
+        };
+        for i in 0..sides {
+            self.quad([at(a, ra, i + 1), at(a, ra, i), at(b, rb, i), at(b, rb, i + 1)]);
+        }
+        self.disc(a, -up, ra, sides);
+        if rb < ra * 1.5 {
+            self.disc(b, up, rb, sides);
+        }
+    }
+
+    fn disc(&mut self, at: Vec3, front: Vec3, r: f32, sides: usize) {
+        self.ring(at, front, 0.0, r, sides);
+    }
+
+    /// What is between two circles, seen from in front.
+    fn ring(&mut self, at: Vec3, front: Vec3, inner: f32, outer: f32, sides: usize) {
+        let x = front.any_orthonormal_vector();
+        let y = front.cross(x);
+        let on = |r: f32, i: usize| {
+            let (s, c) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+            at + (x * c + y * s) * r
+        };
+        for i in 0..sides {
+            if inner > 0.0 {
+                self.quad([on(inner, i), on(outer, i), on(outer, i + 1), on(inner, i + 1)]);
+            } else {
+                let k = self.v.len() as u32;
+                self.v.extend([at, on(outer, i), on(outer, i + 1)]);
+                self.t.push([k, k + 1, k + 2]);
+            }
+        }
+    }
+
     fn done(self) -> Option<TriMesh> {
         TriMesh::new(self.v, self.t).ok()
     }
@@ -115,14 +142,13 @@ static STATIONS: LazyLock<Vec<(Vec3, Vec3)>> = LazyLock::new(|| {
     // (From the middle of a long side, so that nothing starts in a corner.)
     let corners = [(a, b, 90.0f32), (-a, b, 180.0), (-a, -b, 270.0), (a, -b, 360.0)];
     for (k, (x, z, end)) in corners.into_iter().enumerate() {
-        const BENDS: usize = 7;
         out.extend((0..=BENDS).map(|i| {
             let (s, c) = (end - 90.0 + 90.0 * i as f32 / BENDS as f32).to_radians().sin_cos();
             (Vec3::new(x, 0.0, z), Vec3::new(c, 0.0, s))
         }));
         let (nx, nz, _) = corners[(k + 1) % 4];
         let (s, c) = end.to_radians().sin_cos();
-        let n = if k % 2 == 0 { 12 } else { 5 };
+        let n = if k % 2 == 0 { 9 } else { 3 };
         out.extend((1..n).map(|i| {
             let t = i as f32 / n as f32;
             (Vec3::new(x + (nx - x) * t, 0.0, z + (nz - z) * t), Vec3::new(c, 0.0, s))
@@ -143,7 +169,7 @@ static PIECES: LazyLock<Vec<Piece>> = LazyLock::new(|| {
     let mut out: Vec<Piece> = Vec::new();
     let mut put = |h: Heap, ink: Ink, of: &'static str| if let Some(mesh) = h.done() { out.push(Piece { mesh, ink, of }) };
     const GREY: Ink = Ink::Plain([128, 132, 140]);
-    const EACH: usize = 3;
+    const EACH: usize = 6;
     for w in 0..n.div_ceil(EACH) {
         let part = w * EACH..((w + 1) * EACH).min(n);
         // A strip between two edges all along this part: out and up at its lower and its upper edge, seen from the field.
@@ -161,17 +187,22 @@ static PIECES: LazyLock<Vec<Piece>> = LazyLock::new(|| {
         put(one(&[[[0.0, -0.2], [0.0, 1.15]]]), Ink::HomeDark, "seats");
         put(one(&[[[0.0, 1.15], [0.0, 1.3]], [[0.0, 1.3], [0.25, 1.3]]]), Ink::Home, "seats");
         // Steps, and what one sits on.
-        let (mut floor, mut rise) = (Heap::default(), Heap::default());
+        let (mut floor, mut rise, mut chairs) = (Heap::default(), Heap::default(), Heap::default());
         band(&mut floor, [0.25, 1.3], [LOW.from, LOW.base]);
         for t in [&LOW, &HIGH] {
             for r in 0..t.rows {
                 let (d, y) = (t.from + r as f32 * t.deep, t.base + r as f32 * t.high);
                 band(&mut rise, [d, y - if r == 0 { 0.0 } else { t.high }], [d, y + 0.001]);
                 band(&mut floor, [d, y], [d + t.deep, y]);
+                // What they sit on, and its back.
+                band(&mut chairs, [d + SIT[0], y], [d + SIT[0], y + SIT[1]]);
+                band(&mut chairs, [d + SIT[0], y + SIT[1]], [d + t.deep - 0.07, y + SIT[1]]);
+                band(&mut chairs, [d + t.deep - 0.07, y + SIT[1]], [d + t.deep - 0.02, y + SIT[1] + 0.34]);
             }
         }
         put(floor, GREY, "concrete");
-        put(rise, Ink::HomeDark, "seats");
+        put(rise, Ink::Plain([84, 88, 98]), "concrete");
+        put(chairs, Ink::HomeDark, "seats");
         // Behind the lower one: rooms with windows, under the front of the upper.
         let top = LOW.base + LOW.rows as f32 * LOW.high;
         let back = LOW.from + LOW.rows as f32 * LOW.deep;
@@ -183,91 +214,124 @@ static PIECES: LazyLock<Vec<Piece>> = LazyLock::new(|| {
         let last = [HIGH.from + HIGH.rows as f32 * HIGH.deep, HIGH.base + HIGH.rows as f32 * HIGH.high];
         let eave = [last[0] + 1.5, 24.2];
         let lip = [14.0, 27.2];
-        put(one(&[[[last[0], last[1] - HIGH.high], [last[0] + 0.3, 24.0]]]), Ink::Plain([96, 100, 110]), "concrete");
+        let under = |o: f32| lip[1] - 0.9 + (eave[1] - lip[1] + 0.9) * (o - lip[0]) / (eave[0] - lip[0]);
+        put(one(&[[[last[0], last[1] - HIGH.high], [last[0] + 0.3, under(last[0] + 0.3) + 0.05]]]), Ink::Plain([96, 100, 110]), "concrete");
         put(one(&[[eave, [lip[0], lip[1] - 0.9]]]), Ink::Plain([176, 182, 194]), "steel");
         put(one(&[[[lip[0], lip[1] - 0.9], [lip[0], lip[1]]]]), Ink::Home, "steel");
         put(one(&[[lip, [eave[0], eave[1] + 1.4]]]), Ink::Plain([222, 226, 233]), "steel");
-        // Its outside, for whoever flies out there.
-        put(one(&[[[eave[0], eave[1] + 1.4], [eave[0] + 2.5, -0.2]]]), Ink::Plain([120, 124, 134]), "concrete");
-        // Floodlights under the edge.
+        // Its outside, for whoever flies out there: glass at the bottom, ribs above, and the ground round it.
+        let foot = eave[0] + 2.5;
+        let out_at = |y: f32| eave[0] + 2.5 * (1.0 - (y / (eave[1] + 1.4)).clamp(0.0, 1.0));
+        put(one(&[[[out_at(5.2), 5.2], [out_at(0.0), -0.2]]]), Ink::Plain([40, 46, 58]), "pane");
+        put(one(&[[[eave[0], eave[1] + 1.4], [out_at(23.4), 23.4]], [[out_at(6.4) + 0.5, 6.4], [out_at(5.2) + 0.5, 5.2]], [[out_at(6.4), 6.4], [out_at(6.4) + 0.5, 6.4]]]), Ink::Home, "steel");
+        put(one(&[[[out_at(23.4), 23.4], [out_at(6.4), 6.4]]]), Ink::Plain([150, 155, 166]), "concrete");
+        let mut ribs = Heap::default();
+        for k in part.clone().filter(|k| k % 2 == 0) {
+            let way = (on(k + 1, foot, 0.0) - on(k, foot, 0.0)).normalize() * 0.22;
+            let (a, b) = (on(k, out_at(23.4), 23.4), on(k, out_at(0.0), -0.2));
+            let (c, d) = (on(k, out_at(23.4) + 0.55, 23.4), on(k, out_at(0.0) + 0.9, -0.2));
+            ribs.quad([d + way, b + way, a + way, c + way]);
+            ribs.quad([b - way, d - way, c - way, a - way]);
+            ribs.quad([c - way, d - way, d + way, c + way]);
+        }
+        put(ribs, Ink::Plain([196, 201, 212]), "concrete");
+        put(one(&[[[foot - 0.5, -0.02], [foot + 34.0, -0.06]]]), Ink::Plain([112, 116, 126]), "concrete");
+        put(one(&[[[foot + 34.0, -0.06], [foot + 40.0, -0.10]]]), Ink::Plain([62, 66, 76]), "concrete");
+        put(one(&[[[foot + 40.0, -0.10], [foot + 900.0, -0.4]]]), Ink::Plain([52, 84, 48]), "concrete");
+        // Lights under the edge: a rail all the way round, hung from the roof, with a lamp in every other metre of it.
+        let (near, far) = (lip[0] + 0.55, lip[0] + 1.25);
+        // (Down and in, where they look; then under it and up again behind.)
+        let face = [[near, under(near) + 0.02], [near + 0.34, under(near) - 0.66]];
+        put(one(&[[face[1], face[0]], [[far, under(far) - 0.52], face[1]], [[far, under(far) + 0.02], [far, under(far) - 0.52]]]), Ink::Plain([58, 62, 72]), "steel");
         let mut lamps = Heap::default();
         for k in part.clone() {
-            let (a, b) = (on(k, lip[0] + 0.5, lip[1] - 1.35), on(k + 1, lip[0] + 0.5, lip[1] - 1.35));
-            let (way, long) = ((b - a).normalize(), (b - a).length());
-            let count = (long / 3.4).round().max(1.0) as usize;
+            let long = on(k, near, 0.0).distance(on(k + 1, near, 0.0));
+            let count = (long / 2.4).round().max(1.0) as usize;
+            // (In a corner a piece is shorter than a lamp and the dark after it.)
+            if long < 1.6 && k % 2 == 1 {
+                continue;
+            }
             for i in 0..count {
-                let m = a + (b - a) * ((i as f32 + 0.5) / count as f32);
-                let inn = way.cross(Vec3::Y);
-                let up = (Vec3::Y + inn * 0.8).normalize();
-                let (x, y) = (way * 0.95, up * 0.30);
-                lamps.quad([m - x - y, m + x - y, m + x + y, m - x + y]);
+                let wide = (0.5 * 1.45 / long).min(0.44);
+                let m = (i as f32 + 0.5) / count as f32;
+                let at = |t: f32, up: f32| {
+                    let e = |j: usize| on(k + j, face[1][0] + (face[0][0] - face[1][0]) * up - 0.025, face[1][1] + (face[0][1] - face[1][1]) * up - 0.012);
+                    e(0).lerp(e(1), t)
+                };
+                lamps.quad([at(m - wide, 0.16), at(m + wide, 0.16), at(m + wide, 0.84), at(m - wide, 0.84)]);
             }
         }
         put(lamps, Ink::Plain([255; 3]), "lamp");
-        // Everybody who came.
-        people(w as u32, part, &mut put);
     }
+    towers(&mut put);
+    town(&mut put);
     out
 });
 
-const SHIRTS: [Ink; 8] = [Ink::Home, Ink::HomeToo, Ink::Home, Ink::Plain([206, 208, 214]), Ink::Plain([38, 42, 56]), Ink::HomeDark, Ink::Plain([72, 84, 110]), Ink::Plain([124, 108, 96])];
-const SKINS: [[u8; 3]; 4] = [[236, 188, 156], [198, 140, 104], [140, 92, 66], [92, 60, 46]];
-const TOPS: [Ink; 4] = [Ink::Plain([40, 32, 32]), Ink::Plain([104, 70, 44]), Ink::Home, Ink::Plain([222, 190, 130])];
-
-fn people(w: u32, part: std::ops::Range<usize>, put: &mut dyn FnMut(Heap, Ink, &'static str)) {
-    let mut dice = Dice(977 + 7919 * w);
-    for _ in 0..5 {
-        dice.roll();
-    }
-    let mut shirts: [Heap; 8] = Default::default();
-    let mut away = Heap::default();
-    let mut skins: [Heap; 4] = Default::default();
-    let mut tops: [Heap; 4] = Default::default();
-    let (first, end) = (part.start, part.end);
-    // (The other club's own came too: they sit together in a corner.)
-    let theirs = w == 2;
-    for (low, t) in [(true, &LOW), (false, &HIGH)] {
-        for r in 0..t.rows {
-            let (d, y) = (t.from + (r as f32 + 0.62) * t.deep, t.base + r as f32 * t.high);
-            for k in part.clone() {
-                let (a, b) = (on(k, d, y), on(k + 1, d, y));
-                let (way, long) = ((b - a).normalize(), (b - a).length());
-                let face = way.cross(Vec3::Y);
-                // (Stairs where two parts meet.)
-                let (lo, hi) = (if k == first { 0.7 } else { 0.0 }, long - if k + 1 == end { 0.7 } else { 0.0 });
-                let seats = ((hi - lo) / 0.66) as usize;
-                for i in 0..seats {
-                    let (there, x, kind) = (dice.roll(), dice.roll(), dice.roll());
-                    if there < 0.13 {
-                        continue;
-                    }
-                    let stands = dice.roll() < if low { 0.42 } else { 0.24 };
-                    let at = a + way * (lo + (i as f32 + 0.5 + 0.3 * (x - 0.5)) * 0.66) - face * 0.1 * (kind - 0.5);
-                    let turn = (dice.roll() - 0.5) * 0.7;
-                    let front = (face + way * turn).normalize();
-                    let tall = if stands { 1.10 } else { 0.62 } + 0.16 * (dice.roll() - 0.5);
-                    let shirt = if theirs { &mut away } else { &mut shirts[(dice.roll() * 7.999) as usize] };
-                    shirt.block(at, front, Vec3::new(0.50, tall, 0.32), 0.88, low);
-                    if low && stands && dice.roll() < 0.3 {
-                        // (Arms up.)
-                        for s in [-1.0, 1.0] {
-                            shirt.block(at + way * 0.25 * s + Vec3::Y * (tall - 0.12), front, Vec3::new(0.10, 0.62, 0.10), 0.8, true);
-                        }
-                    }
-                    let head = at + Vec3::Y * (tall + 0.02) + front * 0.03;
-                    skins[(dice.roll() * 3.999) as usize].block(head, front, Vec3::new(0.26, 0.27, 0.25), 0.94, low);
-                    let hat = dice.roll();
-                    if low {
-                        tops[(hat * 3.999) as usize].block(head - front * 0.02 + Vec3::Y * 0.19, front, Vec3::new(0.29, 0.13, 0.29), 0.8, true);
-                    }
-                }
+/// Four masts behind the corners, each with a bank of round lamps that looks down at the grass.
+fn towers(put: &mut dyn FnMut(Heap, Ink, &'static str)) {
+    let (mut steel, mut dark, mut lamps) = (Heap::default(), Heap::default(), Heap::default());
+    for (sx, sz) in [(1.0f32, 1.0f32), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+        // (Outside: from the middle of the corner's bend, a little further out than the wall.)
+        let out = Vec3::new(sx, 0.0, sz).normalize();
+        let foot = Vec3::new(sx * (IN[0] - CORNER), 0.0, sz * (IN[1] - CORNER)) + out * (CORNER + 34.5);
+        const TALL: f32 = 45.0;
+        steel.pole(foot - Vec3::Y * 0.3, foot + Vec3::Y * TALL, 1.05, 0.42, 14);
+        steel.pole(foot - Vec3::Y * 0.3, foot + Vec3::Y * 1.2, 1.7, 1.5, 14);
+        // The way the bank looks, and what is across and up on it.
+        let front = (-out - Vec3::Y * 0.52).normalize();
+        let right = Vec3::Y.cross(front).normalize();
+        let up = front.cross(right);
+        let mid = foot + Vec3::Y * (TALL + 1.2) - out * 1.1;
+        steel.pole(foot + Vec3::Y * (TALL - 2.4), mid - front * 0.35, 0.34, 0.30, 10);
+        const ROWS: i32 = 4;
+        const EACH: i32 = 6;
+        for r in 0..ROWS {
+            let y = (r as f32 - 0.5 * (ROWS - 1) as f32) * 1.45;
+            // A bar for every row, and two across them.
+            let bar = mid + up * y - front * 0.30;
+            steel.pole(bar - right * 4.75, bar + right * 4.75, 0.09, 0.09, 8);
+            for i in 0..EACH {
+                let at = mid + up * y + right * (i as f32 - 0.5 * (EACH - 1) as f32) * 1.6;
+                // (A shade like a bowl, and the lamp a little inside its rim.)
+                dark.pole(at - front * 0.30, at + front * 0.12, 0.30, 0.66, 18);
+                lamps.disc(at + front * 0.07, front, 0.57, 18);
+                dark.ring(at + front * 0.12, front, 0.57, 0.66, 18);
             }
         }
+        for x in [-2.4f32, 2.4] {
+            let b = mid + right * x - front * 0.42;
+            steel.pole(b - up * 2.75, b + up * 2.75, 0.11, 0.11, 8);
+        }
     }
-    shirts.into_iter().zip(SHIRTS).for_each(|(h, ink)| put(h, ink, "people"));
-    put(away, Ink::Away, "people");
-    skins.into_iter().zip(SKINS).for_each(|(h, c)| put(h, Ink::Plain(c), "people"));
-    tops.into_iter().zip(TOPS).for_each(|(h, ink)| put(h, ink, "people"));
+    put(steel, Ink::Plain([92, 98, 110]), "steel");
+    put(dark, Ink::Plain([44, 47, 56]), "steel");
+    put(lamps, Ink::Plain([255; 3]), "lamp");
+}
+
+/// Something to see beyond the wall: low blocks of a town, thinner toward the ground.
+fn town(put: &mut dyn FnMut(Heap, Ink, &'static str)) {
+    let mut dice = Dice(5150);
+    let mut walls: [Heap; 3] = Default::default();
+    let mut roofs = Heap::default();
+    for ring in 0..7 {
+        let far = 150.0 + 46.0 * ring as f32;
+        let n = (far * std::f32::consts::TAU / 52.0) as usize;
+        for i in 0..n {
+            let [skip, turn, wide, deep, tall, kind] = std::array::from_fn(|_| dice.roll());
+            if skip < 0.22 {
+                continue;
+            }
+            let (s, c) = ((i as f32 + 0.6 * (turn - 0.5)) / n as f32 * std::f32::consts::TAU).sin_cos();
+            let at = Vec3::new(c * far * 1.12, -0.3, s * far);
+            let size = Vec3::new(16.0 + 18.0 * wide, 7.0 + (10.0 + 6.0 * ring as f32) * tall * tall + 3.0 * ring as f32, 14.0 + 16.0 * deep);
+            let front = Vec3::new(-c, 0.0, -s).normalize();
+            walls[(kind * 2.999) as usize].block(at, front, size, 1.0, true);
+            roofs.block(at + Vec3::Y * size.y, front, Vec3::new(size.x * 0.4, 2.2, size.z * 0.4), 1.0, true);
+        }
+    }
+    walls.into_iter().zip([[66, 74, 92], [84, 82, 92], [54, 60, 78]]).for_each(|(h, c)| put(h, Ink::Plain(c), "town"));
+    put(roofs, Ink::Plain([72, 78, 92]), "concrete");
 }
 
 fn rgb(c: [u8; 3]) -> Vec3 {
@@ -277,6 +341,7 @@ fn rgb(c: [u8; 3]) -> Vec3 {
 /// Has everything made that is the same in every match (the first one waits for it otherwise).
 pub fn ready() {
     let _ = (PIECES.len(), GRASS.len());
+    crate::fans::ready();
 }
 
 /// Puts the stadium up round a match between these two clubs, and grass on the field.
@@ -290,9 +355,7 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
     let color = |i: Ink| match i {
         Ink::Plain(c) => rgb(c),
         Ink::Home => rgb(home.color),
-        Ink::HomeToo => rgb(home.second),
         Ink::HomeDark => rgb(home.dark),
-        Ink::Away => rgb(away.color),
     };
     let had = w.try_resource::<Meshes>().cloned().unwrap_or_default().0;
     let first = had.len();
@@ -327,19 +390,6 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
             put(w, at + rot * Vec3::new(s * SCREEN[0] * 0.32, 0.0, -1.3), rot, Shape::cuboid(Vec3::new(0.45, SCREEN[1] * 0.5 + 1.2, 0.45)), Vec3::new(0.24, 0.26, 0.30), "steel");
         }
     }
-    // Masts over the corners with more light.
-    for (sx, sz) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-        let foot = Vec3::new(sx * (IN[0] + 13.0), 0.0, sz * (IN[1] + 13.0));
-        let to = Vec3::new(-sx, 0.0, -sz).normalize();
-        let rot = Quat::from_rotation_arc(Vec3::Z, (to - Vec3::Y * 0.35).normalize());
-        let top = foot + Vec3::Y * 41.0;
-        put(w, foot + Vec3::Y * 20.0, Quat::IDENTITY, Shape::cuboid(Vec3::new(0.55, 20.0, 0.55)), Vec3::new(0.30, 0.32, 0.36), "steel");
-        put(w, top - rot * Vec3::Z * 0.35, rot, Shape::cuboid(Vec3::new(4.6, 2.9, 0.25)), Vec3::new(0.16, 0.17, 0.20), "steel");
-        for (i, j) in (0..5).flat_map(|i| (0..3).map(move |j| (i, j))) {
-            let off = Vec3::new((i as f32 - 2.0) * 1.75, (j as f32 - 1.0) * 1.8, 0.0);
-            put(w, top + rot * off, rot, Shape::cuboid(Vec3::new(0.68, 0.68, 0.10)), Vec3::ONE, "lamp");
-        }
-    }
     // What stands beside the grass: a bench for each club.
     for s in [-1.0f32, 1.0] {
         let c = rgb(if s > 0.0 { home.color } else { away.color });
@@ -350,6 +400,9 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
     if let Some(f) = w.try_resource_mut::<Fx>() {
         f.grass = GRASS.clone();
     }
+    w.insert_resource(Stands::default());
+    let cloth = shader(w, "people");
+    crate::fans::come(w, clubs, cloth);
 }
 
 /// Blades on the field, in the colours of the ground they stand on (`turf` in tools/gen_field.py), none on the lines.
@@ -358,11 +411,13 @@ static GRASS: LazyLock<Arc<Vec<Tuft>>> = LazyLock::new(|| {
     const TEN: f32 = 10.0 * YARD;
     let mut dice = Dice(4321);
     let (a, b) = (LONG + 6.0, WIDE + 6.0);
-    let n = (4.0 * a * b * 27.0) as usize;
+    // (So many a square metre; two in three are gone again a few steps off, where nobody sees between them.)
+    let n = (4.0 * a * b * 84.0) as usize;
     let mut out = Vec::with_capacity(n);
-    for _ in 0..n {
+    for k in 0..n {
         let (x, z) = ((dice.roll() * 2.0 - 1.0) * a, (dice.roll() * 2.0 - 1.0) * b);
         let [yaw, h, c, phase, lean] = std::array::from_fn(|_| dice.roll());
+        let phase = if k % 3 == 0 { phase } else { phase * 0.35 };
         let (ax, az) = (x.abs(), z.abs());
         // (Painted: the end zones, the border, and every five yards; the short marks of the yards between.)
         let near = |v: f32, step: f32| (v / step - (v / step).round()).abs() * step;
@@ -375,7 +430,7 @@ static GRASS: LazyLock<Arc<Vec<Tuft>>> = LazyLock::new(|| {
         let light = (x / TEN).rem_euclid(1.0) < 0.5 || az > WIDE || ax > LONG;
         let base = if light { Vec3::new(0.263, 0.498, 0.184) } else { Vec3::new(0.208, 0.427, 0.157) };
         let shade = 0.86 + 0.28 * c;
-        out.push(Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: 0.020 + 0.022 * h, width: 0.0140, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean });
+        out.push(Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: 0.030 + 0.026 * h, width: 0.0125, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean });
     }
     Arc::new(out)
 });

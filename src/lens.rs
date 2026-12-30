@@ -11,7 +11,7 @@ use russet_core::doll::Limb;
 use russet_ecs::{Entity, World};
 use russet_render::View;
 
-pub const FAR: f32 = 400.0;
+pub const FAR: f32 = 900.0;
 
 /// Which way a yaw (about up, 0 is +x, the right is more) and a pitch (up is more) look.
 pub fn toward(yaw: f32, pitch: f32) -> Vec3 {
@@ -34,7 +34,7 @@ pub fn ball(w: &World) -> Option<Vec3> {
 
 /// The sideline the game is seen from (1 or -1): always the same one of the two there are, whichever way the ball goes.
 pub fn side(w: &World) -> f32 {
-    if w.query_ref::<&Play>().next().is_some_and(|p| p.drill == MATCH && p.club == 1) { -1.0 } else { 1.0 }
+    w.query_ref::<&Play>().next().map_or(1.0, margins::seats::side)
 }
 
 /// The sun stays where it is over the stands, too.
