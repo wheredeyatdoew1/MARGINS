@@ -98,6 +98,8 @@ pub struct Dash {
     stick: [u32; 2],
     dome: [u32; 2],
     /// What is behind the pilot: the seat and the wall, what of that has the club's colour, and the dome's screen there.
+    /// What stands on their right, where they get out: it sinks then.
+    pub gate: [u32; 2],
     room: [u32; 2],
     cloth: [u32; 2],
     screen: [u32; 2],
@@ -138,7 +140,20 @@ impl Dash {
             out.push(Piece { part: self.stick, at, turn: lean(s), ..base });
         }
         out.push(Piece { part: self.room, ..base });
+        out.push(Piece { part: self.gate, ..base });
         out.push(Piece { part: self.cloth, tint: color.map(|c| 0.05 + 0.42 * c as f32 / 255.0), shine: 0.12, ..base });
+        out
+    }
+    /// The same where it stands in a room: `at`, turned by `turn`; and what is on the right so far down (0 to 1).
+    pub fn stands(&self, model: u32, m: &Moves, color: Rgb, at: Vec3, turn: Quat, down: f32) -> Vec<Piece> {
+        let mut out = self.pieces(model, m, color);
+        out.retain(|p| p.part != self.dome);
+        for p in &mut out {
+            if p.part == self.gate || p.part == self.stick && p.at.z > 0.0 {
+                p.at.y -= 0.72 * down;
+            }
+            (p.at, p.turn) = (at + turn * p.at, turn * p.turn);
+        }
         out
     }
     /// The dome's screen behind the pilot, for whoever looks at them; `day`: how bright it is out there.
@@ -177,10 +192,10 @@ impl Clay {
 
 /// All of it. What has a club's colour gets that later.
 pub fn dash() -> (Dash, Model) {
-    let mut lots: [Clay; 13] = Default::default();
-    let [r, g, k0, k1, k2, red, needle, switch, stick, dome, room, cloth, screen] = &mut lots;
+    let mut lots: [Clay; 14] = Default::default();
+    let [r, g, k0, k1, k2, red, needle, switch, stick, dome, gate, room, cloth, screen] = &mut lots;
     let p = panels();
-    behind(room, cloth, screen);
+    behind(room, gate, cloth, screen);
     for (i, p) in p.iter().enumerate() {
         let [w, h] = SIZE[i];
         // The part itself, a rim round it, screws in its corners.
@@ -269,19 +284,22 @@ pub fn dash() -> (Dash, Model) {
     // Between the parts, and down to the floor.
     for s in [1.0f32, -1.0] {
         r.add(&block(v(0.030, 0.16, 0.012), Vec3::ZERO, DARK).turned(p[0].q * Quat::from_rotation_y(s * 0.33), p[0].on(s * (SIZE[0][0] + 0.024), -0.01, -0.030)), FLAT);
+        // (On the right all of it is one part, with its own lamps.)
+        let side = s > 0.0;
+        let r = if side { &mut *gate } else { &mut *r };
         // The console a stick stands on: a shelf over the knees, a box beside them, keys and switches of its own.
         r.block([0.215, 0.022, 0.175], [0.330, -0.412, s * 0.290], mix(BODY, DARK, 0.35), FLAT);
         r.block([0.210, 0.004, 0.168], [0.330, -0.389, s * 0.290], mix(BODY, DARK, 0.12), FLAT);
         r.block([0.215, 0.026, 0.010], [0.330, -0.390, s * 0.470], DARK, FLAT);
         r.block([0.235, 0.270, 0.130], [0.330, -0.700, s * 0.350], mix(BODY, DARK, 0.65), FLAT);
         for i in 0..4 {
-            k1.block([0.0085, 0.004, 0.0105], [0.440 - 0.026 * i as f32, -0.385, s * 0.425], LAMP, GLOW);
-            k2.block([0.0085, 0.004, 0.0105], [0.440 - 0.026 * i as f32, -0.385, s * 0.398], LAMP, GLOW);
+            (if side { &mut *r } else { &mut *k1 }).block([0.0085, 0.004, 0.0105], [0.440 - 0.026 * i as f32, -0.385, s * 0.425], if side { [150, 156, 176] } else { LAMP }, GLOW);
+            (if side { &mut *r } else { &mut *k2 }).block([0.0085, 0.004, 0.0105], [0.440 - 0.026 * i as f32, -0.385, s * 0.398], if side { [90, 94, 110] } else { LAMP }, GLOW);
         }
         r.rod(0.042, 0.010, Vec3::Y, [STICKS[0].x, STICKS[0].y - 0.003, s * STICKS[1].z], BLACK, THIN);
         // The sides of the pod, up to the elbows.
         r.block([0.55, 0.20, 0.03], [0.25, -0.56, s * 0.63], mix(BODY, DARK, 0.6), FLAT);
-        g.block([0.50, 0.0016, 0.002], [0.25, -0.375, s * 0.598], LAMP, GLOW);
+        (if side { &mut *r } else { &mut *g }).block([0.50, 0.0016, 0.002], [0.25, -0.375, s * 0.598], if side { [150, 156, 176] } else { LAMP }, GLOW);
     }
     // A stick: a boot, a shaft, a grip with two keys on it.
     for (y, w) in [(0.010f32, 0.034f32), (0.024, 0.028), (0.036, 0.021)] {
@@ -309,7 +327,7 @@ pub fn dash() -> (Dash, Model) {
     }
     let mut out = Dash::default();
     let mut all = Clay::default();
-    let parts = [&mut out.body, &mut out.lamps].into_iter().chain(&mut out.keys).chain([&mut out.reds, &mut out.needle, &mut out.switch, &mut out.stick, &mut out.dome, &mut out.room, &mut out.cloth, &mut out.screen]);
+    let parts = [&mut out.body, &mut out.lamps].into_iter().chain(&mut out.keys).chain([&mut out.reds, &mut out.needle, &mut out.switch, &mut out.stick, &mut out.dome, &mut out.gate, &mut out.room, &mut out.cloth, &mut out.screen]);
     for (c, part) in lots.into_iter().zip(parts) {
         let (first, n) = (all.len(), all.points.len() as u32);
         *part = [first, c.len()];
@@ -326,7 +344,7 @@ pub fn dash() -> (Dash, Model) {
 const OUTSIDE: [usize; 2] = [1024, 400];
 
 /// The seat, the wall behind it with what hums in there, the floor with its pedals, and the dome's screen over all that.
-fn behind(r: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
+fn behind(r: &mut Clay, gate: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
     use std::f32::consts::TAU;
     let (n, f) = (NECK, FLOOR);
     // The seat: a shell, cushions, wings at the shoulders and beside the head, belts that hang ready.
@@ -362,11 +380,21 @@ fn behind(r: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
     for (z, w) in [(-0.39f32, 0.018f32), (-0.13, 0.024), (0.13, 0.018), (0.39, 0.024)] {
         r.rod(w, 0.32, Vec3::Y, [x + 0.05, -0.49, z], mix(STEEL, DARK, 0.45), THIN);
     }
+    // What the dashboard stands on.
+    r.block([0.090, 0.240, 0.215], [0.800, -0.785, 0.0], mix(BODY, DARK, 0.75), FLAT);
+    r.block([0.110, 0.030, 0.250], [0.790, f + 0.030, 0.0], BLACK, FLAT);
+    for (i, p) in panels().iter().enumerate().skip(1) {
+        let at = p.on(0.0, -0.02, -0.17);
+        r.turned_block([0.070, 0.230, 0.090], v(at.x, -0.795, at.z), Quat::from_rotation_y(if i == 1 { 0.68 } else { -0.68 }), mix(BODY, DARK, 0.75), FLAT);
+    }
     // The sides, from the consoles back to the wall, and a rail along them.
     for s in [1.0f32, -1.0] {
+        let r = if s > 0.0 { &mut *gate } else { &mut *r };
         r.block([0.40, 0.33, 0.030], [-0.42, -0.70, s * 0.63], mix(BODY, DARK, 0.6), FLAT);
         r.rod(0.014, 0.42, Vec3::X, [-0.42, -0.330, s * 0.61], STEEL, THIN);
-        cloth.block([0.38, 0.004, 0.004], [-0.42, -0.395, s * 0.598], LAMP, GLOW);
+        r.block([0.38, 0.004, 0.004], [-0.42, -0.395, s * 0.598], [150, 156, 176], GLOW);
+    }
+    for s in [1.0f32, -1.0] {
         // Pedals.
         r.turned_block([0.075, 0.010, 0.048], v(n.x + 0.420, f + 0.055, s * 0.105), Quat::from_rotation_z(0.22), STEEL, FLAT);
         r.block([0.020, 0.030, 0.020], [n.x + 0.450, f + 0.025, s * 0.105], BLACK, FLAT);
@@ -382,13 +410,13 @@ fn behind(r: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
     for a in [98.0f32, 126.0, 162.0, 198.0, 234.0, 262.0] {
         for i in 0..26 {
             let e = |i: i32| -51.0 + i as f32 * 5.2;
-            r.add(&rod(way(a, e(i)), way(a, e(i + 1)), 0.0065, 5, [10, 11, 16]), GLOW);
+            screen.add(&rod(way(a, e(i)), way(a, e(i + 1)), 0.0065, 5, [10, 11, 16]), GLOW);
         }
     }
     for e in [-14.0f32, 24.0, 58.0] {
         for i in 0..30 {
             let a = |i: i32| 92.0 + i as f32 * 5.87;
-            r.add(&rod(way(a(i), e), way(a(i + 1), e), 0.0065, 5, [10, 11, 16]), GLOW);
+            screen.add(&rod(way(a(i), e), way(a(i + 1), e), 0.0065, 5, [10, 11, 16]), GLOW);
         }
     }
 }

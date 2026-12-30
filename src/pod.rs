@@ -1,5 +1,5 @@
-//! Where a pilot sits while their unit plays: a closed dome whose inside is one screen in sections, a heavy console round
-//! the seat, and half of the dome that turns back along the other half when somebody gets in or out. And the bay under
+//! Where a pilot sits while their unit plays: a closed dome whose inside is one screen in sections, round the cockpit
+//! ([`crate::dash`]), and half of the dome that turns back along the other half when somebody gets in or out. And the bay under
 //! the stands where a club's pods stand. Models for [`russet_render::inset`]. In a pod +x is ahead, y up, +z their right,
 //! which is where it opens; in the bay +x is towards whoever looks, left on the screen +z.
 
@@ -28,8 +28,8 @@ const SHELL: Rgb = [62, 64, 74];
 const DARK: Rgb = [30, 31, 38];
 const STEEL: Rgb = [104, 107, 122];
 
-/// What it is made of: the half that stays, the half that turns, the screen in each, what shines in the club's colour,
-/// and the arm rest that sinks into the floor for whoever leaves.
+/// What it is made of: the half that stays, the half that turns, the screen in each, what shines in the club's
+/// colour.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Pod {
     base: [u32; 2],
@@ -38,12 +38,11 @@ pub struct Pod {
     door: [u32; 2],
     door_lamps: [u32; 2],
     gate: [u32; 2],
-    rest: [u32; 2],
 }
 
 impl Pod {
-    /// It where it stands, so far open and its arm rest so far down (0 to 1), its screen so bright.
-    pub fn pieces(&self, model: u32, at: Vec3, yaw: f32, open: f32, down: f32, on: f32, color: Rgb) -> [Piece; 7] {
+    /// It where it stands, so far open, its screen so bright.
+    pub fn pieces(&self, model: u32, at: Vec3, yaw: f32, open: f32, on: f32, color: Rgb) -> [Piece; 6] {
         let turn = Quat::from_rotation_y(yaw);
         let base = Piece { model, at, turn, shine: 0.8, ..Default::default() };
         let tint = color.map(|c| c as f32 / 255.0 * (0.25 + 0.75 * on));
@@ -59,7 +58,6 @@ impl Pod {
             Piece { part: self.door, ..door },
             Piece { part: self.door_lamps, tint, ..door },
             Piece { part: self.gate, at: door.at, turn: door.turn, ..screen },
-            Piece { part: self.rest, at: at - Vec3::Y * 0.37 * down, ..base },
         ]
     }
 }
@@ -299,14 +297,13 @@ fn half(r: &mut Clay, g: &mut Clay, screen: &mut Clay, s: f32, paint: &Paint) {
 /// A club's pod, on whose screens it plays against those `others`.
 pub fn pod(paint: &Paint, others: &Paint) -> (Pod, Model) {
     let (mut base, mut lamps, mut wall) = (Clay::default(), Clay::default(), Clay::default());
-    let (mut door, mut door_lamps, mut gate, mut rest) = (Clay::default(), Clay::default(), Clay::default(), Clay::default());
+    let (mut door, mut door_lamps, mut gate) = (Clay::default(), Clay::default(), Clay::default());
     half(&mut base, &mut lamps, &mut wall, -1.0, paint);
     half(&mut door, &mut door_lamps, &mut gate, 1.0, paint);
     under(&mut base, &mut lamps, paint);
-    console(&mut base, &mut lamps, &mut rest, paint);
     let mut out = Pod::default();
     let mut all = Clay::default();
-    for (c, part) in [(base, &mut out.base), (lamps, &mut out.base_lamps), (wall, &mut out.wall), (door, &mut out.door), (door_lamps, &mut out.door_lamps), (gate, &mut out.gate), (rest, &mut out.rest)] {
+    for (c, part) in [(base, &mut out.base), (lamps, &mut out.base_lamps), (wall, &mut out.wall), (door, &mut out.door), (door_lamps, &mut out.door_lamps), (gate, &mut out.gate)] {
         let (first, n) = (all.len(), all.points.len() as u32);
         *part = [first, c.len()];
         all.points.extend(c.points);
@@ -364,68 +361,6 @@ fn under(r: &mut Clay, g: &mut Clay, paint: &Paint) {
         }
     }
 }
-
-/// The seat, and the console round it: heavy in front, a desk on their left, an arm rest on their right.
-fn console(r: &mut Clay, g: &mut Clay, rest: &mut Clay, paint: &Paint) {
-    let f = FLOOR;
-    let (body, deep) = (mix(SHELL, DARK, 0.35), mix(DARK, [0; 3], 0.25));
-    let ring: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); [MID.x + q * 0.94, s * 0.94] }).collect();
-    r.laid(&ring, f, mix(DARK, SHELL, 0.2), LAID);
-    // The seat: under it, its cushions, its back with a rest for the head.
-    r.add(&slab([[-0.30, f], [0.16, f], [0.20, f + 0.30], [-0.36, f + 0.30]], [-0.17, 0.17], deep), FLAT);
-    r.block([0.25, 0.045, 0.20], [-0.03, f + 0.360, 0.0], mix(paint.base, DARK, 0.55), FLAT);
-    let lean = Quat::from_rotation_z(0.16);
-    r.turned_block([0.055, 0.40, 0.20], v(-0.345, f + 0.72, 0.0), lean, deep, FLAT);
-    r.turned_block([0.030, 0.33, 0.15], v(-0.285, f + 0.72, 0.0), lean, mix(paint.base, DARK, 0.55), FLAT);
-    r.turned_block([0.045, 0.10, 0.12], v(-0.440, f + 1.18, 0.0), lean, deep, FLAT);
-    for s in [1.0f32, -1.0] {
-        r.turned_block([0.075, 0.10, 0.025], v(-0.36, f + 1.16, s * 0.135), lean, body, FLAT);
-        r.turned_block([0.080, 0.22, 0.030], v(-0.300, f + 0.76, s * 0.215), lean, body, FLAT);
-    }
-    // Ahead: a wedge that rises towards the screen, in three parts, the outer ones turned in.
-    for (s, wide) in [(0.0f32, 0.23f32), (1.0, 0.20), (-1.0, 0.20)] {
-        let q = Quat::from_rotation_y(-s * 0.62);
-        let at = v(0.62, 0.0, 0.0) + if s == 0.0 { Vec3::ZERO } else { v(-0.075, 0.0, s * 0.385) };
-        let k = if s == 0.0 { 0.0 } else { -0.07 };
-        let c = mix(body, DARK, if s == 0.0 { 0.0 } else { 0.35 });
-        let mut raw = slab([[-0.02, f + 0.47], [0.10, f + 0.34], [0.33, f + 0.82 + k], [0.19, f + 0.86 + k]], [-wide, wide], c);
-        raw = raw.turned(q, at);
-        r.add(&raw, FLAT);
-        r.add(&slab([[0.06, f], [0.34, f], [0.37, f + 0.80 + k], [0.09, f + 0.36]], [-wide * 0.92, wide * 0.92], deep).turned(q, at), FLAT);
-        // (What is lit on it, small: seen from outside.)
-        let lay = Quat::from_rotation_z(-(0.39f32 / 0.21).atan() + std::f32::consts::FRAC_PI_2) ;
-        let on = |u: f32, z: f32| at + q * v(-0.02 + 0.21 * u - 0.006, f + 0.47 + (0.39 + k) * u + 0.004, z);
-        for (u, z, h, w) in [(0.62f32, 0.0f32, 0.115f32, wide * 0.60), (0.22, -wide * 0.45, 0.045, wide * 0.30), (0.22, wide * 0.45, 0.045, wide * 0.30)] {
-            g.turned_block([0.004, h, w], on(u, z), q * lay, LAMP, GLOW);
-        }
-    }
-    r.block([0.055, 0.022, 0.24], [0.88, f + 0.868, 0.0], body, FLAT);
-    // On their left: a desk with a stick, a screen at its end.
-    let side = |r: &mut Clay, g: &mut Clay, s: f32| {
-        r.add(&slab([[-0.30, f + 0.14], [0.42, f + 0.14], [0.50, f + 0.44], [-0.24, f + 0.40]], [s * 0.31, s * 0.55], body), FLAT);
-        r.add(&slab([[-0.24, f + 0.40], [0.48, f + 0.44], [0.46, f + 0.462], [-0.22, f + 0.422]], [s * 0.30, s * 0.56], mix(body, DARK, 0.5)), FLAT);
-        // (The stick stands on a bracket of its own, where a hand comes to by itself.)
-        let [x, y, z] = STICKS[if s > 0.0 { 0 } else { 1 }].to_array();
-        r.block([0.050, 0.014, 0.075], [x, f + 0.445, s * 0.280], mix(body, DARK, 0.4), FLAT);
-        r.rod(0.034, 0.014, Vec3::Y, [x, f + 0.466, z], deep, THIN);
-        r.rod(0.009, 0.050, Vec3::Y, [x, f + 0.500, z], STEEL, THIN);
-        r.rod(crate::dash::THICK, 0.055, Vec3::Y, [x, f + y, z], [22, 22, 28], THIN);
-        for k in 0..3 {
-            g.block([0.016, 0.003, 0.014], [0.06 - 0.07 * k as f32, f + 0.448 - 0.004 * k as f32, s * 0.50], LAMP, GLOW);
-        }
-        g.turned_block([0.055, 0.003, 0.09], v(0.385, f + 0.468, s * 0.43), Quat::from_rotation_z(0.10), LAMP, GLOW);
-    };
-    side(r, g, -1.0);
-    let mut none = Clay::default();
-    side(rest, &mut none, 1.0);
-    // (What shines there has no colour of its own: it is part of the rest.)
-    let n = rest.points.len() as u32;
-    rest.points.extend(none.points.into_iter().map(|mut p| { let c = mix(paint.base, [255; 3], 0.25); p.rgba = [c[0], c[1], c[2], p.rgba[3]]; p }));
-    rest.idx.extend(none.idx.iter().map(|i| i + n));
-}
-
-/// The middle of the grip of both sticks (right and left), over their feet.
-pub const STICKS: [Vec3; 2] = [v(0.245, 0.590, 0.245), v(0.245, 0.590, -0.245)];
 
 // ---- The bay ----
 /// Where a pod stands in the bay: the place, how it is turned, and in which row (0: near).

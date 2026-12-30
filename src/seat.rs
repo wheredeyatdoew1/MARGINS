@@ -76,6 +76,10 @@ impl Seat {
         let h = who.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) | 1;
         Seat { clock: (h % 1000) as f32 * 0.037, dice: h, next: 0.0, ..Default::default() }.soon()
     }
+    /// One at a moment of their own, whose sticks are there: for whoever knows both.
+    pub fn at(clock: f32, sticks: [[f32; 2]; 2]) -> Seat {
+        Seat { clock, sticks, lean: [sticks[0][1], sticks[0][0]], next: f32::MAX, ..Default::default() }
+    }
     fn throw(&mut self) -> f32 {
         self.dice ^= self.dice << 13;
         self.dice ^= self.dice >> 17;
