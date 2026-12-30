@@ -362,3 +362,37 @@ impl Cockpit {
         (self.who, self.was, self.looked, self.ready) = (None, None, None, false);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a unit is asked for stands in the log: as it should be while it is whole, and as an error once the part it
+    /// needs is worn. Somebody who has just sat down has seen nothing yet.
+    #[test]
+    fn the_log_tells_what_wear_does() {
+        for worn in [0.0f32, 0.8] {
+            let mut app = crate::alone(31, crate::ELEVEN, [0; 2], margins::stage::FIRST).unwrap();
+            let (mut c, crew) = (Cockpit::default(), Crew::new());
+            for n in 0..3600 {
+                app.frame(app.cfg.fixed_ns);
+                let p = crate::game(&app).1;
+                let e = Entity { index: p.human[0], generation: p.human[1] };
+                if let Some(a) = app.world.get_mut::<Athlete>(e) {
+                    a.worn = [worn; ZONES];
+                }
+                if n % 2 == 0 {
+                    c.step(&app.world, &p, &crew, p.human, &crate::lens::first(Vec3::Y, Vec3::X, 60.0), 1.0 / 60.0);
+                }
+            }
+            let asked: Vec<&Entry> = c.log.iter().filter(|e| ["MOVE", "SPRINT", "HANDS", "GET", "THROW", "PUSH", "GRAB", "BRAKE"].iter().any(|w| e.what.starts_with(w))).collect();
+            assert!(asked.len() > 3 && c.log.len() <= KEEPS, "{:?}", c.log);
+            if worn == 0.0 {
+                assert!(asked.iter().all(|e| !e.wrong && e.came == "OK"), "{asked:?}");
+            } else {
+                assert!(asked.iter().all(|e| e.wrong && e.came.starts_with("ERROR")), "{asked:?}");
+            }
+            assert!(c.says.blips.len() >= 22 && c.says.wave.len() > 20 && c.dials.iter().all(|d| (0.0..=1.0).contains(d)));
+        }
+    }
+}

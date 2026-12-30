@@ -42,8 +42,6 @@ const GLOWS: f32 = 7.07;
 // ---- What they can do ----
 const SORTS: usize = 4;
 /// Ways to stand, two poses each, between which they shift now and then.
-#[cfg(test)]
-const IDLE: u8 = 0;
 const PALMS: u8 = 8;
 const CLAPS: u8 = 9;
 const FISTS: u8 = 10;
@@ -545,6 +543,7 @@ impl Sideline {
     /// Whoever films goes along with the ball, and out of the way of everybody who comes near.
     fn films(&mut self, dt: f32, ball: &Vec3, near: &[Vec2]) {
         let ats: Vec<(usize, Vec2)> = self.films.iter().map(|f| (f.club, f.at)).collect();
+        let men = &self.men;
         for (i, f) in self.films.iter_mut().enumerate() {
             let s = if f.club == 0 { 1.0f32 } else { -1.0 };
             let b = Vec2::new(ball.x * s, ball.z * s);
@@ -565,7 +564,14 @@ impl Sideline {
                     v.x += if e.x >= 0.0 { 1.0 } else { -1.0 } * (1.6 - e.length()) * 3.0;
                 }
             }
-            let v = v.clamp_length_max(4.0);
+            // (Somebody jogs in from the field: they wait, or step aside.)
+            for m in men[f.club].iter().filter(|m| !m.out) {
+                let e = f.at - m.at;
+                if e.length() < 1.15 {
+                    v += e.normalize_or(Vec2::X) * (1.15 - e.length()) * 9.0;
+                }
+            }
+            let v = v.clamp_length_max(4.5);
             f.at += v * dt;
             // (Never in among those who stand behind them.)
             f.at.y = f.at.y.min(FRONT - 0.55);
@@ -653,4 +659,53 @@ pub fn step(w: &mut World, dt: f32, eye: Option<Vec3>, still: bool) {
     let Some(mut s) = w.remove_resource::<Sideline>() else { return };
     s.step(w, dt, eye, still);
     w.insert_resource(s);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Through a few plays nobody beside the field stands in anybody else, they keep off it, and whoever is worn gets to
+    /// the tent and back out of it.
+    #[test]
+    fn nobody_stands_in_anybody() {
+        let mut app = crate::alone(77, crate::ELEVEN, [0; 2], margins::stage::FIRST).unwrap();
+        crate::bowl::rise(&mut app, margins::stage::FIRST);
+        // (Some have had a hard week.)
+        (0..4).for_each(|_| app.frame(app.cfg.fixed_ns));
+        let e = app.world.query_ref::<(Entity, &Shop)>().next().map(|x| x.0).unwrap();
+        if let Some(s) = app.world.get_mut::<Shop>(e) {
+            s.worn.iter_mut().for_each(|c| c.iter_mut().skip(22).for_each(|w| w[1] = 0.5));
+        }
+        come(&mut app.world, None);
+        let (mut least, mut film, mut nearest, mut trips, mut spent) = (9.0f32, 9.0f32, 99.0f32, 0, std::time::Duration::ZERO);
+        let mut close = 0;
+        for n in 0..5400 {
+            app.frame(app.cfg.fixed_ns);
+            if n % 2 != 0 {
+                continue;
+            }
+            let t = std::time::Instant::now();
+            step(&mut app.world, 1.0 / 60.0, None, false);
+            spent += t.elapsed();
+            let s = app.world.resource::<Sideline>();
+            for club in 0..2 {
+                let men: Vec<&Man> = s.men[club].iter().filter(|m| !m.out).collect();
+                trips += men.iter().filter(|m| matches!(m.trip, Trip::In(_))).count();
+                for (i, a) in men.iter().enumerate() {
+                    nearest = nearest.min(a.at.y);
+                    for b in &men[i + 1..] {
+                        let d = a.at.distance(b.at);
+                        least = least.min(d);
+                        close += (d < 0.75) as u32;
+                    }
+                    for f in s.films.iter().filter(|f| f.club == club) {
+                        film = film.min(f.at.distance(a.at));
+                    }
+                }
+            }
+        }
+        println!("nearest two {least:.2} m ({close} times under 0.75), to a camera {film:.2} m, {:.2} m off the line, in the tent for {} s, {:?} a frame", nearest - WIDE, trips / 60, spent / 2700);
+        assert!(least > 0.55 && close < 60 && film > 0.45 && nearest > WIDE + 0.2 && trips > 300);
+    }
 }

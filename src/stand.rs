@@ -286,7 +286,7 @@ pub fn real(mid: Vec3, reach: f32) -> Real {
 }
 
 /// What is left in the dark: a deep blue, as outside ([`crate::light`]).
-pub const DEEP: [f32; 3] = [0.026, 0.029, 0.040];
+pub const DEEP: [f32; 3] = [0.014, 0.016, 0.022];
 /// How much cloth, skin and hair shine, of what metal does.
 pub const CLOTH: f32 = 0.10;
 pub const HAIR: f32 = 0.45;

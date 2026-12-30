@@ -36,6 +36,14 @@ const NUMBER: Each = [
     &["{n}! {n} {what}! And I'm not even TIRED!", "You SAW that! Tell me you saw that!", "I couldn't feel my hands! I still can't! Best day of my LIFE!"],
     &["Is it really {n}? I lost count around two. I was mostly trying not to fall over.", "I kept waiting for somebody to stop me. Nobody did. It was a little scary.", "Honestly I closed my eyes on one of them. Please don't tell the coach."],
 ];
+/// The same for whoever plays against the ball.
+const STOPS: Each = [
+    &["I read it off the last two plays. They showed us the same thing twice.", "The ones in front of me did the hard part. I was just the one who got there.", "{n} {what}. We said nobody gets through the middle, and nobody has."],
+    &["They threw it. I was there.", "Saw it. Hit it.", "They keep coming. I keep standing there."],
+    &["They keep sending it my way. I'd call that a gift.", "{n} so far. I'm leaving room for more.", "At some point they'll learn my number. It's written on me, twice."],
+    &["I HEARD that one! The whole shell RANG!", "{n}! And I want ANOTHER one! Send them ALL!", "I saw it coming from the other side of the FIELD!"],
+    &["I guessed. Please don't write that I guessed.", "I was in the wrong place, and it turned out to be the right one.", "It came straight at me. I just didn't move in time."],
+];
 const AHEAD: Each = [
     &["The {other} will change something at the break. So will we.", "A lead is a loan. You pay it back if you stop working.", "We play the next one like it's nothing to nothing."],
     &["We're up. It isn't over.", "Do it again. That's the plan.", "Less talking, more of that."],
@@ -132,16 +140,17 @@ pub fn talks(t: &Topic, long: bool) -> Vec<Words> {
         out.push(Words { asks: true, text: fill(a) });
         out.push(Words { asks: false, text: fill(b) });
     };
+    let number = if ["TACKLE", "SACK", "INTERCEPTION", "FORCED"].iter().any(|w| what.starts_with(w)) { &STOPS } else { &NUMBER };
     let hurt = t.worn > 0.45 && !t.part.is_empty();
     if t.quarter >= 4 {
         if t.ahead > 0 { one(ASK_WON, &WON) } else { one(ASK_LOST, &LOST) }
         if long && t.line.is_some() {
-            one(ASK_NUMBER, &NUMBER);
+            one(ASK_NUMBER, number);
         }
         return out;
     }
     if t.line.is_some() {
-        one(ASK_NUMBER, &NUMBER);
+        one(ASK_NUMBER, number);
         if !long {
             return out;
         }
@@ -170,7 +179,7 @@ mod tests {
         for seed in 0..400u64 {
             for temper in 0..4 {
                 let t = Topic {
-                    quarter: 1 + (seed % 4) as u32, ahead: seed as i32 % 29 - 14, line: (seed % 3 != 0).then(|| ("112".into(), "RECEIVING YARDS".into())),
+                    quarter: 1 + (seed % 4) as u32, ahead: seed as i32 % 29 - 14, line: (seed % 3 != 0).then(|| ("112".into(), if seed % 2 == 0 { "RECEIVING YARDS" } else { "FORCED FUMBLES" }.into())),
                     worn: (seed % 10) as f32 * 0.1, part: "LEFT ARM".into(), other: "Kites".into(), temper, seed: seed.wrapping_mul(77),
                 };
                 for long in [false, true] {

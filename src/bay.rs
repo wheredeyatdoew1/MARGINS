@@ -543,7 +543,7 @@ impl Bay {
         };
         i.real = Some(Real {
             key: [1.20 * light, 1.12 * light, 1.02 * light],
-            sky: [0.170, 0.195, 0.300],
+            sky: if matches!(shot, Rows | Leaves) { [0.225, 0.250, 0.365] } else { [0.170, 0.195, 0.300] },
             ground: [0.095, 0.092, 0.120],
             rim: dim(a, 0.55),
             haze: dim(mix(a, [120, 140, 190], 0.5), 0.050).map(|x| x + 0.010),

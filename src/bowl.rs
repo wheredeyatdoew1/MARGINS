@@ -565,9 +565,21 @@ mod tests {
             if stadium {
                 rise(&mut app, margins::stage::FIRST);
                 crate::light::falls(&mut app.world, crate::light::Hour::Night);
+                crate::sideline::come(&mut app.world, None);
             }
+            // (And somebody looks at all of it out of a head.)
+            let (mut cockpit, crew) = (crate::cockpit::Cockpit::default(), crate::pilot::Crew::new());
             let t = std::time::Instant::now();
-            (0..2400).for_each(|_| app.frame(app.cfg.fixed_ns));
+            for n in 0..2400 {
+                app.frame(app.cfg.fixed_ns);
+                if stadium && n % 2 == 0 {
+                    crate::fans::step(&mut app.world, 1.0 / 60.0);
+                    crate::sideline::step(&mut app.world, 1.0 / 60.0, None, false);
+                    let p = crate::game(&app).1;
+                    let view = crate::lens::first(Vec3::Y, Vec3::X, 60.0);
+                    cockpit.step(&app.world, &p, &crew, p.human, &view, 1.0 / 60.0);
+                }
+            }
             let t = t.elapsed();
             let places: Vec<_> = app.world.query_ref::<(&margins::Athlete, &Transform)>().map(|(_, t)| (t.pos.to_array().map(f32::to_bits), t.rot.to_array().map(f32::to_bits))).collect();
             // (Whose number is which differs, nothing else.)
