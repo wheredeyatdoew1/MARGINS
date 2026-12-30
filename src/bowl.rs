@@ -465,38 +465,72 @@ static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
     const TEN: f32 = 10.0 * YARD;
     const BORDER: f32 = 1.83;
     let mut dice = Dice(4321);
+    // (A row every so many metres and in it one as often, each tuft's blades reaching a little into its neighbours' ground:
+    // [`Tuft::spread`]. As many again as there were at random are nowhere missing.)
+    const ROW: f32 = 0.105;
     let [a, b] = IN.map(|v| v - 0.06);
-    // (So many a square metre; two in three are gone again a few steps off, where nobody sees between them.)
-    let n = (4.0 * a * b * 84.0) as usize;
-    let mut out = Vec::with_capacity(n);
+    let (rows, each) = ((2.0 * a / ROW) as usize, (2.0 * b / ROW) as usize);
+    let mut out = Vec::with_capacity(rows * each);
     let mut zones = Vec::new();
-    for k in 0..n {
-        let (x, z) = ((dice.roll() * 2.0 - 1.0) * a, (dice.roll() * 2.0 - 1.0) * b);
+    // Where, how high and how far apart: the grass between the lines, and theirs.
+    let mut grow = |x: f32, z: f32, spread: f32, line: bool| {
         let [yaw, h, c, phase, lean] = std::array::from_fn(|_| dice.roll());
-        let phase = if k % 3 == 0 { phase } else { phase * 0.35 };
+        // (What is painted has to show from farther off.)
+        let phase = if line { 0.6 + 0.4 * phase } else { phase };
         let (ax, az) = (x.abs(), z.abs());
         // (Not in the wall, which goes round the corners.)
         let round = glam::Vec2::new((ax - IN[0] + CORNER).max(0.0), (az - IN[1] + CORNER).max(0.0));
         if round.length() > CORNER - 0.06 {
-            continue;
+            return;
         }
-        let near = |v: f32, step: f32| (v / step - (v / step).round()).abs() * step;
         let inside = ax < LONG && az < WIDE;
-        // (Painted: every five yards, and the short marks of the yards between.)
-        if inside && ax < LONG - TEN + 0.06 && (near(x, 5.0 * YARD) < 0.12 || near(x, YARD) < 0.11 && [WIDE - 0.45, 2.82].iter().any(|m| (az - m).abs() < 0.36)) {
-            continue;
-        }
-        let shade = 0.86 + 0.28 * c;
-        let white = !inside && ax < LONG + BORDER && az < WIDE + BORDER;
+        let shade = 0.93 + 0.14 * c;
+        let white = line || !inside && ax < LONG + BORDER && az < WIDE + BORDER;
         let light = (x / TEN).rem_euclid(1.0) < 0.5;
         let base = if white { Vec3::new(0.70, 0.71, 0.71) } else if light { Vec3::new(0.263, 0.498, 0.184) } else { Vec3::new(0.208, 0.427, 0.157) };
         // (What is painted is cut shorter, so that its edges stay straight.)
         let high = if white { 0.70 } else { 1.0 };
-        let t = Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: (0.030 + 0.026 * h) * high, width: 0.0125, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean };
-        if inside && ax > LONG - TEN {
+        let t = Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: (0.036 + 0.014 * h) * high, width: 0.0095, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean: 0.4 * lean, spread };
+        if inside && !line && ax > LONG - TEN {
             zones.push(Tuft { height: t.height * 0.85, color: Vec3::splat(1.35 * shade), tip: Vec3::splat(1.05 * shade), ..t });
         } else {
             out.push(t);
+        }
+    };
+    let mut sway = Dice(977);
+    for k in 0..rows * each {
+        let off = |s: &mut Dice| 0.5 + 0.3 * (s.roll() - 0.5);
+        let (mut x, z) = (((k / each) as f32 + off(&mut sway)) * ROW - a, ((k % each) as f32 + off(&mut sway)) * ROW - b);
+        let near = |v: f32, step: f32| (v / step - (v / step).round()).abs() * step;
+        let (ax, az) = (x.abs(), z.abs());
+        // Painted: every five yards, and the short marks of the yards between (tools/gen_field.py `marks`).
+        let half = if ax < 1.0 { 0.10 } else { 0.05 };
+        // (What would stand on them stands beside them instead.)
+        let five = near(x, 5.0 * YARD) < half + 0.055;
+        if ax < LONG - TEN + 0.4 && az < WIDE && (five || near(x, YARD) < 0.105 && [WIDE - 0.45, 2.82].iter().any(|m| (az - m).abs() < 0.33)) {
+            let step = if five { 5.0 * YARD } else { YARD };
+            let of = (x / step).round() * step;
+            x = of + (half + 0.055) * if x < of { -1.0 } else { 1.0 };
+        }
+        grow(x, z, 0.068, false);
+    }
+    // On the lines the blades are white.
+    let mut line = |x: f32, z: f32, half: f32, long: f32| {
+        let n = (2.0 * long / 0.08) as usize;
+        for side in if half > 0.07 { &[-0.05f32, 0.05][..] } else { &[0.0][..] } {
+            for k in 0..n {
+                grow(x + side, z - long + (k as f32 + 0.5) * 2.0 * long / n as f32, 0.046, true);
+            }
+        }
+    };
+    for y in -50i32..=50 {
+        let x = y as f32 * YARD;
+        if y % 5 == 0 {
+            line(x, 0.0, if y.abs() == 50 { 0.10 } else { 0.05 }, WIDE);
+        } else {
+            for z in [-WIDE + 0.45, -2.82, 2.82, WIDE - 0.45] {
+                line(x, z, 0.05, 0.30);
+            }
         }
     }
     let from = out.len();
