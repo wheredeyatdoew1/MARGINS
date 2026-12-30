@@ -809,43 +809,43 @@ impl Office {
 
     /// What is chosen there.
     pub(super) fn shapes(&mut self, d: Do) -> Event {
-        let Page::Person(u) = self.at else { return Event::Tick };
+        let Page::Person(u) = self.at else { return Event::Nothing };
         match d {
             Do::Shape => {
                 self.bay.shapes = true;
                 self.bay.unit = false;
                 self.sub.insert(Page::Person(0), 0);
                 self.on = None;
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Who(unit) => {
                 self.bay.unit = unit;
                 self.sub.insert(Page::Person(0), 0);
-                return Event::Tick;
+                return Event::Nothing;
             }
             Do::Next(by) => {
                 if self.bay.shapes {
                     if by == 0 { self.bay.faces_front() } else { self.bay.turns(by as f32 * std::f32::consts::FRAC_PI_4) }
                 }
-                return Event::Tick;
+                return Event::Nothing;
             }
             _ => {}
         }
-        let Some(l) = &mut self.l else { return Event::Tick };
+        let Some(l) = &mut self.l else { return Event::Nothing };
         let q = l.p_mut(u);
         match d {
             Do::Part(super::who::HOW, k) => {
                 self.spoken_of(u, k as usize);
-                return Event::Tick;
+                return Event::Nothing;
             }
             Do::Part(s, k) if s < 7 => q.spec.0[s as usize] = k as u8,
             Do::Part(s, k) if (32..32 + CHOICES.len() as u8).contains(&s) => {
                 (CHOICES[s as usize - 32].set)(&mut q.look, k as u8);
             }
-            _ => return Event::Tick,
+            _ => return Event::Nothing,
         }
         self.touched();
-        Event::Tick
+        Event::Nothing
     }
 
     /// Who is to stand in the garage.

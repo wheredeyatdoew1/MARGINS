@@ -240,26 +240,26 @@ impl Office {
         match d {
             Do::Who(unit) => {
                 (self.wardrobe.pilots, self.wardrobe.slot) = (!unit, 0);
-                return super::Event::Tick;
+                return super::Event::Nothing;
             }
             Do::Side(k) => {
                 self.wardrobe.set = k % WEARS.len() as u8;
-                return super::Event::Tick;
+                return super::Event::Nothing;
             }
             Do::Slot(k) => {
                 self.wardrobe.slot = k;
-                return super::Event::Tick;
+                return super::Event::Nothing;
             }
             Do::Next(by) => {
                 self.wardrobe.turns(by as f32 * std::f32::consts::FRAC_PI_4);
-                return super::Event::Tick;
+                return super::Event::Nothing;
             }
             _ => {}
         }
         if d == Do::Reset && !self.asked(d) {
-            return super::Event::Tick;
+            return super::Event::Nothing;
         }
-        let Some(l) = &mut self.l else { return super::Event::Tick };
+        let Some(l) = &mut self.l else { return super::Event::Nothing };
         let set = self.wardrobe.set;
         let mut kit = l.wears(club, set);
         match d {
@@ -278,10 +278,10 @@ impl Office {
             Do::Part(33, k) => kit.paint.figures = k as u8,
             Do::Reset if pilots => kit.suit = None,
             Do::Reset => kit.paint = l.plain(club, set).paint,
-            _ => return super::Event::Tick,
+            _ => return super::Event::Nothing,
         }
         l.sews(club, set, kit);
         self.touched();
-        super::Event::Tick
+        super::Event::Nothing
     }
 }

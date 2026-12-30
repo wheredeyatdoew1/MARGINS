@@ -17,6 +17,8 @@ pub struct Step {
     pub at: Vec3,
     /// How hard (0 to 1).
     pub hard: f32,
+    /// Whoever it was, how heavy they are (kg).
+    pub heavy: f32,
 }
 
 pub struct Steps {
@@ -44,7 +46,7 @@ impl Steps {
                 }
                 let hard = (0.07 * speed + 0.028 * push.length()).min(1.0);
                 let at = Vec3::new(a.spot[k][0], 0.0, a.spot[k][1]);
-                out.push(Step { who: l.of, at, hard });
+                out.push(Step { who: l.of, at, hard, heavy: a.mass });
                 // Thrown against the push, or back along the run.
                 let back = -(level(v.lin) * 0.05 + push * 0.09);
                 let r = &mut self.rng;

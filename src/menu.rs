@@ -50,6 +50,8 @@ pub enum Set {
     Sound,
     Full,
     Mouse,
+    Smears,
+    Focus,
 }
 
 /// A row of the menu: what it is called, whether it is one of the large ones, and the tiles beside it (a name, what it
@@ -70,7 +72,7 @@ const MODES: [Mode; 11] = [
     Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
     Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
     Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
-    Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse))] },
+    Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse)), ("MOTION BLUR", "What goes by fast smears a little. Whoever you follow stays sharp.", Way::Set(Set::Smears)), ("DEPTH OF FIELD", "The stands far behind are soft, and so is what lies behind somebody in a replay.", Way::Set(Set::Focus))] },
     Mode { name: "ACCESSIBILITY", large: false, tiles: &[("EASIER TO SEE AND HOLD", "Colors, sizes, fewer keys.", Way::Soon)] },
 ];
 
@@ -88,8 +90,8 @@ pub struct Menu {
     /// Which of its tiles is chosen, and whether the hands are on the tiles.
     tile: usize,
     beside: bool,
-    /// What the settings are at just now: sound, full screen, the mouse.
-    pub sets: [String; 3],
+    /// What the settings are at just now: sound, full screen, the mouse, what a lens does.
+    pub sets: [String; 5],
     sides: [Side; 2],
     clock: f32,
     /// Since this screen came up.

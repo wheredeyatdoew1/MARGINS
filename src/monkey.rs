@@ -2,14 +2,14 @@
 //! random, in pictures that take now longer and now less, with everything the window does but the drawing. Whatever
 //! takes long is told, with what took it.
 
-use crate::chime::Chime;
+use crate::sounds::{Sounds, Where};
 use crate::eye::{Cam, Eye};
 use crate::replay::Replay;
 use crate::steps::Steps;
 use crate::ui::Ui;
 use margins::play::{self, Play};
 use margins::*;
-use russet_audio::{Listener, Scape};
+use russet_audio::Listener;
 use russet_core::App;
 use russet_core::components::Rng;
 use serde_json::{Value, json};
@@ -24,9 +24,8 @@ pub fn plays(seed: u64, minutes: f32) -> Result<Value, String> {
     let (seat, p) = crate::game(&app);
     app.world.insert(seat, Play { auto: 0, ..p });
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9) | 1);
-    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
     let (mut eye, mut ui, mut replay, mut steps) = (Eye::new(), Ui::new(), Replay::default(), Steps::new());
-    let (mut scape, mut chime) = (Scape::new(&scenes), Chime::new());
+    let mut sounds = Sounds::new();
     let (mut hands, mut until) = (Pad::default(), 0.0f32);
     let (mut clock, mut frames, mut told, mut worst, mut throws, mut plays) = (0.0f32, 0u64, Vec::new(), [0.0f32; 5], 0, 0);
     let mut held: Vec<(u32, f32)> = Vec::new();
@@ -74,8 +73,8 @@ pub fn plays(seed: u64, minutes: f32) -> Result<Value, String> {
             let t = Instant::now();
             let s = steps.look(&mut app.world);
             let v = &eye.view;
-            drop(scape.hear(&app.world, Listener::looking(v.eye, v.target)));
-            drop((chime.hear(&app.world, &p, dt), chime.steps(&s, p.human)));
+            sounds.steps(&s, p.human);
+            drop(sounds.hear(Where::Field, Listener::looking(v.eye, v.target), dt));
             took[2] = t.elapsed().as_secs_f32() * 1e3;
             let t = Instant::now();
             drop(ui.draw(&app.world, &p, &eye, (1920.0, 1080.0), dt, false));

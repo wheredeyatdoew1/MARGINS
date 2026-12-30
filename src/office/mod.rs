@@ -170,9 +170,7 @@ pub enum Do {
 
 /// What the window has to do about it.
 pub enum Event {
-    /// Only a sound.
-    Tick,
-    Loud,
+    Nothing,
     /// A game is to be played: which, and whether the person plays for a club or only watches.
     Match { game: u32, plays: Option<u32> },
     Quit,
@@ -560,7 +558,7 @@ impl Office {
         match d {
             Do::Open(p) => {
                 self.go(p);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Sub(k) => {
                 let kind = self.kind();
@@ -576,15 +574,15 @@ impl Office {
             }
             Do::Wear(..) | Do::Rule(..) => {
                 self.settles(d);
-                return Event::Tick;
+                return Event::Nothing;
             }
             Do::Cut => {
                 self.night.cut();
-                return Event::Tick;
+                return Event::Nothing;
             }
             Do::Room => {
                 self.go(CLASS);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Shut => self.air.shut = true,
             Do::Skip => self.quick = self.quick.take().map(|q| q.ends()),
@@ -611,7 +609,7 @@ impl Office {
                 if !self.runs {
                     self.save();
                 }
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Pace(k) => self.pace = k,
             Do::Rest => self.rest = !self.rest,
@@ -621,7 +619,7 @@ impl Office {
             Do::New(k) => {
                 self.plan = setup::Plan::new(k as usize);
                 self.go(Page::Found);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Named(k) => {
                 let now = if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
@@ -648,7 +646,7 @@ impl Office {
                 self.l = Some(l);
                 self.starts();
                 self.save();
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Speed(k) => self.hire.speed = k,
             Do::Load(k) => {
@@ -657,7 +655,7 @@ impl Office {
                 if self.l.is_some() {
                     self.starts();
                 }
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Erase(k) => {
                 if self.asked(d) {
@@ -674,7 +672,7 @@ impl Office {
             }
             _ => return self.league(d),
         }
-        Event::Tick
+        Event::Nothing
     }
 
     fn starts(&mut self) {
@@ -688,7 +686,7 @@ impl Office {
 
     /// What changes the league.
     fn league(&mut self, d: Do) -> Event {
-        let Some(mut l) = self.l.take() else { return Event::Tick };
+        let Some(mut l) = self.l.take() else { return Event::Nothing };
         let e = self.changes(&mut l, d);
         self.l = Some(l);
         self.touched();
@@ -723,10 +721,10 @@ impl Office {
                 l.rule.hands = match (d, l.rule.hands) { (Do::Play(_), _) => closet::PLAYS, (_, closet::PLAYS) => closet::ANYTIME, (_, h) => h };
                 self.sub.insert(Page::Before(0), 0);
                 self.go(Page::Before(id));
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Watch(id) | Do::Play(id) => {
-                let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Tick };
+                let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Nothing };
                 while (l.week, l.day) < (week, day) {
                     self.days(l, 1);
                 }
@@ -738,7 +736,7 @@ impl Office {
                 return Event::Match { game: id, plays };
             }
             Do::Sim(id) => {
-                let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Tick };
+                let Some((week, day)) = l.game(id).filter(|g| g.played.is_none()).map(|g| (g.week, g.day)) else { return Event::Nothing };
                 while (l.week, l.day) < (week, day) {
                     self.days(l, 1);
                 }
@@ -746,13 +744,13 @@ impl Office {
                 self.runs = false;
                 self.look = Some(id);
                 self.quick = l.game(id).and_then(home::Quick::new);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Take(c) => {
                 l.you = Some(c);
                 self.say(format!("YOU RUN THE {} NOW", margins::stage::CLUBS[c as usize].name));
                 self.save_of(l);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Leave => {
                 if self.asked(d) {
@@ -781,7 +779,7 @@ impl Office {
                 }
             }
             Do::Sign(u) => {
-                let Some(c) = you else { return Event::Tick };
+                let Some(c) = you else { return Event::Nothing };
                 let pay = l.asks(u, c);
                 if l.week == FREE {
                     // (It is an offer: they answer when the day is over.)
@@ -800,7 +798,7 @@ impl Office {
                 }
             }
             Do::Longer(u, years) => {
-                let Some(c) = you else { return Event::Tick };
+                let Some(c) = you else { return Event::Nothing };
                 let pay = l.asks(u, c);
                 if pay - l.p(u).deal.pay > l.space(c) + 0.05 {
                     self.say("NOT ENOUGH ROOM UNDER THE CAP");
@@ -819,14 +817,14 @@ impl Office {
                 }
             }
             Do::Deal(k) => {
-                let (Some(c), Some(s)) = (you, self.swaps.get(k as usize).cloned()) else { return Event::Tick };
+                let (Some(c), Some(s)) = (you, self.swaps.get(k as usize).cloned()) else { return Event::Nothing };
                 l.trade(c, s.with, &s.gives, &s.gets, &[], &s.picks);
                 self.swaps.clear();
                 self.say("IT IS DONE");
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Offer(k, yes) => {
-                let (Some(c), true) = (you, (k as usize) < l.offers.len()) else { return Event::Tick };
+                let (Some(c), true) = (you, (k as usize) < l.offers.len()) else { return Event::Nothing };
                 let o = l.offers.remove(k as usize);
                 let there = o.wants.iter().all(|u| l.p(*u).club == Some(c)) && o.gives.iter().all(|u| l.p(*u).club == Some(o.from));
                 if yes && there {
@@ -837,7 +835,7 @@ impl Office {
                 }
             }
             Do::Place(k) => {
-                let Some(c) = you else { return Event::Tick };
+                let Some(c) = you else { return Event::Nothing };
                 match self.placing.take() {
                     Some(a) if a != k => {
                         // (Beyond the sheet come those who aren't dressed.)
@@ -918,16 +916,16 @@ impl Office {
                     self.begins(l);
                 }
                 self.show(if self.air.on { Page::Night } else { CLASS });
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::After => {
                 self.hurries(l);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::ToHirings => {
                 l.to_the_hirings();
                 self.save_of(l);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::HandOut => {
                 if l.step_is(Step::Hirings) {
@@ -935,7 +933,7 @@ impl Office {
                     self.save_of(l);
                 }
                 self.show(HOME);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Trait(k, by) => {
                 if let (Page::Person(u), true) = (self.at, l.step_is(Step::Setup)) {
@@ -945,7 +943,7 @@ impl Office {
             }
             Do::Mine => {
                 self.hurries_to_yours(l);
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::All => {
                 while l.draft_goes_on() {
@@ -955,7 +953,7 @@ impl Office {
                 if l.week != DRAFT && self.at != HOME {
                     self.show(HOME);
                 }
-                return Event::Loud;
+                return Event::Nothing;
             }
             Do::Choose(u) => {
                 if self.turn(l) {
@@ -966,16 +964,16 @@ impl Office {
                         if !matches!(self.at, CLASS | Page::Night) {
                             self.show(CLASS);
                         }
-                        return Event::Loud;
+                        return Event::Nothing;
                     }
                     self.until = self.clock + 3.0;
-                    return Event::Tick;
+                    return Event::Nothing;
                 }
                 self.go(Page::Person(u));
             }
             _ => {}
         }
-        Event::Tick
+        Event::Nothing
     }
 
     fn save_of(&mut self, l: &League) {
@@ -1386,7 +1384,7 @@ mod tests {
         assert!(o.places.iter().any(|p| p.1 == Do::Sim(id)) && o.places.iter().any(|p| p.1 == Do::Watch(id)), "the one that was chosen is on top");
         // Whoever only watches sees the two of them first, and can go back, sim it from there or kick off.
         let on = |o: &Office| o.at == Page::Before(id);
-        assert!(matches!(o.act(Do::Watch(id)), Event::Loud) && on(&o), "{:?}", o.at);
+        assert!(matches!(o.act(Do::Watch(id)), Event::Nothing) && on(&o), "{:?}", o.at);
         for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
             o.draw(size, true);
             inside(&o, size);
@@ -1426,7 +1424,7 @@ mod tests {
         let _ = o.act(Do::Rule(3, closet::NEVER));
         assert!(matches!(o.act(Do::Watch(id)), Event::Match { plays: None, .. }));
         let _ = o.act(Do::Back);
-        assert!(matches!(o.act(Do::Play(id)), Event::Loud) && on(&o) && o.l.as_ref().unwrap().rule.hands == closet::PLAYS);
+        assert!(matches!(o.act(Do::Play(id)), Event::Nothing) && on(&o) && o.l.as_ref().unwrap().rule.hands == closet::PLAYS);
         assert!(matches!(o.act(Do::Watch(id)), Event::Match { plays: Some(0), .. }));
         o.l.as_mut().unwrap().you = None;
         let _ = o.act(Do::Back);

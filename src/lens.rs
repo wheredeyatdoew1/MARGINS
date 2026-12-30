@@ -54,6 +54,59 @@ pub fn sun(w: &mut World) {
     }
 }
 
+/// What the picture is of, for the lens it is taken with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// Somebody plays by it, or watches the game go on.
+    Play,
+    /// Through a unit's own eyes.
+    Inside,
+    /// Again, or between two plays: a camera on somebody.
+    Shot,
+}
+
+/// Which of what a lens does is wanted: how fast things smear, and what is out of focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glass {
+    pub smears: bool,
+    pub focus: bool,
+}
+
+impl Default for Glass {
+    fn default() -> Self {
+        Glass { smears: true, focus: true }
+    }
+}
+
+/// The lens for this view, `gone` seconds after the last one. In a play whatever matters stays sharp: only the stands far
+/// behind are soft, and only what moves both by itself and across the picture smears. A shot picks somebody out.
+pub fn glass(v: &View, how: Taken, on: Glass, gone: f32) -> Option<russet_render::renderer::Lens> {
+    let far = v.eye.distance(v.target).max(0.5);
+    // (The longer the lens, the less is sharp.)
+    let long = (38.0 / v.fov_y_deg.max(8.0)).clamp(0.6, 2.2);
+    let close = how == Taken::Shot && far < 16.0;
+    let l = russet_render::renderer::Lens {
+        focus: far,
+        near: if close { 0.45 * far } else { far },
+        far: if close { 0.55 * far + 1.0 } else { 45.0 },
+        wide: match how {
+            _ if !on.focus => 0.0,
+            Taken::Inside => 0.0,
+            Taken::Play => 3.2 * long.min(1.0),
+            Taken::Shot if close => 11.0 * long,
+            Taken::Shot => 4.5 * long.min(1.4),
+        },
+        shutter: match how {
+            _ if !on.smears => 0.0,
+            Taken::Shot => 1.0 / 60.0,
+            _ => 1.0 / 170.0,
+        },
+        eye: if how == Taken::Shot { 0.3 } else { 0.0 },
+        gone,
+    };
+    (l.wide > 0.0 || l.shutter > 0.0).then_some(l)
+}
+
 /// Where a robot's head is and which way its face points.
 pub fn head(w: &World, who: Id) -> Option<(Vec3, Vec3)> {
     w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == who && l.limb == body::HEAD as u32).map(|(_, t)| (t.pos, t.rot * Vec3::X))
