@@ -5,6 +5,7 @@
 
 mod acting;
 mod aura;
+mod bay;
 mod bench;
 mod chime;
 mod draft;
@@ -993,6 +994,7 @@ fn main() -> ExitCode {
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "sheet" => sheet(),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "bay" => film::bay(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),

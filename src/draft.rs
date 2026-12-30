@@ -97,12 +97,16 @@ fn list(n: &Night) -> Vec<(Shot, f32)> {
 }
 
 /// Somebody who can move.
-struct Player {
-    man: Man,
-    actor: Actor,
+pub struct Player {
+    pub man: Man,
+    pub actor: Actor,
 }
 fn player(look: Look, suit: Suit) -> (Model, Player) {
-    let (a, (m, man)) = rayon::join(|| Actor::new(&look, &suit), || stand::head(&look, &suit, 0, &acting::mine()));
+    players(look, suit, 0, 320)
+}
+/// The same, their face so fine (dots).
+pub fn players(look: Look, suit: Suit, club: usize, fine: usize) -> (Model, Player) {
+    let (a, (m, man)) = rayon::join(|| Actor::new(&look, &suit), || stand::head(&look, &suit, club, &acting::mine(), fine));
     (m, Player { man, actor: a })
 }
 
@@ -169,15 +173,15 @@ impl Cast {
 
 /// Something that is said: by whom, what they are, the words, whose colour, how long ago it began, and where their head
 /// is (a share of the picture).
-struct Said {
-    name: String,
-    what: String,
-    text: String,
-    color: Rgb,
-    since: f32,
-    head: [f32; 2],
+pub struct Said {
+    pub name: String,
+    pub what: String,
+    pub text: String,
+    pub color: Rgb,
+    pub since: f32,
+    pub head: [f32; 2],
     /// How large that is (a share of the picture's height).
-    size: f32,
+    pub size: f32,
 }
 
 #[derive(Default)]
@@ -782,7 +786,7 @@ fn says_face(f: Feel, k: usize, all: usize) -> usize {
 }
 
 /// Large letters beside whoever speaks: a bar in the colour of the club, their name, what they are, and the words.
-fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
+pub fn says(s: &Said, size: (f32, f32), k: f32, out: &mut Out) {
     let [w, h] = [size.0, size.1];
     let r = s.size * h * 0.78;
     let (hx, hy) = (s.head[0] * w, s.head[1] * h);

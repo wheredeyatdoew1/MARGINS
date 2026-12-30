@@ -65,8 +65,14 @@ pub const PHONES: Act = Act {
     hands: [[v(0.085, 0.905, 0.250), v(0.2, -1.0, 0.55), v(0.05, 0.95, -0.22), v(0.10, 0.15, 1.0)], SIT.hands[1]], grip: [ROUND, EASY], ..SIT
 };
 
+/// Sitting, with what the arms and the head of a standing one do.
+pub fn seated(a: &Act) -> Act {
+    let by = v(0.0, SIT.hip.y - UPRIGHT.hip.y, 0.0);
+    Act { hip: SIT.hip, pelvis: SIT.pelvis, feet: SIT.feet, knees: SIT.knees, hands: a.hands.map(|h| [h[0] + by, h[1], h[2], h[3]]), ..*a }
+}
+
 /// Getting up: over the feet first.
-fn rising() -> Act {
+pub fn rising() -> Act {
     let mut a = SIT.mix(&UPRIGHT, 0.38);
     (a.hip, a.pelvis, a.chest) = (v(0.14, 0.575, 0.0), v(0.0, 0.0, -12.0), v(0.0, 0.0, -34.0));
     a.head = v(0.0, 0.0, -6.0);
@@ -213,11 +219,6 @@ pub fn reacts(feel: Feel, sits: &Act) -> Vec<Beat> {
     let s = |t: f32, a: Act, f: usize| beat(t, a, 0.0, f);
     let r = |t: f32, f: usize| beat(t, rising(), 0.12, f);
     let u = |t: f32, a: Act, f: usize| beat(t, a, UP, f);
-    // (Sitting, with what the arms and the head of a standing one do.)
-    let seated = |a: &Act| {
-        let by = v(0.0, SIT.hip.y - UPRIGHT.hip.y, 0.0);
-        Act { hip: SIT.hip, pelvis: SIT.pelvis, feet: SIT.feet, knees: SIT.knees, hands: a.hands.map(|h| [h[0] + by, h[1], h[2], h[3]]), ..*a }
-    };
     let nod = |a: &Act, by: f32| Act { head: a.head + v(0.0, 0.0, by), ..*a };
     let sits = *sits;
     match feel {

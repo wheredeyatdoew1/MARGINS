@@ -227,9 +227,9 @@ pub fn posed(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize]
 }
 
 /// Only the head of somebody who moves ([`margins::actor`]), with these faces (eight at most), each with their eyes shut too.
-pub fn head(look: &Look, suit: &Suit, club: usize, own: &[Face]) -> (Model, Man) {
+pub fn head(look: &Look, suit: &Suit, club: usize, own: &[Face], fine: usize) -> (Model, Man) {
     let list: Vec<(Face, bool)> = own.iter().flat_map(|f| [(*f, false), (*f, true)]).collect();
-    let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(0)), || crew::picture(look, &list, club, 320));
+    let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(0)), || crew::picture(look, &list, club, fine));
     let m = std::mem::take(&mut f.clay).model(Some(image));
     (m, Man { f })
 }

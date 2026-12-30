@@ -18,22 +18,22 @@ const INK: Rgb = [20, 20, 28];
 const LAMP: Rgb = [240, 240, 240];
 
 /// Numbers out of a number.
-struct Dice(u64);
+pub(crate) struct Dice(pub u64);
 impl Dice {
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         z ^ (z >> 31)
     }
-    fn of(&mut self, n: usize) -> usize {
+    pub(crate) fn of(&mut self, n: usize) -> usize {
         (self.next() % n.max(1) as u64) as usize
     }
-    fn in_(&mut self, a: f32, b: f32) -> f32 {
+    pub(crate) fn in_(&mut self, a: f32, b: f32) -> f32 {
         a + (b - a) * (self.next() >> 40) as f32 / (1u64 << 24) as f32
     }
-    fn is(&mut self, percent: u64) -> bool {
+    pub(crate) fn is(&mut self, percent: u64) -> bool {
         self.next() % 100 < percent
     }
 }
@@ -55,7 +55,7 @@ impl Set {
 }
 
 /// Puts the two together: `plain` first.
-fn both(plain: Clay, lamps: Clay) -> (Set, Clay) {
+pub(crate) fn both(plain: Clay, lamps: Clay) -> (Set, Clay) {
     let mut r = plain;
     let first = r.len();
     let n = r.points.len() as u32;
@@ -67,7 +67,7 @@ fn both(plain: Clay, lamps: Clay) -> (Set, Clay) {
 
 impl Clay {
     /// A block turned some way (degrees about x, y, z).
-    fn tilted(&mut self, half: [f32; 3], at: [f32; 3], turn: [f32; 3], c: Rgb, how: crate::clay::Look) {
+    pub(crate) fn tilted(&mut self, half: [f32; 3], at: [f32; 3], turn: [f32; 3], c: Rgb, how: crate::clay::Look) {
         let q = Quat::from_euler(EulerRot::YZX, turn[1].to_radians(), turn[2].to_radians(), turn[0].to_radians());
         self.add(&block(Vec3::from(half), Vec3::ZERO, c).turned(q, Vec3::from(at)), how);
     }
@@ -566,6 +566,8 @@ pub struct Props {
     pub phone: [u32; 2],
     /// A card with a name on it.
     pub card: [u32; 2],
+    /// A microphone for one hand: that at its middle, its head along +y.
+    pub mic: [u32; 2],
 }
 
 pub fn props() -> (Props, Model) {
@@ -608,6 +610,11 @@ pub fn props() -> (Props, Model) {
         r.rod(0.011, 0.95, Vec3::X, [0.75, 0.0, 0.0], dark, THIN);
         r.rod(0.045, 0.13, Vec3::X, [1.74, -0.05, 0.0], [92, 90, 104], THIN);
         r.rod(0.030, 0.16, Vec3::X, [1.74, -0.05, 0.0], [118, 116, 130], THIN);
+    });
+    part(&mut out.mic, &mut |r| {
+        r.rod(0.013, 0.085, Vec3::Y, [0.0, 0.0, 0.0], dark, THIN);
+        r.rod(0.026, 0.026, Vec3::Y, [0.0, 0.110, 0.0], [70, 72, 84], THIN);
+        r.block([0.030, 0.020, 0.030], [0.0, 0.062, 0.0], [226, 226, 230], FLAT);
     });
     part(&mut out.phone, &mut |r| {
         r.block([0.007, 0.062, 0.030], [0.0, 0.0, 0.0], dark, FLAT);
