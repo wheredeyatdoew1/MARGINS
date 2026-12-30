@@ -5,7 +5,7 @@
 use crate::acting::{self, Beat, CALM, FIRM, GRIN, LAUGH, SAD, SHOUT, SMIRK};
 use crate::draft::{Player, Said, players, says};
 use crate::kit::{self, BONE, Face, INK, LIT, Out, rect, see};
-use crate::pilot::Sitter;
+use crate::pilot::{Crew, Sitter};
 use crate::stand::{self, Slot, key, lamp, spot};
 use glam::{Quat, Vec3};
 use margins::actor::{Act, OPEN, Posed, ROUND};
@@ -14,9 +14,14 @@ use margins::crew::{Look, Suit};
 use margins::forge::Paint;
 use margins::pod::{self, FLOOR, PLACES, Pod, STICKS};
 use margins::sets::{self, Props, Set};
-use margins::talk::Words;
-use russet_render::inset::{Inset, Lamp, Model, Piece, Point, Real};
-use russet_render::{Renderer, UiShape, View};
+use margins::stage::CLUBS;
+use margins::talk::{Topic, Words, talks};
+use margins::Athlete;
+use margins::play::Play;
+use russet_core::rigid::Shape;
+use russet_ecs::World;
+use russet_render::inset::{Inset, Model, Piece, Point, Real};
+use russet_render::{Renderer, View};
 
 const fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
@@ -63,6 +68,47 @@ pub struct Visit {
     pub paints: Option<[Paint; 2]>,
 }
 
+/// What somebody did that is worth a word: which robot, what they are called, on which side, their best number.
+pub struct Told {
+    pub robot: String,
+    pub name: String,
+    pub side: usize,
+    pub line: Option<(String, String)>,
+}
+
+impl Visit {
+    /// The bay of whoever that is (or of those at home), in this match. `long`: how much they are asked; None: nothing.
+    pub fn of(w: &World, crew: &Crew, p: &Play, told: Option<Told>, long: Option<bool>) -> Visit {
+        let side = told.as_ref().map_or(0, |t| t.side.min(1));
+        let clubs = [p.clubs[side], p.clubs[1 - side]];
+        let club = |c: u32| &CLUBS[c as usize % CLUBS.len()];
+        // (What they wear tonight says which colours they play in.)
+        let paints = clubs.map(|c| {
+            let own = Paint::club(c as usize, false);
+            crew.who.iter().find(|s| s.club == c as usize).map_or(own, |s| Paint { base: s.suit.0[0], second: s.suit.0[1], ..own })
+        });
+        let mut out = Visit { clubs, squads: crew.who.clone(), paints: Some(paints), ..Default::default() };
+        let Some(t) = told else { return out };
+        let robot = margins::stage::who(&t.robot);
+        let Some(star) = crew.who.iter().find(|s| s.robot == robot).cloned() else { return out };
+        let number = robot.rsplit('_').next().unwrap_or("");
+        (out.name, out.what) = (t.name, format!("NO. {number}, {}", club(clubs[0]).name.to_uppercase()));
+        if let Some(long) = long {
+            // (How their unit is doing, if it is on the field.)
+            let parts = &w.resource::<russet_core::grunge::Parts>().0;
+            let worn = w.query_ref::<(&Athlete, &Shape)>().find(|(_, s)| parts.get(s.hull_index()).is_some_and(|x| x.name == t.robot)).map(|(a, _)| a.worn);
+            let (part, worn) = worn.and_then(|w| w.into_iter().enumerate().max_by(|a, b| a.1.total_cmp(&b.1))).unwrap_or((0, 0.0));
+            let quarter = if p.over != 0 { 4 } else { (p.quarter - 1).min(3) };
+            out.words = talks(&Topic {
+                quarter, ahead: p.score[side] as i32 - p.score[1 - side] as i32, line: t.line, worn, part: margins::wear::SAID[part].into(),
+                other: club(clubs[1]).name.clone(), temper: star.temper, seed: key((&star.id, p.seed, p.quarter, p.count)),
+            }, long);
+        }
+        out.star = Some(star);
+        out
+    }
+}
+
 /// One pose that is kept: whose, where, and where it lies in the model of all that keep still.
 struct Kept {
     who: usize,
@@ -95,6 +141,8 @@ pub struct Bay {
     said: Option<Said>,
     ready: bool,
     waits: f32,
+    /// Whoever belongs to this visit has been asked for.
+    asked: bool,
     pub over: bool,
 }
 
@@ -151,14 +199,18 @@ fn leaves(t: f32) -> (Beat, f32) {
 impl Bay {
     /// Has everybody of this match made: not yet looked at, but soon.
     pub fn set(&mut self, visit: Visit) {
-        self.visit = visit;
+        (self.visit, self.asked) = (visit, false);
+    }
+    /// Whether everybody is there already.
+    pub fn made(&self) -> bool {
+        self.asked && self.there()
     }
     pub fn has(&self) -> bool {
         self.visit.paints.is_some()
     }
     /// Begins: these pictures, so long each. What is said brings its own.
     pub fn begins(&mut self, visit: Visit, first: &[(Shot, f32)]) {
-        self.visit = visit;
+        (self.visit, self.asked) = (visit, false);
         self.shots = first.to_vec();
         self.shots.extend(self.visit.words.iter().enumerate().map(|(k, w)| (Talk(k), reads(&w.text) + if w.asks { 0.2 } else { 0.7 })));
         (self.at, self.t, self.over, self.ready, self.waits, self.said) = (0, 0.0, self.shots.is_empty(), false, 0.0, None);
@@ -232,7 +284,12 @@ impl Bay {
         if !self.has() {
             return;
         }
-        self.asks();
+        if self.asked && self.there() {
+            // (Nothing new has to come.)
+        } else {
+            self.asks();
+            self.asked = true;
+        }
         self.room.take(r, all);
         self.props.take(r, all);
         self.pods.iter_mut().for_each(|p| { p.take(r, all); });
@@ -321,7 +378,6 @@ impl Bay {
                 acts.push((who, Beat { t, act, at: at + v(0.05, 0.0, s * 0.42), yaw: s * QUARTER + 0.25, face: if turn > 0.6 { [GRIN, CALM][i] } else { [CALM, GRIN][i] } }));
             }
         };
-        let star = self.people[STAR].get();
         let mut mic: Option<(Vec3, Quat)> = None;
         let mut speaks: Option<(usize, &Words)> = None;
         let ask_at = (v(0.60, 0.0, 0.56), 2.38f32);
@@ -397,7 +453,6 @@ impl Bay {
                 (at + q * v(1.02 - 0.10 * u, 1.52, 2.05 - 0.12 * u), at + q * v(0.06, 1.24, 0.02), 40.0)
             }
         };
-        let _ = FILMS;
         for (_, b) in &mut acts {
             b.act = acting::alive(&b.act, clock + b.at.z);
         }
@@ -451,7 +506,6 @@ impl Bay {
         if let (Some((at, turn)), Some((m, p))) = (mic, self.props.get()) {
             pieces.push(Piece { model: m, part: p.mic, at, turn, ..Default::default() });
         }
-        let _ = star;
         let sway = v(0.0, 0.006 * (clock * 0.7).sin(), 0.008 * (clock * 0.43).cos());
         let view = View { eye: eye + sway, target, fov_y_deg: fov, near: 0.05, far: 60.0 };
         let said = speaks.and_then(|(k, w)| {
@@ -499,7 +553,6 @@ impl Bay {
             lamps,
             ..stand::real(mid, reach)
         });
-        let _: Option<Lamp> = None;
         Some(i)
     }
 
@@ -537,6 +590,5 @@ impl Bay {
         if let Some(s) = &self.said {
             says(s, size, k, out);
         }
-        let _: Option<UiShape> = None;
     }
 }

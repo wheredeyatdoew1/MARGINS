@@ -6,6 +6,7 @@
 mod acting;
 mod aura;
 mod bay;
+mod cockpit;
 mod bench;
 mod chime;
 mod draft;

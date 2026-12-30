@@ -26,6 +26,7 @@ pub mod fingers;
 pub mod fight;
 pub mod flight;
 pub mod forge;
+pub mod dash;
 pub mod decor;
 pub mod grip;
 pub mod kicks;

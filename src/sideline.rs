@@ -463,7 +463,9 @@ impl Sideline {
         self.begun = true;
         let Some(t) = w.try_resource_mut::<Throng>() else { return };
         let half = if side < 0.0 { std::f32::consts::PI } else { 0.0 };
-        for (club, (one, m)) in t.all[self.first..].iter_mut().zip(self.men.iter().enumerate().flat_map(|(c, l)| l.iter().map(move |m| (c, m)))).map(|(o, (c, m))| (c, (o, m))) {
+        // (They are the last ones, however many sit in the stands.)
+        let first = self.first.min(t.all.len().saturating_sub(self.men.iter().map(|l| l.len()).sum()));
+        for (club, (one, m)) in t.all[first..].iter_mut().zip(self.men.iter().enumerate().flat_map(|(c, l)| l.iter().map(move |m| (c, m)))).map(|(o, (c, m))| (c, (o, m))) {
             let s = if club == 0 { 1.0f32 } else { -1.0 };
             let at = Vec3::new(m.at.x * s * side, 0.0, m.at.y * s * side);
             // (Nobody stands in front of whoever films from there.)

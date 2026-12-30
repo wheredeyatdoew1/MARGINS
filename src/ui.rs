@@ -222,7 +222,8 @@ impl Ui {
                 self.bearer = p.human;
             }
             let e = Entity { index: self.bearer[0], generation: self.bearer[1] };
-            if let Some(a) = w.get::<Athlete>(e).copied() {
+            // (Out of a pilot's seat the dashboard says all of that.)
+            if let Some(a) = w.get::<Athlete>(e).copied().filter(|_| eye.cam != crate::eye::Cam::First) {
                 self.corner(&mut out, w, e, &a, p, size, k);
             }
             self.tidings(w, p);

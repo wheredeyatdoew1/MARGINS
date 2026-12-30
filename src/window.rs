@@ -11,7 +11,9 @@ use crate::night::Night;
 use crate::office::{Do, Event, Office};
 use crate::pilot::Sitter;
 use crate::replay::Replay;
-use crate::show::{Facts, High, Kind, Next, Show, Sting, Wants};
+use crate::bay::{Bay, Shot, Told, Visit};
+use crate::cockpit::Cockpit;
+use crate::show::{Facts, High, Kind, Next, Page, Show, Sting, Wants};
 use crate::steps::Steps;
 use crate::eye::{Cam, Eye};
 use crate::kit::{self, Out as Shapes, Wipe};
@@ -22,6 +24,7 @@ use crate::theater::Theater;
 use crate::ui::Ui;
 use margins::league::book::Book;
 use margins::league::closet;
+use margins::league::record::End;
 use margins::league::people::Uid;
 use margins::play::{MATCH, Play};
 use margins::{A, AGAIN, AUTO, Athlete, BOOM, LOW, Pad, SNAP, Y};
@@ -122,6 +125,11 @@ struct Game {
     replay: Replay,
     /// What stands there between the plays, and which of it has been.
     show: Option<Show>,
+    /// Where the pilots sit; the play after which that was last thought about, and the one after which it was last seen.
+    bay: Bay,
+    /// What stands before whoever looks out of a head.
+    cockpit: Cockpit,
+    visited: [u32; 2],
     opened: bool,
     closed: bool,
     quarter: u32,
@@ -266,6 +274,9 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         steps: Steps::new(),
         replay: Replay::default(),
         show: None,
+        bay: Bay::default(),
+        cockpit: Cockpit::default(),
+        visited: [0; 2],
         opened: false,
         closed: false,
         quarter: 1,
@@ -624,6 +635,58 @@ impl Game {
         Facts::of(p, snaps, who, over, |side, k| self.named(p, side, k))
     }
 
+    /// Who is looked at in the bay, and what is said there. False: nobody is to be seen.
+    fn visits(&mut self, kind: Kind, p: &Play, f: &Facts) -> bool {
+        self.visited = [p.count; 2];
+        let best = || f.stars.iter().max_by(|a, b| a.worth.total_cmp(&b.worth)).map(|s| Told { robot: s.robot.clone(), name: s.name.clone(), side: s.side, line: s.lines.first().map(|l| (l.0.clone(), l.1.to_string())) });
+        let (told, long, first): (Option<Told>, Option<bool>, &[(Shot, f32)]) = match kind {
+            Kind::Opening => return false,
+            Kind::Quarter(1) => (best(), None, &[(Shot::Rows, 4.6)]),
+            Kind::Quarter(_) => (best(), Some(false), &[(Shot::Rows, 3.0)]),
+            Kind::Half => (best(), Some(true), &[(Shot::Rows, 4.4), (Shot::Leaves, 5.6)]),
+            Kind::Final => {
+                // (Whoever decided it.)
+                let won = (p.score[1] > p.score[0]) as usize;
+                let one = f.stars.iter().filter(|s| s.side == won || p.score[0] == p.score[1]).max_by(|a, b| a.worth.total_cmp(&b.worth));
+                (one.map(|s| Told { robot: s.robot.clone(), name: s.name.clone(), side: s.side, line: s.lines.first().map(|l| (l.0.clone(), l.1.to_string())) }).or_else(best), Some(true), &[])
+            }
+            Kind::Bay => {
+                let (snaps, who) = self.written();
+                let last = snaps.last().copied();
+                let of = |u: Uid| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).map(|k| (c, k)));
+                // (Those who did it, or those it was done to.)
+                let hit = last.filter(|s| s.weight() >= 3).and_then(|s| { let turned = matches!(s.end, End::Picked | End::PickSix | End::Lost); let good = p.count % 3 != 0; let u = match (turned, good) { (true, true) => s.other, (true, false) => if s.end == End::Lost { s.ball } else { s.passer }, _ => s.ball }; of(u).map(|x| (x, good || !turned)) });
+                match hit.and_then(|((c, k), good)| self.named(p, c, k).map(|(robot, name)| (Told { robot, name, side: c, line: None }, good))) {
+                    Some((t, good)) => (Some(t), None, if good { &[(Shot::Close(true), 4.6)] } else { &[(Shot::Close(false), 4.8)] }),
+                    None => (best(), Some(false), &[]),
+                }
+            }
+        };
+        if told.is_none() && first.is_empty() {
+            return false;
+        }
+        let v = Visit::of(&self.app.world, &self.ui.crew, p, told, long);
+        if v.star.is_none() && (kind == Kind::Bay || v.words.is_empty() && first.is_empty()) {
+            return false;
+        }
+        self.bay.begins(v, first);
+        !self.bay.over
+    }
+
+    /// Whether the pilots are shown before the next play: after something great, or once in a while, when there is time.
+    fn drops_in(&mut self, p: &Play) -> bool {
+        if p.drill != MATCH || p.over != 0 || p.phase != margins::play::OVER || p.pace() == margins::pace::FAST || self.visited[0] == p.count || !self.bay.made() {
+            return false;
+        }
+        self.visited[0] = p.count;
+        let own = p.auto == 0;
+        let since = p.count.saturating_sub(self.visited[1]);
+        let great = self.written().0.last().is_some_and(|s| s.weight() >= 3);
+        let time = !margins::pace::hurries(p) && (p.pace() != margins::pace::FULL || p.runs == 0 || p.waits() - self.replay.clock > 26.0);
+        let due = if great { since >= if own { 6 } else { 4 } } else { since >= if own { 16 } else { 9 } };
+        time && due && p.left > 20.0
+    }
+
     /// What is to come instead of the next play, if anything is.
     fn due(&self, p: &Play) -> Option<Kind> {
         if p.drill != MATCH {
@@ -700,7 +763,9 @@ impl Game {
                 if self.replay.on() {
                     self.replay.end(&mut self.app.world);
                 }
-                let mut s = Show::new(kind, self.facts(&p), &self.highs, self.takes != closet::NONE);
+                let facts = self.facts(&p);
+                let bay = self.visits(kind, &p, &facts);
+                let mut s = Show::new(kind, facts, &self.highs, self.takes != closet::NONE, bay);
                 logbook::note(format!("{kind:?}"));
                 (self.opened, self.quarter) = (true, p.quarter);
                 self.closed |= kind == Kind::Final;
@@ -712,6 +777,9 @@ impl Game {
                 if s.turns(&mut self.app, &self.highs) {
                     self.show = Some(s);
                 } else {
+                    if s.kind == Kind::Bay {
+                        self.replay.clock += s.lasted();
+                    }
                     self.turns(Next::Game);
                 }
             }
@@ -722,11 +790,25 @@ impl Game {
     fn shows(&mut self, dt: f32, fresh: u32) {
         let wants = if self.cuts.is_some() { Wants::Nothing } else if fresh & AGAIN != 0 { Wants::Out } else if fresh & (A | SNAP) != 0 { Wants::Next } else { Wants::Nothing };
         let Some(mut s) = self.show.take() else { return };
-        let on = s.step(&self.ui.crew, dt, wants);
+        let bay = s.page() == Page::Bay;
+        if bay {
+            self.bay.step(dt);
+            if wants == Wants::Next && self.bay.shows() {
+                self.bay.cut();
+            }
+        }
+        let on = s.step(&self.ui.crew, dt, wants) || bay && self.bay.over;
         let view = s.view(&mut self.app, dt);
         let kind = s.kind;
         if let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) {
-            let (shapes, insets) = s.draw(&self.ui.crew, &self.highs, (size.width as f32, size.height as f32), self.ui.keys);
+            let on = (size.width as f32, size.height as f32);
+            let (mut shapes, mut insets) = s.draw(&self.ui.crew, &self.highs, on, self.ui.keys);
+            if bay {
+                self.bay.over_it(on, crate::ui::scale(on), &mut shapes);
+                if let Some(i) = self.bay.picture(on) {
+                    crate::stand::behind(&mut shapes, &mut insets, i);
+                }
+            }
             self.ui.insets = insets;
             self.show = Some(s);
             self.draw(&view, shapes);
@@ -921,6 +1003,11 @@ impl Game {
         (self.show, self.cuts, self.opened, self.closed, self.quarter, self.kept) = (None, None, false, false, 1, 0);
         (self.sting, self.book) = (Sting::default(), Book::new());
         self.highs.clear();
+        self.visited = [0; 2];
+        // (Whoever sits there is made while the match begins.)
+        if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+            self.bay.set(Visit::of(&self.app.world, &self.ui.crew, &p, None, None));
+        }
         self.screens.cut();
         self.replay.takes = self.takes;
         self.seated = None;
@@ -1069,6 +1156,8 @@ impl Game {
                         return true;
                     }
                     self.stings(&p, None, Next::Show(kind));
+                } else if p.phase == margins::play::OVER && p.clock > 4.2 && !self.replay.due(&p) && self.drops_in(&p) {
+                    self.stings(&p, None, Next::Show(Kind::Bay));
                 }
             }
             return false;
@@ -1087,6 +1176,7 @@ impl Game {
         if self.cuts.is_none() && (mouse || late || fresh & (A | SNAP | AGAIN) != 0 || self.replay.at() >= self.replay.to - 0.42) {
             let next = match self.due_then(&p) {
                 Some(kind) => Next::Show(kind),
+                None if self.drops_in(&p) => Next::Show(Kind::Bay),
                 None => Next::Game,
             };
             self.stings(&p, if matches!(next, Next::Show(_)) { None } else { Some(p.club) }, next);
@@ -1176,12 +1266,36 @@ impl Game {
 
     /// The picture of a frame.
     fn draw(&mut self, view: &View, mut shapes: Shapes) {
+        let since = self.frame.elapsed().as_secs_f32().min(0.1);
+        let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
+            None
+        } else if self.replay.on() {
+            self.replay.inside()
+        } else {
+            self.eye.inside()
+        };
         let (Some(r), Some(size)) = (self.renderer.as_mut(), self.window.as_ref().map(|w| w.inner_size())) else { return };
         logbook::at(At::Draw);
         self.ui.crew.take(r, false);
         self.duel.take(r, false);
         self.aura.take(r, false);
+        let bay = self.show.as_ref().is_some_and(|s| s.page() == Page::Bay);
+        if self.menu.at == Screen::Field {
+            self.bay.take(r, false, bay.then_some(size.width as f32 / size.height.max(1) as f32));
+        }
         let on = (size.width as f32, size.height as f32);
+        // (The dashboard, under everything that is written over the picture.)
+        match (inside, self.app.world.get::<Play>(self.seat).copied()) {
+            (Some(who), Some(p)) => {
+                let still = self.paused || self.bench.open;
+                self.cockpit.step(&self.app.world, &p, &self.ui.crew, who, view, if still { 0.0 } else { since });
+                self.cockpit.take(r, false);
+                if let Some(i) = self.cockpit.picture(on) {
+                    crate::stand::behind(&mut shapes, &mut self.ui.insets, i);
+                }
+            }
+            _ => self.cockpit.leaves(),
+        }
         self.sting.draw(&mut shapes, on, crate::ui::scale(on));
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
         kit::hand_over(r, false);
@@ -1191,17 +1305,10 @@ impl Game {
         let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);
         // (A menu covers all of it: then nothing of the field is drawn, once all of it has come in.)
         let field = self.menu.at == Screen::Field && self.load.is_some();
-        r.covered = view.eye == SKY.eye && !field && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
+        r.covered = (view.eye == SKY.eye && !field || bay) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if self.menu.at == Screen::Field && view.eye != SKY.eye { self.screens.show(&self.app.world, gone) } else { Vec::new() };
-        let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
-            None
-        } else if self.replay.on() {
-            self.replay.inside()
-        } else {
-            self.eye.inside()
-        };
         let world = &mut self.app.world;
         if !covered {
             crate::lens::sun(world);

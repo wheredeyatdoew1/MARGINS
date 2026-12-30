@@ -109,4 +109,5 @@ pub fn falls(w: &mut World, hour: Hour) {
         }
     }
     w.insert_resource(Look(look));
+    w.insert_resource(hour);
 }

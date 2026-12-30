@@ -102,6 +102,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     ui.crew.take(&mut r, true);
     eye.swap(crate::eye::Cam::ALL[f.cam % 4]);
     let mut steps = Steps::new();
+    let mut cockpit = crate::cockpit::Cockpit::default();
     // (MARGINS_QUIET: nothing is shown again.)
     let quiet = std::env::var_os("MARGINS_QUIET").is_some();
     let mut replay = Replay::default();
@@ -162,10 +163,21 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             eye.follow(&app.world, &p, dt);
             ui.draw(&app.world, &p, &eye, size, dt, f.menu)
         };
+        if let Some(who) = eye.inside().filter(|_| !f.beside) {
+            cockpit.step(&app.world, &p, &ui.crew, who, &eye.view, dt);
+        }
         if !f.shots.contains(&n) {
             continue;
         }
         let mut shapes = shapes;
+        if eye.inside().is_some() && !f.beside {
+            // (Twice: what was asked for a moment ago is there now.)
+            cockpit.take(&mut r, true);
+            cockpit.take(&mut r, true);
+            if let Some(i) = cockpit.picture(size) {
+                crate::stand::behind(&mut shapes, &mut ui.insets, i);
+            }
+        }
         if f.bench {
             let mut b = crate::bench::Bench::default();
             b.show();
@@ -225,7 +237,7 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
     let size = (f.size.0 as f32, f.size.1 as f32);
     let (mut written, mut n) = (Vec::new(), 0);
     for kind in [Kind::Opening, Kind::Quarter(1), Kind::Half, Kind::Final] {
-        let mut s = Show::new(kind, Facts::of(&p, &book.snaps, &who, "WEEK 4".into(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)), &highs, true);
+        let mut s = Show::new(kind, Facts::of(&p, &book.snaps, &who, "WEEK 4".into(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)), &highs, true, false);
         s.begins(app, &highs);
         loop {
             let (mut t, mut done) = (0.0, false);
