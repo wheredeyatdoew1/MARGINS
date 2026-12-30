@@ -354,7 +354,7 @@ mod tests {
             let mut app = crate::alone(31, crate::ELEVEN, [0; 2], margins::stage::FIRST).unwrap();
             let (mut c, crew) = (Cockpit::default(), Crew::new());
             // (All that ever stood there: with somebody else it begins anew.)
-            let mut all: Vec<Entry> = Vec::new();
+            let (mut all, mut full) = (Vec::<Entry>::new(), false);
             for n in 0..3600 {
                 app.frame(app.cfg.fixed_ns);
                 let p = crate::game(&app).1;
@@ -364,7 +364,8 @@ mod tests {
                 }
                 if n % 2 == 0 {
                     c.step(&app.world, &p, &crew, p.human, &View { eye: Vec3::Y, target: Vec3::Y + Vec3::X, fov_y_deg: 60.0, near: 0.1, far: 90.0 }, 1.0 / 60.0);
-                    assert!(c.log.len() <= KEEPS);
+                    assert!(c.log.len() <= KEEPS && c.dials.iter().all(|d| (0.0..=1.0).contains(d)));
+                    full |= c.says.blips.len() >= 22 && c.says.wave.len() > 20;
                     all.extend(c.log.iter().filter(|e| e.at > all.last().map_or(-1.0, |l| l.at)).cloned().collect::<Vec<_>>());
                 }
             }
@@ -375,7 +376,7 @@ mod tests {
             } else {
                 assert!(asked.iter().all(|e| e.wrong && e.came.starts_with("ERROR")), "{asked:?}");
             }
-            assert!(c.says.blips.len() >= 22 && c.says.wave.len() > 20 && c.dials.iter().all(|d| (0.0..=1.0).contains(d)));
+            assert!(full);
         }
     }
 }

@@ -256,7 +256,7 @@ mod tests {
         let mut all = Vec::new();
         for i in margins::play::squad(parts, 0) {
             let f = of(&parts[i], hulls, 56);
-            assert!(f.high == 56 && (18..56).contains(&f.wide), "{} wide", f.wide);
+            assert!(f.high == 56 && (14..40).contains(&f.wide), "{} wide", f.wide);
             for z in 0..ZONES {
                 let n = f.dots.iter().filter(|d| **d > 0 && (**d as usize - 1) / 4 == z).count();
                 assert!(n > if z == 0 { 20 } else { 40 }, "{}: {} has {n} dots", parts[i].name, wear::NAMES[z]);

@@ -139,7 +139,7 @@ pub fn pose(kind: u32, t: f32, own: f32, m: usize) -> Idle {
         }
         HELMET => Idle { hands: one(v(0.10, 0.22 + 0.02 * wave(t * 1.6), 0.04), Shape::Flat, rest), look: Some([-0.15 * z, -0.12 + 0.10 * wave(t * 1.6)]), ..o },
         BROW => {
-            let u = from(t % 2.6, 0.5, 1.5);
+            let u = from(t % 2.8, 0.5, 1.3) * (1.0 - from(t % 2.8, 1.9, 2.7));
             Idle { hands: one(v(0.34, 0.20, -0.30).lerp(v(0.28, 0.16, 0.12), u), Shape::Flat, rest), look: Some([0.0, -0.20]), ..o }
         }
         CLAPS => {
