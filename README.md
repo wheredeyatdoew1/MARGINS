@@ -85,6 +85,7 @@ the score and the clock, and three large screens, each with a camera of its own 
 | The AI plays your player, on or off | D-pad right | I, or the switch in the upper right corner |
 | Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
 | Sound, full screen, back to the menu (paused) | | M, F11, Backspace |
+| Settings: graphics, performance, sound, controls, the game (paused, or from the menu) | Y | O |
 
 Eleven a side adds the ground game: five formations (the I with a fullback is one) and twenty three plays, runs, passes, fakes and those where it is decided on
 the way (RPO, ZONE READ). On a run the passer hands the ball over by himself and you go with the runner; before that
@@ -286,6 +287,9 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   screens and the strip show; `src/light.rs` the light of day, dusk and night. The drawn look of builds up to 27 is still in every material (`cel`):
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
+- `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
+- `src/snap.rs` the ball from the center to the quarterback; `src/idle.rs` what everybody does while nothing happens, and how they stand at the line.
+- `src/dash.rs` the one cockpit there is, `src/seat.rs` the pilot in it with both hands on the sticks, `src/cockpit.rs` the view out of it.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `sounds.rs` (two recordings that lie with the engine, in `sounds/margins`; without them it is quiet), `steps.rs` what a person sees, hears and holds.
 - `scenes/field.ron` and `scenes/clubs/` are written by `tools/gen_field.py`: edit that. Kits come from `clubs/clubs.json`.
 - `tools/gen_robots.py` the modular robot players: parts, poses, club paint, and the boxes and weights they play with. Who
