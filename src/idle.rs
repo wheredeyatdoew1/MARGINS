@@ -398,6 +398,10 @@ pub fn at_ease(men: &[Man], i: usize, p: &Play, now: f32) -> Option<Idle> {
     if speed > 0.9 || level(o.go).length() > 0.9 {
         return None;
     }
+    // (Next to somebody who gets up they keep their arms to themselves.)
+    if men.iter().any(|x| x.a.mode != UP && level(x.com - m.com).length_squared() < 1.7) {
+        return None;
+    }
     let near = (a.post[0] - p.line).abs() < 1.5 && a.post[1].abs() < 5.5;
     if matches!(p.kick, kicks::GOAL | kicks::PUNT) && is_set(m, p) && near {
         let mut q = at_line(if a.team == 0 { Job::Blocker } else { Job::Rusher }, false, own, who, now);

@@ -275,7 +275,7 @@ fn settle(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     let far = d.length();
     let way = d.normalize_or(Vec3::X);
     // (First the ball, then the hands.)
-    let armed = m.a.carries != 0 && m.a.gives != LETS_GO;
+    let armed = m.a.carries != 0;
     if m.a.heat > ENOUGH && m.a.shoves < 3 && far < 6.0 && !armed {
         o.face = way;
         if m.a.mode != UP {
