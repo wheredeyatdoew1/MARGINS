@@ -1015,6 +1015,7 @@ impl Ui {
             ("MENU", "ESC", "GO ON"),
             ("RS CLICK", "C", "CAMERA"),
             ("", "WHEEL", "ZOOM IN OR OUT"),
+            ("", "X", "ALL PLAYS, BEFORE THE SNAP"),
             ("LS CLICK", "B", "WEAR AND TEAR, SUBSTITUTES"),
             ("VIEW", "P", "PRACTICE DRILLS"),
             ("LB", "G", "OTHER SIDE, IN A DRILL"),
@@ -1031,8 +1032,10 @@ impl Ui {
         let band = 172.0 * k;
         banner(out, band, "PAUSED", "MARGINS / THE GAME WAITS", size, k, since);
         // What there is to press, a row each.
-        let (high, x, w) = (56.0 * k, band + 84.0 * k, 760.0 * k);
-        let y = (size.1 - (high + 4.0 * k) * rows.len() as f32) * 0.5;
+        // (As high as they fit with their heading.)
+        let high = ((size.1 - 132.0 * k) / rows.len() as f32 - 4.0 * k).min(56.0 * k);
+        let (x, w) = (band + 84.0 * k, 760.0 * k);
+        let y = (size.1 - (high + 4.0 * k) * rows.len() as f32 + 44.0 * k) * 0.5;
         heading(out, "CONTROLS", rows.len(), x, y - 44.0 * k, w, k);
         for (i, r) in rows.iter().enumerate() {
             let y = y + i as f32 * (high + 4.0 * k);
