@@ -330,6 +330,11 @@ impl Theater {
         if self.inside().is_some() && self.ride.up != Vec3::ZERO { self.ride.up } else { Vec3::Y }
     }
 
+    /// The wheel: a longer or a wider lens.
+    pub fn zooms(&mut self, notches: f32) {
+        self.fov = (self.fov * 0.9f32.powf(notches)).clamp(12.0, 95.0);
+    }
+
     /// Out of whose head it is seen.
     pub fn inside(&self) -> Option<Id> {
         match self.hook {

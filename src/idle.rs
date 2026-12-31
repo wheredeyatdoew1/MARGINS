@@ -196,25 +196,8 @@ pub fn pose(kind: u32, t: f32, own: f32, m: usize) -> Idle {
     }
 }
 
-/// A hand of somebody who is pleased with themselves after a play: each has a way of their own to show it.
-pub fn proud(slot: u32, count: u32, t: f32, k: usize) -> At {
-    let what = (die(slot, count) * 6.0) as u32;
-    let first = (k == 0) == (die(slot, count + 9) > 0.5);
-    let w = wave(t * 1.3 + 0.2 * k as f32);
-    match what {
-        // Both fists pumped; one up and the other on the hip; flexed; a finger to the sky; come on, louder; a nod to the chest.
-        0 => (v(0.16, 0.42 + 0.26 * w, 0.30), Shape::Fist),
-        1 if first => (v(0.12, 0.66 + 0.16 * w, 0.18), Shape::Fist),
-        1 | 3 if !first => (v(0.06, -0.62, 0.17), Shape::Fist),
-        2 => (v(0.14, 0.28 + 0.10 * w, 0.52), Shape::Fist),
-        3 => (v(0.12, 0.84, 0.10), Shape::Point),
-        4 => (v(0.40, 0.02 + 0.24 * w, 0.40), Shape::Flat),
-        _ => (v(0.38 - 0.10 * w.max(0.0), -0.18, if first { -0.20 } else { 0.18 }), Shape::Fist),
-    }
-}
-
 /// How often who does what (how much more than nothing; the same for everybody else).
-fn likes(kind: u32, temper: u32, puffs: f32, talks: bool, passes: bool) -> f32 {
+fn likes(kind: u32, temper: u32, puffs: f32, talks: bool, passes: bool, sorry: bool) -> f32 {
     let of = |k: &[u32], much: f32| if k.contains(&kind) { much } else { 0.0 };
     let base = match kind {
         SHIFTS | LOOKS | HIPS | ONE_HIP => 1.3,
@@ -233,7 +216,9 @@ fn likes(kind: u32, temper: u32, puffs: f32, talks: bool, passes: bool) -> f32 {
     let tired = puffs * (of(&[ON_KNEES], 9.0) + of(&[HIPS, SKY], 4.0) - of(&[BOUNCES, SWINGS, STAMPS, SQUATS], 0.8));
     let round = if talks { of(&[ON_KNEES, NODS, HIPS], 2.2) - of(&[SWINGS, REACHES, POINTS, SQUATS], 0.8) } else { 0.0 };
     let calls = if passes { of(&[WRIST, CLAPS, POINTS], 1.8) } else { 0.0 };
-    (base + own + tired + round + calls).max(0.0)
+    // (Nobody looks pleased whom something has just gone wrong for.)
+    let down = if sorry { of(&[HIPS, ON_KNEES, SHIFTS, LOOKS, NECK], 1.0) - of(&[CLAPS, CHEST, SWINGS, BOUNCES, POINTS, SKY, NODS], 9.0) } else { 0.0 };
+    (base + own + tired + round + calls + down).max(0.0)
 }
 
 /// What somebody does now, `t` seconds into the evening, and since when. `who`: a number of their own.
@@ -377,7 +362,7 @@ pub fn at_ease(men: &[Man], i: usize, p: &Play, now: f32) -> Option<Idle> {
     if p.phase == LIVE || a.mode != UP || a.throws >= 0.0 || a.shook > 0.0 || a.fits >= 0.0 || a.juke >= 0.0 || a.swaps >= 0.0 {
         return None;
     }
-    let asked = o.party.is_some() || o.reach.is_some() || o.tees.is_some() || o.wrap.is_some() || o.shove.is_some() || o.block.is_some() || o.gives.is_some() || o.takes.is_some() || o.throw.is_some() || o.shows_off || o.pinned;
+    let asked = o.party.is_some() || o.reach.is_some() || o.tees.is_some() || o.wrap.is_some() || o.shove.is_some() || o.block.is_some() || o.gives.is_some() || o.takes.is_some() || o.throw.is_some() || o.pinned;
     if asked || a.carries != 0 && (p.phase == OVER || !crate::snap::pending(p)) || a.met < 0.4 || crate::party::goes_on(a) && a.partied > 0.0 {
         return None;
     }
@@ -413,7 +398,8 @@ pub fn at_ease(men: &[Man], i: usize, p: &Play, now: f32) -> Option<Idle> {
     let puffs = ((0.86 - a.wind) / 0.35).clamp(0.0, 1.0);
     let talks = crate::pace::huddles(p) && a.team == 0;
     let passes = job == Job::Passer;
-    let (kind, t, hand) = does(who, now, |k| likes(k, a.temper, puffs, talks, passes));
+    let sorry = p.phase == OVER && crate::react::for_side(p, a.team) < -0.15;
+    let (kind, t, hand) = does(who, now, |k| likes(k, a.temper, puffs, talks, passes, sorry));
     // In and out of it.
     let mut u = from(t, 0.0, 0.55);
     if p.phase == SET {
@@ -434,7 +420,7 @@ mod tests {
         let mut same = 0;
         for s in 0..400 {
             let t = s as f32 * 0.5;
-            let all: Vec<_> = (0..22).map(|who| does(who * 13 + 5, t, |k| likes(k, who % 4, 0.0, false, who == 0)).0).collect();
+            let all: Vec<_> = (0..22).map(|who| does(who * 13 + 5, t, |k| likes(k, who % 4, 0.0, false, who == 0, false)).0).collect();
             all.iter().for_each(|k| seen[*k as usize] += 1);
             same += (0..22).filter(|k| all.iter().filter(|x| **x == all[*k]).count() > 5).count();
         }

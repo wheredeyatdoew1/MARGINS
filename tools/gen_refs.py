@@ -166,7 +166,7 @@ def material(k):
     ]
     lit = "mix(mix(mix(flat0, #ffffff, 0.16 * up), mix(flat0, #4a3a6e, 0.24), dn), neon, spark)"
     shade = "mix(mix(flat0 * 0.66, #4a3a6e, 0.26), neon, spark)"
-    return '(name: "ref", vars: [%s], color: "%s", glow: "0.7 * spark", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
+    return '(name: "ref", vars: [%s], color: "%s", glow: "spark * mix(3.0, 3.4, lone) * (0.75 + 0.25 * sin(t * 61.0 + y0 * 9.0))", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
 
 
 FLAG = '(name: "flag", vars: [("fold", "step(0.0, n.y)")], color: "mix(#e8a800, #ffd91f, fold)", glow: "0.15", cel: Some((shade: "#c98a10", ink: "44"))),'

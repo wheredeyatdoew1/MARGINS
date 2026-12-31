@@ -74,6 +74,8 @@ the score and the clock, and three large screens, each with a camera of its own 
 | Hit low, on defence | left trigger and right stick down | right click |
 | Snap | A | Space |
 | Another play, before the snap | LB, RB | Q, E |
+| All plays, to pick from, before the snap | | X; wheel or A D, W S for the formation, F to flip, Space or a click |
+| Closer, further away (any view but first person) | | mouse wheel |
 | Throw (tap: a bullet, hold: a lob) | A, X, Y, B; RB to the fifth, eleven a side | 1, 2, 3, 4; 5 |
 | Kick: hold to load the leg, let go to kick (a tap alone snaps a punt) | A | Space |
 | Aim a kick | right stick | mouse |
@@ -113,7 +115,11 @@ without a head nobody plays on. Eleven attack, eleven others defend, and each po
 all starts over with the next match; in a franchise it stays, shows on the unit wherever it stands, and mends by the day.)
 
 Whoever scores a touchdown celebrates it: twenty two ways, picked by which of twelve personalities they have. Teammates come over,
-a camera goes in close, and nothing goes on before they are done.
+a camera goes in close, and nothing goes on before they are done. After every other play people make of it what it was: those it went
+well for are glad and the others are not, in thirty two ways, by who they are and what they had to do with it.
+
+Before each snap all the plays come up as cards along the bottom, with the coach's pick marked, on defence the covers. The clocks
+wait for you, unless the match is played with the FULL clock; SETTINGS says whether they come up by themselves.
 
 Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
 theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.

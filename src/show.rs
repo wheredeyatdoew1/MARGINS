@@ -71,7 +71,7 @@ pub fn named(w: &World, crew: &Crew, p: &Play, side: usize, k: usize) -> Option<
     let parts = &w.resource::<russet_core::grunge::Parts>().0;
     let size = margins::wear::Size::of(p.eleven != 0, margins::play::squad(parts, side as u32).count());
     let robot = &parts[margins::play::robot(parts, margins::cast::of(w).is_some(), side as u32, k, size)?].name;
-    let name = crew.names.get(margins::stage::who(robot)).cloned().unwrap_or_else(|| format!("{} {}", club_of(p, side as u32).0, robot.rsplit('_').next().unwrap_or("")));
+    let name = crew.called(robot).unwrap_or_else(|| format!("{} {}", club_of(p, side as u32).0, robot.rsplit('_').next().unwrap_or("")));
     Some((robot.clone(), name.to_uppercase()))
 }
 

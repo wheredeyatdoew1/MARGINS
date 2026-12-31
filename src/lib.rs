@@ -53,6 +53,7 @@ pub mod stage;
 pub mod pace;
 pub mod pod;
 pub mod party;
+pub mod react;
 pub mod talk;
 pub mod temper;
 pub mod traits;
@@ -148,10 +149,12 @@ pub struct Athlete {
     pub stood: f32,
     /// What it is like ([`temper`]), how worked up it is (0 to 1), and over whom.
     pub temper: u32,
-    /// And more closely ([`league::people::CHARACTERS`]); what it does because somebody scored, and for how long ([`party`]).
+    /// And more closely ([`league::people::CHARACTERS`]); what it does because of the last play, and for how long ([`party`],
+    /// [`react`]); and what it did after the one before (one more than that, 0: nothing).
     pub nature: u32,
     pub party: u32,
     pub partied: f32,
+    pub reacted: u32,
     pub heat: f32,
     pub foe: Id,
     /// A shove: seconds since it began (below 0: until the next one), and how many there were.

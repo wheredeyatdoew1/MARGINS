@@ -248,7 +248,7 @@ impl Ride {
         let more = if own * pitch <= 0.0 { pitch } else if pitch.abs() > own.abs() { pitch - own } else { 0.0 };
         let stands = ((up.y - 0.35) / 0.35).clamp(0.0, 1.0);
         let q = turn * Quat::from_rotation_y(-yaw) * Quat::from_rotation_z(more * stands);
-        let eye = Vec3::new(t.pos.x, self.high, t.pos.z) + self.turn * Vec3::new(0.21, 0.11, 0.0);
+        let eye = Vec3::new(t.pos.x, self.high, t.pos.z) + self.turn * Vec3::new(0.21, 0.17, 0.0);
         let eye = Vec3::new(eye.x, eye.y.max(0.14), eye.z);
         self.up = q * Vec3::Y;
         Some(View { eye, target: eye + q * Vec3::X, fov_y_deg: high(wide), near: 0.06, far: FAR })

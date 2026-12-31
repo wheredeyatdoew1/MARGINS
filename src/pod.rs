@@ -42,6 +42,11 @@ pub struct Pod {
 
 impl Pod {
     /// It where it stands, so far open, its screen so bright.
+    /// Whether this is a piece of its dome's screen.
+    pub fn is_screen(&self, x: &Piece) -> bool {
+        x.part == self.wall || x.part == self.gate
+    }
+
     pub fn pieces(&self, model: u32, at: Vec3, yaw: f32, open: f32, on: f32, color: Rgb) -> [Piece; 6] {
         let turn = Quat::from_rotation_y(yaw);
         let base = Piece { model, at, turn, shine: 0.8, ..Default::default() };
@@ -155,7 +160,9 @@ impl Clay {
 
 /// The screen as it lies in the image: round once, from [`LOW`] up to right above.
 pub(crate) fn place(a: f32, e: f32) -> Vec2 {
-    Vec2::new((a.rem_euclid(360.0) / 360.0).clamp(0.0005, 0.9995), 0.5 * (0.002 + 0.996 * (90.0 - e) / (90.0 - LOW)))
+    // (Once round is the right edge, not the left one again.)
+    let a = if a > 360.0 { a - 360.0 } else { a };
+    Vec2::new((a / 360.0).clamp(0.0005, 0.9995), 0.5 * (0.002 + 0.996 * (90.0 - e) / (90.0 - LOW)))
 }
 
 /// What a unit sees at night, all round it: the lamps, the stands, the field with its lines, and others on it.

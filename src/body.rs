@@ -319,6 +319,8 @@ pub struct Intent {
     pub kneels: bool,
     /// Before the ball is snapped: nothing takes its footing, and arms and legs go by those of others.
     pub steady: bool,
+    /// Braced against somebody it blocks: feet wide and hips low, it isn't knocked over so soon.
+    pub braced: bool,
     /// It has only just come: it is as it wants to be at once, whatever it is built like at rest.
     pub at_once: bool,
     /// Somebody else gets up first: it stays, and makes room that way.
@@ -350,7 +352,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         a.shoved = (Vec3::from_array(a.shoved) + capped(vel - Vec3::from_array(a.expect), 4.0)).to_array();
     }
     if a.mode == UP {
-        a.footing = (a.footing - hit * (0.50 - 0.50 * str - 0.08 * quick).max(0.05) * (90.0 / a.mass)).max(0.0);
+        a.footing = (a.footing - if n.braced { 0.45 } else { 1.0 } * hit * (0.50 - 0.50 * str - 0.08 * quick).max(0.05) * (90.0 / a.mass)).max(0.0);
         a.jolt += hit;
     }
     // What the ground (and whoever comes down on top) stops it by.
@@ -380,7 +382,9 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // (A head that has gone: it staggers about for a while, and that is it.)
         UP | RISE | LEAP if a.fits > 0.6 * wear::FITS => FALL,
         DOWN if a.fits >= 0.0 => DOWN,
-        UP if feel < 0.05 || tilt < 0.62 - 0.45 * a.dips || spine.y < 0.40 - 0.55 * a.dips || hips.y < (if n.kneels { 0.34 } else { 0.52 - 0.12 * a.dips }) * tall => FALL,
+        // (Before the snap nobody falls who bends down for the ball or into their stance.)
+        UP if n.steady && hips.y > 0.30 * tall => UP,
+        UP if feel < 0.05 || tilt < 0.62 - 0.45 * a.dips - if n.braced { 0.14 } else { 0.0 } || spine.y < 0.40 - 0.55 * a.dips || hips.y < (if n.kneels { 0.34 } else { 0.52 - 0.12 * a.dips }) * tall => FALL,
         // Down under a ball it stays as it is until it is on the ground, and lies there no longer than it takes.
         LEAP if low::slides(a) && a.clock > 0.10 && (trunk < 0.05 || hips.y < 0.30 * tall) => DOWN,
         LEAP if low::slides(a) => if a.clock > 0.8 { FALL } else { LEAP },
@@ -414,7 +418,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
                 (a.lands, a.gait) = (LANDS, if a.bend > 0.0 { 0.04 } else { 0.54 });
             }
             (a.plant, a.dove) = (1.0, 0);
-            if n.over && a.rises > 0.0 {
+            if n.over && a.rises > 0.0 && a.slam >= DAZES {
                 a.shook = if a.temper == temper::GRITTY { 0.8 } else { 1.4 };
             }
             a.rises = 0.0;
@@ -551,7 +555,7 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         let heavy = 1.0 + (1.0 - calm) * (weighs - 1.0);
         let off = 0.6 * vector((to * b[PELVIS].r.inverse()).unit()) + 0.4 * vector((to * b[CHEST].r.inverse()).unit());
         // (Getting up, somebody who is stuck strains the more.)
-        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries + 6.0 * (off.length() - 0.5).clamp(0.0, 0.5) } else { 1.0 + if n.steady { STEADY } else { 5.0 } * calm };
+        let most = (9.0 + 9.0 * str.max(quick) + 4.0 * quick) * heavy * foothold * if a.mode == RISE { 1.5 + 1.2 * a.hurries + 6.0 * (off.length() - 0.5).clamp(0.0, 0.5) } else { 1.0 + if n.steady { STEADY } else { 5.0 } * calm + if n.braced { 4.0 } else { 0.0 } };
         let spin = 0.6 * b[PELVIS].v.ang + 0.4 * b[CHEST].v.ang;
         let turn = capped(off * 130.0 - spin * 17.0, most);
         // (What only hangs there is pulled along by its joint, and by nothing else: this would spin it.)
@@ -673,6 +677,9 @@ fn led(from: Quat, to: Quat, most: f32) -> (Quat, f32) {
     let far = d.length();
     if far <= most { (to, 0.0) } else { ((turned(d / far, most) * from).unit(), far - most) }
 }
+
+/// So hard they have to have come down, all blows of it together (m/s), to have to shake it off once they are up again.
+pub const DAZES: f32 = 17.0;
 
 /// Shaking itself off: left and right, dying down.
 pub fn shaking(a: &Athlete) -> f32 {
@@ -969,6 +976,13 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
             // Falling: out in front, to land on.
             None => (shoulder + level(r * Vec3::X).normalize_or(ahead) * 0.30 + Vec3::NEG_Y * 0.32 + r * Vec3::Z * z * 0.12, if a.mode == DOWN { 0.15 } else { 0.6 }, 1.0),
         };
+        // An arm that lies far behind its shoulder comes round over the side: straight there it would go up behind the
+        // back, where the shoulder stops it, and stand in the air.
+        let axis = Vec3::new(0.62, -0.30, 0.72 * z).normalize();
+        let now = (r.inverse() * b[arm(k)].r * (joints[1] - joints[0])).normalize_or(axis);
+        let goes = (r.inverse() * (at - shoulder)).normalize_or(axis);
+        let stuck = to.at.is_none() && now.dot(axis) < 0.22 && now.dot(goes) < 0.76 && (a.mode == RISE || a.mode == UP && now.y > -0.50);
+        let at = if stuck { shoulder + r * axis * 0.72 * joints[0].distance(joints[2]) } else { at };
         // The elbow points down, back and out.
         let out = r * Vec3::new(-0.55, -0.65, 0.40 * z);
         let d = at - shoulder;

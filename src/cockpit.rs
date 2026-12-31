@@ -33,7 +33,9 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
 const OFTEN: f32 = 12.0;
 const KEEPS: usize = 40;
 /// So far down the cockpit is seen (radians): hands and screens are below what one looks at.
-const DOWN: f32 = 0.10;
+const DOWN: f32 = 0.045;
+/// So much higher than the middle of a head that is: more of the field, and less of the dashboard before it (m).
+const HIGH: f32 = 0.055;
 
 #[derive(Default)]
 pub struct Cockpit {
@@ -43,6 +45,7 @@ pub struct Cockpit {
     made: Model,
     seat: Seat,
     who: Option<Id>,
+    robot: Option<String>,
     was: Option<Athlete>,
     color: Rgb,
     clock: f32,
@@ -121,6 +124,7 @@ impl Cockpit {
             let club = p.clubs[wear::club(p, &a)] as usize;
             let own = Paint::club(club, false);
             self.seat = Seat::of(robot);
+            self.robot = Some(robot.to_string());
             let sits = crew.who.iter().find(|s| s.robot == robot);
             let suit = sits.map_or(Suit([own.base, own.second, own.third]), |s| s.suit);
             self.color = suit.0[0];
@@ -161,6 +165,7 @@ impl Cockpit {
         let busy = (a.throws >= 0.0 || a.boom >= 0.0 || a.juke >= 0.0) as u32 as f32;
         let looks = if dt > 0.0 && !cut { [turns[1] / dt * 0.5, turns[0] / dt * 0.35] } else { [0.0; 2] }.map(|x: f32| x.clamp(-1.0, 1.0));
         self.seat.step([steer, [looks[0] + busy, looks[1]]], p.phase != LIVE, self.shake * 0.25, dt);
+        *crew.rides.borrow_mut() = self.robot.clone().map(|r| (r, self.seat));
         let strain = (push.length() / 14.0 + 0.55 * a.drag + 0.10 * (self.shake).min(3.0)).clamp(0.0, 1.0);
         for (d, to) in self.dials.iter_mut().zip([fast / 11.0, a.wind, strain, 0.12 + 0.70 * a.heat + 0.18 * wear::tired(a.wind)]) {
             near(d, to.clamp(0.0, 1.0), 7.0);
@@ -309,7 +314,7 @@ impl Cockpit {
             return None;
         }
         let k = self.shake * 0.0022;
-        let eye = v(0.0, k * (self.clock * 47.0).sin() + 0.0022 * (self.bob * 2.0).sin() * self.dials[0], k * (self.clock * 39.0).cos() + 0.0016 * self.bob.sin() * self.dials[0]);
+        let eye = v(0.0, HIGH + k * (self.clock * 47.0).sin() + 0.0022 * (self.bob * 2.0).sin() * self.dials[0], k * (self.clock * 39.0).cos() + 0.0016 * self.bob.sin() * self.dials[0]);
         // (The seat comes after the head.)
         let to = crate::lens::toward(self.lag[0], self.lag[1] - DOWN);
         let mut i = stand::lit([size.0, size.1], View { eye, target: eye + to, fov_y_deg: crate::lens::high(crate::lens::widest()), near: 0.05, far: 8.0 }, [8, 9, 12], self.pieces.clone());
@@ -337,7 +342,8 @@ impl Cockpit {
     }
 
     /// Nobody looks out of it any longer.
-    pub fn leaves(&mut self) {
+    pub fn leaves(&mut self, crew: &Crew) {
+        *crew.rides.borrow_mut() = None;
         (self.who, self.was, self.looked, self.ready) = (None, None, None, false);
     }
 }

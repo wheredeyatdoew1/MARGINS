@@ -111,8 +111,19 @@ fn rate(p: &Play) -> f32 {
     }
 }
 
+/// Whether everything waits for somebody who picks a play.
+pub fn stands(p: &Play) -> bool {
+    p.picks != 0 && p.drill == MATCH && p.phase == SET && p.pace() != FULL
+}
+
 /// Both clocks, for a step.
 pub fn step(p: &mut Play, dt: f32) {
+    if stands(p) {
+        if p.pace() == BROADCAST {
+            p.winds(BROADCAST, p.waits().max(CUT));
+        }
+        return;
+    }
     let much = dt * rate(p);
     if seven::ticks(p) {
         p.left = (p.left - much).max(0.0);
@@ -265,6 +276,20 @@ mod tests {
             let was = own.left;
             skips(&mut own);
             assert_eq!(own.left, was);
+        }
+    }
+
+    /// Whoever looks through the plays has the time for it, but for the full clock.
+    #[test]
+    fn it_waits_for_whoever_picks() {
+        for pace in [FAST, BROADCAST, FULL] {
+            let mut p = after(pace, TACKLED, |p| (p.auto, p.mine) = (0, 0));
+            (p.phase, p.picks) = (SET, 1);
+            p.winds(pace, 4.0);
+            let took = gone(p, 3.0);
+            assert_eq!(took == 0.0, pace != FULL, "{pace}: {took}");
+            step(&mut p, 0.01);
+            assert!(pace == FAST || (p.waits() >= CUT) == (pace == BROADCAST));
         }
     }
 

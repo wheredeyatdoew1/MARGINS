@@ -283,13 +283,13 @@ mod tests {
     /// Whoever is shown before a match is in it, and is what was said of them.
     #[test]
     fn the_one_who_is_shown_plays() {
-        for (drill, seed) in [(crate::ELEVEN, 5), (crate::ELEVEN, 812), (margins::play::MATCH, 5), (margins::play::MATCH, 77)] {
+        let one = |drill: u32, seed: u64| {
             let clubs = [3u32, 11];
             let mut app = crate::alone(seed, drill, [0; 2], clubs).unwrap();
             let heroes: Vec<Hero> = (0..2).map(|k| Hero::drawn(clubs[k] as usize, k, seed, drill == crate::ELEVEN).0).collect();
             let mut seen = [false; 2];
-            // (A kick is first; whoever attacks or defends comes on after it.)
-            for _ in 0..120 * 90 {
+            // (A kick is first; whoever attacks comes on once their club has the ball, and a long drive takes its time.)
+            for _ in 0..120 * 240 {
                 app.frame(app.cfg.frame_ns);
                 let (_, p) = crate::game(&app);
                 for (n, a) in app.world.query_ref::<(&Name, &Athlete)>() {
@@ -306,6 +306,7 @@ mod tests {
                 }
             }
             assert_eq!(seen, [true; 2], "{heroes:?}");
-        }
+        };
+        std::thread::scope(|s| [(crate::ELEVEN, 5), (crate::ELEVEN, 812), (margins::play::MATCH, 5), (margins::play::MATCH, 77)].map(|(d, n)| s.spawn(move || one(d, n))).map(|t| t.join().unwrap()));
     }
 }

@@ -41,8 +41,8 @@ pub const NAMES: [&str; 23] = [
     "STRUTS", "SLIDES ON A KNEE", "ARMS CROSSED", "A FIST PUMP", "THANKS THE OTHERS", "DUSTS OFF", "SALUTES", "CAN'T BELIEVE IT", "ROCKS THE BALL", "HOLDS IT UP", "WALKS AWAY",
 ];
 /// Clapping, for whoever comes over.
-const CLAP: u32 = 23;
-/// Whoever comes over does something of their own, and those it was done to.
+pub const CLAP: u32 = 23;
+/// Whoever comes over does something of their own. (From [`crate::react::BASE`] on: what everybody else makes of it.)
 const JOINS: u32 = 100;
 const MOPES: u32 = 200;
 /// [`Athlete::nature`] from here on is one of these and no other: for a look at it.
@@ -113,7 +113,7 @@ fn picks(nature: u32, rng: &mut Rng) -> u32 {
     list.iter().find(|x| { u -= x.1; u <= 0.0 }).unwrap_or(&list[0]).0
 }
 
-/// The play is over: if somebody has scored, what they do, who comes over and who would rather not have seen it.
+/// The play is over: if somebody has scored, what they do, and who comes over.
 pub fn begins(men: &mut [Man], p: &Play, rng: &Rng) {
     men.iter_mut().for_each(|m| (m.a.party, m.a.partied) = (0, 0.0));
     if !matches!(p.result, TOUCHDOWN | RETURNED) {
@@ -137,9 +137,6 @@ pub fn begins(men: &mut [Man], p: &Play, rng: &Rng) {
         a.party = JOINS + match a.temper { crate::temper::SHOWY => [WIDE, SWAY, HOPS][(rng.f32() * 3.0) as usize % 3], crate::temper::HOT => [HOPS, ROAR, PUMP][(rng.f32() * 3.0) as usize % 3], crate::temper::GRITTY => [CLAP, PUMP][(rng.f32() * 2.0) as usize % 2], _ => CLAP };
         a.partied = -0.5 * rng.f32();
     }
-    for m in men.iter_mut().filter(|m| m.a.team != team) {
-        (m.a.party, m.a.partied) = (MOPES + (rng.f32() < 0.35) as u32, -0.8 * rng.f32());
-    }
 }
 
 /// A hand: from its shoulder ahead, up and out (m), what its fingers do.
@@ -151,25 +148,27 @@ pub struct Pose {
     pub hands: [Hand; 2],
     pub kneels: bool,
     /// Pace ahead and to the right (m/s), and how it is turned away from where it began (rad, to its left).
-    go: [f32; 2],
-    yaw: f32,
-    low: f32,
-    lean: f32,
-    twist: f32,
-    dips: f32,
+    pub go: [f32; 2],
+    pub yaw: f32,
+    pub low: f32,
+    pub lean: f32,
+    pub twist: f32,
+    pub dips: f32,
     /// How far up it looks (m, at three metres).
-    look: Option<f32>,
-    leap: f32,
+    pub look: Option<f32>,
+    /// And to its right (m, there too).
+    pub aside: f32,
+    pub leap: f32,
 }
 
 const fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
-fn wave(u: f32) -> f32 {
+pub(crate) fn wave(u: f32) -> f32 {
     libm::sinf(TAU * u)
 }
 /// From 0 to 1 between two moments, softly.
-fn from(t: f32, a: f32, b: f32) -> f32 {
+pub(crate) fn from(t: f32, a: f32, b: f32) -> f32 {
     let u = ((t - a) / (b - a)).clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
 }
@@ -264,9 +263,7 @@ pub fn pose(kind: u32, t: f32) -> Pose {
         ROCK => Pose { twist: 0.42 * wave(t * 0.55), low: 0.10 + 0.05 * wave(t * 1.1), look: Some(-1.4), ..o },
         HOIST => Pose { hands: both(v(0.08, 0.48, 0.10), Shape::Fist), yaw: 0.9 * wave(t * 0.25), look: Some(1.4), ..o },
         AWAY => Pose { go: [1.5 * from(t, 0.2, 0.8), 0.0], yaw: 0.0, ..o },
-        // Hands on the hips, or on the head.
-        MOPES => Pose { hands: both(v(0.05, -0.40, 0.10), Shape::Fist), low: 0.05, look: Some(-1.8), ..o },
-        _ => Pose { hands: both(v(0.05, 0.26, -0.04), Shape::Flat), look: Some(-0.8), ..o },
+        _ => o,
     }
 }
 
@@ -289,6 +286,9 @@ pub fn order(men: &mut [Man], i: usize, dt: f32) -> Option<Order> {
     let party = a.party;
     if party == 0 {
         return None;
+    }
+    if party >= crate::react::BASE {
+        return crate::react::order(men, i, dt);
     }
     let slides = party == SLIDE && a.partied < SLIDES;
     if !matches!(a.mode, UP | LEAP) || a.throws >= 0.0 || a.shook > 0.6 || a.fits >= 0.0 {
@@ -328,18 +328,6 @@ pub fn order(men: &mut [Man], i: usize, dt: f32) -> Option<Order> {
     if t < 0.0 {
         return None;
     }
-    if party >= MOPES {
-        // (A few steps, and then they stand there.)
-        let mut q = pose(party, t);
-        let speed = level(men[i].vel);
-        let ahead = v(men[i].a.ahead[0], 0.0, men[i].a.ahead[1]);
-        if speed.length() > 2.4 {
-            q.hands = [None; 2];
-        }
-        wears(&mut o, q, ahead, com);
-        o.go = if speed.length() > 1.0 { speed * 0.72 } else { Vec3::ZERO };
-        return Some(o);
-    }
     // Over to them, each to a place of their own round them.
     let k = men.iter().position(|m| (1..JOINS).contains(&m.a.party))?;
     let them = men[k].com;
@@ -373,13 +361,13 @@ pub fn order(men: &mut [Man], i: usize, dt: f32) -> Option<Order> {
 }
 
 /// Puts a pose on.
-fn wears(o: &mut Order, q: Pose, to: Vec3, com: Vec3) {
+pub(crate) fn wears(o: &mut Order, q: Pose, to: Vec3, com: Vec3) {
     let face = Quat::from_axis_angle(Vec3::Y, q.yaw) * to;
     let right = v(-face.z, 0.0, face.x);
     o.face = face;
     o.go = face * q.go[0] + right * q.go[1];
     (o.low, o.turns, o.dips, o.lean) = (q.low, q.twist, q.dips, face * q.lean);
-    o.look = q.look.map(|up| com + face * 3.0 + Vec3::Y * (0.6 + up));
+    o.look = q.look.map(|up| com + face * 3.0 + right * q.aside + Vec3::Y * (0.6 + up));
     if q.leap > 0.0 {
         o.leap = Vec3::Y * q.leap;
     }

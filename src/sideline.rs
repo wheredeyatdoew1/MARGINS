@@ -662,11 +662,31 @@ impl Man {
     }
 }
 
+/// The marks of the light around the referees (see [`GLOWS`]).
+const TORN: f32 = 4.2;
+
+/// What shines out of a referee who has come apart: cyan and pink by turns, onto the grass and whoever ran through it.
+fn flickers(w: &mut World) {
+    let Some(c) = w.query_ref::<&margins::refs::Crew>().next().copied() else { return };
+    let Some(l) = w.try_resource_mut::<Look>() else { return };
+    for (k, r) in c.refs.iter().enumerate() {
+        let mark = TORN + 0.01 * k as f32;
+        let color = if r.pose % 2 == 0 { Vec3::new(0.10, 0.85, 1.0) } else { Vec3::new(1.0, 0.16, 0.62) };
+        let own = LightDef { at: Vec3::new(r.at[0], 1.25, r.at[1]), color, intensity: r.torn * (9.0 + 9.0 * ((r.pose * 7) % 5) as f32 / 4.0), range: mark, dusk: false };
+        match l.0.lights.iter_mut().find(|x| x.range == mark) {
+            Some(x) => *x = own,
+            None if r.torn > 0.0 => l.0.lights.push(own),
+            None => {}
+        }
+    }
+}
+
 /// Lets them live on for so long (s). `eye`: from where it is seen; `still`: a play is shown again.
 pub fn step(w: &mut World, dt: f32, eye: Option<Vec3>, still: bool) {
     let Some(mut s) = w.remove_resource::<Sideline>() else { return };
     s.step(w, dt, eye, still);
     w.insert_resource(s);
+    flickers(w);
 }
 
 #[cfg(test)]

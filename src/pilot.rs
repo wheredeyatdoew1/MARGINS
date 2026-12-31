@@ -9,10 +9,11 @@ use margins::actor::{Act, Actor};
 use margins::crew::{self, Look, Stance, Suit};
 use margins::dash::{self, Dash, Moves, NECK};
 use margins::faces::{self, Face};
-use margins::league::fixture::Dressed;
+use margins::league::{fixture::Dressed, names};
 use margins::stage::{CLUBS, who};
-use margins::play::{AWAY_CLEAN, LIVE, OUT, OVER, Play, SET, TACKLED, passes};
+use margins::play::{LIVE, OVER, Play, SET};
 use margins::traits::COUNT;
+use russet_core::components::Rng;
 use margins::{Athlete, DOWN, FALL, NOBODY, forge, temper};
 use russet_render::inset::{Inset, Model, Piece, Point, Real};
 use russet_render::{Renderer, View};
@@ -93,13 +94,19 @@ pub struct Crew {
     /// Everybody of this match, with what they look like.
     pub who: Vec<Sitter>,
     pub names: HashMap<String, String>,
+    /// All of a name, by robot: also of those who only have one for a quick match ([`Crew::called`]).
+    pub full: HashMap<String, String>,
     /// They have a place each, which goes to somebody else once nobody has looked at them for longest: their
     /// numbers for the renderer, who has them, and when they were last seen.
     places: Vec<(u32, String, u64)>,
     now: u64,
     /// The cockpit they all sit in, and whose bodies move.
     cabin: Slot<Dash>,
+    /// Whose seat one looks out of, and what is done there: their own picture shows the same hands do the same.
+    pub rides: RefCell<Option<(String, Seat)>>,
     bodies: RefCell<[Body; BODIES]>,
+    /// What their units see.
+    pub outlook: crate::outlook::Outlook,
 }
 
 /// How many of those drawn here are kept at once.
@@ -108,13 +115,19 @@ const KEPT: usize = 100;
 impl Crew {
     /// Nobody yet.
     pub fn new() -> Crew {
-        Crew { ready: HashMap::new(), coming: None, drawn: HashSet::new(), seats: HashMap::new(), who: Vec::new(), names: HashMap::new(), places: Vec::new(), now: 0, cabin: Slot::default(), bodies: RefCell::default() }
+        Crew { ready: HashMap::new(), coming: None, drawn: HashSet::new(), seats: HashMap::new(), who: Vec::new(), names: HashMap::new(), full: HashMap::new(), places: Vec::new(), now: 0, cabin: Slot::default(), bodies: RefCell::default(), rides: RefCell::default(), outlook: Default::default() }
     }
 
     /// Begins to draw those these clubs began with.
     pub fn bring(&mut self, clubs: [u32; 2]) {
         self.names.clear();
-        self.seat(clubs.into_iter().flat_map(|c| Sitter::regulars(c as usize)).collect());
+        let all: Vec<Sitter> = clubs.into_iter().flat_map(|c| Sitter::regulars(c as usize)).collect();
+        // (No league has named them: each has a name of its own all the same, the same every time.)
+        self.full = all.iter().map(|s| {
+            let (first, last) = names::person(&mut Rng::stream(crate::stand::key(&s.id), "names"), s.look.woman);
+            (s.robot.clone(), format!("{first} {last}").to_uppercase())
+        }).collect();
+        self.seat(all);
     }
 
     /// Begins to draw these, and has them sit where they belong from now on.
@@ -166,6 +179,12 @@ impl Crew {
             });
         });
         self.coming = Some(coming);
+    }
+
+    /// What whoever sits in this robot is called: "B. MARLOWE".
+    pub fn called(&self, robot: &str) -> Option<String> {
+        let robot = who(robot);
+        self.names.get(robot).cloned().or_else(|| self.full.get(robot).map(|n| n.split_once(' ').map_or(n.clone(), |(first, last)| format!("{}. {last}", first.chars().next().unwrap_or(' ')))))
     }
 
     fn of(&self, robot: &str) -> Option<&Pilot> {
@@ -305,12 +324,6 @@ pub struct Mood {
     seat: Option<Seat>,
 }
 
-/// Whose way the play went: the team's number.
-fn went(p: &Play) -> u32 {
-    let far = p.result == AWAY_CLEAN || passes(p) && matches!(p.result, TACKLED | OUT);
-    !far as u32
-}
-
 impl Mood {
     /// What the play makes of them just now: slots, any number of them.
     fn calls(&mut self, a: &Athlete, p: &Play, near: f32, out: &mut Vec<usize>) {
@@ -327,7 +340,11 @@ impl Mood {
                     out.push(DANGER);
                 }
             }
-            OVER if p.clock < 2.6 || a.party != 0 => out.push(if went(p) == a.team { GOOD } else { BAD }),
+            OVER if p.clock < 2.6 || a.party != 0 => match margins::react::for_side(p, a.team) {
+                g if g > 0.1 => out.push(GOOD),
+                g if g < -0.1 => out.push(BAD),
+                _ => {}
+            },
             _ => {}
         }
         if a.jolt > self.jolt + 0.9 || a.mode == FALL && a.jolt > 1.5 || a.mode == DOWN && a.clock < 0.25 && a.slam > 2.0 {
@@ -394,7 +411,7 @@ impl Mood {
 
     /// The same, with a body that moves: for whoever is in a game.
     pub fn alive(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
-        let (who, seat) = (crew.of(name)?, self.seat.unwrap_or_default());
+        let (who, seat) = (crew.of(name)?, self.sits(crew, name));
         let act = seat.act();
         let mut all = crew.bodies.borrow_mut();
         let k = all.iter().position(|b| b.who == name).unwrap_or_else(|| {
@@ -410,15 +427,21 @@ impl Mood {
             (Model { points: k.points().to_vec(), idx: k.idx.clone(), image: None }, k)
         });
         let body = b.actor.there().then(|| b.actor.get()).flatten();
-        self.drawn(crew, who, size, body.map(|(m, k)| (m, k, act)))
+        self.drawn(crew, who, name, size, body.map(|(m, k)| (m, k, act)), seat)
+    }
+
+    /// How they sit: as in the cockpit one looks out of, if that is theirs.
+    fn sits(&self, crew: &Crew, name: &str) -> Seat {
+        crew.rides.borrow().as_ref().filter(|r| r.0 == name).map_or(self.seat.unwrap_or_default(), |r| r.1)
     }
 
     /// The window's picture, `size` pixels.
     pub fn picture(&self, crew: &Crew, name: &str, size: [f32; 2]) -> Option<Inset> {
-        self.drawn(crew, crew.of(name)?, size, None)
+        self.drawn(crew, crew.of(name)?, name, size, None, self.seat.unwrap_or_default())
     }
 
-    fn drawn(&self, crew: &Crew, who: &Pilot, size: [f32; 2], body: Option<(u32, &Actor, Act)>) -> Option<Inset> {
+    #[allow(clippy::too_many_arguments)]
+    fn drawn(&self, crew: &Crew, who: &Pilot, name: &str, size: [f32; 2], body: Option<(u32, &Actor, Act)>, seat: Seat) -> Option<Inset> {
         let (cabin, dash) = crew.cabin.get()?;
         let (t, jolt) = (self.clock, self.shaken);
         let [nod, turn, roll, shake] = self.held;
@@ -429,10 +452,8 @@ impl Mood {
             * Quat::from_rotation_x((roll + 1.2 * sin(t * 0.9) + tremble * sin(t * 47.0) + jolt * 9.0 * sin(t * 26.0)).to_radians());
         let lean = Quat::from_rotation_x((roll * 0.25 + jolt * 3.0 * sin(t * 21.0)).to_radians());
         let glow = margins::clay::mix(who.head.a, [255; 3], 0.30);
-        let seat = self.seat.unwrap_or_default();
         let blinks = |k: usize| 0.6 + 0.4 * (t * [0.9, 1.7, 0.6][k] + k as f32 * 2.0).sin().signum();
         let mut pieces = dash.pieces(cabin, &Moves { dials: [0.5; 4], switches: 0b1011010110, sticks: if body.is_some() { seat.sticks } else { [[0.0; 2]; 2] }, alarm: self.alarm, keys: std::array::from_fn(blinks) }, glow);
-        pieces.push(dash.behind(cabin, 0.4));
         let own = Piece { model: who.model, ..Default::default() };
         // Where their neck is, and how what is on it is turned.
         let (neck, head) = match body {
@@ -461,9 +482,13 @@ impl Mood {
         let narrow = (size[1] / size[0].max(1.0)).clamp(1.0, 1.45);
         let fov = 2.0 * ((15.25f32.to_radians().tan() * narrow) * (1.26 + 1.1 * tall)).atan().to_degrees();
         let eye = NECK + Vec3::new(1.02 + jolt * 0.02 * sin(t * 31.0), 0.42 + jolt * 0.03 * sin(t * 37.0), -0.27);
+        let view = View { eye, target: NECK + Vec3::new(0.0, 0.42 * tall, -0.01), fov_y_deg: fov, near: 0.1, far: 9.0 };
+        // The dome behind them: what their unit sees there.
+        let out = crew.outlook.pane(name, &view, size[0] / size[1].max(1.0));
+        pieces.push(Piece { window: out.unwrap_or_default(), tint: if out.is_some() { [0.92; 3] } else { [0.79; 3] }, ..dash.behind(cabin, 0.4) });
         Some(Inset {
             size,
-            view: View { eye, target: NECK + Vec3::new(0.0, 0.42 * tall, -0.01), fov_y_deg: fov, near: 0.1, far: 9.0 },
+            view,
             back: hex(0x0b0912).map(|c| c as f32 / 255.0),
             key: Vec3::new(0.78, 0.22, -0.58).normalize(),
             rim: Vec3::new(-0.55, 0.55, 0.62),

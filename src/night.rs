@@ -105,6 +105,11 @@ impl Night {
         self.f.who.iter().flatten().map(|d| (d.robot(), d.name.clone())).collect()
     }
 
+    /// The same with their first names too.
+    pub fn full(&self) -> HashMap<String, String> {
+        self.f.who.iter().flatten().map(|d| (d.robot(), d.full.clone())).collect()
+    }
+
     /// Looks at it once a frame.
     pub fn look(&mut self, w: &World, p: &Play, l: Option<&League>) {
         let wrote = self.book.look(w, p, &self.who);

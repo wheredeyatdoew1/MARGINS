@@ -3,16 +3,35 @@
 
 use crate::eye::level;
 use glam::{Quat, Vec3};
-use margins::{Athlete, Id, body};
+use margins::flight::{Ball, HELD, THROWN};
+use margins::{Athlete, DOWN, Id, LEAP, NOBODY, UP, body, low};
 use russet_core::components::{Rng, Transform, Velocity};
 use russet_core::doll::Limb;
 use russet_core::fx::{Fx, LEAF, PUFF, Particle};
+use russet_core::rigid::ContactEvents;
 use russet_core::turn::Turn;
 use russet_ecs::{Entity, World};
 use std::collections::HashMap;
 
-/// A foot that came down.
+/// What made a sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Made {
+    /// A shoe on the turf.
+    Step,
+    /// Metal on metal.
+    Hit,
+    /// A body on the ground.
+    Fall,
+    /// A body over the grass.
+    Slide,
+    /// A ball in somebody's hands.
+    Catch,
+}
+
+/// A foot that came down, or whatever else was to be heard.
+#[derive(Debug, Clone, Copy)]
 pub struct Step {
+    pub made: Made,
     pub at: Vec3,
     /// How hard (0 to 1).
     pub hard: f32,
@@ -20,16 +39,32 @@ pub struct Step {
     pub heavy: f32,
 }
 
+/// How loud a knock at that speed is (0 to 1).
+fn loud(made: Made, speed: f32) -> f32 {
+    let (least, most) = if made == Made::Hit { (KNOCKS, 9.0) } else { (DROPS, 6.5) };
+    0.08 + 0.92 * ((speed - least) / (most - least)).clamp(0.0, 1.0)
+}
+
 pub struct Steps {
     was: HashMap<Id, [u32; 2]>,
     /// In what is only shown once more: where each foot was, how low it ever was, and whether it is down.
     seen: HashMap<(Id, u32), (Vec3, f32, bool)>,
     rng: Rng,
+    /// Up to which step of the game knocks have been heard; who made one last, with whom (or with the ground), and when.
+    heard: u64,
+    last: HashMap<(Id, Id), u64>,
+    /// Who is sliding, and whether the ball was in the air.
+    slid: HashMap<Id, bool>,
+    flew: bool,
 }
+
+/// So fast two bodies have to meet to be heard, and one and the ground (m/s).
+const KNOCKS: f32 = 2.4;
+const DROPS: f32 = 1.6;
 
 impl Steps {
     pub fn new() -> Steps {
-        Steps { was: HashMap::new(), seen: HashMap::new(), rng: Rng::stream(1, "steps") }
+        Steps { was: HashMap::new(), seen: HashMap::new(), rng: Rng::stream(1, "steps"), heard: 0, last: HashMap::new(), slid: HashMap::new(), flew: false }
     }
 
     /// The steps since the last look; what they throw up is put among the world's effects.
@@ -47,7 +82,7 @@ impl Steps {
                 }
                 let hard = (0.07 * speed + 0.028 * push.length()).min(1.0);
                 let at = Vec3::new(a.spot[k][0], 0.0, a.spot[k][1]);
-                out.push(Step { at, hard, heavy: a.mass });
+                out.push(Step { made: Made::Step, at, hard, heavy: a.mass });
                 // Thrown against the push, or back along the run.
                 let back = -(level(v.lin) * 0.05 + push * 0.09);
                 let r = &mut self.rng;
@@ -96,6 +131,59 @@ impl Steps {
         out
     }
 
+    /// Everything else since the last look: who ran into whom, who fell, who slid, and who caught it.
+    pub fn knocks(&mut self, w: &World) -> Vec<Step> {
+        let mut out = Vec::new();
+        let man = |i: Id| w.get::<Athlete>(Entity { index: i[0], generation: i[1] });
+        if let Some(ev) = w.try_resource::<ContactEvents>() {
+            let limb = |b: u64| w.get::<Limb>(Entity::from_bits(b)).copied();
+            for e in ev.begin.iter().filter(|e| e.tick > self.heard && !e.sensor && e.speed > DROPS) {
+                let is = |b: u64| w.get::<Ball>(Entity::from_bits(b)).is_some();
+                if is(e.a) || is(e.b) {
+                    continue;
+                }
+                let (made, a, b) = match (limb(e.a), limb(e.b)) {
+                    (Some(a), Some(b)) if a.of != b.of && e.speed > KNOCKS => (Made::Hit, a, b.of),
+                    // (Feet are heard as steps.)
+                    (Some(a), None) | (None, Some(a)) if a.limb != body::foot(0) as u32 && a.limb != body::foot(1) as u32 && e.point.y < 0.25 => (Made::Fall, a, NOBODY),
+                    _ => continue,
+                };
+                let Some(m) = man(a.of) else { continue };
+                // (A body is many parts, and they don't all come one after the other.)
+                let who = if a.of < b { (a.of, b) } else { (b, a.of) };
+                if self.last.get(&who).is_some_and(|t| e.tick < t + if made == Made::Hit { 26 } else { 16 }) {
+                    // (The hardest of those that come together is the one that counts.)
+                    if let Some(x) = out.iter_mut().rev().find(|x: &&mut (Step, (Id, Id))| x.1 == who) {
+                        x.0.hard = x.0.hard.max(loud(made, e.speed));
+                    }
+                    continue;
+                }
+                self.last.insert(who, e.tick);
+                let heavy = if made == Made::Hit { 0.5 * (m.mass + man(b).map_or(m.mass, |x| x.mass)) } else { m.mass };
+                out.push((Step { made, at: e.point, hard: loud(made, e.speed), heavy }, who));
+            }
+            self.heard = ev.tick;
+        }
+        let mut out: Vec<Step> = out.into_iter().map(|x| x.0).collect();
+        for (l, t, v) in w.query_ref::<(&Limb, &Transform, &Velocity)>().filter(|x| x.0.limb == body::PELVIS as u32) {
+            let Some(a) = man(l.of) else { continue };
+            let fast = level(v.lin).length();
+            // On purpose, or thrown so hard that it goes on over the grass.
+            let slides = matches!(a.mode, DOWN | LEAP) && t.pos.y < 0.55 && fast > if low::slides(a) { 1.8 } else { 3.2 };
+            let was = self.slid.insert(l.of, slides || self.slid.get(&l.of) == Some(&true) && a.mode != UP).unwrap_or(false);
+            if slides && !was {
+                out.push(Step { made: Made::Slide, at: Vec3::new(t.pos.x, 0.05, t.pos.z) + level(v.lin) * 0.3, hard: (fast / 7.0).min(1.0) * if low::slides(a) { 1.0 } else { 0.7 }, heavy: a.mass });
+            }
+        }
+        if let Some((b, t, v)) = w.query_ref::<(&Ball, &Transform, &Velocity)>().next() {
+            if b.state == HELD && self.flew {
+                out.push(Step { made: Made::Catch, at: t.pos, hard: 0.8, heavy: 85.0 });
+            }
+            self.flew = b.state == THROWN && v.lin.length() > 2.0;
+        }
+        out
+    }
+
     /// The same in a replay, where only what is seen of a foot tells that it came down. `dt`: since the last look.
     pub fn again(&mut self, w: &World, dt: f32) -> Vec<Step> {
         let mut out = Vec::new();
@@ -112,7 +200,7 @@ impl Steps {
             let down = t.pos.y < least + if on { 0.05 } else { 0.03 };
             if down && !on && !jumps {
                 let hard = (0.30 + 0.05 * fast).min(0.8);
-                out.push(Step { at: t.pos, hard, heavy: a.mass });
+                out.push(Step { made: Made::Step, at: t.pos, hard, heavy: a.mass });
             }
             self.seen.insert((l.of, l.limb), (t.pos, least, down || jumps));
         }

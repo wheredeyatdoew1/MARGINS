@@ -229,6 +229,31 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
     }
 }
 
+/// [`Play::asks`]: this call (as [`kicks::call`] counts them), turned round, or what those who defend play.
+pub fn asks(k: u32, flip: bool, defends: bool) -> u32 {
+    k + 1 | (flip as u32) << 8 | (defends as u32) << 9
+}
+
+/// Does what [`Play::asks`] says, if there is still time for it.
+pub fn picked(men: &mut [Man], p: &mut Play) {
+    let a = std::mem::take(&mut p.asks);
+    let (k, flip, defends) = ((a & 255).saturating_sub(1), a >> 8 & 1, a >> 9 & 1 != 0);
+    if p.phase != crate::play::SET || p.drill != crate::play::MATCH || p.then_kick != 0 {
+        return;
+    }
+    if defends {
+        if p.eleven != 0 && p.kick == 0 && k < cover::CALLS.len() as u32 {
+            p.cover = k;
+            crate::eleven::call(men, p, 0);
+        }
+        return;
+    }
+    if k < kicks::calls(p) {
+        p.flip = (p.flip ^ if p.eleven != 0 && p.kick == 0 { flip } else { 0 }) & 1;
+        call(men, p, k as i32 - kicks::call(p) as i32);
+    }
+}
+
 /// Whether whoever has place `which` in a club's squad is left-handed.
 pub fn lefty(p: &Play, cast: Option<&Cast>, club: usize, which: usize) -> bool {
     cast.map_or_else(|| crate::cast::lefty(p.seed.wrapping_mul(128) ^ (club as u32) << 6 ^ which as u32), |c| c.one(club, which).left != 0)

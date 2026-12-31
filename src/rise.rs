@@ -188,8 +188,12 @@ pub fn hand(a: &Athlete, k: usize, shoulder: Vec3, knee: Vec3) -> Option<Vec3> {
     let first = sign(k) * a.bend >= 0.0;
     match (a.route, a.rises) {
         (KNEES, u) if u < if first { mix(a, 0.48, 0.60) } else { mix(a, 0.62, 0.74) } => Some(ground(shoulder + ahead * mix(a, 0.10, 0.18) + out * 0.05)),
-        (SITS, u) if u < 0.36 => Some(ground(shoulder - ahead * 0.16 + out * 0.14)),
-        (SITS, u) if u < 0.55 => Some(shoulder + ahead * 0.45 - Vec3::Y * 0.20),
+        // Lying on its back it pushes itself up beside its hips. (Never from behind its shoulders: an arm that has to
+        // come back from there goes up over the head, and stands in the air while the rest squats.)
+        (SITS, u) if u < 0.36 => Some(ground(shoulder + ahead * (0.40 - 0.26 * (u / 0.28).min(1.0)) + out * 0.20)),
+        // On its knees with both, and up; or off the ground before it, in a hurry.
+        (SITS, u) if u < 0.60 && a.hurries >= 0.5 => Some(ground(shoulder + ahead * 0.12 + out * 0.05)),
+        (SITS, u) if u < 0.84 && a.hurries < 0.5 => Some(knee + Vec3::Y * 0.09),
         // Off the knee.
         (_, u) if u < 0.86 && first && a.hurries < 0.5 => Some(knee + Vec3::Y * 0.09),
         _ => None,

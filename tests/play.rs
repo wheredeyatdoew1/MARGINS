@@ -1321,7 +1321,7 @@ fn feet_count_once_it_is_theirs() {
         }
         (early, fumbles, drops)
     };
-    let all = std::thread::scope(|s| [0, 1, 2].map(|k| s.spawn(move || one(k))).map(|t| t.join().unwrap()));
+    let all = std::thread::scope(|s| [0, 1, 2, 3, 4, 5].map(|k| s.spawn(move || one(k))).map(|t| t.join().unwrap()));
     let (early, fumbles, drops) = all.into_iter().fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
     println!("{drops} popped out");
     assert_eq!((early, fumbles), (0, 0));

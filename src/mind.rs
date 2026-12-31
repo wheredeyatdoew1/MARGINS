@@ -63,7 +63,6 @@ pub struct Order {
     /// It stays down until somebody beside it is up, and rolls out of their way.
     pub waits: bool,
     pub room: Vec3,
-    pub shows_off: bool,
     /// Because somebody scored ([`crate::party`]).
     pub party: Option<crate::party::Pose>,
     /// What it does while nothing is asked of it ([`crate::idle`]).

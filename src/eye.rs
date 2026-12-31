@@ -39,9 +39,20 @@ pub struct Eye {
     /// Nothing is about to be shown again: there is time to look at somebody between two plays. Whoever had the ball last,
     /// whom it looks at, from where.
     pub quiet: bool,
+    /// How much nearer or further each camera is than it comes (1: as it comes): as asked for, and as it is by now.
+    zoom: [[f32; 2]; 4],
+    /// Whether what it shows is out of somebody's head.
+    rides: bool,
     had: Id,
     near: Option<(u32, Id, Vec3)>,
     pub view: View,
+}
+
+/// A zoom, by so many notches of the wheel nearer (above 0) or further.
+pub fn zoomed(z: f32, notches: f32) -> f32 {
+    let z = z * 0.9f32.powf(notches);
+    // (Past the usual there is something to hold on to.)
+    if (z - 1.0).abs() < 0.04 { 1.0 } else { z.clamp(0.45, 1.9) }
 }
 
 pub fn level(v: Vec3) -> Vec3 {
@@ -87,7 +98,7 @@ const RESTS: f32 = 2.5;
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: FAR };
-        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), ride: Ride::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, had: margins::NOBODY, near: None, view }
+        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), ride: Ride::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, zoom: [[1.0; 2]; 4], rides: false, had: margins::NOBODY, near: None, view }
     }
 
     /// The person turns their view (radians, to the right and up).
@@ -99,6 +110,16 @@ impl Eye {
         }
     }
 
+    /// The wheel: nearer or further, by so many notches. None: this one stays where it is.
+    pub fn zooms(&mut self, notches: f32) -> Option<String> {
+        if self.cam == Cam::First {
+            return None;
+        }
+        let z = &mut self.zoom[self.cam as usize][0];
+        *z = zoomed(*z, notches);
+        Some(format!("ZOOM {:.0}%", 100.0 / *z))
+    }
+
     pub fn swap(&mut self, cam: Cam) {
         self.cam = cam;
         self.lens.cut();
@@ -106,12 +127,12 @@ impl Eye {
 
     /// Out of whose head it is seen.
     pub fn inside(&self) -> Option<Id> {
-        (self.cam == Cam::First).then_some(self.whose)
+        (self.cam == Cam::First && self.rides).then_some(self.whose)
     }
 
     /// Which way is up in its picture.
     pub fn up(&self) -> Vec3 {
-        if self.cam == Cam::First && self.ride.up != Vec3::ZERO { self.ride.up } else { Vec3::Y }
+        if self.inside().is_some() && self.ride.up != Vec3::ZERO { self.ride.up } else { Vec3::Y }
     }
 
     /// Which way the person looks, for their player to look there too; zero from the sidelines.
@@ -124,6 +145,11 @@ impl Eye {
         let me = Entity { index: p.human[0], generation: p.human[1] };
         let Some(a) = w.get::<Athlete>(me) else { return };
         let Some((hips, vel)) = limb(w, p.human, body::PELVIS) else { return };
+        self.rides = false;
+        for z in &mut self.zoom {
+            z[1] += (z[0] - z[1]) * (1.0 - (-14.0 * dt).exp());
+        }
+        let zoom = self.zoom[self.cam as usize][1];
         let fresh = self.play != p.count;
         let other = self.whose != p.human;
         (self.play, self.whose) = (p.count, p.human);
@@ -175,8 +201,8 @@ impl Eye {
             self.of += (level(at) - self.of) * (1.0 - (-5.0 * dt).exp());
             let way = glam::Quat::from_rotation_y(0.42 - 0.10 * self.party) * self.front;
             // (Below the middle: what it was stands across the upper half.)
-            let to = self.of + Vec3::Y * 1.72;
-            self.view = View { eye: to + way * (5.4 - 0.18 * self.party) - Vec3::Y * 0.72, target: to, fov_y_deg: 44.0, ..self.view };
+            let to = self.of + Vec3::Y * 2.18;
+            self.view = View { eye: to + way * (6.1 - 0.18 * self.party) - Vec3::Y * 1.05, target: to, fov_y_deg: 44.0, ..self.view };
             (self.at, self.back, self.to) = (level(hips), 4.3, to);
             return;
         }
@@ -200,13 +226,15 @@ impl Eye {
                 if fresh {
                     self.ride.cut();
                 }
-                self.ride.see(w, p.human, [0.0, self.pitch], widest(), dt)
+                let v = self.ride.see(w, p.human, [0.0, self.pitch], widest(), dt);
+                self.rides = v.is_some();
+                v
             }
             Cam::Behind => None,
         };
         if let Some(v) = seen {
             let shake = if self.cam == Cam::First { shake * 0.5 } else { shake };
-            self.view = View { eye: v.eye + shake * 0.6, target: v.target + shake * 0.3, ..v };
+            self.view = View { eye: v.eye + shake * 0.6, target: v.target + shake * 0.3, fov_y_deg: v.fov_y_deg * zoom, ..v };
             (self.at, self.back) = (level(hips), 4.3);
             return;
         }
@@ -223,7 +251,8 @@ impl Eye {
         self.fov += (wide + 6.0 * quick - self.fov) * ease(4.0);
         // (Over the right shoulder: nobody sees through their own player.)
         let aside = Vec3::new(-self.yaw.sin(), 0.0, self.yaw.cos()) * if pocket { 0.70 } else { 0.42 };
-        let v = behind(self.at + aside + Vec3::Y * self.pivot.y, way, self.back, self.fov);
+        // (Far back it comes up a little, too: over the heads of those between.)
+        let v = behind(self.at + aside + Vec3::Y * (self.pivot.y + 0.9 * (zoom - 1.0).max(0.0)), way, self.back * zoom, self.fov);
         self.view = View { eye: v.eye + shake, target: v.target + shake * 0.5, ..v };
         self.to = self.view.target;
     }
