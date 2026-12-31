@@ -114,9 +114,11 @@ fn shout(p: &Play) -> Option<(&'static str, C)> {
 /// The strip: the score, how far there is to go, the clubs' names, and again.
 fn strip(out: &mut Out, p: &Play, [w, h]: [f32; 2]) {
     rect(out, 0.0, 0.0, w, h, see(INK, 1.0));
+    // (All of it by how high it is: as many pixels as there are.)
+    let u = h / 40.0;
     let cy = h * 0.5;
     if p.drill != MATCH {
-        (0..6).for_each(|k| center(out, Face::Wide.at(20.0), "MARGINS", w * (k as f32 + 0.5) / 6.0, cy, see(LIT, 1.0)));
+        (0..6).for_each(|k| center(out, Face::Wide.at(20.0 * u), "MARGINS", w * (k as f32 + 0.5) / 6.0, cy, see(LIT, 1.0)));
         return;
     }
     const TIMES: usize = 2;
@@ -125,25 +127,25 @@ fn strip(out: &mut Out, p: &Play, [w, h]: [f32; 2]) {
         let x = t as f32 * part;
         if let Some((word, c)) = shout(p) {
             rect(out, x, 0.0, part, h, see(c, 1.0));
-            (0..3).for_each(|k| center(out, Face::Wide.at(26.0), word, x + part * (k as f32 + 0.5) / 3.0, cy, see(on(c), 1.0)));
+            (0..3).for_each(|k| center(out, Face::Wide.at(26.0 * u), word, x + part * (k as f32 + 0.5) / 3.0, cy, see(on(c), 1.0)));
             continue;
         }
-        let tile = 330.0;
+        let tile = 330.0 * u;
         for i in 0..2 {
             let (short, c) = club_of(p, i as u32);
             let x = x + i as f32 * tile;
-            rect(out, x, 0.0, tile - 6.0, h, see(c, 1.0));
+            rect(out, x, 0.0, tile - 6.0 * u, h, see(c, 1.0));
             let ink = see(on(c), 1.0);
-            logo(out, p.clubs[i] as u8, x + 34.0, cy, 34.0, 1.0);
-            mid(out, Face::Wide.at(22.0), short, x + 64.0, cy, ink);
-            right(out, Face::Big.at(32.0), &p.score[i].to_string(), x + tile - 26.0, cy, ink);
+            logo(out, p.clubs[i] as u8, x + 34.0 * u, cy, 34.0 * u, 1.0);
+            mid(out, Face::Wide.at(22.0 * u), short, x + 64.0 * u, cy, ink);
+            right(out, Face::Big.at(32.0 * u), &p.score[i].to_string(), x + tile - 26.0 * u, cy, ink);
         }
         let left = p.left.ceil() as u32;
-        let own = Face::Bold.at(24.0);
-        let at = x + 2.0 * tile + 24.0;
+        let own = Face::Bold.at(24.0 * u);
+        let at = x + 2.0 * tile + 24.0 * u;
         let long = mid(out, own, &format!("Q{}  {}:{:02}", p.quarter, left / 60, left % 60), at, cy, see(BONE, 1.0));
         let to = down(p);
-        rect(out, at + long + 28.0, 4.0, wide(own, &to) + 36.0, h - 8.0, see(LIT, 1.0));
-        mid(out, own, &to, at + long + 46.0, cy, see(INK, 1.0));
+        rect(out, at + long + 28.0 * u, 4.0 * u, wide(own, &to) + 36.0 * u, h - 8.0 * u, see(LIT, 1.0));
+        mid(out, own, &to, at + long + 46.0 * u, cy, see(INK, 1.0));
     }
 }

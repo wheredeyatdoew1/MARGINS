@@ -1462,7 +1462,7 @@ impl Game {
             crate::sideline::step(world, gone, Some(view.eye), again);
         }
         crate::dlss::draws(r);
-        if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
+        if crate::lens::clear(r, world, inside, view.eye, |r, w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         } else if waits && r.boards_seen() {
             self.bay.has_seen();
@@ -1778,6 +1778,7 @@ impl ApplicationHandler for Game {
                     None => self.office.holds(self.ui.mouse),
                 }
             }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.at == Screen::Office => self.office.right(self.ui.mouse),
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.menu.at != Screen::Field => {
                 if let Some(a) = self.menu.under(self.ui.mouse) {
                     self.does(a);

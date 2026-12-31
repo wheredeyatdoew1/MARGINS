@@ -3,6 +3,7 @@
 //! by line.
 
 use crate::clay::{Clay, End, Look as How, PLAIN, Raw, Rgb, mix, skin};
+use crate::coats::{self, Tag};
 use crate::forge::{self, Kit, Paint, Pose, hex, mixed};
 use crate::logos;
 use crate::wear::{SKULL, TRUNK, ZONES, a_leg, an_arm};
@@ -221,6 +222,7 @@ struct Tile {
     what: usize,
     arm: bool,
     zone: usize,
+    part: usize,
     /// The edges of its face, as lines in its two ways (which way in, how far), and how far in one can get (m).
     rim: Vec<Vec3>,
     deep: f32,
@@ -232,9 +234,24 @@ pub struct Shape {
     clay: Clay,
     tiles: Vec<Tile>,
     image: [u32; 2],
-    /// Which corners are whose, what that is of, and on which part of the body.
-    plain: Vec<([u32; 2], usize, usize)>,
+    /// Which corners are whose, block by block.
+    plain: Vec<([u32; 2], Of)>,
     marks: Marks,
+    /// For each of its parts ([`coats::PARTS`]): where it is, whether nothing of it is ever painted, and its kit, to ask where
+    /// something is written on it.
+    frames: [coats::Frame; coats::PARTS.len()],
+    bare: [bool; coats::PARTS.len()],
+    kit: Kit,
+}
+
+/// What a block is of, where it is on the body ([`crate::wear`]), and which of [`coats::PARTS`] it belongs to.
+#[derive(Clone, Copy, Debug)]
+pub struct Of {
+    pub what: usize,
+    pub zone: usize,
+    pub bone: usize,
+    pub arm: bool,
+    pub part: usize,
 }
 
 /// Where the numbers and signs go.
@@ -272,10 +289,12 @@ pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
     let mut clay = Clay::default();
     let (mut tiles, mut plain): (Vec<Tile>, Vec<_>) = (Vec::new(), Vec::new());
     // First what there is to paint, so that all of it finds its place; then the corners.
-    let blocks: Vec<(usize, usize, bool, Vec<(Vec3, Vec<Vec3>)>)> = k.blocks.iter().map(|b| (bone_of(&b.bone), b.what, matches!(&b.bone[..3], "arm" | "for" | "han"), faces(&b.pts))).collect();
-    let painted = |what: usize| matches!(what, 0 | 3 | 4);
+    let bare: [bool; coats::PARTS.len()] = std::array::from_fn(|p| k.bare(p));
+    let blocks: Vec<(usize, usize, bool, Vec<(Vec3, Vec<Vec3>)>, usize)> = k.blocks.iter().map(|b| (bone_of(&b.bone), b.what, matches!(&b.bone[..3], "arm" | "for" | "han"), faces(&b.pts), coats::part_of(b, j))).collect();
+    // (And what is bare where nothing is painted: it may be, one day. Not the fingers: they are too many and too small.)
+    let painted = |what: usize, part: usize| matches!(what, 0 | 3 | 4) || matches!(what, 1 | 2) && bare[part] && part != coats::HANDS;
     let mut order = Vec::new();
-    for (b, (bone, what, arm, faces)) in blocks.iter().enumerate().filter(|b| painted(b.1.1)) {
+    for (b, (bone, what, arm, faces, part)) in blocks.iter().enumerate().filter(|b| painted(b.1.1, b.1.4)) {
         let dot = fine[(*bone == 2) as usize];
         for (f, (n, pts)) in faces.iter().enumerate() {
             let v = (Vec3::Y - *n * n.y).normalize_or((Vec3::X - *n * n.x).normalize_or(Vec3::Z));
@@ -293,7 +312,7 @@ pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
                 Some(way.extend(-way.dot(a)))
             }).collect();
             let deep = rim.iter().map(|l| l.dot(mid.extend(1.0))).fold(f32::MAX, f32::min);
-            tiles.push(Tile { rim, deep, dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm, zone: ZONE[*bone] });
+            tiles.push(Tile { rim, deep, dot, at: [0; 2], size: size.to_array(), origin, u, v, n: *n, what: *what, arm: *arm, zone: ZONE[*bone], part: *part });
         }
     }
     let mut by: Vec<usize> = (0..tiles.len()).collect();
@@ -315,7 +334,7 @@ pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
     }
     for (i, part) in unit.part.iter_mut().enumerate() {
         let first = clay.len();
-        for (b, (_, what, _, faces)) in blocks.iter().enumerate().filter(|b| b.1.0 == i) {
+        for (b, (_, what, arm, faces, own)) in blocks.iter().enumerate().filter(|b| b.1.0 == i) {
             // (All of a block at once, so that its line stays whole round its edges.)
             let mut r = Raw { at: Vec::new(), uv: Vec::new(), tri: Vec::new() };
             for (f, (n, pts)) in faces.iter().enumerate() {
@@ -335,11 +354,11 @@ pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
             }
             let was = clay.points.len() as u32;
             clay.add(&r, EDGE);
-            plain.push(([was, clay.points.len() as u32 - was], *what, ZONE[i]));
+            plain.push(([was, clay.points.len() as u32 - was], Of { what: *what, zone: ZONE[i], bone: i, arm: *arm, part: *own }));
         }
         *part = [first, clay.len() - first];
     }
-    Shape { unit, clay, tiles, image, plain, marks }
+    Shape { unit, clay, tiles, image, plain, marks, frames: std::array::from_fn(|p| k.frame(p)), bare, kit: forge::build(spec) }
 }
 
 /// What looks up is a little lighter, what looks down darker (0, 1, 2).
@@ -447,12 +466,27 @@ fn step(edge: f32, x: f32) -> f32 {
     (x >= edge) as u32 as f32
 }
 
+/// How much of a unit the second colour and the third of a pattern cover, all in all.
+pub(crate) fn much(pattern: u8) -> [f64; 2] {
+    let mut sum = [0.0f64; 2];
+    let n = 24;
+    for i in 0..n * n * 3 {
+        let at = |k: usize, m: usize| (k as f32 + 0.5) / m as f32;
+        let (b, c) = livery(pattern, 0.22 + 0.78 * at(i % n, n), -0.10 + 0.20 * at(i / (n * n), 3), -0.20 + 0.40 * at(i / n % n, n));
+        let b = b.clamp(0.0, 1.0);
+        (sum[0], sum[1]) = (sum[0] + b as f64, sum[1] + (c.clamp(0.0, 1.0) * (1.0 - b)) as f64);
+    }
+    sum.map(|s| s / (n * n * 3) as f64)
+}
+
 /// How much of the second colour and of the third a pattern has at a place (`forge::LIVERIES`): `h` its height as a share
 /// of the shoulder's, `u` ahead, `v` out to its right.
 fn livery(pattern: u8, h: f32, u: f32, v: f32) -> (f32, f32) {
     let o = v.abs();
     let f = |x: f32| x - x.floor();
-    match pattern % 16 {
+    let far = |x: f32, y: f32| (x * x + y * y).sqrt();
+    let on = |k: f32| noise(Vec3::new(u, h * 1.45, v) * k);
+    match pattern as usize % forge::PATTERNS.len() {
         0 => {
             let k = f((h + 0.62 * v + 0.40 * u + 0.02) / 0.80);
             (step(0.68, k), step(0.615, k) * step(k, 0.68))
@@ -463,7 +497,6 @@ fn livery(pattern: u8, h: f32, u: f32, v: f32) -> (f32, f32) {
             (step(0.5, k) * on, step(0.40, k) * step(k, 0.5) * on)
         }
         2 => {
-            let far = |x: f32, y: f32| (x * x + y * y).sqrt();
             let k = far(u, 1.55 * (h - 0.985)).min(far(u - 0.01, 1.55 * (h - 0.53))) + step(o, 0.16) * step(0.7, h) + step(o, 0.10);
             (step(k, 0.028).max(step(0.056, k) * step(k, 0.088)).max(step(h, 0.36 + 0.5 * u)), step(0.028, k) * step(k, 0.056))
         }
@@ -508,6 +541,47 @@ fn livery(pattern: u8, h: f32, u: f32, v: f32) -> (f32, f32) {
             (step(k.abs(), 0.052), step((k + 0.115).abs(), 0.022) + step((k - 0.115).abs(), 0.022))
         }
         15 => (step(0.93, h) + step(0.215, o) * step(0.42, h) + step(h, 0.13), step(0.905, h) * step(h, 0.93) + step(0.195, o) * step(o, 0.215) * step(0.42, h) + step(0.13, h) * step(h, 0.15)),
+        16 => {
+            let k = f(h * 3.4 + 1.3 * (f(v * 2.6 + u * 1.2) - 0.5).abs() + 0.5 * noise(Vec3::new(v, h, u) * 9.0));
+            (step(0.62, k), step(0.54, k) * step(k, 0.62))
+        }
+        17 => {
+            let k = on(8.5) + 0.35 * on(19.0);
+            (step(0.76, k), step(k, 0.50))
+        }
+        18 => {
+            let (x, y) = ((v + u) * 16.0, h * 22.0);
+            let k = noise(Vec3::new(x, y, 3.0).floor());
+            (step(0.5, k) * step((f(y) - 0.5).abs(), 0.13) + step(k, 0.5) * step((f(x) - 0.5).abs(), 0.13), step(0.80, k) * step(far(f(x) - 0.5, f(y) - 0.5), 0.36))
+        }
+        19 => {
+            let k = far(f((v + u) * 13.0 + 0.5 * (h * 17.0).floor()) - 0.5, 0.9 * f(h * 17.0) - 0.9);
+            (step((k - 0.50).abs(), 0.065), step(k, 0.20))
+        }
+        20 => {
+            let six = |x: f32, y: f32| { let (x, y) = ((f(x) - 0.5).abs(), (f(y) * 1.732 - 0.866).abs()); x.max(0.5 * x + 0.866 * y) };
+            let (x, y) = ((v + u) * 12.0, h * 10.0);
+            let k = six(x, y).min(six(x - 0.5, y - 0.5));
+            (step(0.42, k), step(k, 0.15))
+        }
+        21 => {
+            let row = (h * 30.0).floor();
+            let k = noise(Vec3::new(row, ((v + u) * 5.0 + 3.0 * noise(Vec3::new(row, 1.0, 2.0))).floor(), 5.0));
+            (step(0.66, k), step(k, 0.14))
+        }
+        22 => {
+            let k = on(26.0) + 0.5 * on(11.0);
+            (step(1.02, k), step(k, 0.40))
+        }
+        23 => {
+            let k = far(v, h - 0.80);
+            (step(0.5, f(v.atan2(h - 0.80) * 2.5465)) * step(0.12, k), step(k, 0.12) * step(0.085, k))
+        }
+        24 => {
+            let k = on(4.2) * 7.0;
+            (step(f(k), 0.17), step(f(k + 0.5), 0.09))
+        }
+        25 => (step(0.5, f((h + 1.9 * o * o) * 8.0)) * step(0.022, o) * step(0.40, h) * step(h, 0.99), step(o, 0.014)),
         _ => {
             let q = v + u;
             let k = h - 0.92 - 0.16 * (f(q * 7.0) - 0.5).abs() - 0.10 * (f(q * 3.1) - 0.5).abs();
@@ -523,13 +597,20 @@ fn float(c: Rgb) -> Vec3 {
 /// What the plain blocks are painted with, by what they are of.
 fn bare(paint: &Paint) -> [Rgb; 7] {
     let ink = hex("#1c1b26");
-    let bare = mixed(mixed(paint.dark, ink, 0.62), [0; 3], 0.05);
-    [paint.base, bare, mixed(hex("#8d90a8"), paint.dark, 0.28), mixed(hex("#2b3350"), paint.dark, 0.35), paint.second, mixed(paint.dark, ink, 0.35), mixed(bare, [255; 3], 0.16)]
+    let bare = coats::bones(paint, mixed(mixed(paint.dark, ink, 0.62), [0; 3], 0.05));
+    let from = if paint.bones.is_some() { bare } else { paint.dark };
+    [paint.base, bare, mixed(hex("#8d90a8"), from, 0.28), mixed(hex("#2b3350"), paint.dark, 0.35), paint.second, mixed(from, ink, 0.35), mixed(bare, [255; 3], 0.16)]
+}
+
+/// A word on a part: where it goes, and its dots.
+struct Written {
+    at: coats::Place,
+    word: Option<Arc<coats::Word>>,
 }
 
 struct Coat<'a> {
-    p: &'a Paint,
-    signs: Signs,
+    p: Paint,
+    signs: &'a Signs,
     m: Marks,
     digits: Vec<usize>,
     base: Vec3,
@@ -538,6 +619,12 @@ struct Coat<'a> {
     number: Vec3,
     edge: Vec3,
     glass: Vec3,
+    plain: [Vec3; 7],
+    /// Where a pattern of its own goes, if this is only one part, and what is written there instead of what comes there.
+    frame: Option<coats::Frame>,
+    text: Option<Option<Written>>,
+    /// Its bare metal is painted.
+    covers: bool,
 }
 
 impl Coat<'_> {
@@ -554,13 +641,27 @@ impl Coat<'_> {
         let (dy, dz) = (p.y - m.shoulder, p.z.abs() - m.shoulder_z);
         // (Arms down: where a point is, and which way it faces.)
         let (q, w) = if arm { (Vec3::new(p.x, m.shoulder + R * (dy - dz), sg * (m.shoulder_z + R * (dy + dz))), Vec3::new(n.x, R * (n.y - n.z * sg), sg * R * (n.y + n.z * sg))) } else { (p, n) };
-        let (lb, lc) = livery(self.p.pattern, q.y / m.shoulder, q.x, q.z);
+        let (lb, lc) = match &self.frame {
+            // (A pattern of its own goes over all of the part, as large as fits it, the same on both sides.)
+            Some(w) => {
+                let more = w.more(m.shoulder as f64) as f32;
+                let out = w.out() as f32;
+                livery(self.p.pattern, 0.22 + (q.y - w.y[0] as f32) * more / m.shoulder, (q.x - w.mid()[0] as f32) * more, if out > 0.0 { q.z.abs() - out } else { q.z } * more)
+            }
+            None => livery(self.p.pattern, q.y / m.shoulder, q.x, q.z),
+        };
         let lb = lb.min(1.0);
-        if what == 4 {
+        if matches!(what, 1 | 2) && !self.covers {
+            return self.plain[what];
+        }
+        if what == 4 && self.text.is_none() {
             return self.second.lerp(self.third, lb);
         }
         let mut c = self.base.lerp(self.second, lb).lerp(self.third, lc.min(1.0) * (1.0 - lb));
         let body = c;
+        if what == 4 {
+            c = self.second.lerp(self.third, lb);
+        }
         let figure = |c: Vec3, d: [f32; 4]| match self.p.figures {
             1 => c.lerp(self.number.lerp(body, sharp(d[0])), d[3]),
             2 => c.lerp(self.number, d[3] * sharp(d[0])),
@@ -573,6 +674,24 @@ impl Coat<'_> {
                 figure(c, cell(0.5 + (x - off) / high, 0.5 + y / high, &self.signs.figures, *d as usize))
             })
         };
+        if let Some(text) = &self.text {
+            let Some(t) = text else { return c };
+            let [x, y, z] = t.at.at.map(|v| v as f32);
+            let on = if t.at.front { n.x.abs() >= 0.45 } else { w.z * sg >= 0.55 };
+            if !on {
+                return c;
+            }
+            let (a, b, cap) = (if t.at.front { -(p.z - sg * z) * n.x.signum() } else { (q.x - x) * sg }, q.y - y, t.at.cap as f32);
+            return match &t.word {
+                None => digits(c, a, b, cap / 0.80),
+                Some(word) => {
+                    let high = cap / word.cap;
+                    let long = high * coats::CELL[0] as f32 / coats::CELL[1] as f32;
+                    let (s, t) = if t.at.along { (b, -a) } else { (a, b) };
+                    figure(c, lettered(word, 0.5 + s / long, 0.5 + t / high))
+                }
+            };
+        }
         if !arm && n.x.abs() >= 0.45 && p.y >= m.waist + 0.05 && p.y <= m.neck + 0.02 {
             let (big, down) = ([0.205, 0.250, 0.150, 0.150][m.core], [0.064, 0.060, 0.066, 0.060][m.core]);
             c = digits(c, -p.z * n.x.signum(), p.y - (m.shoulder - down), big);
@@ -594,35 +713,104 @@ impl Coat<'_> {
     }
 }
 
+/// A place on a word: how much of it is letter (red), and letter or edge.
+fn lettered(w: &coats::Word, x: f32, y: f32) -> [f32; 4] {
+    if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+        return [0.0; 4];
+    }
+    let [cw, ch] = coats::CELL;
+    let (px, py) = ((x * cw as f32 - 0.5).max(0.0), ((1.0 - y) * ch as f32 - 0.5).max(0.0));
+    let (fx, fy) = (px.fract(), py.fract());
+    let at = |dx: usize, dy: usize| w.dots[(py as usize + dy).min(ch - 1) * cw + (px as usize + dx).min(cw - 1)].map(|v| v as f32 / 255.0);
+    let mix = |k: usize| (at(0, 0)[k] * (1.0 - fx) + at(1, 0)[k] * fx) * (1.0 - fy) + (at(0, 1)[k] * (1.0 - fx) + at(1, 1)[k] * fx) * fy;
+    let (ink, all) = (mix(0), mix(1));
+    [ink, 0.0, 0.0, sharp(all)]
+}
+
 impl Shape {
     /// How large its image is (dots).
     pub fn image(&self) -> [u32; 2] {
         self.image
     }
 
-    /// The whole model in this paint, with this number on it, and with what hits have left on each part of it.
-    pub fn painted(&self, paint: &Paint, number: u32, worn: &[f32; ZONES]) -> Model {
-        let own = bare(paint);
+    /// What each of its corners belongs to.
+    pub fn of(&self) -> Vec<Of> {
+        let mut out = Vec::with_capacity(self.clay.points.len());
+        for ([_, n], of) in &self.plain {
+            out.extend(std::iter::repeat_n(*of, *n as usize));
+        }
+        out
+    }
+
+    /// Where a part is, both of it if there are two: its lowest and its highest corner as it was made.
+    pub fn spot(&self, part: usize) -> (Vec3, Vec3) {
+        self.plain.iter().filter(|x| x.1.part == part).flat_map(|([a, n], _)| &self.clay.points[*a as usize..(*a + *n) as usize]).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p.pos.into()), hi.max(p.pos.into())))
+    }
+
+    /// Where all of its parts are, bone by bone: which, on which bone, its lowest and its highest corner at rest.
+    pub fn boxes(&self) -> Vec<(usize, usize, Vec3, Vec3)> {
+        let mut out: Vec<(usize, usize, Vec3, Vec3)> = Vec::new();
+        for ([a, n], of) in &self.plain {
+            for p in &self.clay.points[*a as usize..(*a + *n) as usize] {
+                let q = Vec3::from(p.pos);
+                match out.iter_mut().find(|b| (b.0, b.1) == (of.part, of.bone)) {
+                    Some(b) => (b.2, b.3) = (b.2.min(q), b.3.max(q)),
+                    None => out.push((of.part, of.bone, q, q)),
+                }
+            }
+        }
+        out
+    }
+
+    /// The whole model in this paint, with this number (and these names) on it, and with what hits have left on each part of it.
+    pub fn painted(&self, paint: &Paint, tag: impl Into<Tag>, worn: &[f32; ZONES]) -> Model {
+        let tag = tag.into();
+        let whole = bare(paint);
+        let parts: Vec<Option<[Rgb; 7]>> = (0..coats::PARTS.len()).map(|p| paint.own(p).then(|| {
+            let mut b = bare(&paint.over(p));
+            if self.bare[p] && let Some(c) = paint.parts[p].base {
+                (b[1], b[2]) = (c, c);
+            }
+            b
+        })).collect();
         let mut points = self.clay.points.clone();
-        for ([first, n], what, zone) in &self.plain {
+        for ([first, n], of) in &self.plain {
             // (Too few corners for scratches: all of it goes grey, then dark.)
-            let (w, own) = (worn[*zone], own[*what % 7]);
+            let (w, own) = (worn[of.zone], parts[of.part].unwrap_or(whole)[of.what % 7]);
             let own = mix(mix(own, METAL, 0.45 * ((w - 0.2) * 1.6).clamp(0.0, 1.0)), BURNT, ((w - 0.55) * 1.6).clamp(0.0, 0.8));
             for p in &mut points[*first as usize..(*first + *n) as usize] {
                 let c = toned(own, p.rgba[2]);
                 (p.rgba[0], p.rgba[1], p.rgba[2]) = (c[0], c[1], c[2]);
             }
         }
-        Model { points, idx: self.clay.idx.clone(), image: Some((self.image[0], self.image[1], self.coat(paint, number, worn))) }
+        Model { points, idx: self.clay.idx.clone(), image: Some((self.image[0], self.image[1], self.coat(paint, &tag, worn))) }
     }
 
-    fn coat(&self, paint: &Paint, number: u32, worn: &[f32; ZONES]) -> Vec<u8> {
-        let digits = if number > 9 { vec![(number / 10 % 10) as usize, (number % 10) as usize] } else { vec![number as usize] };
-        let coat = Coat { p: paint, signs: Signs::of(paint.logo), m: self.marks, digits, base: float(paint.base), second: float(paint.second), third: float(paint.third), number: float(paint.number), edge: float(paint.edge), glass: float(bare(paint)[3]) };
+    /// How one part is painted, or all that has nothing of its own.
+    fn layer<'a>(&self, whole: &Paint, part: Option<usize>, tag: &Tag, signs: &'a Signs) -> Coat<'a> {
+        let paint = part.map_or(*whole, |p| whole.over(p));
+        let own = part.map(|p| whole.parts[p]).unwrap_or_default();
+        let digits = if tag.number > 9 { vec![(tag.number / 10 % 10) as usize, (tag.number % 10) as usize] } else { vec![tag.number as usize] };
+        let plain = bare(&paint).map(float);
+        let text = part.filter(|_| own.text != coats::AS_IT_COMES).map(|p| {
+            let word = Some(tag.word(own.text)).filter(|w| !w.is_empty()).map(coats::word);
+            let wide = if own.text == coats::NUMBER { 0.62 * digits.len() as f64 / 0.80 } else { word.as_ref()?.wide as f64 };
+            Some(Written { at: self.kit.place(p, wide), word })
+        });
+        Coat {
+            signs, m: self.marks, digits, base: float(paint.base), second: float(paint.second), third: float(paint.third), number: float(paint.number), edge: float(paint.edge), glass: plain[3], plain,
+            frame: part.filter(|_| own.pattern.is_some()).map(|p| self.frames[p]), text, covers: part.is_some_and(|p| self.bare[p]) && own.base.is_some(), p: paint,
+        }
+    }
+
+    fn coat(&self, paint: &Paint, tag: &Tag, worn: &[f32; ZONES]) -> Vec<u8> {
+        let signs = Signs::of(paint.logo);
+        let whole = self.layer(paint, None, tag, &signs);
+        let parts: Vec<Option<Coat>> = (0..coats::PARTS.len()).map(|p| paint.own(p).then(|| self.layer(paint, Some(p), tag, &signs))).collect();
         let [w, h] = self.image.map(|v| v as usize);
         let mut out = vec![0u8; w * h * 4];
         use rayon::prelude::*;
-        let done: Vec<Vec<u8>> = self.tiles.par_iter().map(|t| self.tile(t, &coat, worn[t.zone])).collect();
+        let done: Vec<Vec<u8>> = self.tiles.par_iter().map(|t| self.tile(t, parts[t.part].as_ref().unwrap_or(&whole), worn[t.zone])).collect();
         for (i, px) in done.into_iter().enumerate() {
             let t = &self.tiles[i];
             let n = t.size[0] as usize * 4;
@@ -648,8 +836,8 @@ impl Shape {
                 let rim = t.rim.iter().map(|l| l.dot(at.extend(1.0))).fold(f32::MAX, f32::min);
                 // (Every plate has a bright bevel, and a large one a seam a little way in.)
                 let line = |at: f32, half: f32| ((half - (rim - at).abs()) / t.dot + 0.5).clamp(0.0, 1.0);
-                let mut c = c.lerp(Vec3::splat(255.0), 0.20 * line(0.0004, 0.0018));
-                if t.deep > 0.030 && t.what != 3 {
+                let mut c = if matches!(t.what, 1 | 2) && !coat.covers { c } else { c.lerp(Vec3::splat(255.0), 0.20 * line(0.0004, 0.0018)) };
+                if t.deep > 0.030 && t.what != 3 && (t.what == 0 || t.what == 4 || coat.covers) {
                     c *= 1.0 - 0.22 * line(0.0100, 0.0007);
                     c = c.lerp(Vec3::splat(255.0), 0.10 * line(0.0114, 0.0006));
                 }
@@ -791,6 +979,43 @@ mod tests {
     use crate::forge::{self, Spec};
 
     /// Nothing of any head can be seen through: every block of it is closed all round. And every one that is painted has an
+    /// No two faces of a unit lie in each other: they would flicker. (Only those one can see, that look the same way.)
+    #[test]
+    fn no_faces_fight() {
+        let mut all = Vec::new();
+        for make in 0..Spec::choices(1).len() as u8 {
+            for head in 0..Spec::choices(0).len() as u8 {
+                if head > 0 && make > 0 {
+                    continue;
+                }
+                let k = forge::build(Spec::whole(make, head));
+                let blocks: Vec<(usize, usize, Vec<(Vec3, Vec<Vec3>)>)> = k.blocks.iter().map(|b| (bone_of(&b.bone), b.what, faces(&b.pts))).collect();
+                // (Whether a point lies inside a face, and well inside a block.)
+                let within = |f: &(Vec3, Vec<Vec3>), p: Vec3, by: f32| (0..f.1.len()).all(|i| { let (a, b) = (f.1[i], f.1[(i + 1) % f.1.len()]); (b - a).cross(p - a).dot(f.0) > by * (b - a).length() });
+                for (i, a) in blocks.iter().enumerate() {
+                    for (j, b) in blocks.iter().enumerate().filter(|(j, b)| *j != i && b.0 == a.0) {
+                        for f in &a.2 {
+                            for g in b.2.iter().filter(|g| g.0.dot(f.0) > 0.9998 && (g.0.dot(g.1[0]) - g.0.dot(f.1[0])).abs() < 3e-4) {
+                                // (Somewhere on the one, a little in from its edge, the other is too, and nothing covers it.)
+                                let m = f.1.iter().sum::<Vec3>() / f.1.len() as f32;
+                                let hit = f.1.iter().flat_map(|c| [0.0, 0.3, 0.6, 0.9].map(|u| m.lerp(*c, u))).filter(|p| within(f, *p, 0.004) && within(g, *p, 0.004)).any(|p| {
+                                    let out = p + f.0 * 0.002;
+                                    !blocks.iter().enumerate().any(|(n, c)| n != i && n != j && c.2.iter().all(|h| h.0.dot(out - h.1[0]) < 0.0))
+                                });
+                                if hit && i < j {
+                                    all.push(format!("make {make}, head {head}: {} {} on {}", a.1, b.1, BONES[a.0]));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        all.sort();
+        all.dedup();
+        assert!(all.is_empty(), "{} in each other:\n{}", all.len(), all.join("\n"));
+    }
+
     /// edge that is taken off, or the engine paints it as if it were elsewhere.
     #[test]
     fn heads_are_whole() {

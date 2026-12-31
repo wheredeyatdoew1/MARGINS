@@ -350,47 +350,44 @@ pub fn fade(club: usize, color: Rgb, left: bool) -> Model {
     r.model(Some((w as u32, h as u32, px)))
 }
 
-// ---- Behind a uniform ----
-/// Where the two stand whose uniform it is: the pilot in front, the unit behind and to a side of them.
-pub const PAIR: [Vec3; 2] = [Vec3::new(1.25, 0.0, 0.29), Vec3::new(0.0, 0.0, -0.36)];
-/// How large the sign behind them is (m), and how far back.
-pub const MARK: [f32; 2] = [2.7, -3.0];
+// ---- The studio ----
+/// Where the two stand whose uniform it is: the pilot on the left, the unit on the right.
+pub const PAIR: [Vec3; 2] = [Vec3::new(0.45, 0.0, 1.16), Vec3::new(0.0, 0.0, -1.20)];
+/// How large the sign between them is (m), and where its middle is: behind them.
+pub const MARK: f32 = 1.75;
+pub const MARK_AT: Vec3 = Vec3::new(-2.6, 1.16, 0.0);
+/// What the studio's ground is made of, and what is all round it.
+pub const GROUND: Rgb = [0x1b, 0x1c, 0x21];
+pub const VOID: Rgb = [0x08, 0x09, 0x0b];
 
-/// A club's sign in front of nothing but one colour: it goes over into that colour from the left to the right. Its middle
-/// is at the origin; round it is only that colour, so that it has no edge. And the same colour on the ground, where
-/// the shadows of the two fall.
-pub fn mark(club: usize, base: Rgb) -> (Model, [[u32; 2]; 2]) {
+/// What stands in the studio beside the two: a club's sign that shines by itself, and round it nothing but the dark (a
+/// wall of it, so that the light in the air goes just as far everywhere); then the ground, which only shows where light
+/// falls.
+pub fn studio(club: usize) -> (Model, [[u32; 2]; 2]) {
     let n = 1024usize;
     let (sw, _, sign) = unit::sign(club, n);
-    let deep = mix(base, [0, 0, 0], 0.62);
     use rayon::prelude::*;
-    let mut px = vec![255u8; n * n * 2 * 4];
+    // (On the right half of the image there is nothing, for when it is to fade: [`Piece::mix`].)
+    let mut px = [VOID[0], VOID[1], VOID[2], 255].repeat(n * n * 2);
     px.par_chunks_exact_mut(n * 2 * 4).enumerate().for_each(|(y, row)| {
-        for x in 0..n * 2 {
-            let q = if x < n {
-                let (u, t) = (x * sw as usize / n, y * sw as usize / n);
-                let l = &sign[(t * sw as usize + u) * 4..][..4];
-                let along = ((x as f32 / n as f32 - 0.30) / 0.62).clamp(0.0, 1.0);
-                // (On the left a little darker than it is, on the right nearly gone.)
-                let own = mix([l[0], l[1], l[2]], deep, 0.30 * (1.0 - along));
-                mix(base, own, l[3] as f32 / 255.0 * (0.94 - 0.82 * along * along * (3.0 - 2.0 * along)))
-            } else {
-                // (The ground: nothing falls on it.)
-                base
-            };
-            row[x * 4..x * 4 + 3].copy_from_slice(&q);
+        for x in 0..n {
+            let (u, t) = (x * sw as usize / n, y * sw as usize / n);
+            let l = &sign[(t * sw as usize + u) * 4..][..4];
+            row[x * 4..x * 4 + 3].copy_from_slice(&mix(VOID, [l[0], l[1], l[2]], l[3] as f32 / 255.0));
         }
     });
     let glow = How { crease: 0.985, wide: 0.0, shines: true, ..PLAIN };
     let mut r = Clay::default();
-    r.sign_(Vec3::ZERO, [MARK[0] * 0.5; 2], [0.0, 0.0, 0.5, 1.0], 0.0, glow);
-    let first = r.idx.len() as u32;
-    let glow = How { back: true, ..glow };
-    // (The ground: the same quad, laid down.)
-    let q = |a: f32, b: f32| v(0.6 + b * 2.0, 0.0, -a * 2.0);
-    let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], tri: vec![([0, 1, 2], [[0; 3]; 3]), ([0, 2, 3], [[0; 3]; 3])], uv: [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)].map(|(a, b): (f32, f32)| Vec2::new(0.5 + a * 0.5, b)).to_vec() };
-    turn_to(&mut g, Vec3::Y);
+    r.sign_(Vec3::ZERO, [MARK * 0.5; 2], [0.0, 0.0, 0.5, 1.0], 0.0, glow);
+    let q = |a: f32, b: f32| v(-0.01, b * 9.0, -a * 16.0);
+    let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], uv: vec![Vec2::NEG_ONE; 4], tri: vec![([0, 1, 2], [VOID; 3]), ([0, 2, 3], [VOID; 3])] };
+    turn_to(&mut g, Vec3::X);
     r.add(&g, glow);
+    let first = r.idx.len() as u32;
+    let q = |a: f32, b: f32| v(b * 7.0 - 1.0, 0.0, -a * 9.0);
+    let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], uv: vec![Vec2::NEG_ONE; 4], tri: vec![([0, 1, 2], [GROUND; 3]), ([0, 2, 3], [GROUND; 3])] };
+    turn_to(&mut g, Vec3::Y);
+    r.add(&g, How { crease: 0.985, wide: 0.0, ..PLAIN });
     let parts = [[0, first], [first, r.idx.len() as u32 - first]];
     (r.model(Some((n as u32 * 2, n as u32, px))), parts)
 }

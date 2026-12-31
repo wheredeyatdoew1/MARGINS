@@ -24,7 +24,7 @@ pub const SCREEN: [f32; 2] = [24.0, 13.5];
 /// Into how many pieces each corner is cut: enough that nobody sees them.
 const BENDS: usize = 24;
 /// Pixels of the boards they show: three screens, then the strip.
-pub const BOARDS: [[u32; 2]; 4] = [[768, 432], [768, 432], [768, 432], [2304, 40]];
+pub const BOARDS: [[u32; 2]; 4] = [[768, 432], [768, 432], [768, 432], [6144, 108]];
 
 /// Something of the stadium; `side` says which way it is turned (the attack always goes towards +x, so with the other club
 /// everything else turns round).
@@ -404,8 +404,7 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
         f.grass = grass(painted);
     }
     w.insert_resource(Stands::default());
-    let cloth = shader(w, "people");
-    crate::fans::come(w, clubs, cloth);
+    crate::fans::come(w, clubs);
 }
 
 /// A tent beside the field, whose front is at `at` and looks against `turn`'s z: so wide, deep, high at its sides and in the

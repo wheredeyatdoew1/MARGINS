@@ -456,7 +456,9 @@ impl Hair<'_> {
         let mid = Vec3::new(-0.02, -0.02, 0.0);
         let way = Way(l.way.iter().map(|p| v(p.x, if p.y > 0.0 { p.y * 1.11 } else { p.y }, p.z)).collect());
         let wide = |t: f32| soft(&l.wide, t).max(0.0004);
-        let thick = |t: f32| l.thick * (0.55 + 0.45 * (t * TAU * 0.5).sin().max(0.0)) * (1.0 - 0.9 * t.powi(4));
+        // (One of another colour lies a little over its neighbours: where both were equally thick they flickered.)
+        let fat = l.thick * if l.dyed { 1.08 } else { 1.0 };
+        let thick = |t: f32| fat * (0.55 + 0.45 * (t * TAU * 0.5).sin().max(0.0)) * (1.0 - 0.9 * t.powi(4));
         // Before the face it lies on the skin and never goes through it. (Glasses don't move it: it falls where it
         // falls, and they may go through it.)
         let first = way.clone();
@@ -526,8 +528,8 @@ impl Hair<'_> {
     /// Crescents that all start at one point over the forehead (degrees round, degrees up) and sweep out from it.
     /// Each: where it ends (degrees round, height, how far out), how wide, whether in the second colour.
     fn fan(&mut self, from: (f32, f32), full: f32, list: &[(f32, f32, f32, f32, bool)]) {
-        let root = self.head.on(from.0, from.1, 1.07 + full);
         for (i, (az, y, out, w, dyed)) in list.iter().enumerate() {
+            let root = self.head.on(from.0, from.1, 1.07 + full + 0.012 * i as f32);
             let q = self.head.at(*y, *az);
             let tip = Vec3::new(q.x * out, *y, q.z * out);
             // (It bulges below the straight way, and turns up at the tip.)
@@ -634,7 +636,7 @@ fn beard(o: &mut Hair, style: u8) {
     // Along the jaw, from beside the ears to the chin; `top`: how high it begins, so far round.
     let jaw = |o: &mut Hair, top: &dyn Fn(f32) -> f32, thick: f32| {
         let low = LOW * t;
-        let rows: Vec<Vec<Vec3>> = [(0.0, 0.0), (0.02, 1.0), (0.30, 1.10), (0.62, 1.12), (0.86, 1.0), (1.0, 0.85), (1.06, 0.0)].iter().map(|(k, much)| (0..=44).map(|i| {
+        let rows: Vec<Vec<Vec3>> = [(0.0, -0.25), (0.02, 1.0), (0.30, 1.10), (0.62, 1.12), (0.86, 1.0), (1.0, 0.85), (1.06, -0.25)].iter().map(|(k, much)| (0..=44).map(|i| {
             let az = -88.0 + 4.0 * i as f32;
             let y = top(az.abs()) + (low - top(az.abs())) * k;
             // (Thinner towards the ears.)
@@ -842,7 +844,8 @@ fn hair(o: &mut Hair, style: u8) -> Vec<(u32, Vec3)> {
             let first = o.to.len();
             for (i, (az, r, low, w)) in [(0.0f32, 0.30f32, -0.72f32, 0.10f32), (32.0, 0.31, -0.66, 0.10), (-32.0, 0.31, -0.68, 0.10), (62.0, 0.33, -0.76, 0.10), (-62.0, 0.33, -0.74, 0.10), (90.0, 0.32, -0.60, 0.086), (-90.0, 0.32, -0.62, 0.086)].into_iter().enumerate() {
                 let (s, k) = az.to_radians().sin_cos();
-                let o3 = |r: f32, y: f32| [-0.02 - k * r, y, s * r];
+                // (Each a little further out than the one beside it.)
+                let o3 = |r: f32, y: f32| { let r = r + 0.0025 * (i % 3) as f32; [-0.02 - k * r, y, s * r] };
                 o.put(&lock(&[o3(0.10, 0.175), o3(0.205, 0.05), o3(0.215, -0.18), o3(0.26, -0.44), o3(r, low)], w, 0.036).wide(&[(0.0, w * 0.6), (0.3, w * 0.95), (0.80, w * 1.15), (0.92, w * 0.72), (1.0, 0.0)]).dyed(streak && i == 3));
             }
             swings.push((first, Vec3::new(-0.05, 0.08, 0.0)));
@@ -1078,7 +1081,7 @@ fn hair(o: &mut Hair, style: u8) -> Vec<(u32, Vec3)> {
         // None: a light on it.
         _ => {
             let hi = mix(o.skin, [255; 3], 0.55);
-            let mut r = skin(&[(52.0f32, 0.0f32), (60.0, 1.0)].map(|(el, k)| (0..=8).map(|i| o.head.on(-46.0 + 6.0 * i as f32, el + 3.0 * (i as f32 / 8.0 * TAU * 0.5).sin() * (2.0 * k - 1.0), 1.004)).collect::<Vec<_>>()), false, [End::Open; 2], false, &|_, _| hi);
+            let mut r = skin(&[(52.0f32, 0.0f32), (60.0, 1.0)].map(|(el, k)| (0..=8).map(|i| o.head.on(-46.0 + 6.0 * i as f32, el + 3.0 * (i as f32 / 8.0 * TAU * 0.5).sin() * (2.0 * k - 1.0), 1.014)).collect::<Vec<_>>()), false, [End::Open; 2], false, &|_, _| hi);
             turn_to(&mut r, v(0.5, 1.0, 0.0));
             o.to.add(&r, How { wide: 0.0, ..o.how });
         }
@@ -1539,7 +1542,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
             to.add(&trunk.wrap(&puff, 24.0, true, &|t, az| if t < 0.588 { if stripes(az / 9.0, 1.0) { c } else { mix(c, INK, 0.25) } } else { b }), PLAIN);
             for i in 0..2 {
                 arm(to, i, 0.0, 0.93, &|t| ra * soft(&[(0.0, 1.50), (0.2, 1.72), (0.45, 1.50), (0.7, 1.62), (0.93, 1.40)], t) , [End::Round, End::Flat], true, &|_| b);
-                arm(to, i, 0.90, 0.985, &|_| ra * 1.30, [End::Flat; 2], true, &|_| c);
+                arm(to, i, 0.90, 0.972, &|_| ra * 1.30, [End::Flat; 2], true, &|_| c);
                 arm(to, i, 0.30, 0.39, &|t| ra * soft(&[(0.0, 1.50), (0.2, 1.72), (0.45, 1.50)], t) + 0.0025, [End::Flat; 2], true, &|_| WHITE);
             }
             collar(to, &trunk, 0.035, 0.050, 30.0, c);
@@ -1570,7 +1573,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
         2 => {
             to.add(&trunk.wrap(&rows(0.0, 0.50, 0.010, 10), 0.0, false, &|_, _| dark), PLAIN);
             for i in 0..2 {
-                leg(to, i, 0.0, 1.0, &calf, [End::Flat; 2], &|_, _| skin_c, 20);
+                leg(to, i, 0.03, 0.62, &calf, [End::Flat; 2], &|_, _| skin_c, 14);
                 leg(to, i, 0.0, 0.36, &|t| calf(t) + 0.014 + 0.034 * t, [End::Flat; 2], &|t, _| if t > 0.325 { c } else { dark }, 11);
                 leg(to, i, 0.55, 1.0, &|t| calf(t) + 0.004 + if t < 0.60 { 0.006 } else { 0.0 }, [End::Flat; 2], &|t, _| if (0.60..0.625).contains(&t) || (0.65..0.675).contains(&t) { a } else { WHITE }, 36);
             }
@@ -1579,7 +1582,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
             to.add(&trunk.wrap(&wide, 18.0, true, &|t, _| if t < 0.348 { if (0.285..0.305).contains(&t) || (0.325..0.345).contains(&t) { c } else { WHITE } } else { a }), PLAIN);
             for i in 0..2 {
                 arm(to, i, 0.0, 0.92, &|t| ra * soft(&[(0.0, 1.62), (0.2, 1.88), (0.5, 1.70), (0.8, 1.85), (0.92, 1.55)], t), [End::Round, End::Flat], true, &|_| WHITE);
-                arm(to, i, 0.89, 0.985, &|_| ra * 1.40, [End::Flat; 2], true, &|t| if (0.915..0.945).contains(&t) { c } else { a });
+                arm(to, i, 0.89, 0.972, &|_| ra * 1.40, [End::Flat; 2], true, &|t| if (0.915..0.945).contains(&t) { c } else { a });
             }
             collar(to, &trunk, 0.030, 0.026, 22.0, WHITE);
             to.add(&trunk.sign(0.66, 38.0, 0.15, 44.0, 0.0405, a, sign), FLAT);
@@ -1590,12 +1593,12 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
         // A sleeveless top, a pleated skirt, stockings in rings.
         3 => {
             for i in 0..2 {
-                leg(to, i, 0.05, 1.0, &|t| calf(t) * along(&[(0.0, 0.66), (0.22, 1.0)], t), [End::Flat; 2], &|_, _| skin_c, 20);
+                leg(to, i, 0.05, 0.40, &|t| calf(t) * along(&[(0.0, 0.66), (0.22, 1.0)], t), [End::Flat; 2], &|_, _| skin_c, 10);
                 leg(to, i, 0.33, 1.0, &|t| calf(t) + 0.004, [End::Flat; 2], &|t, _| if stripes(t - 0.33, 6.2) { dark } else { c }, 54);
                 leg(to, i, 0.315, 0.345, &|t| calf(t) + 0.009, [End::Flat; 2], &|_, _| WHITE, 2);
             }
             // (The dress ends below the shoulders: what is over it is skin, right up to the neck.)
-            to.add(&trunk.wrap(&rows(0.0, 0.965, 0.0015, 14), 0.0, false, &|_, _| skin_c), PLAIN);
+            to.add(&trunk.wrap(&rows(0.03, 0.965, 0.0015, 14), 0.0, false, &|_, _| skin_c), PLAIN);
             to.add(&trunk.wrap(&rows(0.0, 0.40, 0.004, 8), 0.0, false, &|_, _| dark), PLAIN);
             to.add(&trunk.wrap(&rows(0.36, 0.87, 0.006, 12), 0.0, true, &|t, az| if t > 0.83 { b } else if (az - 180.0).abs() > 150.0 { WHITE } else { a }), PLAIN);
             for i in 0..2 {
@@ -1613,7 +1616,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
         // A short top with straps, wide trousers with pockets.
         4 => {
             let baggy = |t: f32| rl * soft(&[(0.0, 0.086), (0.25, 0.088), (0.48, 0.080), (0.70, 0.096), (0.90, 0.108), (0.96, 0.092), (1.0, 0.070)], t);
-            to.add(&trunk.wrap(&rows(0.0, 0.965, 0.0015, 14), 0.0, false, &|_, _| skin_c), PLAIN);
+            to.add(&trunk.wrap(&rows(0.03, 0.965, 0.0015, 14), 0.0, false, &|_, _| skin_c), PLAIN);
             to.add(&trunk.wrap(&rows(0.0, 0.36, 0.010, 8), 0.0, false, &|_, _| b), PLAIN);
             for i in 0..2 {
                 let s = if i == 0 { 90.0 } else { 270.0 };
@@ -1794,7 +1797,7 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     let puff = [0.12f32, 0.05, 0.18, 0.16, 0.06, 0.56, 0.13, 0.12, 0.15, 0.03, 0.15, 0.16, 0.13, 0.03, 0.10, 0.03, 0.12, 0.04, 0.05, 0.12, 0.10, 0.13, 0.12, 0.09, 0.04, 0.12, 0.16, 0.0][look.hair as usize % HAIR.len()];
     // How far it stands off beside the ears.
     let off = [0.0f32, 0.0, 0.062, 0.034, 0.0, 0.0, 0.036, 0.0, 0.0, 0.0, 0.030, 0.052, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.010, 0.030, 0.0, 0.0, 0.0, 0.0, 0.034, 0.0][look.hair as usize % HAIR.len()];
-    let (specs, specs_from) = (to.len(), to.points.len());
+    let specs = to.len();
     // (Their arms lie beside the cheeks.)
     let beside = head.at(0.0, 90.0).z.max(head.at(-0.03, 90.0).z) + 0.007;
     match look.wear {
@@ -1831,9 +1834,9 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
         _ => {}
     }
     let specs = [specs, to.len() - specs];
-    let band = |to: &mut Clay, c: Rgb, r: f32, more: [f32; 2]| {
+    let band = |to: &mut Clay, c: Rgb, r: f32| {
         // Over the crown from ear to ear.
-        let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(TOP * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, TOP * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.012 + (off + more[(s < 0.0) as usize]) * s.abs())); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
+        let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(TOP * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, TOP * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.004 + off * s.abs())); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
         let up = |t: f32| { let p = way.at(t); v(0.0, p.y + 0.02, p.z).normalize() };
         let one = |_: f32| r;
         let th = |_: f32| 0.012;
@@ -1842,21 +1845,17 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     match look.gear % 4 {
         0 => {
             // A headset: one cup with a fin on each side, a microphone.
-            // (It sits on the hair, not in it: as far out as what grows round the ear, within reason. What hangs down in front
-            // of it is lifted by it.)
-            let usual = 0.200 + if look.hair == 5 { 0.02 } else { 0.12 * puff.min(0.18) + off };
-            let grown = [1.0f32, -1.0].map(|s| to.points[from..specs_from].iter().map(|p| Vec3::from(p.pos)).filter(|p| (p.x + 0.010).hypot(p.y + 0.030) < 0.050).map(|p| p.z * s).fold(0.0, f32::max));
-            let cup = |s: f32| usual.max((grown[(s < 0.0) as usize] - 0.010).min(usual + match look.hair { 5 => 0.12, 8 => 0.0, _ => 0.045 }));
-            if look.hair != 5 { band(to, DARK, 0.017, [cup(1.0) - usual, cup(-1.0) - usual]); }
+            if look.hair != 5 { band(to, DARK, 0.017); }
             for s in [1.0f32, -1.0] {
-                let z0 = cup(s);
+                let z0 = 0.190 + if look.hair == 5 { 0.02 } else { 0.12 * puff.min(0.18) + off };
                 let o = |x: f32, y: f32, z: f32| v(-0.010 + x, -0.030 + y, s * z);
                 let six = |r: f32, z: f32| (0..6).map(|i| { let (q, p) = (i as f32 / 6.0 * TAU + 0.52).sin_cos(); o(r * p, r * q * 1.12, z) }).collect::<Vec<_>>();
                 to.add(&prism(&six(0.050, z0 - 0.004), &six(0.056, z0 + 0.018), DARK), PLAIN);
                 to.add(&prism(&six(0.040, z0 + 0.018), &six(0.032, z0 + 0.032), c), PLAIN);
                 let f = [(-0.020, 0.040), (0.010, 0.050), (-0.055, 0.128), (-0.075, 0.120)];
-                let ring = |z: f32| f.iter().map(|(x, y)| o(*x, *y, z)).collect::<Vec<_>>();
-                to.add(&prism(&ring(z0 + 0.004), &ring(z0 + 0.018), c), PLAIN);
+                // (On the cup and not in it, and leaning away from the hair: its sides never share a plane with the cup's.)
+                let ring = |z: f32| f.iter().map(|(x, y)| o(*x, *y, z + 0.17 * (y - 0.040))).collect::<Vec<_>>();
+                to.add(&prism(&ring(z0 + 0.009), &ring(z0 + 0.026), c), PLAIN);
                 if s < 0.0 {
                     to.add(&stick(&[o(0.030, -0.030, z0 + 0.008), v(0.120, -0.108, -0.196), v(0.182, -0.128, -0.112)], 0.0052, DARK), How { wide: 0.7, ..PLAIN });
                     to.add(&ball(v(0.188, -0.130, -0.100), v(0.012, 0.011, 0.016), c, 8), PLAIN);
@@ -2169,5 +2168,82 @@ mod tests {
             all.into_iter().flat_map(|t| t.join().unwrap()).collect()
         });
         assert!(bad.is_empty(), "{} looks clip:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// Where two surfaces of different colours lie in one another, both seen from the same side: which of them shows there
+    /// changes with every step of the camera. How large that is all in all (m2), and where most of it is.
+    fn fights(f: &Figure) -> (f32, Vec3, [[u8; 4]; 2]) {
+        const CELL: f32 = 0.02;
+        let near: f32 = 0.0004;
+        let tris: Vec<([Vec3; 3], Vec3, [[u8; 4]; 3], f32)> = f.clay.idx.as_chunks::<3>().0.iter().filter_map(|t| {
+            let p = t.map(|i| Vec3::from(f.clay.points[i as usize].pos));
+            let n = (p[1] - p[0]).cross(p[2] - p[0]);
+            (n.length() > 1e-8).then(|| (p, n.normalize(), t.map(|i| f.clay.points[i as usize].rgba), 0.5 * n.length()))
+        }).collect();
+        let cell = |p: Vec3| (p / CELL).floor().as_ivec3();
+        let mut grid: std::collections::HashMap<glam::IVec3, Vec<u32>> = Default::default();
+        for (k, (p, ..)) in tris.iter().enumerate() {
+            let (a, b) = (cell(p[0].min(p[1]).min(p[2]) - near), cell(p[0].max(p[1]).max(p[2]) + near));
+            for x in a.x..=b.x { for y in a.y..=b.y { for z in a.z..=b.z { grid.entry(glam::IVec3::new(x, y, z)).or_default().push(k as u32); } } }
+        }
+        // (Whether anything is right before it: then nobody sees it.)
+        let hidden = |q: Vec3, n: Vec3| (1..40).any(|i| {
+            let (a, b) = (q + n * (0.001 + (i - 1) as f32 * 0.005), q + n * (0.001 + i as f32 * 0.005));
+            [cell(a), cell(b)].iter().any(|c| grid.get(c).is_some_and(|l| l.iter().any(|&j| {
+                let (r, m, ..) = &tris[j as usize];
+                let (x, y) = (m.dot(a - r[0]), m.dot(b - r[0]));
+                x * y < 0.0 && { let h = a.lerp(b, x / (x - y)); (0..3).all(|i| (r[(i + 1) % 3] - r[i]).cross(h - r[i]).dot(*m) > 0.0) }
+            })))
+        });
+        let (mut sum, mut worst) = (0.0f32, (0.0f32, Vec3::ZERO, [[0; 4]; 2]));
+        for (k, (p, n, c, area)) in tris.iter().enumerate() {
+            let mut pair = [[0u8; 4]; 2];
+            const AT: [[f32; 3]; 4] = [[0.334, 0.333, 0.333], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]];
+            #[allow(clippy::blocks_in_conditions)]
+            let hit = AT.iter().filter(|w| {
+                let q = p[0] * w[0] + p[1] * w[1] + p[2] * w[2];
+                grid.get(&cell(q)).is_some_and(|l| l.iter().any(|&j| {
+                    let (r, m, d, _) = &tris[j as usize];
+                    j as usize != k && m.dot(*n) > 0.995 && m.dot(q - r[0]).abs() < near && (0..3).all(|i| (r[(i + 1) % 3] - r[i]).cross(q - r[i]).dot(*m) > 1e-9) && {
+                        // (The two shades just there: hair is dyed along its length.)
+                        let all = m.dot((r[1] - r[0]).cross(r[2] - r[0]));
+                        let x: [f32; 3] = std::array::from_fn(|i| (r[(i + 2) % 3] - r[(i + 1) % 3]).cross(q - r[(i + 1) % 3]).dot(*m) / all);
+                        let mix = |c: &[[u8; 4]; 3], w: [f32; 3]| std::array::from_fn::<u8, 4, _>(|h| (0..3).map(|i| c[i][h] as f32 * w[i]).sum::<f32>() as u8);
+                        pair = [mix(c, *w.first_chunk().unwrap()), mix(d, x)];
+                        pair[0].iter().zip(&pair[1]).any(|(a, b)| a.abs_diff(*b) > 20)
+                    }
+                })) && !hidden(q, *n)
+            }).count() as f32 / AT.len() as f32 * area;
+            sum += hit;
+            if hit > worst.0 {
+                worst = (hit, (p[0] + p[1] + p[2]) / 3.0, pair);
+            }
+        }
+        (sum, worst.1, worst.2)
+    }
+
+    /// No two colours lie in one plane on anybody, whatever they wear: it would flicker. (Spots smaller than a thumbnail,
+    /// where one thing goes slantwise into another, are let be.)
+    #[test]
+    fn nothing_flickers() {
+        let suit = Suit([[70, 120, 220], [240, 240, 240], [230, 140, 40]]);
+        let of = |look: &Look| build(look, &suit, Stance::Stands(0));
+        let mut all: Vec<(String, Look)> = Vec::new();
+        for hair in 0..HAIR.len() as u8 {
+            for gear in 0..3u8 {
+                all.push((format!("{} with {}", HAIR[hair as usize], GEAR[gear as usize]), Look { made: 1, hair, gear, tint: 3, dip: 1, second: 5, ..Default::default() }));
+            }
+        }
+        for k in 0..(CUTS.len() * 6) as u8 {
+            all.push((format!("{} on build {}", CUTS[k as usize / 6], k % 6), Look { made: 1, hair: 13, gear: 3, cut: k / 6, build: k % 3, woman: k % 6 > 2, bare: k % 2 == 0, ..Default::default() }));
+        }
+        for k in 1..BEARDS.len().max(WEAR.len()).max(EARS.len()) as u8 {
+            all.push((format!("beard {k}, glasses, ears"), Look { made: 1, hair: 13, gear: 3, beard: k % BEARDS.len() as u8, wear: k % WEAR.len() as u8, ears: k % EARS.len() as u8, face: k % 4, ..Default::default() }));
+        }
+        let bad: Vec<String> = std::thread::scope(|s| {
+            let t: Vec<_> = all.chunks(all.len().div_ceil(4)).map(|c| s.spawn(move || c.iter().filter_map(|(n, l)| { let f = of(l); let (a, at, c) = fights(&f); (a > 8e-5).then(|| format!("{n}: {:.1} mm2, at {:.3} from the neck, {c:?}", a * 1e6, at - f.neck)) }).collect::<Vec<_>>())).collect();
+            t.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        });
+        assert!(bad.is_empty(), "{} flicker:\n{}", bad.len(), bad.join("\n"));
     }
 }

@@ -1499,3 +1499,37 @@ fn a_touchdown_is_celebrated() {
     });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// Where the hands of whoever gets up again after a dive are: never held out ahead of them.
+#[test]
+fn nobody_gets_up_with_arms_held_out() {
+    let (mut all, mut out) = (0, 0);
+    let one = |seed: u64| {
+        let mut app = field(seed, MATCH, 0, 1);
+        let (mut all, mut out) = (0, 0);
+        for n in 0..60 * 90 {
+            app.frame(app.cfg.frame_ns);
+            for (e, a) in app.world.query_ref::<(Entity, &Athlete)>().filter(|x| x.1.mode == margins::RISE && x.1.dove == margins::low::DIVE) {
+                let at = |l: usize| app.world.query_ref::<(&Limb, &Transform)>().find(|(x, _)| x.of == [e.index, e.generation] && x.limb == l as u32).map_or(glam::Vec3::ZERO, |x| x.1.pos);
+                let chest = at(body::CHEST);
+                let ahead = glam::Vec3::new(a.ahead[0], 0.0, a.ahead[1]);
+                if n % 6 == 0 && std::env::var_os("SAY").is_some() {
+                    println!("seed {seed} frame {n} slot {} rises {:.2} hurries {:.2}: {:?}", a.slot, a.rises, a.hurries, [0, 1].map(|k| { let d = at(body::hand(k)) - chest; format!("{:.2} ahead {:.2} up", d.dot(ahead), at(body::hand(k)).y) }));
+                }
+                if a.rises > 0.35 && a.rises < 0.95 {
+                    all += 1;
+                    out += [0, 1].iter().all(|k| { let h = at(body::hand(*k)); (h - chest).dot(ahead) > 0.42 && h.y > 0.45 }) as i32;
+                }
+            }
+        }
+        (all, out)
+    };
+    std::thread::scope(|s| {
+        let t: Vec<_> = (1..5).map(|k| s.spawn(move || one(k))).collect();
+        for x in t.into_iter().map(|t| t.join().unwrap()) {
+            (all, out) = (all + x.0, out + x.1);
+        }
+    });
+    println!("{out} of {all}");
+    assert!(all > 60 && out * 25 < all, "{out} of {all} frames with both arms held out");
+}

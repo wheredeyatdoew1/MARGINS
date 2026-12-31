@@ -2,6 +2,7 @@
 //! a game, so that nobody mistakes one for the other; and what was settled about a game before it begins.
 
 use super::{Game, Kit, League};
+use crate::coats::{Coat, TORSO};
 use crate::forge::Paint;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,8 @@ pub fn unlike(a: Rgb, b: Rgb) -> f32 {
 
 /// How unlike two uniforms are: most of a unit is its base, some of it the second colour.
 pub fn apart(a: &Paint, b: &Paint) -> f32 {
+    // (What one sees most of is the chest: somebody may have given that a colour of its own.)
+    let (a, b) = (a.over(TORSO), b.over(TORSO));
     let over = unlike(a.base, b.second).min(unlike(a.second, b.base));
     unlike(a.base, b.base) * 0.80 + over * 0.20
 }
@@ -42,6 +45,8 @@ fn stands_out(from: Rgb, list: &[Rgb]) -> Rgb {
 /// One of the four as it comes, made out of what they wear at home.
 fn made(club: u8, set: u8, home: &Paint) -> Paint {
     let first = Kit::first(club).paint;
+    // (What is written on each part and its pattern stay. Colours of its own were chosen for what they wear at home.)
+    let home = &Paint { parts: home.parts.map(|c| Coat { pattern: c.pattern, text: c.text, ..Coat::NONE }), ..*home };
     let mut p = match set {
         // (What was drawn for them, as long as nobody has given them other colours.)
         1 if *home == first => Paint::club(club as usize, true),

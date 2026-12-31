@@ -8,6 +8,7 @@ use crate::stand::{self, Bot, Man, Slot, key, lamp, spot};
 use glam::{Quat, Vec3};
 use margins::actor::{Act, Actor, Posed};
 use margins::clay::{Rgb, mix};
+use margins::coats::Tag;
 use margins::crew::{Look, Suit};
 use margins::forge::{Paint, Spec};
 use margins::league::people::BARE;
@@ -32,7 +33,7 @@ pub struct Who {
     pub what: String,
     look: Look,
     spec: Spec,
-    number: u32,
+    tag: Tag,
     paint: Paint,
     suit: Suit,
     year: u32,
@@ -50,7 +51,7 @@ impl Who {
         let (p, kit) = (l.p(night.uid), l.kit(Some(night.club)));
         // (What they came in is their own, not a club's yet.)
         let c = |k: u64| { const OWN: [Rgb; 10] = [[36, 38, 58], [196, 60, 78], [232, 224, 206], [58, 112, 156], [226, 166, 70], [92, 70, 130], [66, 130, 110], [214, 118, 150], [120, 124, 146], [44, 78, 70]]; OWN[((night.seed ^ night.uid as u64 * 2654435761) >> k) as usize % 10] };
-        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, number: p.number.max(1), paint: kit.paint, suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, special: false, why: "", brief: false, left: p.lefty(), night }
+        Who { name: p.name(), what: p.pos.name().into(), look: p.look, spec: p.spec, tag: Tag { number: p.number.max(1), team: CLUBS[night.club as usize % CLUBS.len()].name.to_uppercase(), ..p.tag() }, paint: kit.paint.on(p.skeleton()), suit: Suit([c(3), c(11), c(19)]), year: night.pick.year, special: false, why: "", brief: false, left: p.lefty(), night }
     }
     fn color(&self) -> Rgb {
         self.paint.base
@@ -148,7 +149,7 @@ impl Cast {
             (sets::screen(Shows::Whom(b.night.club), c, &b.name, &format!("{} / {}", b.what, k.name)), ())
         });
         // (Of the one in its paint only the head is seen, but from up close.)
-        self.unit.ask(id(4), move || stand::bot_with(a.spec, &a.paint, a.number, [0.03, 0.0010]));
+        self.unit.ask(id(4), move || stand::bot_with(a.spec, &a.paint, a.tag.clone(), [0.03, 0.0010]));
         if n.home {
             let (seed, spec) = (n.seed, w.spec);
             self.home.ask(id(5), move || { let (s, m) = sets::home(seed); (m, s) });

@@ -3,6 +3,7 @@
 //! for them, and only what has changed is made anew.
 
 use glam::{Quat, Vec3};
+use margins::coats::Tag;
 use margins::crew::{self, Figure, Look, Stance, Suit};
 use margins::faces::{self, Face};
 use margins::forge::{self, Kit, Paint, Pose, Spec};
@@ -87,6 +88,19 @@ impl<T: Send + 'static> Slot<T> {
         there
     }
 
+    /// One that has this already, without any graphics card.
+    #[cfg(test)]
+    pub fn with(what: T) -> Slot<T> {
+        Slot { model: Some(0), has: 0, asked: 0, what: Some(what), coming: None, waits: None }
+    }
+    /// What was asked for last (0: nothing yet), and whether that is still on its way.
+    pub fn asked(&self) -> u64 {
+        self.asked
+    }
+    pub fn busy(&self) -> bool {
+        self.coming.is_some() || self.waits.is_some()
+    }
+
     /// What was asked for last is what stands here.
     pub fn there(&self) -> bool {
         self.has == self.asked && self.model.is_some()
@@ -104,6 +118,8 @@ pub struct Bot {
     pub worn: [f32; ZONES],
     /// How high its hips are when it sits on the ground.
     sits: f32,
+    /// Where its parts ([`margins::coats::PARTS`]) are: which, on which bone, its lowest and its highest corner at rest.
+    pub boxes: Vec<(usize, usize, Vec3, Vec3)>,
 }
 
 /// Those shapes that were made lately: another colour needs no new one.
@@ -131,15 +147,15 @@ pub fn steps(worn: &[f32; ZONES]) -> [f32; ZONES] {
 }
 
 /// A robot in its paint. `dot`: how fine (m).
-pub fn bot(spec: Spec, paint: &Paint, number: u32, dot: f32) -> (Model, Bot) {
-    bot_with(spec, paint, number, [dot; 2])
+pub fn bot(spec: Spec, paint: &Paint, tag: impl Into<Tag>, dot: f32) -> (Model, Bot) {
+    bot_with(spec, paint, tag, [dot; 2])
 }
 /// The same as it came back from its last game: what is worn shows it, and what is broken hangs ([`Bot::stands`]).
-pub fn bot_worn(spec: Spec, paint: &Paint, number: u32, dot: f32, worn: [f32; ZONES]) -> (Model, Bot) {
+pub fn bot_worn(spec: Spec, paint: &Paint, tag: impl Into<Tag>, dot: f32, worn: [f32; ZONES]) -> (Model, Bot) {
     let s = shape(spec, [dot; 2]);
-    let m = s.1.painted(paint, number, &worn);
+    let m = s.1.painted(paint, tag, &worn);
     let sits = if margins::wear::done_for(&worn) { sits(&s.1.unit, &m) } else { 0.0 };
-    (m, Bot { unit: s.1.unit.clone(), kit: s.0.clone(), worn, sits })
+    (m, Bot { unit: s.1.unit.clone(), kit: s.0.clone(), worn, sits, boxes: s.1.boxes() })
 }
 /// How high the hips of a unit are that sits, with nothing of it below the ground.
 fn sits(u: &Unit, m: &Model) -> f32 {
@@ -154,7 +170,19 @@ impl Bot {
     /// One whose shape and picture somebody else has made.
     pub fn made(unit: Unit, kit: Arc<Kit>, worn: [f32; ZONES], m: &Model) -> Bot {
         let sits = if margins::wear::done_for(&worn) { sits(&unit, m) } else { 0.0 };
-        Bot { unit, kit, worn, sits }
+        Bot { unit, kit, worn, sits, boxes: Vec::new() }
+    }
+
+    /// The lowest and the highest corner of those of its bones, about, when they are at these places.
+    pub fn reach(&self, places: &[(Vec3, Quat); 15], on: impl Fn(usize) -> bool) -> (Vec3, Vec3) {
+        self.boxes.iter().filter(|b| on(b.1)).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), (_, i, a, b)| {
+            let (p, q) = places[*i];
+            (0..8).fold((lo, hi), |(lo, hi), k| {
+                let c = Vec3::new(if k & 1 == 0 { a.x } else { b.x }, if k & 2 == 0 { a.y } else { b.y }, if k & 4 == 0 { a.z } else { b.z });
+                let c = p + q * (c - self.unit.at[*i]);
+                (lo.min(c), hi.max(c))
+            })
+        })
     }
 
     /// Where its parts are when it stands like this at `root`, turned by `turn`, as far as it still can: a broken arm hangs,
@@ -200,9 +228,9 @@ impl Bot {
     }
 }
 /// The same, its head as fine as the second.
-pub fn bot_with(spec: Spec, paint: &Paint, number: u32, dots: [f32; 2]) -> (Model, Bot) {
+pub fn bot_with(spec: Spec, paint: &Paint, tag: impl Into<Tag>, dots: [f32; 2]) -> (Model, Bot) {
     let s = shape(spec, dots);
-    (s.1.painted(paint, number, &[0.0; ZONES]), Bot { unit: s.1.unit.clone(), kit: s.0.clone(), worn: [0.0; ZONES], sits: 0.0 })
+    (s.1.painted(paint, tag, &[0.0; ZONES]), Bot { unit: s.1.unit.clone(), kit: s.0.clone(), worn: [0.0; ZONES], sits: 0.0, boxes: s.1.boxes() })
 }
 
 // ---- Pilots ----
@@ -211,6 +239,17 @@ pub struct Man {
     f: Figure,
     /// How much it trembles with each of its faces.
     shakes: Vec<f32>,
+    /// Where its head begins with all that hangs down from it, and how high that is; how its (first) face has it held.
+    high: (f32, f32),
+    own: [f32; 4],
+}
+
+/// From where to where a head goes with its hair, but no further down than to the chest.
+fn high(f: &Figure, m: &Model) -> (f32, f32) {
+    let y = |k: u32| m.points[m.idx[k as usize] as usize].pos[1];
+    let (lo, hi) = (f.skull[0]..f.skull[0] + f.skull[1]).step_by(3).fold((9.0f32, -9.0f32), |(a, b), k| (a.min(y(k)), b.max(y(k))));
+    let lo = lo.max(f.neck.y - 0.46);
+    (lo, (hi - lo).max(0.1))
 }
 
 /// Where somebody's head goes who trembles so much ([`Face::shake`]): only from where it really shows.
@@ -232,7 +271,8 @@ pub fn posed(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize]
     let shakes = slots.iter().map(|s| own[*s % own.len()].shake).collect();
     let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(stance)), || crew::picture(look, &list, club, 320));
     let m = std::mem::take(&mut f.clay).model(Some(image));
-    (m, Man { f, shakes })
+    let high = high(&f, &m);
+    (m, Man { f, shakes, high, own: [0.0; 4] })
 }
 
 /// Only the head of somebody who moves ([`margins::actor`]), with these faces (eight at most), each with their eyes shut too.
@@ -240,7 +280,8 @@ pub fn head(look: &Look, suit: &Suit, club: usize, own: &[Face], fine: usize) ->
     let list: Vec<(Face, bool)> = own.iter().flat_map(|f| [(*f, false), (*f, true)]).collect();
     let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(0)), || crew::picture(look, &list, club, fine));
     let m = std::mem::take(&mut f.clay).model(Some(image));
-    (m, Man { f, shakes: Vec::new() })
+    let high = high(&f, &m);
+    (m, Man { f, shakes: Vec::new(), high, own: own.first().map_or([0.0; 4], |f| [f.nod, f.turn, f.roll, f.shake]) })
 }
 
 impl Man {
@@ -250,6 +291,17 @@ impl Man {
         let cell = if face < 8 { face * 2 } else { 17 } + shut as usize;
         let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
         [Piece { part: self.f.skull, shine: HAIR, ..base }, Piece { part: self.f.face, cells: [c, c], facing: 0.10, shine: CLOTH, ..base }]
+    }
+    /// How far down its hair hangs (at the most to the chest), and how high the head is from there.
+    pub fn reach(&self) -> (f32, f32) {
+        self.high
+    }
+    /// The head by itself, held as its face has it, turned by `yaw`.
+    pub fn shown(&self, model: u32, yaw: f32, t: f32) -> [Piece; 2] {
+        let h = self.own;
+        let much = h[3] * 0.8;
+        let turn = Quat::from_rotation_y(yaw + h[1].to_radians()) * Quat::from_rotation_z((much * (t * 39.0).sin() - h[0]).to_radians()) * Quat::from_rotation_x((h[2] + much * (t * 47.0).sin()).to_radians());
+        self.on(model, Vec3::new(0.0, self.f.neck.y, 0.0) + shivers(h[3], t), turn, 0, false)
     }
     /// Standing at `at`, turned by `yaw` (radians), alive: they breathe, look about a little and blink. `face`: which of
     /// those they were made with.

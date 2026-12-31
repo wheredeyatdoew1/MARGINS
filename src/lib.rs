@@ -17,6 +17,7 @@ pub mod canvas;
 pub mod catch;
 pub mod cover;
 pub mod clay;
+pub mod coats;
 pub mod craft;
 pub mod crew;
 pub mod hands;

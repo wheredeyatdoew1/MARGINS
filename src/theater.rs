@@ -124,7 +124,7 @@ impl Theater {
         // (What it flew beside stays beside it, and near enough.)
         let off = self.view.eye - p;
         self.off = if off.length() > 6.0 { off.normalize() * 3.0 } else { off };
-        self.off.y = self.off.y.max(0.25 - p.y);
+        self.off.y = self.off.y.max(-12.0 - p.y);
         (self.hook, self.seat, self.barred, self.was) = (Some(t), Seat::Along, None, p);
         self.faces = match t {
             Thing::Robot(i) => faces(w, i).map_or(self.yaw, |x| x.1),
@@ -265,7 +265,7 @@ impl Theater {
                 (Seat::First, Thing::Robot(i)) => self.ride.see(w, i, [self.yaw, self.pitch], crate::lens::widest(), dt).unwrap_or(self.view),
                 _ => {
                     self.off += goes;
-                    self.off.y = self.off.y.max(0.12 - p.y);
+                    self.off.y = self.off.y.max(-12.0 - p.y);
                     let eye = p + self.off;
                     View { eye, target: eye + look, fov_y_deg: self.fov, near: 0.08, far: crate::lens::FAR }
                 }
@@ -280,7 +280,7 @@ impl Theater {
         };
         self.view = seen.unwrap_or_else(|| {
             self.at += goes;
-            self.at = Vec3::new(self.at.x.clamp(-90.0, 90.0), self.at.y.clamp(0.12, 70.0), self.at.z.clamp(-70.0, 70.0));
+            self.at = Vec3::new(self.at.x.clamp(-90.0, 90.0), self.at.y.clamp(-12.0, 70.0), self.at.z.clamp(-70.0, 70.0));
             View { eye: self.at, target: self.at + look, fov_y_deg: self.fov, near: 0.08, far: crate::lens::FAR }
         });
         if self.seat == Seat::Free {

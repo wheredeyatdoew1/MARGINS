@@ -252,6 +252,7 @@ impl Ui {
             if let Some(a) = &me {
                 self.places(&mut out, w, p, a, eye, size, k);
             }
+            self.named(&mut out, w, p, eye, size, k);
             if settings::on(Is::Cards) {
                 self.cards(&mut out, w, p, eye, size, k, dt);
             } else {
@@ -509,6 +510,44 @@ impl Ui {
                     line(b, c_, thick * k, c, out);
                 }
             }
+        }
+    }
+
+    /// A small tag below everybody's feet: the first letter of their first name and their last name. Where two would lie on
+    /// each other only the one stays that matters more: the person's own, whoever has the ball, then who is nearer.
+    fn named(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
+        let much = settings::of(Is::Named);
+        let Some(parts) = w.try_resource::<Parts>().filter(|_| much > 0) else { return };
+        let mine = if p.auto == 0 { p.human } else { NOBODY };
+        let key = self.tags.each_ref().map(|t| t.whose);
+        let mut all: Vec<(f32, [f32; 2], f32, bool, String, C)> = w.query_ref::<(Entity, &Athlete, &Shape)>().filter_map(|(e, a, s)| {
+            let i = [e.index, e.generation];
+            let main = i == mine || a.carries != 0;
+            if much == 1 && !main && !key.contains(&i) || i == mine && eye.cam == crate::eye::Cam::First {
+                return None;
+            }
+            let hips = limb(w, i, body::PELVIS)?.0;
+            let far = hips.distance(eye.view.eye);
+            let at = eye.on_screen(Vec3::new(hips.x, 0.0, hips.z), size)?;
+            // (Far off there is nothing to read.)
+            let shows = ((62.0 - far) / 14.0).clamp(0.0, 1.0) * ((far - 1.2) / 0.8).clamp(0.0, 1.0);
+            let name = self.crew.called(&parts.0.get(s.hull_index())?.name)?.to_uppercase();
+            (shows > 0.02).then(|| (if i == mine { -2.0 } else if main { -1.0 } else { far }, at, shows, main, name, club_of(p, wear::club(p, a) as u32).1))
+        }).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut taken: Vec<[f32; 4]> = Vec::new();
+        for (_, at, shows, main, name, hue) in all {
+            let t = Face::Bold.at(if main { 14.0 } else { 12.0 } * k);
+            let (tw, h) = (wide(t, &name), (if main { 22.0 } else { 18.0 } * k).max(t.high * 1.35));
+            let full = tw + 18.0 * k;
+            let (x, y) = (at[0] - full * 0.5, at[1] + 9.0 * k);
+            if x < 0.0 || x + full > size.0 || y + h > size.1 || taken.iter().any(|q| x < q[0] + q[2] && q[0] < x + full && y < q[1] + q[3] && q[1] < y + h) {
+                continue;
+            }
+            taken.push([x - 3.0 * k, y - 2.0 * k, full + 6.0 * k, h + 4.0 * k]);
+            rect(out, x, y, full, h, see(if main { BONE } else { PANEL }, 0.90 * shows));
+            rect(out, x, y, 5.0 * k, h, see(hue, shows));
+            mid(out, t, &name, x + 11.0 * k, y + h * 0.5, see(if main { INK } else { BONE }, shows));
         }
     }
 

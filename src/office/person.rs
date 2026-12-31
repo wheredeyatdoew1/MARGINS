@@ -2,7 +2,11 @@
 //! look. Behind it stands the garage ([`super::bay`]).
 
 use super::pages::{P, color, name, short, tint, worth};
+use super::shown::Choice;
 use super::{Do, Event, Office, Page};
+use crate::shelf::{Want, YAW};
+use margins::crew::Suit;
+use margins::league::fixture::Dressed;
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, see};
 use russet_render::UiShape;
 use margins::crew::{BEARDS, BROWS, BUILDS, CUTS, DIPS, DYE, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
@@ -24,26 +28,14 @@ const SUBS: [&str; 7] = ["OVERVIEW", "RATINGS", "HEALTH", "PROGRESSION", "MOTIVA
 /// What of somebody is their robot's: these move the page over to it.
 const BODY: [usize; 11] = [STRENGTH, SPEED, AGILITY, POWER, BLOCKING, RUSH, TACKLING, STAMINA, ARM_STAMINA, TOUGHNESS, KICK_POWER];
 
-/// The colours there are to choose from.
-pub(super) const INKS: [C; 48] = {
-    const fn h(x: u32) -> C {
-        [(x >> 16) as u8, (x >> 8) as u8, x as u8]
-    }
-    [
-        h(0xF4F1EA), h(0xC9CCD3), h(0x8D92A0), h(0x565B69), h(0x2E313C), h(0x15171E), h(0xE8DCC0), h(0xB79F74),
-        h(0xF7B2B0), h(0xF0635A), h(0xD8262E), h(0x9A1524), h(0x5E0D1B), h(0xFFB37A), h(0xFF7F32), h(0xC75316),
-        h(0xFFE58A), h(0xFFC629), h(0xD99A0B), h(0x8A5E0A), h(0xE4F59A), h(0xC8F236), h(0x8FBF1F), h(0x4F7313),
-        h(0xA9E8BC), h(0x3FC46E), h(0x158A4B), h(0x0B4E2E), h(0x9FF0E4), h(0x2CC9BC), h(0x12857F), h(0x0B4A4C),
-        h(0xAEDDF9), h(0x4FAEF0), h(0x1E73D2), h(0x153F8C), h(0xBCC4FA), h(0x6D74EE), h(0x3B34B8), h(0x221C66),
-        h(0xDDBDF7), h(0xA866EA), h(0x6E2CB4), h(0x3F1668), h(0xF9B8E0), h(0xF05CB4), h(0xC01F83), h(0x6D1050),
-    ]
-};
-
 /// The tabs for a robot's parts, and for a pilot's looks. What colours they wear is their club's (`wardrobe`).
-const UNIT: [&str; 8] = ["HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET", "CELEBRATION"];
+const UNIT: [&str; 9] = ["HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET", "SKELETON", "CELEBRATION"];
+/// Which bones show each of its parts.
+const BONES: [&[usize]; 7] = [&[2], &[0, 1], &[1, 3, 6], &[3, 4, 5], &[0, 9, 12], &[9, 10], &[11]];
 const PILOT: [&str; 9] = ["IDENTITY", "BODY", "FACE", "HAIR", "EYES", "MAKEUP", "OUTFIT", "EXPRESSIONS", "SIGNATURE POSE"];
 /// The last of each, which have pages of their own.
-const PARTY: usize = 7;
+const PARTY: usize = 8;
+const SKELETON: usize = 7;
 const MOODS_: usize = 7;
 const POSE: usize = 8;
 /// What of a face is changed there ([`Do::Slot`] from [`PIECE`] on), and what of it is chosen ([`Do::Part`] of these).
@@ -59,44 +51,82 @@ const HELD_: u8 = 70;
 const SHAKES_: u8 = 71;
 const STANCE_: u8 = 72;
 const PARTY_: u8 = 73;
+const BONES_: u8 = 74;
+/// Which of a tab's groups is open ([`Do::Slot`] from here on).
+const GROUP: u8 = 16;
 
 /// A choice about a pilot: what it is called, its names (or colours), and where it is kept.
-struct Choice {
+struct Kind {
     what: &'static str,
     names: &'static [&'static str],
     inks: &'static [C],
     get: fn(&Look) -> u8,
     set: fn(&mut Look, u8),
 }
-const CHOICES: [Choice; 24] = [
-    Choice { what: "BODY", names: &["type 1", "type 2"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
-    Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
-    Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
-    Choice { what: "SHAPE", names: &FACES, inks: &[], get: |l| l.face, set: |l, v| l.face = v },
-    Choice { what: "BROWS", names: &BROWS, inks: &[], get: |l| l.brow, set: |l, v| l.brow = v },
-    Choice { what: "FRECKLES", names: &FRECKLES, inks: &[], get: |l| l.freckles, set: |l, v| l.freckles = v },
-    Choice { what: "MARK", names: &MARKS, inks: &[], get: |l| l.mark, set: |l, v| l.mark = v },
-    Choice { what: "CUT", names: &HAIR, inks: &[], get: |l| l.hair, set: |l, v| l.hair = v },
-    Choice { what: "COLOR", names: &[], inks: &TINT, get: |l| l.tint, set: |l, v| l.tint = v },
-    Choice { what: "DYED", names: &DIPS, inks: &[], get: |l| l.dip, set: |l, v| l.dip = v },
-    Choice { what: "SECOND COLOR", names: &[], inks: &TINT, get: |l| l.second, set: |l, v| l.second = v },
-    Choice { what: "SHAPE", names: &EYES, inks: &[], get: |l| l.eyes, set: |l, v| l.eyes = v },
-    Choice { what: "COLOR", names: &[], inks: &EYE, get: |l| l.eye, set: |l, v| l.eye = v },
-    Choice { what: "LASHES", names: &LASHES, inks: &[], get: |l| l.lash, set: |l, v| l.lash = v },
-    Choice { what: "SHADOW", names: &SHADOW, inks: &[], get: |l| l.shadow, set: |l, v| l.shadow = v },
-    Choice { what: "LIPS", names: &LIPS, inks: &[], get: |l| l.lips, set: |l, v| l.lips = v },
-    Choice { what: "CUT", names: &CUTS, inks: &[], get: |l| l.cut, set: |l, v| l.cut = v },
-    Choice { what: "ON THE HEAD", names: &GEAR, inks: &[], get: |l| l.gear, set: |l, v| l.gear = v },
-    Choice { what: "GLASSES", names: &WEAR, inks: &[], get: |l| l.wear, set: |l, v| l.wear = v },
-    Choice { what: "IN THE EARS", names: &EARS, inks: &[], get: |l| l.ears, set: |l, v| l.ears = v },
-    Choice { what: "GLOVES", names: &["on", "off"], inks: &[], get: |l| l.bare as u8, set: |l, v| l.bare = v == 1 },
+const CHOICES: [Kind; 24] = [
+    Kind { what: "BODY", names: &["type 1", "type 2"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
+    Kind { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
+    Kind { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
+    Kind { what: "SHAPE", names: &FACES, inks: &[], get: |l| l.face, set: |l, v| l.face = v },
+    Kind { what: "BROWS", names: &BROWS, inks: &[], get: |l| l.brow, set: |l, v| l.brow = v },
+    Kind { what: "FRECKLES", names: &FRECKLES, inks: &[], get: |l| l.freckles, set: |l, v| l.freckles = v },
+    Kind { what: "MARK", names: &MARKS, inks: &[], get: |l| l.mark, set: |l, v| l.mark = v },
+    Kind { what: "CUT", names: &HAIR, inks: &[], get: |l| l.hair, set: |l, v| l.hair = v },
+    Kind { what: "COLOR", names: &[], inks: &TINT, get: |l| l.tint, set: |l, v| l.tint = v },
+    Kind { what: "DYED", names: &DIPS, inks: &[], get: |l| l.dip, set: |l, v| l.dip = v },
+    Kind { what: "SECOND COLOR", names: &[], inks: &TINT, get: |l| l.second, set: |l, v| l.second = v },
+    Kind { what: "SHAPE", names: &EYES, inks: &[], get: |l| l.eyes, set: |l, v| l.eyes = v },
+    Kind { what: "COLOR", names: &[], inks: &EYE, get: |l| l.eye, set: |l, v| l.eye = v },
+    Kind { what: "LASHES", names: &LASHES, inks: &[], get: |l| l.lash, set: |l, v| l.lash = v },
+    Kind { what: "SHADOW", names: &SHADOW, inks: &[], get: |l| l.shadow, set: |l, v| l.shadow = v },
+    Kind { what: "LIPS", names: &LIPS, inks: &[], get: |l| l.lips, set: |l, v| l.lips = v },
+    Kind { what: "CUT", names: &CUTS, inks: &[], get: |l| l.cut, set: |l, v| l.cut = v },
+    Kind { what: "ON THE HEAD", names: &GEAR, inks: &[], get: |l| l.gear, set: |l, v| l.gear = v },
+    Kind { what: "GLASSES", names: &WEAR, inks: &[], get: |l| l.wear, set: |l, v| l.wear = v },
+    Kind { what: "IN THE EARS", names: &EARS, inks: &[], get: |l| l.ears, set: |l, v| l.ears = v },
+    Kind { what: "GLOVES", names: &["on", "off"], inks: &[], get: |l| l.bare as u8, set: |l, v| l.bare = v == 1 },
     // (These two belong to the ones above, and begin with what they come in.)
-    Choice { what: "", names: &[], inks: &DYE, get: |l| l.metal, set: |l, v| l.metal = v },
-    Choice { what: "", names: &[], inks: &DYE, get: |l| l.glove, set: |l, v| l.glove = v },
-    Choice { what: "BEARD", names: &BEARDS, inks: &[], get: |l| l.beard, set: |l, v| l.beard = v },
+    Kind { what: "", names: &[], inks: &DYE, get: |l| l.metal, set: |l, v| l.metal = v },
+    Kind { what: "", names: &[], inks: &DYE, get: |l| l.glove, set: |l, v| l.glove = v },
+    Kind { what: "BEARD", names: &BEARDS, inks: &[], get: |l| l.beard, set: |l, v| l.beard = v },
 ];
-/// Which of them each of the pilot's tabs has.
-const ON: [&[usize]; 7] = [&[], &[0, 1, 2], &[3, 4, 23, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 21, 20, 22]];
+/// Which of them each of the pilot's tabs has, in groups that are open one at a time; and what those are called.
+const ON: [&[(&str, &[usize])]; 7] = [
+    &[],
+    &[("BODY", &[0, 1, 2])],
+    &[("SHAPE & BROWS", &[3, 4]), ("BEARD", &[23]), ("FRECKLES & MARKS", &[5, 6])],
+    &[("HAIR", &[7, 8, 9, 10])],
+    &[("EYES", &[11, 12, 13])],
+    &[("MAKEUP", &[14, 15])],
+    &[("CLOTHES", &[16]), ("HEAD & GLASSES", &[17, 18]), ("EARS", &[19, 21]), ("GLOVES", &[20, 22])],
+];
+/// Those that can only be seen on all of somebody.
+const WHOLE_BODY: [usize; 5] = [0, 1, 16, 20, 22];
+/// Those that hair could hide: shown with theirs combed back.
+const FACE_ONLY: [usize; 10] = [3, 4, 5, 6, 11, 13, 14, 15, 19, 23];
+const OPEN: u8 = 16;
+
+/// A face for a feeling, changed in one thing: from what they have by their temper, one thing after the other.
+fn faced(look: &mut Look, temper: u32, mood: usize, s: u8, k: i8) {
+    let f = &mut look.faces[mood];
+    if s == WHOLE {
+        *f = if k == 0 { Own::default() } else { Own::like(&faces::LIBRARY[k as usize - 1]) };
+        return;
+    }
+    if f.on == 0 {
+        *f = Own::like(&faces::set(temper)[mood]);
+    }
+    let k = k as u8;
+    match s {
+        LOOKS_ => f.eyes = k,
+        FROWNS_ => f.brows = k,
+        MOUTHS_ => f.mouth = k,
+        FLUSH_ => f.flush = k,
+        EXTRA_ => f.extra ^= 1 << (k & 7),
+        HELD_ => f.held = k,
+        _ => f.shake = k,
+    }
+}
 
 fn height(inches: u32) -> String {
     format!("{}'{}\"", inches / 12, inches % 12)
@@ -764,12 +794,27 @@ impl Office {
         p.rule(EDGE, 206.0, left - EDGE);
         let (x, w) = (EDGE, left - EDGE - 40.0);
         let mut y = 232.0;
+        let low = p.h - 78.0;
+        let Some((d, _)) = self.who_of(l, q.uid) else { return };
         if unit && sub == PARTY {
-            self.celebration(p, q, x, y, w);
+            self.celebration(p, q, &d, x, y, w, low);
+        } else if unit && sub == SKELETON {
+            p.head("WHAT IS UNDER THE PAINT", x, y, w);
+            let list: Vec<Choice> = margins::coats::BONES.iter().enumerate().map(|(k, n)| {
+                (Do::Part(BONES_, k as i8), *n, q.skeleton() == k as u8, Some(Want::Unit { spec: q.spec, paint: d.paint.on(k as u8), tag: d.tag.clone(), bones: &[], dot: 0.004, yaw: YAW }))
+            }).collect();
+            y = self.shown(p, BONES_, &list, x, y + 20.0, w, 540.0, 3) + 14.0;
+            p.para(Face::Mono, 12.0, "Joints, frame and soles: whatever isn't painted. It belongs to them and goes with them from club to club.", x, y, w, 3, DIM);
         } else if unit {
             let slot = sub;
             p.head(SLOTS[slot].to_uppercase().as_str(), x, y, w);
-            y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4, 54.0) + 26.0;
+            let names = Spec::choices(slot);
+            let list: Vec<Choice> = names.iter().enumerate().map(|(k, n)| {
+                let mut spec = q.spec;
+                spec.0[slot] = k as u8;
+                (Do::Part(slot as u8, k as i8), *n, q.spec.0[slot] as usize % names.len() == k, Some(Want::Unit { spec, paint: d.paint, tag: d.tag.clone(), bones: BONES[slot], dot: 0.0028, yaw: YAW }))
+            }).collect();
+            y = self.shown(p, slot as u8, &list, x, y + 20.0, w, low - y - 210.0, 4) + 18.0;
             let kit = margins::forge::build(q.spec);
             let s = margins::forge::size(&kit);
             p.head("WHAT IT COMES TO", x, y, w);
@@ -780,22 +825,35 @@ impl Office {
             }
             p.para(Face::Mono, 12.0, "Heavy parts push and stand their ground; light ones turn and get away. What is bolted on is what plays. The paint is the club's: TEAM UNIFORM.", x, y + 110.0, w, 3, DIM);
         } else if sub == 0 {
-            self.who_page(p, q, x, y, w, p.h - 78.0);
+            self.who_page(p, q, x, y, w, low);
         } else if sub == MOODS_ {
-            self.expressions(p, q, x, y, w);
+            self.expressions(p, q, &d, x, y, w, low);
         } else if sub == POSE {
             p.head("HOW THEY STAND WHEN SOMEBODY LOOKS", x, y, w);
-            let mut names = vec!["by temper"];
-            names.extend(STANCES);
-            y = self.options(p, STANCE_, &names, q.look.stance, x, y + 20.0, w, 3, 54.0) + 22.0;
+            let list: Vec<Choice> = std::iter::once("by temper").chain(STANCES).enumerate().map(|(k, n)| {
+                let mut look = q.look;
+                look.stance = k as u8;
+                (Do::Part(STANCE_, k as i8), n, q.look.stance as usize == k, Some(Want::Body { stance: margins::crew::stands(&look, q.temper), look, suit: Suit(d.suit.0), temper: q.temper, club: d.club as usize }))
+            }).collect();
+            y = self.shown(p, STANCE_, &list, x, y + 20.0, w, low - y - 70.0, 6) + 10.0;
             p.para(Face::Mono, 12.0, &format!("In the garage, before a game, and wherever else the two of them are shown. By temper it is: {}.", STANCES[q.temper as usize % 4]), x, y, w, 2, DIM);
         } else {
-            for i in ON[sub] {
-                let c = &CHOICES[*i];
-                // (Nothing to dye.)
-                if *i == 21 && q.look.ears == 0 || *i == 22 && q.look.bare {
-                    continue;
-                }
+            let groups = ON[sub];
+            let open = (self.bay.group as usize).min(groups.len() - 1);
+            if groups.len() > 1 {
+                let list: Vec<(&str, Do)> = groups.iter().enumerate().map(|(i, g)| (g.0, Do::Slot(GROUP + i as u8))).collect();
+                p.tabs(&list, open, x, y - 12.0, 34.0, 11.0);
+                y += 44.0;
+            }
+            // (Nothing to dye.)
+            let list: Vec<usize> = groups[open].1.iter().copied().filter(|i| !(*i == 21 && q.look.ears == 0 || *i == 22 && q.look.bare)).collect();
+            // What the colours need, and what is left for each row of pictures.
+            let cols = |n: usize| match n { 0..=4 | 7 | 8 => 4, 5 => 5, 6 => 3, _ => 8 };
+            let need: f32 = list.iter().map(|i| { let c = &CHOICES[*i]; if c.names.is_empty() { if c.what.is_empty() { 60.0 } else { 102.0 } } else { 46.0 } }).sum();
+            let rows: usize = list.iter().map(|i| CHOICES[*i].names.len()).filter(|n| *n > 0).map(|n| n.div_ceil(cols(n))).sum();
+            let one = ((low - y - need) / rows.max(1) as f32).clamp(104.0, if rows == 1 { 290.0 } else { 240.0 });
+            for i in list {
+                let c = &CHOICES[i];
                 let more = c.what.is_empty();
                 if more {
                     y -= 22.0;
@@ -805,19 +863,30 @@ impl Office {
                 }
                 let own = (c.get)(&q.look);
                 if !c.names.is_empty() {
-                    y = self.options(p, 32 + *i as u8, c.names, own, x, y, w, 5, 54.0) + 26.0;
+                    let shows: Vec<Choice> = c.names.iter().enumerate().map(|(k, n)| {
+                        let mut look = q.look;
+                        if FACE_ONLY.contains(&i) {
+                            look.hair = OPEN;
+                        }
+                        (c.set)(&mut look, k as u8);
+                        let (suit, temper, club) = (Suit(d.suit.0), q.temper, d.club as usize);
+                        let want = if WHOLE_BODY.contains(&i) { Want::Body { stance: margins::crew::stands(&look, temper), look, suit, temper, club } } else { Want::Head { look, suit, temper, club, mood: 0 } };
+                        (Do::Part(32 + i as u8, k as i8), *n, own as usize == k, Some(want))
+                    }).collect();
+                    let n = cols(c.names.len());
+                    y = self.shown(p, 32 + i as u8, &shows, x, y, w, c.names.len().div_ceil(n) as f32 * one - 8.0, n) + 26.0;
                 } else {
                     let high = if more { 38.0 } else { 54.0 };
                     let from = if more { 90.0 } else { 0.0 };
                     let cell = ((w - from) / c.inks.len() as f32 - 8.0).min(74.0);
                     if more {
-                        let lit = p.place(Do::Part(32 + *i as u8, 0), x, y, from - 8.0, high);
+                        let lit = p.place(Do::Part(32 + i as u8, 0), x, y, from - 8.0, high);
                         p.rect(x, y, from - 8.0, high, if lit { LIT } else if own == 0 { BONE } else { PANEL }, 1.0);
                         p.center(Face::Bold, 11.0, "STOCK", x + from * 0.5 - 4.0, y + high * 0.5, if lit || own == 0 { INK } else { BONE });
                     }
                     for (k, ink) in c.inks.iter().enumerate() {
                         let (cx, k) = (x + from + k as f32 * (cell + 8.0), k + more as usize);
-                        let lit = p.place(Do::Part(32 + *i as u8, k as i8), cx, y, cell, high);
+                        let lit = p.place(Do::Part(32 + i as u8, k as i8), cx, y, cell, high);
                         p.rect(cx, y, cell, high, *ink, 1.0);
                         if k == own as usize || lit {
                             p.frame(cx - 4.0, y - 4.0, cell + 8.0, high + 8.0, 3.0, if lit { LIT } else { BONE });
@@ -835,7 +904,8 @@ impl Office {
     }
 
     /// What they feel, and the face they make at it: one of those there are, or put together out of parts.
-    fn expressions(&mut self, p: &mut P, q: &Person, x: f32, y: f32, w: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn expressions(&mut self, p: &mut P, q: &Person, d: &Dressed, x: f32, y: f32, w: f32, low: f32) {
         let mood = self.bay.mood as usize % 8;
         let own = q.look.faces[mood];
         let usual = faces::set(q.temper);
@@ -863,47 +933,57 @@ impl Office {
         y += 50.0;
         // (What shows now, whoever it is from.)
         let now = if own.on > 0 { own } else { Own::like(&usual[mood]) };
+        // (Each on their own head, changed in just that.)
+        let heads = |s: u8, names: Vec<&'static str>, it: usize| -> Vec<Choice<'static>> {
+            names.into_iter().enumerate().map(|(k, n)| {
+                let mut look = q.look;
+                faced(&mut look, q.temper, mood, s, k as i8);
+                (look.wear, look.gear, look.hair) = (0, 3, OPEN);
+                let own = if s == EXTRA_ { now.extra >> k & 1 == 1 } else { k == it };
+                (Do::Part(s, k as i8), n, own, Some(Want::Head { look, suit: Suit(d.suit.0), temper: q.temper, club: d.club as usize, mood }))
+            }).collect()
+        };
         let names = |l: &[(&'static str, faces::Face)]| l.iter().map(|x| x.0).collect::<Vec<_>>();
+        let room = low - y;
         match piece {
             0 => {
                 let mut names = vec!["by temper"];
                 names.extend(faces::LIBRARY.iter().map(|f| f.name));
-                let it = if own.on == 0 { 0 } else { faces::LIBRARY.iter().position(|f| Own::like(f) == own).map_or(99, |k| k as u8 + 1) };
-                y = self.options(p, WHOLE, &names, it, x, y, w, 4, 54.0) + 16.0;
+                let it = if own.on == 0 { 0 } else { faces::LIBRARY.iter().position(|f| Own::like(f) == own).map_or(99, |k| k + 1) };
+                y = self.shown(p, WHOLE, &heads(WHOLE, names, it), x, y, w, room - 80.0, 6) + 12.0;
                 p.para(Face::Mono, 12.0, &if it == 99 { "This one is put together by hand.".to_string() } else { format!("By temper it is: {}. Any of them can be changed further: eyes, brows, mouth and all the rest, one by one. The shape of their eyes stays theirs.", usual[mood].name) }, x, y, w, 3, DIM);
             }
-            1 => { self.options(p, LOOKS_, &names(&faces::LOOKS), now.eyes, x, y, w, 5, 50.0); }
-            2 => { self.options(p, FROWNS_, &names(&faces::FROWNS), now.brows, x, y, w, 5, 50.0); }
-            3 => { self.options(p, MOUTHS_, &faces::MOUTHS.map(|m| m.0), now.mouth, x, y, w, 5, 50.0); }
+            1 => { self.shown(p, LOOKS_, &heads(LOOKS_, names(&faces::LOOKS), now.eyes as usize), x, y, w, room, 7); }
+            2 => { self.shown(p, FROWNS_, &heads(FROWNS_, names(&faces::FROWNS), now.brows as usize), x, y, w, room, 5); }
+            3 => { self.shown(p, MOUTHS_, &heads(MOUTHS_, faces::MOUTHS.map(|m| m.0).to_vec(), now.mouth as usize), x, y, w, room, 7); }
             _ => {
-                let one = 44.0;
-                p.head("BLUSH", x, y, w);
-                y = self.options(p, FLUSH_, &faces::FLUSH, now.flush, x, y + 18.0, w, 5, one) + 16.0;
-                p.head("EFFECTS, AS MANY AS YOU LIKE", x, y, w);
-                y += 18.0;
-                let cw = (w + 8.0) / 4.0 - 8.0;
-                for (i, n) in faces::EXTRA.iter().enumerate() {
-                    let (cx, cy) = (x + (i % 4) as f32 * (cw + 8.0), y + (i / 4) as f32 * one);
-                    let (lit, it) = (p.place(Do::Part(EXTRA_, i as i8), cx, cy, cw, one - 8.0), now.extra >> i & 1 == 1);
-                    p.rect(cx, cy, cw, one - 8.0, if lit { LIT } else if it { BONE } else { PANEL }, 1.0);
-                    p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + one * 0.5 - 4.0, cw - 26.0, if lit || it { INK } else { BONE });
+                y += 8.0;
+                let one = ((room - 8.0 - 4.0 * 34.0) / 4.0).clamp(100.0, 150.0);
+                for (s, what, names, it, cols) in [
+                    (FLUSH_, "BLUSH", faces::FLUSH.to_vec(), now.flush, 8),
+                    (EXTRA_, "EFFECTS, AS MANY AS YOU LIKE", faces::EXTRA.to_vec(), 0, 8),
+                    (HELD_, "HOW THE HEAD IS HELD", faces::HELD.map(|h| h.0).to_vec(), now.held, 8),
+                    (SHAKES_, "SHAKING", faces::SHAKES.map(|h| h.0).to_vec(), now.shake, 8),
+                ] {
+                    p.head(what, x, y, w);
+                    y = self.shown(p, s, &heads(s, names, it as usize), x, y + 16.0, w, one, cols) + 14.0;
                 }
-                y += 2.0 * one + 16.0;
-                p.head("HOW THE HEAD IS HELD", x, y, w);
-                y = self.options(p, HELD_, &faces::HELD.map(|h| h.0), now.held, x, y + 18.0, w, 5, one) + 16.0;
-                p.head("SHAKING", x, y, w);
-                self.options(p, SHAKES_, &faces::SHAKES.map(|h| h.0), now.shake, x, y + 18.0, w, 5, one);
             }
         }
     }
 
     /// What their unit does when it has scored.
-    fn celebration(&mut self, p: &mut P, q: &Person, x: f32, y: f32, w: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn celebration(&mut self, p: &mut P, q: &Person, d: &Dressed, x: f32, y: f32, w: f32, low: f32) {
         p.head("WHEN THEY SCORE", x, y, w);
-        let mut names = vec!["by character"];
-        names.extend(&margins::party::NAMES[1..]);
-        let y = self.options(p, PARTY_, &names, q.party, x, y + 20.0, w, 3, 50.0) + 18.0;
-        let list: Vec<&str> = margins::party::likes(q.character as u32).into_iter().map(|k| margins::party::NAMES[k as usize]).collect();
+        let likes = margins::party::likes(q.character as u32);
+        let names = std::iter::once("by character").chain(margins::party::NAMES[1..].iter().copied());
+        let list: Vec<Choice> = names.enumerate().map(|(k, n)| {
+            let kind = if k == 0 { likes[0] } else { k as u32 };
+            (Do::Part(PARTY_, k as i8), n, q.party as usize == k, Some(Want::Party { spec: q.spec, paint: d.paint, tag: d.tag.clone(), kind }))
+        }).collect();
+        let y = self.shown(p, PARTY_, &list, x, y + 20.0, w, low - y - 86.0, 6) + 12.0;
+        let list: Vec<&str> = likes.into_iter().map(|k| margins::party::NAMES[k as usize]).collect();
         let what = if q.party > 0 { "Always this one, whoever is watching. The others still come over.".to_string() } else { format!("One of these each time, the first ones more often: {}.", list.join(", ").to_lowercase()) };
         p.para(Face::Mono, 12.0, &what, x, y, w, 3, DIM);
     }
@@ -948,7 +1028,7 @@ impl Office {
             _ => {}
         }
         if let Do::Slot(k) = d {
-            if k < PIECE { self.bay.mood = k } else { self.bay.piece = k - PIECE }
+            if k < PIECE { self.bay.mood = k } else if k < GROUP { self.bay.piece = k - PIECE } else { self.bay.group = k - GROUP }
             return Event::Nothing;
         }
         if d == Do::Reset && !self.asked(d) {
@@ -961,25 +1041,8 @@ impl Office {
             Do::Reset => q.look.faces[mood] = Own::default(),
             Do::Part(STANCE_, k) => q.look.stance = k as u8,
             Do::Part(PARTY_, k) => q.party = k as u8,
-            Do::Part(WHOLE, k) => q.look.faces[mood] = if k == 0 { Own::default() } else { Own::like(&faces::LIBRARY[k as usize - 1]) },
-            Do::Part(s, k) if (LOOKS_..=SHAKES_).contains(&s) => {
-                // (From what they have by their temper, one thing after the other.)
-                let temper = q.temper;
-                let f = &mut q.look.faces[mood];
-                if f.on == 0 {
-                    *f = Own::like(&faces::set(temper)[mood]);
-                }
-                let k = k as u8;
-                match s {
-                    LOOKS_ => f.eyes = k,
-                    FROWNS_ => f.brows = k,
-                    MOUTHS_ => f.mouth = k,
-                    FLUSH_ => f.flush = k,
-                    EXTRA_ => f.extra ^= 1 << (k & 7),
-                    HELD_ => f.held = k,
-                    _ => f.shake = k,
-                }
-            }
+            Do::Part(BONES_, k) => q.bones = Some(k as u8),
+            Do::Part(s, k) if (WHOLE..=SHAKES_).contains(&s) => faced(&mut q.look, q.temper, mood, s, k),
             Do::Part(super::who::HOW, k) => {
                 self.spoken_of(u, k as usize);
                 return Event::Nothing;
@@ -995,9 +1058,11 @@ impl Office {
     }
 
     /// Who is to stand in the garage.
-    pub fn who(&self) -> Option<(margins::league::fixture::Dressed, Option<u8>)> {
+    pub fn who(&self) -> Option<(Dressed, Option<u8>)> {
         let Page::Person(u) = self.at else { return None };
-        let l = self.l.as_ref()?;
-        Some((margins::league::fixture::Dressed::of(l, u), l.p(u).club))
+        self.who_of(self.l.as_ref()?, u)
+    }
+    fn who_of(&self, l: &League, u: u32) -> Option<(Dressed, Option<u8>)> {
+        Some((Dressed::of(l, u), l.p(u).club))
     }
 }

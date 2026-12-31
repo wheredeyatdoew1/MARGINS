@@ -455,6 +455,9 @@ pub struct Person {
     pub number: u32,
     /// The robot. (Its paint and their suit are their club's: [`super::League::kit`].)
     pub spec: Spec,
+    /// Its skeleton, if somebody has picked one ([`crate::coats::BONES`], see [`Person::skeleton`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bones: Option<u8>,
     pub look: Look,
     pub character: u8,
     /// What they do when they score ([`crate::party`]; 0: whatever somebody like that does).
@@ -566,6 +569,17 @@ impl Person {
         }
         let from = self.town.bytes().chain(self.school.bytes()).fold(self.uid, |h, b| (h ^ b as u32).wrapping_mul(16777619));
         crate::cast::lefty(from)
+    }
+    /// What the skeleton of their unit is like: mostly dark. (As with their hands, out of what never changes about them.)
+    pub fn skeleton(&self) -> u8 {
+        self.bones.unwrap_or_else(|| {
+            let from = self.school.bytes().chain(self.town.bytes()).fold(self.uid ^ 0x5CE1, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+            match (from ^ from >> 15) % 100 { 0..6 => 0, 6..12 => 1, 12..22 => 2, 22..38 => 3, 38..70 => 4, _ => 5 }
+        })
+    }
+    /// What can be written on their unit.
+    pub fn tag(&self) -> crate::coats::Tag {
+        crate::coats::Tag { number: self.number, name: self.last.to_uppercase(), team: self.club.map_or(String::new(), |c| crate::stage::CLUBS[c as usize].name.to_uppercase()) }
     }
     pub fn nature(&self) -> &'static Character {
         &CHARACTERS[self.character as usize % CHARACTERS.len()]
@@ -683,7 +697,7 @@ impl Person {
 }
 
 /// What somebody without a club wears.
-pub const BARE: Paint = Paint { base: [120, 126, 134], second: [62, 66, 74], third: [214, 218, 222], number: [240, 242, 244], edge: [40, 42, 50], dark: [38, 40, 50], pattern: 3, logo: 0, figures: 0 };
+pub const BARE: Paint = Paint { base: [120, 126, 134], second: [62, 66, 74], third: [214, 218, 222], number: [240, 242, 244], edge: [40, 42, 50], dark: [38, 40, 50], pattern: 3, logo: 0, figures: 0, parts: [crate::coats::Coat::NONE; crate::coats::PARTS.len()], bones: None };
 
 /// A robot that suits a position.
 pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
@@ -779,7 +793,7 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
     let heavy = ((tall as f32 - 60.0) * 4.6 + 118.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(112.0) as u32;
     Person {
         uid, own: names::own(uid as u64 ^ age as u64 * 977, &first, of, says), first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
-        number: 0, spec: body_for(pos, rng), look: build, character, party: 0, temper: c.temper, growth, xp: 0, top, gap,
+        number: 0, bones: None, spec: body_for(pos, rng), look: build, character, party: 0, temper: c.temper, growth, xp: 0, top, gap,
         mood: std::array::from_fn(|i| 50.0 + c.bias[i] * 6.0 + rng.range(-5.0, 5.0)), form: rng.range(-0.3, 0.3), worn: [0.0; ZONES],
         club: None, last_club: None, deal: Deal::default(), captain: false, block: false, prospect: false, retired: false, season: Line::default(), days: Vec::new(), career: Vec::new(),
         notes: Vec::new(), trace: Vec::new(), honors: Vec::new(), drafted: [0; 3],
