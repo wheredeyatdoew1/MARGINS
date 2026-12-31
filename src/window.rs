@@ -1532,7 +1532,7 @@ impl Game {
         }
         let size = (size.width as f32, size.height as f32);
         logbook::at(At::Signs);
-        let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, still, self.paused);
+        let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, dt, self.paused);
         if !self.paused {
             self.phones(&mut shapes, size, dt);
         }

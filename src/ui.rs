@@ -188,8 +188,11 @@ impl Ui {
         let mut out = Vec::new();
         self.insets.clear();
         let k = scale(size) * settings::part(Is::Size);
+        // (What comes in or goes takes its time in a paused game too.)
+        let real = dt.max(1.0 / 240.0);
+        self.watch.step(real);
+        let dt = if paused { 0.0 } else { dt };
         self.clock += dt;
-        self.watch.step(dt.max(1.0 / 240.0));
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
         if p.drill == MATCH && settings::on(Is::Routes) {
             self.routes(&mut out, w, p, eye, size, k);
@@ -249,7 +252,7 @@ impl Ui {
                 self.switch(&mut out, p, size, k);
             }
         }
-        self.saying(&mut out, size, k, dt.max(1.0 / 240.0));
+        self.saying(&mut out, size, k, real);
         out
     }
 
