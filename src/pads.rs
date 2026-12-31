@@ -21,6 +21,8 @@ pub enum Ask {
     Bench,
     /// The log as a file to send.
     Log,
+    /// All the plays there are ([`crate::calls`]).
+    Calls,
     /// The settings, from a game that waits ([`crate::settings`]).
     Set,
 }
@@ -162,6 +164,7 @@ impl Keys {
             KeyCode::KeyV => Some(Ask::Theater),
             KeyCode::KeyB => Some(Ask::Bench),
             KeyCode::KeyO => Some(Ask::Set),
+            KeyCode::KeyX => Some(Ask::Calls),
             KeyCode::BracketLeft => Some(Ask::Look(-1)),
             KeyCode::BracketRight => Some(Ask::Look(1)),
             _ => None,

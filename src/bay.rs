@@ -13,6 +13,7 @@ use margins::clay::{Rgb, mix};
 use margins::crew::{Look, Suit};
 use margins::forge::Paint;
 use crate::seat::{ROOT, Seat};
+use crate::outlook::Round;
 use margins::dash::{self, Dash, Moves};
 use margins::pod::{self, FLOOR, PLACES, Pod};
 use margins::sets::{self, Props, Set};
@@ -68,6 +69,8 @@ pub struct Visit {
     pub clubs: [u32; 2],
     pub squads: Vec<Sitter>,
     pub paints: Option<[Paint; 2]>,
+    /// What the units of both sides see just now.
+    pub round: Option<Round>,
 }
 
 /// What somebody did that is worth a word: which robot, what they are called, on which side, their best number.
@@ -89,7 +92,7 @@ impl Visit {
             let own = Paint::club(c as usize, false);
             crew.who.iter().find(|s| s.club == c as usize).map_or(own, |s| Paint { base: s.suit.0[0], second: s.suit.0[1], ..own })
         });
-        let mut out = Visit { clubs, squads: crew.who.clone(), paints: Some(paints), ..Default::default() };
+        let mut out = Visit { clubs, squads: crew.who.clone(), paints: Some(paints), round: Round::of(w, p, told.as_ref().map(|t| t.robot.as_str()), side as u32), ..Default::default() };
         let Some(t) = told else { return out };
         let robot = margins::stage::who(&t.robot);
         let Some(star) = crew.who.iter().find(|s| s.robot == robot).cloned() else { return out };
@@ -143,6 +146,9 @@ pub struct Bay {
     view: Option<View>,
     said: Option<Said>,
     ready: bool,
+    /// The domes show what they are to.
+    seen: bool,
+    asked_out: bool,
     waits: f32,
     /// Whoever belongs to this visit has been asked for.
     asked: bool,
@@ -217,6 +223,7 @@ impl Bay {
         self.shots = first.to_vec();
         self.shots.extend(self.visit.words.iter().enumerate().map(|(k, w)| (Talk(k), reads(&w.text) + if w.asks { 0.2 } else { 0.7 })));
         (self.at, self.t, self.over, self.ready, self.waits, self.said) = (0, 0.0, self.shots.is_empty(), false, 0.0, None);
+        (self.seen, self.asked_out) = (self.visit.round.is_none(), false);
     }
     /// Straight to a moment of one of them (for pictures).
     pub fn jump(&mut self, at: usize, u: f32) {
@@ -249,6 +256,21 @@ impl Bay {
     }
     pub fn shows(&self) -> bool {
         self.ready && self.view.is_some()
+    }
+
+    /// What the renderer has to draw of the field for the domes, and until when.
+    pub fn round(&self) -> Option<&Round> {
+        self.visit.round.as_ref()
+    }
+    /// Whether they have been told of it already; from now on they have.
+    pub fn told(&mut self) -> bool {
+        std::mem::replace(&mut self.asked_out, true)
+    }
+    pub fn sees(&self) -> bool {
+        self.seen
+    }
+    pub fn has_seen(&mut self) {
+        self.seen = true;
     }
 
     /// Who is who: whoever is asked, those of the bay, and a few of both clubs who aren't asked.
@@ -309,7 +331,7 @@ impl Bay {
         }
         let Some(wide) = looks else { return };
         self.sit(r);
-        self.ready |= self.still.is_some();
+        self.ready |= self.still.is_some() && self.seen;
         if self.ready {
             self.scene(r, wide);
         }
@@ -361,7 +383,12 @@ impl Bay {
             if let Some((m, p)) = self.pods[row].get() {
                 let sits = SITS.iter().any(|s| s.1 == k);
                 let open = if k == LEFT && gone { leaver_open } else if sits { [0.88, 0.80, 0.94][k % 3] } else { 0.0 };
-                pieces.extend(p.pieces(m, at, yaw, open, 1.0, colors[row]));
+                let mut own = p.pieces(m, at, yaw, open, 1.0, colors[row]);
+                if let Some(r) = self.visit.round.as_ref().filter(|_| self.seen) {
+                    let dome = r.dome(row, k, k == LEFT && gone || close && k == 1);
+                    own.iter_mut().filter(|x| p.is_screen(x)).for_each(|x| (x.window, x.tint) = (dome, [0.95; 3]));
+                }
+                pieces.extend(own);
                 if let Some((m, d)) = self.dash.get().filter(|_| open > 0.0) {
                     // (The same cockpit as everywhere, its sticks where the hands of whoever sits there are.)
                     let own = k == LEFT && gone;

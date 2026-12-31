@@ -304,3 +304,64 @@ fn nobody_falls_before_the_snap() {
     }
     assert_eq!(all, 0);
 }
+
+/// Through whole matches: whoever has just been scored on doesn't celebrate that, whoever shows something means it, there
+/// is a lot of it to be seen; and whoever gets up does it with their arms under them, not in the air.
+#[test]
+fn everybody_makes_of_a_play_what_it_was() {
+    use margins::react::{self, BASE};
+    // (What only somebody glad does.)
+    let glad = [react::FIRST, react::WAGS, react::WAVED_OFF, react::BEATS, react::BECKONS, react::DRUMS, react::PUMPS, react::FLEXES, react::ROARS, react::HOPPING, react::TO_SKY, react::DUSTS, react::LISTENS, react::STANDS_TALL];
+    let sorry = [react::SHRUGS, react::SLAPS, react::SHAKES_HEAD, react::BENDS, react::SINKS, react::SWIPES, react::HIS_HANDS, react::STARES_UP, react::BLAMES, react::WALKS_OFF, react::THROWS_UP, react::SULKS, react::HELMET];
+    let one = move |seed: u64| {
+        let mut app = field(seed, 1);
+        let (mut seen, mut plays, mut shown, mut count) = (std::collections::BTreeMap::new(), 0, 0, u32::MAX);
+        let (mut rises, mut high, mut up) = (0u32, Vec::new(), std::collections::HashMap::<Id, u32>::new());
+        for f in 0..60 * 200 {
+            app.frame(app.cfg.frame_ns);
+            let p = seat(&app).1;
+            let all = men(&app);
+            if p.phase == play::OVER && p.count != count && p.clock > 0.1 {
+                (count, plays) = (p.count, plays + 1);
+                for (_, a) in all.iter().filter(|x| x.1.party >= BASE) {
+                    let kind = a.party - BASE;
+                    let good = react::for_side(&p, a.team);
+                    assert!(!glad.contains(&kind) || good > 0.0, "seed {seed}, play {}: {} after {} on side {}", p.count, react::NAMES[kind as usize], p.result, a.team);
+                    assert!(!sorry.contains(&kind) || good < 0.0, "seed {seed}, play {}: {} after {} on side {}", p.count, react::NAMES[kind as usize], p.result, a.team);
+                    *seen.entry(kind).or_insert(0u32) += 1;
+                    shown += 1;
+                }
+            }
+            if f % 3 == 0 {
+                let mut at = std::collections::HashMap::<Id, [f32; 3]>::new();
+                for (l, t) in app.world.query_ref::<(&Limb, &Transform)>() {
+                    let k = [body::CHEST, body::hand(0), body::hand(1)].iter().position(|k| *k as u32 == l.limb);
+                    if let Some(k) = k {
+                        at.entry(l.of).or_default()[k] = t.pos.y;
+                    }
+                }
+                for (id, a) in &all {
+                    if a.mode == margins::RISE && a.rises > 0.3 {
+                        let y = at[id];
+                        let n = up.entry(*id).or_insert_with(|| { rises += 1; 0 });
+                        *n += (y[1].min(y[2]) > y[0] + 0.18) as u32;
+                    } else if let Some(n) = up.remove(id) && n > 6 {
+                        high.push(n);
+                    }
+                }
+            }
+        }
+        (seen, plays, shown, rises, high)
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let runs: Vec<_> = (31..34).map(|seed| s.spawn(move || one(seed))).collect();
+        runs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut seen = std::collections::BTreeMap::new();
+    all.iter().flat_map(|r| &r.0).for_each(|(k, n)| *seen.entry(react::NAMES[*k as usize]).or_insert(0) += n);
+    let (plays, shown, rises) = all.iter().fold((0, 0, 0), |a, r| (a.0 + r.1, a.1 + r.2, a.2 + r.3));
+    let high: Vec<_> = all.iter().flat_map(|r| &r.4).collect();
+    println!("{plays} plays, {shown} reactions: {seen:?}; {rises} getups, both hands in the air: {high:?}");
+    assert!(plays > 12 && seen.len() >= 16 && (2..=12).contains(&(shown / plays)), "{plays} plays, {shown} shown, {} kinds", seen.len());
+    assert!(rises > 60 && high.len() * 100 <= rises as usize * 2, "{rises} getups, {} with both arms up", high.len());
+}

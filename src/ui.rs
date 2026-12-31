@@ -38,6 +38,54 @@ fn goes(p: &Play) -> i32 {
     ((p.first - p.line) / seven::YARD).round().max(1.0) as i32
 }
 
+/// Who has scored: their robot, all of their name, their number, and how they did it.
+#[derive(Clone, Debug, Default)]
+struct Scorer {
+    robot: String,
+    name: String,
+    number: String,
+    how: String,
+}
+
+fn ease(u: f32) -> f32 {
+    1.0 - (1.0 - u.clamp(0.0, 1.0)).powi(3)
+}
+
+/// In from the left, and out to the right: from where to where something as wide as the screen shows.
+fn sweeps(wide: f32, since: f32, stays: f32) -> Option<[f32; 2]> {
+    let (l, r) = (wide * (1.0 - ease(stays / 0.30)), wide * ease(since / 0.42));
+    (r - l >= 2.0).then_some([l, r])
+}
+
+/// Right across the picture in a club's colours.
+fn band(out: &mut Out, y: f32, wide: f32, h: f32, c: C, two: C, k: f32) {
+    rect(out, 0.0, y, wide, h, see(c, 1.0));
+    for i in 0..4 {
+        rect(out, wide * (0.30 + 0.20 * i as f32), y, wide * 0.07, h, see(mix(c, [255; 3], 0.06), 1.0));
+    }
+    rect(out, 0.0, y + h, wide, 8.0 * k, see(two, 1.0));
+}
+
+/// A full name in so much room. As large as asked for if it fits; else a little smaller; then the second half of a first
+/// name goes (ANNA-MARIE HART JR.: ANNA HART JR.), then all of it but its first letter; and what is still too long is as
+/// large as it can be.
+fn called(t: crate::kit::Type, name: &str, room: f32) -> (String, crate::kit::Type) {
+    let least = t.high * 0.62;
+    let words: Vec<&str> = name.split(' ').collect();
+    let mut ways = vec![name.to_string()];
+    if let [first, rest @ ..] = &words[..] && !rest.is_empty() {
+        if let Some((one, _)) = first.split_once('-') {
+            ways.push(format!("{one} {}", rest.join(" ")));
+        }
+        ways.push(format!("{}. {}", first.chars().next().unwrap_or(' '), rest.join(" ")));
+        // (Two last names are one too many now.)
+        if let Some((_, own)) = rest[0].split_once('-') {
+            ways.push(format!("{}. {}", first.chars().next().unwrap_or(' '), std::iter::once(own).chain(rest[1..].iter().copied()).collect::<Vec<_>>().join(" ")));
+        }
+    }
+    ways.iter().map(|w| (w.clone(), fit(t, w, room))).find(|w| w.1.high >= least).unwrap_or_else(|| { let w = ways.pop().unwrap(); let t = fit(t, &w, room); (w, t) })
+}
+
 /// Which try it is, and how far there is to go. (While the ball is dead: what comes next is not known to everyone yet, so
 /// it stays as it was.)
 pub fn down(p: &Play) -> String {
@@ -132,8 +180,9 @@ pub struct Ui {
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
     caught: (u32, Mood),
-    /// In which play somebody scored, and what is said of them.
-    scored: (u32, String),
+    /// In which play somebody scored, and what there is to say of them.
+    scored: (u32, Scorer),
+    proud: Mood,
     /// Whose wear shows in the corner.
     bearer: Id,
     /// Which play it is, what broke last and who came in: as it was a frame ago.
@@ -142,7 +191,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: (0, String::new()) }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -153,7 +202,7 @@ impl Ui {
         let number = |club: u32, k: u32| {
             let parts = &w.resource::<russet_core::grunge::Parts>().0;
             let size = wear::Size::of(p.eleven != 0, play::squad(parts, club).count());
-            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, size).and_then(|i| parts[i].name.rsplit('_').next()).map_or(String::new(), |n| last(&self.crew.names, &format!("{}_{n}", margins::stage::CLUBS[p.clubs[club as usize & 1] as usize].id)).unwrap_or(n).to_string())
+            play::robot(parts, margins::cast::of(w).is_some(), club, k as usize, size).and_then(|i| parts[i].name.rsplit('_').next()).map_or(String::new(), |n| last(&self.crew, &format!("{}_{n}", margins::stage::CLUBS[p.clubs[club as usize & 1] as usize].id)).unwrap_or(n.to_string()))
         };
         if s.broke != was.1 && s.broke[0] != 0 {
             let [club, k, z] = s.broke;
@@ -186,6 +235,7 @@ impl Ui {
 
     pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Out {
         let mut out = Vec::new();
+        self.crew.outlook.looks(w, p);
         self.insets.clear();
         let k = scale(size) * settings::part(Is::Size);
         // (What comes in or goes takes its time in a paused game too.)
@@ -239,7 +289,7 @@ impl Ui {
         }
         self.scorer(w, p);
         if !paused {
-            self.ending(&mut out, p, size, k);
+            self.ending(&mut out, p, size, k, dt);
         }
         if settings::on(Is::Hints) && !paused && let Some(a) = &me {
             self.help(&mut out, p, a, size, k);
@@ -259,6 +309,7 @@ impl Ui {
     /// A play once more: dark bars, whom it is about with their pilot, which camera, and how to get on.
     pub fn replay(&mut self, w: &World, p: &Play, r: &Replay, size: (f32, f32), dt: f32) -> Out {
         let mut out = Vec::new();
+        self.crew.outlook.looks(w, p);
         self.insets.clear();
         let k = scale(size) * settings::part(Is::Size);
         self.clock += dt;
@@ -322,7 +373,7 @@ impl Ui {
         let y = size.1 - bar - 14.0 * k - h;
         let since = r.clock - 0.35;
         let from = out.len();
-        let who = self.crew.names.get(margins::stage::who(&name)).cloned().unwrap_or_else(|| format!("{} {}", club.0, number));
+        let who = self.crew.called(&name).unwrap_or_else(|| format!("{} {}", club.0, number));
         let (t, s, n) = (Face::Wide.at(16.0 * k), Face::Mono.at(12.0 * k), Face::Big.at(30.0 * k));
         let one = wide(t, &who) + 44.0 * k;
         let two = wide(s, word) + wide(n, &worth) + 52.0 * k;
@@ -725,7 +776,7 @@ impl Ui {
         }
     }
 
-    fn ending(&mut self, out: &mut Out, p: &Play, size: (f32, f32), k: f32) {
+    fn ending(&mut self, out: &mut Out, p: &Play, size: (f32, f32), k: f32, dt: f32) {
         if p.phase != play::OVER {
             return;
         }
@@ -787,7 +838,11 @@ impl Ui {
             // (After points it waits for them to know it themselves, and stays until it is shown once more.)
             let (since, stays) = if points { (since - 0.9, 9.0) } else { (since - 0.25, 3.8 - since) };
             if since > 0.0 && stays > 0.0 {
-                self.strip(out, p, whose, word, if points { &self.scored.1 } else { &far }, points, since, stays, size, k);
+                if points {
+                    self.touchdown(out, p, whose, word, since, stays, size, k, dt);
+                } else {
+                    self.strip(out, p, whose, word, &far, since, stays, size, k);
+                }
             }
             return;
         }
@@ -806,47 +861,85 @@ impl Ui {
         comes(out, from, [x, y, one + two, h], since, stays, k, LIT);
     }
 
-    /// A strip in a club's colours: its sign, what happened, and something about it. `tall`: with both scores below it.
+    /// A strip in a club's colours: its sign, what happened, and something about it.
     #[allow(clippy::too_many_arguments)]
-    fn strip(&self, out: &mut Out, p: &Play, club: u32, word: &str, about: &str, tall: bool, since: f32, stays: f32, size: (f32, f32), k: f32) {
+    fn strip(&self, out: &mut Out, p: &Play, club: u32, word: &str, about: &str, since: f32, stays: f32, size: (f32, f32), k: f32) {
         let (c, two) = (club_of(p, club).1, margins::brand::hues(p.clubs[club.min(1) as usize] as usize)[1]);
-        let h = if tall { 190.0 } else { 132.0 } * k;
+        let h = 132.0 * k;
         let y = size.1 * 0.14;
-        // In from the left, and out to the right.
-        let ease = |u: f32| 1.0 - (1.0 - u.clamp(0.0, 1.0)).powi(3);
-        let come = ease(since / 0.42);
-        let go = 1.0 - ease(stays / 0.30);
-        let (l, r) = (size.0 * go, size.0 * come);
-        if r - l < 2.0 {
-            return;
-        }
+        let Some([l, r]) = sweeps(size.0, since, stays) else { return };
         let ink = see(on(c), 1.0);
         let from = out.len();
-        rect(out, 0.0, y, size.0, h, see(c, 1.0));
-        for i in 0..4 {
-            rect(out, size.0 * (0.30 + 0.20 * i as f32), y, size.0 * 0.07, h, see(mix(c, [255; 3], 0.06), 1.0));
-        }
-        rect(out, 0.0, y + h, size.0, 8.0 * k, see(two, 1.0));
+        band(out, y, size.0, h, c, two, k);
         logo(out, p.clubs[club.min(1) as usize] as u8, 150.0 * k, y + h * 0.5, h * 0.86, 1.0);
-        let t = Face::Big.at(if tall { 132.0 } else { 88.0 } * k);
         let x = 280.0 * k + 60.0 * k * (1.0 - ease((since - 0.12) / 0.5));
-        let long = mid(out, t, word, x, y + h * 0.5, ink);
+        let long = mid(out, Face::Big.at(88.0 * k), word, x, y + h * 0.5, ink);
         if !about.is_empty() {
             let left = size.0 - x - long - 110.0 * k;
             right(out, fit(Face::Wide.at(26.0 * k), about, left.max(120.0 * k)), about, size.0 - 52.0 * k, y + h * 0.5, ink);
         }
-        if tall {
-            // How it stands now.
-            let (w, b) = (560.0 * k, 62.0 * k);
-            let (x, y) = (size.0 - w - 52.0 * k, y + h + 8.0 * k);
-            rect(out, x, y, w, b, see(INK, 1.0));
-            for i in 0..2 {
-                let (name, c) = club_of(p, i);
-                let x = x + i as f32 * w * 0.5;
-                rect(out, x, y, 10.0 * k, b, see(c, 1.0));
-                mid(out, Face::Wide.at(22.0 * k), name, x + 28.0 * k, y + b * 0.5, see(if i == club { LIT } else { DIM }, 1.0));
-                right(out, Face::Big.at(44.0 * k), &p.score[i as usize].to_string(), x + w * 0.5 - 24.0 * k, y + b * 0.5, see(if i == club { LIT } else { DIM }, 1.0));
-            }
+        crate::kit::clip(out, from, [l, 0.0, r - l, size.1]);
+    }
+
+    /// The card for a touchdown: the club with its sign and all of its name, the word as large as it gets, and under it
+    /// who it was, by their full name, how, and how it stands now. Their pilot is beside it, as glad as they get.
+    #[allow(clippy::too_many_arguments)]
+    fn touchdown(&mut self, out: &mut Out, p: &Play, club: u32, word: &str, since: f32, stays: f32, size: (f32, f32), k: f32, dt: f32) {
+        let who = p.clubs[club.min(1) as usize] as usize;
+        let (c, two) = (club_of(p, club).1, margins::brand::hues(who)[1]);
+        let Some([l, r]) = sweeps(size.0, since, stays) else { return };
+        let (y, h, foot, edge) = (size.1 * 0.125, 296.0 * k, 104.0 * k, 8.0 * k);
+        let ink = see(on(c), 1.0);
+        let from = out.len();
+        band(out, y, size.0, h, c, two, k);
+        // The sign: once large, half out of the picture, and once as it is.
+        logo(out, who as u8, size.0 * 0.70, y + h * 0.5, h * 1.75, 0.13);
+        let at = 212.0 * k;
+        logo(out, who as u8, at, y + h * 0.5, h * 0.94, 1.0);
+        let x = 2.0 * at + 30.0 * k + 80.0 * k * (1.0 - ease((since - 0.10) / 0.5));
+        // Their pilot on the right.
+        let s = &self.scored.1;
+        let (wide_, high) = (250.0 * k, h - 32.0 * k);
+        let end = size.0 - 52.0 * k - wide_;
+        let mut room = size.0 - 52.0 * k - x;
+        self.proud.feel(&self.crew, &s.robot, crate::pilot::GOOD, dt);
+        if settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.picture(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
+            room = end - 40.0 * k - x;
+            rect(out, end, y + 16.0 * k, wide_, high, see(INK, 1.0));
+            self.insets.push(i);
+            out.push(UiShape { picture: self.insets.len() as u32, ..UiShape::panel(end + 4.0 * k, y + 20.0 * k, wide_ - 8.0 * k, high - 8.0 * k, 0.0, see(BONE, 1.0)) });
+        }
+        let team = &margins::stage::CLUBS[who % margins::stage::CLUBS.len()];
+        let team = format!("{} {}", team.town, team.name).to_uppercase();
+        mid(out, fit(Face::Wide.at(34.0 * k), &team, room), &team, x + 6.0 * k, y + 44.0 * k, ink);
+        let t = fit(Face::Big.at(228.0 * k), word, room);
+        mid(out, t, word, x, y + 44.0 * k + (h - 44.0 * k) * 0.5 + 6.0 * k, ink);
+        // ---- Who, how, and how it stands.
+        let fy = y + h + edge;
+        rect(out, 0.0, fy, size.0, foot, see(INK, 0.97));
+        rect(out, 0.0, fy, 14.0 * k, foot, see(c, 1.0));
+        let score = 480.0 * k;
+        let sx = size.0 - score - 52.0 * k;
+        let come = 40.0 * k * (1.0 - ease((since - 0.28) / 0.5));
+        let mut nx = 52.0 * k + come;
+        if !s.number.is_empty() {
+            nx += mid(out, Face::Big.at(76.0 * k), &s.number, nx, fy + foot * 0.5, see(mix(c, LIT, 0.35), 1.0)) + 26.0 * k;
+        }
+        let how = Face::Wide.at(24.0 * k);
+        let hw = if s.how.is_empty() { 0.0 } else { wide(how, &s.how) + 40.0 * k };
+        let (name, t) = called(Face::Big.at(76.0 * k), &s.name, sx - nx - hw - 40.0 * k);
+        let long = mid(out, t, &name, nx, fy + foot * 0.5, see(LIT, 1.0));
+        if hw > 0.0 {
+            mid(out, how, &s.how, nx + long + 40.0 * k, fy + foot * 0.5, see(BONE, 1.0));
+        }
+        for i in 0..2 {
+            let (name, c) = club_of(p, i);
+            let x = sx + i as f32 * score * 0.5;
+            let own = i == club;
+            rect(out, x, fy, score * 0.5 - 4.0 * k, foot, see(if own { c } else { ROW }, 1.0));
+            let ink = if own { on(c) } else { DIM };
+            mid(out, Face::Wide.at(22.0 * k), name, x + 22.0 * k, fy + foot * 0.5, see(ink, 1.0));
+            right(out, Face::Big.at(72.0 * k), &p.score[i as usize].to_string(), x + score * 0.5 - 26.0 * k, fy + foot * 0.5, see(ink, 1.0));
         }
         crate::kit::clip(out, from, [l, 0.0, r - l, size.1]);
     }
@@ -857,11 +950,15 @@ impl Ui {
             return;
         }
         let Some((e, a)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|(e, a)| (e, *a)) else { return };
-        let Some(name) = w.get::<Name>(e).map(|n| n.0.clone()) else { return };
+        let Some(robot) = w.get::<Name>(e).map(|n| n.0.clone()) else { return };
         let club = if a.team == 0 { p.club } else { 1 - p.club.min(1) };
-        let who = self.crew.names.get(margins::stage::who(&name)).cloned().unwrap_or_else(|| format!("{} {}", club_of(p, club).0, name.rsplit('_').next().unwrap_or("")));
+        let number = robot.rsplit('_').next().unwrap_or("").to_string();
+        let name = self.crew.full.get(margins::stage::who(&robot)).cloned().or_else(|| self.crew.called(&robot)).unwrap_or_else(|| format!("{} {number}", club_of(p, club).0));
         let yards = (p.gain / 0.9144).round() as i32;
-        self.scored = (p.count, if a.team == 0 && yards > 0 { format!("{}, {yards} YARDS", who.to_uppercase()) } else { who.to_uppercase() });
+        let how = if a.team != 0 || p.kick != 0 { "RETURN" } else if p.given != 0 || a.slot == 0 { "RUN" } else { "CATCH" };
+        let how = if a.team == 0 && yards > 0 { format!("{yards} YARD {how}") } else { how.into() };
+        self.proud = Mood::default();
+        self.scored = (p.count, Scorer { robot, name: name.to_uppercase(), number, how });
     }
 
     /// What the buttons do just now, in one quiet line.
@@ -917,6 +1014,8 @@ impl Ui {
         let rows: &[(&str, &str, &str)] = &[
             ("MENU", "ESC", "GO ON"),
             ("RS CLICK", "C", "CAMERA"),
+            ("", "WHEEL", "ZOOM IN OR OUT"),
+            ("", "X", "ALL PLAYS, BEFORE THE SNAP"),
             ("LS CLICK", "B", "WEAR AND TEAR, SUBSTITUTES"),
             ("VIEW", "P", "PRACTICE DRILLS"),
             ("LB", "G", "OTHER SIDE, IN A DRILL"),
@@ -933,8 +1032,10 @@ impl Ui {
         let band = 172.0 * k;
         banner(out, band, "PAUSED", "MARGINS / THE GAME WAITS", size, k, since);
         // What there is to press, a row each.
-        let (high, x, w) = (56.0 * k, band + 84.0 * k, 760.0 * k);
-        let y = (size.1 - (high + 4.0 * k) * rows.len() as f32) * 0.5;
+        // (As high as they fit with their heading.)
+        let high = ((size.1 - 132.0 * k) / rows.len() as f32 - 4.0 * k).min(56.0 * k);
+        let (x, w) = (band + 84.0 * k, 760.0 * k);
+        let y = (size.1 - (high + 4.0 * k) * rows.len() as f32 + 44.0 * k) * 0.5;
         heading(out, "CONTROLS", rows.len(), x, y - 44.0 * k, w, k);
         for (i, r) in rows.iter().enumerate() {
             let y = y + i as f32 * (high + 4.0 * k);
@@ -1085,8 +1186,8 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
 }
 
 /// The last name of whoever sits in that robot.
-fn last<'a>(names: &'a std::collections::HashMap<String, String>, robot: &str) -> Option<&'a str> {
-    names.get(robot).map(|n| n.split_once(". ").map_or(n.as_str(), |x| x.1))
+fn last(crew: &Crew, robot: &str) -> Option<String> {
+    crew.called(robot).map(|n| n.split_once(". ").map_or(n.clone(), |x| x.1.into()))
 }
 
 /// The pilot's window, and the line from their robot to it (to the tag, if there is one: `tall`, how much that adds).
@@ -1127,7 +1228,8 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     rect(out, x, y + wh - strip, ww, strip, see(team.1, 1.0));
     let ink = on(team.1);
     let ty = y + wh - strip * 0.5;
-    let own = last(&crew.names, margins::stage::who(name)).unwrap_or(team.0);
+    let own = last(crew, name).unwrap_or(team.0.into());
+    let own = own.as_str();
     mid(out, fit(Face::Bold.at(12.0 * k), own, ww - 48.0 * k), own, x + 10.0 * k, ty, see(ink, 1.0));
     right(out, Face::Big.at(18.0 * k), name.rsplit('_').next().unwrap_or(""), x + ww - 10.0 * k, ty, see(ink, 1.0));
     frame(out, x, y, ww, wh, fine(k), see(LINE, 1.0));
@@ -1136,4 +1238,25 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     let u = if stays < 1.0 { (stays - 0.05) / (crate::kit::GOES - 0.05) } else { (t.born - 0.10) / (crate::kit::COMES - 0.10) };
     let veil = out.len();
     dashes(out, veil, b, u, 9.0 * k, LIT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All of a name while there is room for it; of a long one as much as can be read, and never more than there is room for.
+    #[test]
+    fn long_names_fit() {
+        let t = Face::Big.at(76.0);
+        assert_eq!(called(t, "MARY ANN", 900.0).0, "MARY ANN");
+        for name in ["BO LEE", "BENJAMIN MARLOWE", "ANNA-MARIE HART JR.", "CHRISTOPHER-ALEXANDER MONTGOMERY-WELLINGTON III", "WOLFESCHLEGELSTEINHAUSENBERGERDORFF X", "CHER"] {
+            for room in [1100.0, 700.0, 420.0, 260.0] {
+                let (n, f) = called(t, name, room);
+                assert!(wide(f, &n) <= room + 1.0, "{n} in {room}: {}", wide(f, &n));
+                assert!(n.len() <= name.len());
+            }
+        }
+        assert_eq!(called(t, "ANNA-MARIE HART JR.", 1100.0).0, "ANNA-MARIE HART JR.");
+        assert_eq!(called(t, "CHRISTOPHER-ALEXANDER MONTGOMERY-WELLINGTON III", 420.0).0, "C. WELLINGTON III");
+    }
 }

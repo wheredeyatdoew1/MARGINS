@@ -6,6 +6,7 @@
 mod acting;
 mod aura;
 mod bay;
+mod calls;
 mod cockpit;
 mod bench;
 mod draft;
@@ -31,6 +32,7 @@ mod menu;
 mod monkey;
 mod night;
 mod office;
+mod outlook;
 mod pads;
 mod pen;
 mod pilot;
@@ -899,7 +901,25 @@ fn filmed(a: &Args) -> Result<(), String> {
     let mut since = None;
     // (MARGINS_PARTY: whoever has the ball has scored with it, a moment after the snap, and does this one.)
     let mut party = std::env::var("MARGINS_PARTY").ok().and_then(|s| s.parse::<u32>().ok());
+    // (MARGINS_REACT: the play is over a moment after it began, and everybody does this one ([`margins::react`]).)
+    let mut react = std::env::var("MARGINS_REACT").ok().and_then(|s| s.parse::<u32>().ok());
     film::film(&mut app, &f, |app, n, eye| {
+        let now = game(app).1;
+        // (MARGINS_TORN: the referees are in pieces all the time.)
+        if std::env::var("MARGINS_TORN").is_ok() {
+            for (_, c) in app.world.query::<(Entity, &mut margins::refs::Crew)>() {
+                c.refs.iter_mut().for_each(|r| r.torn = 1.0);
+            }
+        }
+        if let Some(k) = react && now.phase == play::LIVE && now.clock > 0.6 {
+            let e = game(app).0;
+            app.world.insert(e, Play { phase: play::OVER, clock: 0.01, result: play::TACKLED, ..now });
+            for (_, m) in app.world.query::<(Entity, &mut Athlete)>() {
+                (m.party, m.partied) = (margins::react::BASE + k, 0.0);
+            }
+            println!("{n}: {}", margins::react::NAMES[k as usize % margins::react::NAMES.len()]);
+            react = None;
+        }
         if let Some(k) = party && game(app).1.phase == play::LIVE && game(app).1.clock > 0.5 {
             let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
             if let Some((_, m)) = app.world.query::<(Entity, &mut Athlete)>().find(|m| m.1.carries != 0 && (k != margins::party::SLIDE || m.1.runs[0].hypot(m.1.runs[1]) > 5.0)) {

@@ -4,6 +4,7 @@
 
 use crate::eye::level;
 use crate::lens::{Lens, around, ball, behind, yaw_of};
+use crate::steps::Step;
 use crate::theater::Theater;
 use glam::{Quat, Vec3};
 use margins::league::closet::{LARGE, NONE};
@@ -103,6 +104,8 @@ impl Angle {
 pub struct Replay {
     tape: Vec<Shot>,
     pub marks: Vec<Mark>,
+    /// What was to be heard of it besides steps, and when.
+    noises: Vec<(f32, Step)>,
     play: u32,
     t: f32,
     /// What was counted, whether a pass was in the air and who had the ball, a frame ago.
@@ -133,6 +136,8 @@ pub struct Replay {
     flying: Vec<Particle>,
     pub clock: f32,
     pub theater: Option<Theater>,
+    /// How much nearer or further it is seen than it is meant (1: as it is meant).
+    pub zoom: f32,
     /// The last picture of it was seen from here.
     pub seen_from: View,
 }
@@ -141,8 +146,8 @@ impl Default for Replay {
     fn default() -> Replay {
         let seen_from = View { eye: Vec3::new(0.0, 14.0, 40.0), target: Vec3::Y, fov_y_deg: 40.0, near: 0.12, far: 400.0 };
         Replay {
-            tape: Vec::new(), marks: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
-            faces: 0.0, ride: Default::default(), now: None, from: 0.0, to: 0.0, shown: false, takes: 0, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, seen_from,
+            tape: Vec::new(), marks: Vec::new(), noises: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
+            faces: 0.0, ride: Default::default(), now: None, from: 0.0, to: 0.0, shown: false, takes: 0, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, zoom: 1.0, seen_from,
         }
     }
 }
@@ -209,7 +214,7 @@ impl Replay {
     pub fn watch(&mut self, w: &World, p: &Play) {
         if p.count != self.play {
             // (The camera stays the one that was chosen.)
-            *self = Replay { play: p.count, seen: [p.tally[CATCHES], p.tally[HITS], p.tally[FUMBLES]], angle: self.angle, takes: self.takes, ..Default::default() };
+            *self = Replay { play: p.count, seen: [p.tally[CATCHES], p.tally[HITS], p.tally[FUMBLES]], angle: self.angle, takes: self.takes, zoom: self.zoom, ..Default::default() };
         }
         // (The game's own clock: a slow computer's pictures are further apart, but the play is as long as it was.)
         self.t = w.resource::<Time>().sim_seconds() as f32;
@@ -287,12 +292,24 @@ impl Replay {
     /// yet.
     pub fn kept(&self) -> Option<Replay> {
         let end = self.marks.last().filter(|m| m.what == What::Whistle)?.t;
-        (self.tape.last()?.t > end + AFTER && !self.on()).then(|| Replay { tape: self.tape.iter().step_by(2).cloned().collect(), marks: self.marks.clone(), play: self.play, ..Default::default() })
+        (self.tape.last()?.t > end + AFTER && !self.on()).then(|| Replay { tape: self.tape.iter().step_by(2).cloned().collect(), marks: self.marks.clone(), noises: self.noises.clone(), play: self.play, ..Default::default() })
     }
 
     /// Another one of the same.
     pub fn kept_so(&self) -> Replay {
-        Replay { tape: self.tape.clone(), marks: self.marks.clone(), play: self.play, ..Default::default() }
+        Replay { tape: self.tape.clone(), marks: self.marks.clone(), noises: self.noises.clone(), play: self.play, ..Default::default() }
+    }
+
+    /// This was heard just now.
+    pub fn hears(&mut self, all: &[Step]) {
+        if !self.shown && !self.tape.is_empty() {
+            self.noises.extend(all.iter().map(|s| (self.t, *s)));
+        }
+    }
+
+    /// What was to be heard between two moments of it.
+    pub fn heard(&self, from: f32, to: f32) -> Vec<Step> {
+        self.noises.iter().filter(|n| n.0 > from && n.0 <= to).map(|n| n.1).collect()
     }
 
     /// Whether it is time for one; from then on it is on.
@@ -428,7 +445,7 @@ impl Replay {
                 }
             }
         };
-        self.seen_from = v.unwrap_or(self.seen_from);
+        self.seen_from = v.map_or(self.seen_from, |v| View { fov_y_deg: v.fov_y_deg * if angle == Angle::First { 1.0 } else { self.zoom }, ..v });
         Some(self.seen_from)
     }
 

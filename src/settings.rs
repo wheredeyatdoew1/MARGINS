@@ -44,6 +44,9 @@ pub enum Is {
     Loud,
     Air,
     Steps,
+    Hits,
+    Rooms,
+    Clicks,
     Ears,
     Behind,
     Mouse,
@@ -63,6 +66,7 @@ pub enum Is {
     Pilots,
     Worn,
     Routes,
+    Calls,
     Posts,
     Hints,
 }
@@ -124,6 +128,9 @@ const ROWS: [Row; N] = [
     row(Is::Loud, 2, "VOLUME", Slide(0, 100, 5, "%"), 80, "How loud all of it is."),
     row(Is::Air, 2, "STADIUM", Slide(0, 200, 10, "%"), 100, "The sound of being outdoors."),
     row(Is::Steps, 2, "FOOTSTEPS", Slide(0, 200, 10, "%"), 100, "The steps, each from the foot that lands."),
+    row(Is::Hits, 2, "HITS", Slide(0, 200, 10, "%"), 100, "Metal on metal, falls, slides and catches."),
+    row(Is::Rooms, 2, "INDOORS", Slide(0, 200, 10, "%"), 100, "The hum of garages and other rooms."),
+    row(Is::Clicks, 2, "BUTTONS", Slide(0, 200, 10, "%"), 100, "The click of everything you press on a page."),
     row(Is::Ears, 2, "LISTENING ON", Pick(&["SPEAKERS", "HEADPHONES"]), 1, "Headphones hear above, below and behind."),
     row(Is::Behind, 2, "BEHIND OTHER WINDOWS", Pick(&["QUIET", "GOES ON"]), 1, "What you hear while another window is in front."),
     row(Is::Mouse, 3, "MOUSE SPEED", Slide(-9, 9, 1, ""), 0, "How quickly the mouse turns the view. [ and ] do it too."),
@@ -144,6 +151,7 @@ const ROWS: [Row; N] = [
     row(Is::Pilots, 4, "PILOTS IN THE CARDS", SWITCH, 1, "The live picture out of the cockpit in each card."),
     row(Is::Worn, 4, "WEAR AND TEAR FIGURE", SWITCH, 1, "The figure in the lower left corner."),
     row(Is::Routes, 4, "PLAY ART", SWITCH, 1, "The routes drawn on the grass before the snap."),
+    row(Is::Calls, 4, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When all the plays come up to choose from. X opens and closes them at any time before the snap."),
     row(Is::Posts, 4, "LIVE POSTS", SWITCH, 1, "The posts that come in while a league's game goes on."),
 ];
 

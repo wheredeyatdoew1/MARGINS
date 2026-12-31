@@ -193,6 +193,10 @@ pub struct Play {
     pub then_kick: u32,
     pub then_try: u32,
     pub wants: u32,
+    /// What somebody has picked out of all plays, while they stand there ([`seven::picked`]; 0: nothing).
+    pub asks: u32,
+    /// Whether somebody still looks through them: nobody snaps it as long, and but for the full clock no time goes by.
+    pub picks: u32,
     /// How much of the leg is in it (1: all there is), how much the computer wants, and 1 once somebody has let go of it.
     pub load: f32,
     pub wish: f32,
@@ -357,6 +361,10 @@ pub fn step(w: &mut World, f: &mut Field) {
         lines(w, &p);
     }
     p.clock += dt;
+    if crate::pace::stands(&p) {
+        // (There is time left after it, too.)
+        p.clock = p.clock.min(seven::SNAPS - 13.0);
+    }
     if p.drill == MATCH {
         crate::pace::step(&mut p, dt);
         seven::between(&mut p, fresh & TIME_OUT != 0);
@@ -380,6 +388,9 @@ pub fn step(w: &mut World, f: &mut Field) {
         }
     }
     f.men.sort_by_key(|m| m.a.slot);
+    if p.asks != 0 {
+        seven::picked(&mut f.men, &mut p);
+    }
     let ball = entity(p.ball);
     let (Some(b), Some(t), Some(v)) = (w.get::<Ball>(ball).copied(), w.get::<Transform>(ball).copied(), w.get::<Velocity>(ball).copied()) else { return };
     let mut pig = Pig { e: ball, b, t, v };
@@ -455,13 +466,15 @@ pub fn step(w: &mut World, f: &mut Field) {
     referee(men, &mut pig, &mut p, &f.grips, met || gone, dt);
     kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
     if p.phase == OVER && p.clock == 0.0 {
-        temper::decide(men, &p, &mut rng);
-        crate::party::begins(men, &p, &rng);
         if p.drill == MATCH {
             let at = p.start + p.gain;
             seven::whistle(&mut p, at);
             crate::pace::whistle(&mut p);
         }
+        // (What it means is known now: whom it was good for.)
+        temper::decide(men, &p, &mut rng);
+        crate::party::begins(men, &p, &rng);
+        crate::react::begins(men, &p, &rng);
     }
     crate::snap::step(w, men, &mut f.grips, &mut pig, &mut p, dt);
     // (As long as it isn't with them, whoever gets it has nothing in their hands.)
@@ -521,10 +534,13 @@ pub fn step(w: &mut World, f: &mut Field) {
     }
     temper::shoves(men, &parts, dt);
     let tick = w.resource::<Time>().tick;
-    for m in men.iter_mut() {
+    // (Where those are whom somebody blocks.)
+    let across: Vec<bool> = men.iter().map(|m| p.phase == LIVE && m.a.job == Job::Blocker as u32 && (m.o.block.is_some() || men.iter().any(|f| f.is(m.a.mark) && level(f.com - m.com).length() < 1.7))).collect();
+    for (m, across) in men.iter_mut().zip(across) {
         let part = &parts[m.part];
         let Some(s) = &part.doll else { continue };
         m.n.steady = p.phase == SET;
+        m.n.braced = across;
         // (Not with a ball in its hands: that would stay behind.)
         m.n.at_once = m.n.steady && p.clock < 2.5 * dt && m.a.mode == UP && (m.a.carries == 0 || crate::snap::pending(&p));
         body::drive(w, s, &m.hands, &mut m.a, &mut m.b, &m.n, &mut f.want, dt);
@@ -1005,6 +1021,9 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
     if p.phase == SET {
         let snap = p.pressed & (A | X | SNAP) != 0 || p.hike != 0;
         let clock = crate::pace::on(p);
+        if crate::pace::stands(p) {
+            return;
+        }
         if eleven::unready(men, p) && if clock { p.waits() > 0.0 } else { p.clock < seven::SNAPS + 3.0 } {
             // (Somebody is still on the way to their place: as soon as they are there.)
             p.hike = (snap && passer && person) as u32;
@@ -2010,10 +2029,6 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
                 (palm, n.fingers[k]) = (Some((h.palm, h.along)), fingers::Shape::Wide);
                 Arm { at: Some(h.at), tone: 1.0, firm: 1.5 }
             }
-        } else if o.shows_off {
-            let (h, s) = crate::idle::proud(m.a.slot, p.count, p.clock, k);
-            n.fingers[k] = s;
-            Arm { at: Some(from + r * Vec3::new(h.x, h.y, h.z * z) * m.size.arm), tone: 1.0, firm: 1.2 }
         } else if m.a.shook > 0.0 && m.feet() {
             // Arms loose, hands flung out by it.
             let s = body::wave(m.a.shook * 2.8 + 0.25 * k as f32);

@@ -18,6 +18,8 @@ pub struct Dressed {
     pub number: u32,
     /// "B. MARLOWE"
     pub name: String,
+    /// All of it: "BENJAMIN MARLOWE JR."
+    pub full: String,
     pub spec: Spec,
     pub paint: Paint,
     pub look: Look,
@@ -31,7 +33,7 @@ impl Dressed {
     pub fn of(l: &League, u: Uid) -> Dressed {
         let p = l.p(u);
         let kit = l.kit(p.club);
-        Dressed { uid: u, club: p.club.unwrap_or(0), number: p.number, name: p.brief(), spec: p.spec, paint: kit.paint, look: p.look, suit: kit.suit(), temper: p.temper, worn: p.worn }
+        Dressed { uid: u, club: p.club.unwrap_or(0), number: p.number, name: p.brief(), full: p.name(), spec: p.spec, paint: kit.paint, look: p.look, suit: kit.suit(), temper: p.temper, worn: p.worn }
     }
     /// What its robot is called, whichever side it plays on: `kites_72`.
     pub fn robot(&self) -> String {

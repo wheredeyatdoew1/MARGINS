@@ -10,7 +10,7 @@ fn main() {
     // (Without them the game is made all the same, and says nothing.)
     let folder = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../sounds/margins");
     println!("cargo:rerun-if-changed={}", folder.display());
-    for name in ["steps", "outdoors"] {
+    for name in ["steps", "outdoors", "hits", "slides", "click", "room"] {
         let from = folder.join(name).with_extension("wav");
         let to = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(name).with_extension("rs");
         let text = if from.is_file() {

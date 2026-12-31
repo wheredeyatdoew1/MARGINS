@@ -4,7 +4,7 @@
 use crate::body::{CHEST, HEAD, hand};
 use crate::grip::{TOUCH, line, touch};
 use crate::mind::Order;
-use crate::play::{AFTER, AWAY_CLEAN, LONGER, Man, NO_TIME, Play};
+use crate::play::{AFTER, LONGER, Man, Play};
 use crate::traits::STRENGTH;
 use crate::{Athlete, DOWN, Id, NOBODY, RISE, UP};
 use glam::Vec3;
@@ -146,7 +146,7 @@ pub fn decide(men: &mut [Man], p: &Play, rng: &mut Rng) {
 }
 
 fn won(a: &Athlete, p: &Play) -> bool {
-    (a.team == 0) == (p.result == AWAY_CLEAN) && p.result != NO_TIME
+    crate::react::for_side(p, a.team) > 0.1
 }
 
 /// Where in the stand it goes (along the east side, about the middle rows).
@@ -198,7 +198,7 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     let to = if m.a.gives == TO_CROWD { stand(m.com) } else if m.a.gives == AT_FEET { m.com + Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]) * 3.0 } else { foe.map_or(m.com, |f| f.com) };
     let d = level(to - m.com);
     let way = d.normalize_or(Vec3::Z);
-    (o.go, o.face, o.shove, o.shows_off) = (Vec3::ZERO, way, None, false);
+    (o.go, o.face, o.shove) = (Vec3::ZERO, way, None);
     if m.a.gives == AT_HEAD && d.length() < 1.4 && m.a.throws < 0.0 {
         o.go = -way * 1.1;
     }
@@ -267,8 +267,6 @@ fn settle(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
         o.go = v * 0.72;
         return o;
     }
-    let a = &men[i].a;
-    o.shows_off = a.temper == SHOWY && won(a, p) && a.mode == UP && a.shook < 0.4;
     let (m, Some(k)) = (&men[i], foe) else { return o };
     let f = &men[k];
     let d = level(f.chest() - m.chest());
@@ -284,7 +282,8 @@ fn settle(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
         // Up to them; not at somebody who still lies there.
         let ready = f.a.mode == UP && m.a.shook < 1.0;
         let near = if ready { 0.52 } else { 1.0 };
-        o.go = way * ((far - near) * 3.0).clamp(-1.0, 2.8);
+        // (Whoever backs off is caught up with.)
+        o.go = way * ((far - near) * 3.0 + level(f.vel).dot(way).max(0.0)).clamp(-1.0, 2.8);
         if ready && far < 0.72 && m.a.shove == 0.0 && level(m.vel).length() < 2.6 {
             men[i].a.shove = dt;
             men[i].a.shoves += 1;
