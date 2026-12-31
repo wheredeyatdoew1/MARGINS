@@ -9,6 +9,7 @@ mod bay;
 mod cockpit;
 mod bench;
 mod draft;
+mod dlss;
 mod duel;
 mod eye;
 mod fans;

@@ -147,6 +147,10 @@ impl Load {
         let tip = TIPS[self.tip];
         center(out, Face::Mono.at(14.0 * k), &decode(tip, self.since - 0.25), size.0 * 0.5, y + 118.0 * k, see(if flash { INK } else { BONE }, 1.0));
         barcode(out, 44.0 * k, size.1 - 74.0 * k, 190.0 * k, 30.0 * k, self.tip as u32 + 11, see(ink, 1.0));
+        // (Whoever ships NVIDIA's files names it where the game starts: its own words, on their own.)
+        if crate::dlss::aboard() {
+            center(out, small, "NVIDIA RTX\u{2122}", size.0 * 0.5, size.1 - 59.0 * k, see(ink, 1.0));
+        }
         right(out, small, "MARGINS / RUSSET", size.0 - 44.0 * k, size.1 - 59.0 * k, see(ink, 1.0));
         for (x, y) in [(44.0, 44.0), (size.0 / k - 44.0, 44.0)] {
             plus(out, x * k, y * k, 12.0 * k, 2.0 * k, see(ink, 1.0));

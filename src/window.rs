@@ -39,7 +39,7 @@ use russet_core::components::Time;
 use russet_core::scene::Scene;
 use russet_ecs::Entity;
 use russet_render::swapchain::{Swapchain, required_extensions};
-use russet_render::{Gpu, GpuOptions, Renderer, View};
+use russet_render::{GpuOptions, Renderer, View};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -305,6 +305,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut g).map_err(|e| e.to_string())?;
+    crate::dlss::over();
     if let Some(e) = &g.error {
         logbook::note(format!("stopped: {e}"));
     }
@@ -321,7 +322,7 @@ impl Game {
         let dh = window.display_handle().map_err(|e| e.to_string())?.as_raw();
         let wh = window.window_handle().map_err(|e| e.to_string())?.as_raw();
         let pipelines = russet_core::cache::folder().map(|f| f.with_file_name("pipelines"));
-        let gpu = Gpu::new(GpuOptions { surface_extensions: required_extensions(dh)?, validation: false, prefer: None, pipelines })?;
+        let gpu = crate::dlss::gpu(GpuOptions { surface_extensions: required_extensions(dh)?, validation: false, prefer: None, pipelines, nvidia: None })?;
         let (size, pacing) = (window.inner_size(), settings::pacing());
         let sc = Swapchain::new(&gpu, dh, wh, size.width, size.height, pacing.vsync)?;
         let mut r = Renderer::windowed(gpu, sc, 4);
@@ -1381,9 +1382,11 @@ impl Game {
             crate::fans::step(world, gone);
             crate::sideline::step(world, gone, Some(view.eye), self.replay.on());
         }
+        crate::dlss::draws(r);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }
+        crate::dlss::drew(r);
         logbook::at(At::Wait);
         r.wait_turn();
         logbook::at(At::Window);
