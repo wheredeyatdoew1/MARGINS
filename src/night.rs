@@ -113,6 +113,16 @@ impl Night {
     /// Looks at it once a frame.
     pub fn look(&mut self, w: &World, p: &Play, l: Option<&League>) {
         let wrote = self.book.look(w, p, &self.who);
+        self.writes(wrote, p, l);
+    }
+
+    /// A play that nobody saw ([`margins::ahead`]).
+    pub fn adds(&mut self, s: margins::league::record::Snap, p: &Play, l: Option<&League>) {
+        self.book.adds(s);
+        self.writes(true, p, l);
+    }
+
+    fn writes(&mut self, wrote: bool, p: &Play, l: Option<&League>) {
         let Some(l) = l else { return };
         let clubs = self.f.clubs.map(|c| c as u8);
         if wrote && let Some(s) = self.book.snaps.last() {

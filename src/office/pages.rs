@@ -83,6 +83,10 @@ impl Office {
                 self.uniform(p, l, c, keys);
                 return self.small_window(p, l);
             }
+            Page::Coach(c, k) => {
+                self.coach(p, l, c, k, keys);
+                return self.small_window(p, l);
+            }
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
@@ -855,12 +859,13 @@ impl Office {
             let (ix, iw) = (cx + 16.0, cw - 32.0);
             p.rect(cx, y, cw, h, PANEL, 1.0);
             p.rect(cx, y, cw, 6.0, color(c), 1.0);
-            p.fit(Face::Mono, 11.0, r.name(), ix, y + 24.0 * z, iw, DIM);
+            p.fit(Face::Mono, 11.0, r.name(), ix, y + 24.0 * z, iw - if s.is_nobody() { 0.0 } else { 74.0 }, DIM);
             if s.is_nobody() {
                 p.fit(Face::Wide, 15.0, "NOBODY YET", ix, y + 48.0 * z, iw, DIM);
                 continue;
             }
-            p.fit(Face::Wide, 15.0, &s.name(), ix, y + 46.0 * z, iw, BONE);
+            p.button(Do::Open(Page::Coach(c, i as u8)), "ABOUT", cx + cw - 78.0, y + 14.0 * z, 66.0, 26.0 * z, false);
+            p.fit(Face::Wide, 15.0, &s.name(), ix, y + 46.0 * z + 4.0, iw, BONE);
             p.fit(Face::Mono, 10.0, &format!("{} / {} YEARS / {}", s.age, s.years, s.before), ix, y + 67.0 * z, iw, DIM);
             p.fit(Face::Bold, 12.0, s.belief().name, ix, y + 90.0 * z, iw, LIT);
             p.fit(Face::Bold, 11.0, s.temperament().name, ix, y + 109.0 * z, iw, BONE);

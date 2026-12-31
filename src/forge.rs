@@ -106,8 +106,12 @@ static KITS: LazyLock<Vec<[Paint; 2]>> = LazyLock::new(|| {
 });
 
 impl Paint {
-    /// What a club wears.
+    /// What a club wears that is in no league just now.
     pub fn club(club: usize, away: bool) -> Paint {
+        crate::brand::worn(club, away).unwrap_or_else(|| Paint::filed(club, away))
+    }
+    /// What it has on file.
+    pub fn filed(club: usize, away: bool) -> Paint {
         KITS[club % KITS.len()][away as usize]
     }
 }
@@ -435,9 +439,10 @@ const LIVERIES: [[&str; 3]; PATTERNS.len()] = [
     ["length(vec2<f32>(v, h - 0.80))", "step(0.5, fract(atan2(v, h - 0.80) * 2.5465)) * step(0.12, k)", "step(k, 0.12) * step(0.085, k)"],
     ["noise(vec3<f32>(u, h * 1.45, v) * 4.2) * 7.0", "step(fract(k), 0.17)", "step(fract(k + 0.5), 0.09)"],
     ["fract((h + 1.9 * o * o) * 8.0)", "step(0.5, k) * step(0.022, o) * step(0.40, h) * step(h, 0.99)", "step(o, 0.014)"],
+    ["0.0 * h", "0.0 * k", "0.0 * k"],
 ];
 /// What the patterns are called.
-pub const PATTERNS: [&str; 26] = ["SPLIT DIAMOND", "FLIGHT FEATHERS", "EYESPOTS", "SPEED STRIPES", "SWEPT WINGS", "CHEQUERED BAND", "FLAMES", "RAGGED ICE", "HOOPS", "HALVES", "SASH", "CHEVRONS", "PINSTRIPES", "HALFTONE", "LIGHTNING", "YOKE AND CUFFS", "TIGER", "CAMO", "CIRCUIT", "SCALES", "HONEYCOMB", "GLITCH", "SPATTER", "SUNBURST", "CONTOURS", "RIBS"];
+pub const PATTERNS: [&str; 27] = ["SPLIT DIAMOND", "FLIGHT FEATHERS", "EYESPOTS", "SPEED STRIPES", "SWEPT WINGS", "CHEQUERED BAND", "FLAMES", "RAGGED ICE", "HOOPS", "HALVES", "SASH", "CHEVRONS", "PINSTRIPES", "HALFTONE", "LIGHTNING", "YOKE AND CUFFS", "TIGER", "CAMO", "CIRCUIT", "SCALES", "HONEYCOMB", "GLITCH", "SPATTER", "SUNBURST", "CONTOURS", "RIBS", "PLAIN"];
 
 /// Where the signs are kept: the figures and the first eight clubs in one image, the figures once more and the other clubs
 /// in the next (`margins sheet` draws that one). Which of the two, and which of its cells hold a club's sign and its name.

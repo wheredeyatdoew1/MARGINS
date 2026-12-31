@@ -235,6 +235,26 @@ pub fn tells(s: &Snap, name: impl Fn(Uid) -> Option<String>) -> String {
     if who.is_empty() { what } else { format!("{who}, {what}") }
 }
 
+/// The same of a play nobody has seen, whatever it was.
+pub fn told(s: &Snap, name: impl Fn(Uid) -> Option<String>) -> String {
+    let of = |u: Uid| name(u).unwrap_or_default();
+    match (s.kick, s.end) {
+        (Kick::Point, End::Good) => "THE EXTRA POINT IS GOOD".into(),
+        (Kick::Point, _) => "THE EXTRA POINT IS NO GOOD".into(),
+        (Kick::Two, End::Touchdown) => "THE TWO POINT TRY IS GOOD".into(),
+        (Kick::Two, _) => "THE TWO POINT TRY FAILS".into(),
+        (Kick::Goal, End::Missed) => format!("NO GOOD FROM {} YARDS", s.far),
+        (Kick::Punt, End::Fair | End::Downed) => format!("{} YARD PUNT", s.far),
+        (_, End::Touchback) => "TOUCHBACK".into(),
+        (_, End::Astray) => "KICKED OUT OF BOUNDS".into(),
+        (_, End::Dropped) => format!("{} DROPS IT", of(s.ball)),
+        (_, End::Incomplete | End::Wide) if s.other == 0 || s.end == End::Wide => format!("INCOMPLETE FOR {}", of(s.ball)),
+        (Kick::No, End::Tackled | End::Out) if s.pass => format!("{} TO {}, {} YARDS", of(s.passer), of(s.ball), s.yards),
+        (Kick::No, End::Tackled | End::Out) => format!("{} RUNS FOR {} YARDS", of(s.ball), s.yards),
+        _ => tells(s, name),
+    }
+}
+
 /// When it was.
 pub fn when(quarter: u8, left: f32) -> String {
     let s = left.max(0.0).ceil() as u32;

@@ -10,6 +10,7 @@ mod calls;
 mod cockpit;
 mod bench;
 mod draft;
+mod desk;
 mod dlss;
 mod duel;
 mod eye;
@@ -40,6 +41,7 @@ mod replay;
 mod seat;
 mod settings;
 mod palette;
+mod pause;
 mod shelf;
 mod stand;
 mod sounds;
@@ -78,6 +80,7 @@ margins hurdles [--plays N]                and of a hurdle: how high, how long, 
 margins monkey [--plays N] [--seed S]      N times four minutes of a match with somebody who presses anything: what took long
 margins again TAPE                         plays a match again from what the log kept of it, and says where it was slow
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
+margins teams [--seed S] [--size W,H]       the clubs of a new league, twelve to a picture: a unit, a crest, a name
 margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four seconds) and of the versus screen, where
                                            clubs are changed at 6 s and 8 s, and it begins at 11 s
 margins shows [--plays N] [--at 60,...]    N plays of a match, then pictures of all that is shown between the quarters, so many
@@ -926,10 +929,10 @@ fn filmed(a: &Args) -> Result<(), String> {
         }
         if let Some(k) = party && game(app).1.phase == play::LIVE && game(app).1.clock > 0.5 {
             let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
-            if let Some((_, m)) = app.world.query::<(Entity, &mut Athlete)>().find(|m| m.1.carries != 0 && (k != margins::party::SLIDE || m.1.runs[0].hypot(m.1.runs[1]) > 5.0)) {
+            if let Some((_, m)) = app.world.query::<(Entity, &mut Athlete)>().find(|m| m.1.carries != 0 && (!matches!(k, margins::party::SLIDE) || m.1.runs[0].hypot(m.1.runs[1]) > 5.0)) {
                 m.nature = m.nature % margins::party::JUST + margins::party::JUST * k;
                 party = None;
-                println!("{n}: {}, slot {}", margins::party::NAMES[k as usize % 23], m.slot);
+                println!("{n}: {}, slot {}", margins::party::NAMES[k as usize % margins::party::NAMES.len()], m.slot);
                 let (e, p) = game(app);
                 app.world.insert(e, Play { phase: play::OVER, clock: -dt, result: margins::seven::TOUCHDOWN, ..p });
             }
@@ -984,6 +987,10 @@ fn sheet() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    // (MARGINS_DEAL=N: with clubs nobody has seen before, as the game starts with them.)
+    if let Some(n) = std::env::var("MARGINS_DEAL").ok().and_then(|s| s.parse().ok()) {
+        margins::brand::deals(n);
+    }
     settings::once();
     let done = args().and_then(|a| {
         if a.threads > 0 {
@@ -1020,11 +1027,13 @@ fn main() -> ExitCode {
                 film::shows(&mut app, &f, a.plays)
             }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "teams" => lineup::teams(a.size, &a.out, a.seed).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "parties" => lineup::parties(a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "heads" => lineup::heads(a.size, &a.out, a.clubs[0] as usize, a.on).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "sheet" => sheet(),
+            "desks" => film::desks(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "bay" => film::bay(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),

@@ -185,6 +185,10 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             eye.beside(&app.world, &p, f.on, dt);
             Vec::new()
         } else {
+            // (MARGINS_READS=1: with the play art asked for before every snap; 2: both sides' of it.)
+            let reads = std::env::var("MARGINS_READS").unwrap_or_default();
+            eye.reads = !reads.is_empty() && p.phase == margins::play::SET;
+            ui.watches |= reads == "2";
             eye.follow(&app.world, &p, dt);
             ui.draw(&app.world, &p, &eye, size, dt, f.menu)
         };
@@ -203,6 +207,17 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
                 crate::stand::behind(&mut shapes, &mut ui.insets, i);
             }
         }
+        if f.menu {
+            let mut s = crate::pause::Pause::default();
+            let g = crate::pause::Game { p: &p, camera: eye.cam.name(), watches: false, league: false };
+            for dt in [0.0, 3.0] {
+                let from = shapes.len();
+                s.draw(&mut shapes, &g, size, None, true, dt);
+                if dt == 0.0 {
+                    shapes.truncate(from);
+                }
+            }
+        }
         if f.bench {
             let mut b = crate::bench::Bench::default();
             b.show();
@@ -214,8 +229,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             b.draw(&mut shapes, &app.world, &p, size, None, true, 2.0);
             ui.insets.clear();
         }
-        if f.sets == Some(5) || f.sets == Some(6) {
-            let p = Play { side: (f.sets == Some(6)) as u32, phase: margins::play::SET, kick: 0, then_kick: 0, ..p };
+        if f.sets == Some(7) || f.sets == Some(8) {
+            let p = Play { side: (f.sets == Some(8)) as u32, phase: margins::play::SET, kick: 0, then_kick: 0, ..p };
             let mut c = crate::calls::Calls::default();
             c.turn(&p, Default::default());
             c.step(&p, Default::default(), 3.0);
@@ -404,7 +419,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
             _ => {}
         }
         if wipe.step(dt) && menu.act(Act::Go) {
-            load = Some(crate::load::Load::new(Some(menu.clubs()), 0.9, 4));
+            load = Some(crate::load::Load::new(Some(menu.clubs()), 1.2, 4));
         }
         menu.step(dt);
         let on = (size.0 as f32, size.1 as f32);
@@ -460,6 +475,9 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     // (MARGINS_SHAPE: which of the shapes to start from it is.)
     let shape = std::env::var("MARGINS_SHAPE").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
     let mut l = margins::league::League::with(seed, margins::league::shape::shaped(shape), false);
+    if std::env::var_os("MARGINS_DEAL").is_some() {
+        l.deals_clubs();
+    }
     while (l.year - 1) * 100 + l.week_no() < weeks {
         l.advance();
     }
@@ -575,6 +593,28 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             vec![Do::Back], vec![Do::Back, Do::Side(3)], vec![Do::Side(0)], vec![Do::Open(Page::About(1)), Do::Sub(1), Do::Slot(0), Do::Wheel], vec![Do::Idle, Do::Back, Do::Open(Page::Person(own)), Do::Sub(0)], vec![],
         ]);
     }
+    // (MARGINS_PAGE: only this one.)
+    match std::env::var("MARGINS_PAGE").unwrap_or_default().as_str() {
+        "about" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Sub(0)]],
+        // (The day the jobs are handed out: 0 to 8, some seconds apart.)
+        "hirings" => {
+            let mut l = margins::league::League::with(seed, margins::league::shape::shaped(0), true);
+            l.deals_clubs();
+            l.to_the_hirings();
+            o.l = Some(l);
+            all = vec![vec![Do::Open(Page::Hirings)]];
+            all.extend((0..8).map(|_| vec![Do::Idle]));
+        }
+        "coach" => {
+            all = vec![vec![Do::Open(Page::Tab(8))]];
+            all.extend((0..4).map(|k| vec![Do::Open(Page::Coach(1, k + 1)), Do::Sub(k)]));
+            all.push(vec![Do::Open(Page::Coach(1, 0)), Do::Sub(0)]);
+            all.push(vec![Do::Shape]);
+            all.extend([0u8, 2, 6, 7, 8, 9].map(|k| vec![Do::Sub(k)]));
+        }
+        "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
+        _ => {}
+    }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let mut crew = crate::pilot::Crew::new();
@@ -593,6 +633,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         }
         if !only.is_empty() && !only.contains(&(n as u64)) {
             continue;
+        }
+        // (MARGINS_LOGO: somebody has just chosen that picture.)
+        if let Some(f) = std::env::var_os("MARGINS_LOGO") {
+            o.imports(std::path::Path::new(&f));
         }
         // (Until everything has come in.)
         let mut shapes = Vec::new();
@@ -632,6 +676,9 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     margins::plug_in();
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
     let mut l = margins::league::League::found(seed);
+    if std::env::var_os("MARGINS_DEAL").is_some() {
+        l.deals_clubs();
+    }
     (0..4).for_each(|_| drop(l.advance_week()));
     let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
     l.lines_up(id);
@@ -740,6 +787,53 @@ pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64])
             }
         }
         n += 1;
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}
+
+/// Pictures of somebody at their desk: `1000 + club * 10 + role`, the day they sign; below that `office * 100 + pose`.
+pub fn desks(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
+    use crate::desk::{Desk, Sitter};
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    margins::unit::reads(&scenes);
+    let mut l = margins::league::League::found(seed);
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+    let (mut d, mut eye, mut written) = (Desk::default(), Eye::new(), Vec::new());
+    let px = (size.0 as f32, size.1 as f32);
+    for &n in ats {
+        let moments: Vec<(usize, f32)> = if n >= 1000 {
+            d.shows(Sitter::of(&l, ((n - 1000) / 10) as u8, (n % 10) as usize), false, true);
+            vec![(0, 0.05), (0, 0.45), (0, 0.8), (1, 0.6), (2, 0.6)]
+        } else {
+            let (c, k) = ((n % l.clubs.len() as u64) as u8, (n % 5) as usize);
+            let s = &mut l.clubs[c as usize].staff[k];
+            (s.office, s.pose) = ((n / 100) as u8 + 1, (n % 100) as u8 + 1);
+            d.about(Sitter::of(&l, c, k));
+            vec![(0, 0.0)]
+        };
+        for (j, (at, u)) in moments.into_iter().enumerate() {
+            if n >= 1000 { d.jump(at, u) }
+            (0..3).for_each(|_| d.step(0.3));
+            if n >= 1000 { d.jump(at, u) }
+            let t = std::time::Instant::now();
+            d.take(&mut r, true, px.0 / px.1);
+            eprintln!("[margins] {n} {j} taken in {:?}", t.elapsed());
+            let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+            d.over_it(px, crate::ui::scale(px), &mut shapes);
+            if let Some(i) = d.picture(px) {
+                crate::stand::behind(&mut shapes, &mut insets, i);
+            }
+            let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
+            eye.about(&field.world, &p, 1.0 / 60.0);
+            written.push(shot(&mut r, &mut field, &f, n * 10 + j as u64, &eye.view, shapes, &insets, None, Vec::new())?);
+        }
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     Ok(written)

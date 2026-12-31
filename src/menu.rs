@@ -58,7 +58,7 @@ const MODES: [Mode; 11] = [
     Mode { name: "SUPERSTAR", large: true, tiles: &[("ONE CAREER", "One pilot, one agon unit, from the draft to the last season.", Way::Soon)] },
     Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PEOPLE", "One club each, on one screen or two.", Way::Soon)] },
     Mode { name: "DREAM TEAM", large: true, tiles: &[("ANYBODY, TOGETHER", "The best of every league you have run, in one line-up.", Way::Soon)] },
-    Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Every move by itself, as often as you like. For now they are in a match: pause it and press P.", Way::Soon)] },
+    Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Every move by itself, as often as you like.", Way::Soon)] },
     Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
     Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
     Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },

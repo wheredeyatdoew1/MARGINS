@@ -167,9 +167,8 @@ pub fn night(l: &League, uid: Uid, pick: Pick, n: u32) -> Night {
     let club = &CLUBS[pick.owner as usize % CLUBS.len()];
     let staff = &l.club(pick.owner).staff;
     let speaker = &staff[if rng.f32() < 0.6 { 0 } else { 1 }.min(staff.len() - 1)];
-    let hash = speaker.name().bytes().fold(7u64, |h, b| h.wrapping_mul(131) + b as u64);
-    let mut look = Look::fresh(hash, speaker.woman, (hash % 3) as u8, (hash / 7 % 8) as u8);
-    (look.gear, look.cut, look.made) = (3, 5, 1);
+    let mut look = speaker.looks();
+    look.gear = 3;
     let (city, nick, name) = (calm(&club.town), calm(&club.name), p.said());
     let nth = |n: u32| format!("{n}{}", match (n % 10, n % 100 / 10) { (_, 1) => "th", (1, _) => "st", (2, _) => "nd", (3, _) => "rd", _ => "th" });
     let which = if first { format!("With the {} pick of the very first draft", nth(n)) } else { format!("With the {} pick in the season {} draft", nth(n), pick.year) };

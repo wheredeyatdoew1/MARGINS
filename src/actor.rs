@@ -280,7 +280,7 @@ mod tests {
     /// be, and nothing of it is torn far from everything else.
     #[test]
     fn whoever_moves_stays_in_one_piece() {
-        for cut in 0..6u8 {
+        for cut in 0..8u8 {
             let look = Look { cut, ..Look::fresh(7 + cut as u64, cut % 2 == 0, cut % 3, 2) };
             let k = Actor::new(&look, &Suit([[200; 3]; 3]));
             let mut out = k.points.clone();

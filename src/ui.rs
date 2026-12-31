@@ -176,6 +176,8 @@ pub struct Ui {
     watch: Watch,
     pub keys: bool,
     clock: f32,
+    /// How far the play art has come up.
+    art: f32,
     /// Something to say for a moment, and how long ago it was said.
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
@@ -191,7 +193,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -244,15 +246,26 @@ impl Ui {
         let dt = if paused { 0.0 } else { dt };
         self.clock += dt;
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
-        if p.drill == MATCH && settings::on(Is::Routes) {
-            self.routes(&mut out, w, p, eye, size, k);
+        // What everybody is about to do, and who they are, for as long as the person asks.
+        self.art += (eye.reads as u32 as f32 - self.art) * (1.0 - (-14.0 * dt).exp());
+        if p.drill == MATCH && !paused && self.art > 0.02 && p.phase == play::SET {
+            if settings::on(Is::Routes) {
+                if p.side == 0 || self.watches {
+                    self.routes(&mut out, w, p, eye, size, k);
+                }
+                if p.side != 0 || self.watches {
+                    self.duties(&mut out, w, p, eye, size, k);
+                }
+            }
+            if settings::on(Is::Named) {
+                self.named(&mut out, w, p, eye, size, k);
+            }
         }
         // (While it is paused there is only what the pause says.)
         if !paused {
             if let Some(a) = &me {
                 self.places(&mut out, w, p, a, eye, size, k);
             }
-            self.named(&mut out, w, p, eye, size, k);
             if settings::on(Is::Cards) {
                 self.cards(&mut out, w, p, eye, size, k, dt);
             } else {
@@ -294,14 +307,6 @@ impl Ui {
         }
         if settings::on(Is::Hints) && !paused && let Some(a) = &me {
             self.help(&mut out, p, a, size, k);
-        }
-        let since = self.watch.since("pause", paused as u64);
-        if paused {
-            self.pause(&mut out, size, k, since);
-            // (The mouse is free while it stands still.)
-            if !self.watches {
-                self.switch(&mut out, p, size, k);
-            }
         }
         self.saying(&mut out, size, k, real);
         out
@@ -513,41 +518,37 @@ impl Ui {
         }
     }
 
-    /// A small tag below everybody's feet: the first letter of their first name and their last name. Where two would lie on
-    /// each other only the one stays that matters more: the person's own, whoever has the ball, then who is nearer.
+    /// Everybody's name below their feet, the person's own first; one that would cover another waits.
     fn named(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
-        let much = settings::of(Is::Named);
-        let Some(parts) = w.try_resource::<Parts>().filter(|_| much > 0) else { return };
+        let Some(parts) = w.try_resource::<Parts>() else { return };
         let mine = if p.auto == 0 { p.human } else { NOBODY };
-        let key = self.tags.each_ref().map(|t| t.whose);
-        let mut all: Vec<(f32, [f32; 2], f32, bool, String, C)> = w.query_ref::<(Entity, &Athlete, &Shape)>().filter_map(|(e, a, s)| {
+        let mut all: Vec<(f32, [f32; 2], bool, String, C)> = w.query_ref::<(Entity, &Athlete, &Shape)>().filter_map(|(e, a, s)| {
             let i = [e.index, e.generation];
-            let main = i == mine || a.carries != 0;
-            if much == 1 && !main && !key.contains(&i) || i == mine && eye.cam == crate::eye::Cam::First {
+            if i == mine && eye.cam == crate::eye::Cam::First {
                 return None;
             }
             let hips = limb(w, i, body::PELVIS)?.0;
-            let far = hips.distance(eye.view.eye);
             let at = eye.on_screen(Vec3::new(hips.x, 0.0, hips.z), size)?;
-            // (Far off there is nothing to read.)
-            let shows = ((62.0 - far) / 14.0).clamp(0.0, 1.0) * ((far - 1.2) / 0.8).clamp(0.0, 1.0);
             let name = self.crew.called(&parts.0.get(s.hull_index())?.name)?.to_uppercase();
-            (shows > 0.02).then(|| (if i == mine { -2.0 } else if main { -1.0 } else { far }, at, shows, main, name, club_of(p, wear::club(p, a) as u32).1))
+            Some((if i == mine { -1.0 } else { hips.distance(eye.view.eye) }, at, i == mine, name, club_of(p, wear::club(p, a) as u32).1))
         }).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let show = self.art;
         let mut taken: Vec<[f32; 4]> = Vec::new();
-        for (_, at, shows, main, name, hue) in all {
+        for (_, at, main, name, hue) in all {
+            // (The last name alone: there are twenty two of them.)
+            let name = name.rsplit(' ').next().unwrap_or(&name);
             let t = Face::Bold.at(if main { 14.0 } else { 12.0 } * k);
-            let (tw, h) = (wide(t, &name), (if main { 22.0 } else { 18.0 } * k).max(t.high * 1.35));
+            let (tw, h) = (wide(t, name), (if main { 22.0 } else { 18.0 } * k).max(t.high * 1.35));
             let full = tw + 18.0 * k;
-            let (x, y) = (at[0] - full * 0.5, at[1] + 9.0 * k);
-            if x < 0.0 || x + full > size.0 || y + h > size.1 || taken.iter().any(|q| x < q[0] + q[2] && q[0] < x + full && y < q[1] + q[3] && q[1] < y + h) {
-                continue;
-            }
-            taken.push([x - 3.0 * k, y - 2.0 * k, full + 6.0 * k, h + 4.0 * k]);
-            rect(out, x, y, full, h, see(if main { BONE } else { PANEL }, 0.90 * shows));
-            rect(out, x, y, 5.0 * k, h, see(hue, shows));
-            mid(out, t, &name, x + 11.0 * k, y + h * 0.5, see(if main { INK } else { BONE }, shows));
+            let x = at[0] - full * 0.5;
+            // (Below the feet, or a line or two further down where somebody else has that place.)
+            let free = |y: f32| x >= 0.0 && x + full <= size.0 && y + h <= size.1 && !taken.iter().any(|q| x < q[0] + q[2] && q[0] < x + full && y < q[1] + q[3] && q[1] < y + h);
+            let Some(y) = (0..4).map(|n| at[1] + 9.0 * k + (h + 3.0 * k) * n as f32).find(|y| free(*y)) else { continue };
+            taken.push([x - 2.0 * k, y - 1.0 * k, full + 4.0 * k, h + 2.0 * k]);
+            rect(out, x, y, full, h, see(if main { BONE } else { PANEL }, 0.92 * show));
+            rect(out, x, y, 5.0 * k, h, see(hue, show));
+            mid(out, t, name, x + 11.0 * k, y + h * 0.5, see(if main { INK } else { BONE }, show));
         }
     }
 
@@ -612,19 +613,13 @@ impl Ui {
 
     /// The routes of the play that is called, dotted on the grass until the ball is on its way: only for whose play it is.
     fn routes(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
-        let show = match p.phase {
-            play::SET => (p.clock * 4.0).min(1.0),
-            play::LIVE => 1.0 - p.clock / 0.8,
-            _ => 0.0,
-        };
-        if show <= 0.0 || p.side != 0 {
-            return;
-        }
+        let show = self.art;
         // (On a run only the way the runner goes.)
         for (_, slot) in play::TO.into_iter().filter(|x| x.1 == seven::RUNNER || !eleven::only_runs(p)) {
             let Some((e, a)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == slot && x.1.team == 0) else { continue };
             let Some((hips, _)) = limb(w, [e.index, e.generation], body::PELVIS) else { continue };
-            let mut at = Vec3::new(hips.x, 0.02, hips.z);
+            // (From where they will stand, if they are still on their way there.)
+            let mut at = if a.post == [0.0; 2] { Vec3::new(hips.x, 0.02, hips.z) } else { Vec3::new(a.post[0], 0.02, a.post[1]) };
             let n = (a.places as usize).min(a.path.len());
             // Off their own feet first, then a point for every so far, as much of it as is drawn.
             let (mut along, mut next) = (0.0f32, 0.9);
@@ -635,7 +630,7 @@ impl Ui {
                 while next < along + d && next < REACH {
                     let here = at.lerp(to, (next - along) / d);
                     if let Some(s) = eye.on_screen(here, size) {
-                        way.push((next, s, (15.0 / (here - eye.view.eye).length().max(5.0)).clamp(0.55, 1.4) * k));
+                        way.push((next, s, (15.0 / (here - eye.view.eye).length().max(5.0)).clamp(0.85, 1.5) * k));
                     }
                     next += 0.5;
                 }
@@ -658,6 +653,59 @@ impl Ui {
                 let d = 13.0 * q.2;
                 rect(out, q.1[0] - d * 0.5 - 2.0, q.1[1] - d * 0.5 - 2.0, d + 4.0, d + 4.0, see(INK, 0.6 * fade(q.0)));
                 rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(if first { RED } else { LIT }, fade(q.0)));
+            }
+        }
+    }
+
+    /// What the defense is about to do, on the grass: red for whoever comes, a broken line to the man somebody has, and
+    /// the patch of field somebody keeps.
+    fn duties(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
+        use margins::cover::{DEEP, MAN, ZONE};
+        let show = self.art;
+        let near = |at: Vec3| (15.0 / (at - eye.view.eye).length().max(5.0)).clamp(0.75, 1.4) * k;
+        let line = |out: &mut Out, a: Vec3, b: Vec3, thick: f32, c: [u8; 4]| {
+            if let (Some(x), Some(y)) = (eye.on_screen(a, size), eye.on_screen(b, size)) {
+                out.push(UiShape { round: 0.0, ..UiShape::line(x, y, thick * near((a + b) * 0.5), c) });
+            }
+        };
+        let from = |a: &Athlete, hips: Vec3| if a.post == [0.0; 2] { Vec3::new(hips.x, 0.02, hips.z) } else { Vec3::new(a.post[0], 0.02, a.post[1]) };
+        for (e, a) in w.query_ref::<(Entity, &Athlete)>().filter(|x| x.1.team == 1) {
+            let Some((hips, _)) = limb(w, [e.index, e.generation], body::PELVIS) else { continue };
+            let me = from(a, hips);
+            let marked = w.get::<Athlete>(Entity { index: a.mark[0], generation: a.mark[1] }).and_then(|m| Some(from(m, limb(w, a.mark, body::PELVIS)?.0)));
+            if a.job == Job::Rusher as u32 {
+                // (To where the passer stands, or as far as there is to see it.)
+                let to = me.lerp(Vec3::new(p.line - 4.6, 0.02, me.z * 0.35), 0.8);
+                let way = (to - me).normalize_or(Vec3::NEG_X);
+                let side = Vec3::new(-way.z, 0.0, way.x);
+                line(out, me, to, 8.0, see(INK, 0.40 * show));
+                for (a, b) in [(me, to), (to, to - way * 0.7 + side * 0.45), (to, to - way * 0.7 - side * 0.45)] {
+                    line(out, a, b, 3.4, see(RED, show));
+                }
+            } else if a.duty == ZONE || a.duty == DEEP {
+                let mid = Vec3::new(p.line + a.zone[0], 0.02, a.zone[1]);
+                let (r, deep) = (a.zone[2].min(9.0), a.duty == DEEP);
+                let c = if deep { LIT } else { BONE };
+                let ring = |n: usize| { let u = n as f32 / 40.0 * std::f32::consts::TAU; mid + Vec3::new(u.sin() * r.min(4.0) * if deep { 0.8 } else { 0.7 }, 0.0, u.cos() * r) };
+                for n in 0..40 {
+                    // (A dark edge under it: it has to show on bright grass.)
+                    line(out, ring(n), ring(n + 1), 7.0, see(INK, 0.35 * show));
+                }
+                (0..40).for_each(|n| line(out, ring(n), ring(n + 1), if deep { 4.2 } else { 2.8 }, see(c, 0.95 * show)));
+                for n in 1..6 {
+                    // Lines across, thin: whose it is even where two of them meet.
+                    let z = r * (n as f32 / 3.0 - 1.0);
+                    let half = r.min(4.0) * if deep { 0.8 } else { 0.7 } * (1.0 - (z / r) * (z / r)).max(0.0).sqrt();
+                    line(out, mid + Vec3::new(-half, 0.0, z), mid + Vec3::new(half, 0.0, z), 1.6, see(c, 0.35 * show));
+                }
+                line(out, me, mid, 2.4, see(c, 0.75 * show));
+            } else if let Some(to) = marked.filter(|_| a.duty == MAN || a.duty == 0) {
+                let n = (me.distance(to) / 0.8).ceil().max(1.0) as usize;
+                for i in (0..n).step_by(2) {
+                    let (a, b) = (me.lerp(to, i as f32 / n as f32), me.lerp(to, ((i + 1) as f32 / n as f32).min(1.0)));
+                    line(out, a, b, 6.0, see(INK, 0.40 * show));
+                    line(out, a, b, 2.8, see(BONE, show));
+                }
             }
         }
     }
@@ -927,6 +975,8 @@ impl Ui {
         let who = p.clubs[club.min(1) as usize] as usize;
         let (c, two) = (club_of(p, club).1, margins::brand::hues(who)[1]);
         let Some([l, r]) = sweeps(size.0, since, stays) else { return };
+        // (The large part only for as long as it takes to read: what they do about it is to be seen.)
+        let large = if since < CARD { sweeps(size.0, since, stays.min(CARD - since)) } else { None };
         let (y, h, foot, edge) = (size.1 * 0.125, 296.0 * k, 104.0 * k, 8.0 * k);
         let ink = see(on(c), 1.0);
         let from = out.len();
@@ -942,7 +992,7 @@ impl Ui {
         let end = size.0 - 52.0 * k - wide_;
         let mut room = size.0 - 52.0 * k - x;
         self.proud.feel(&self.crew, &s.robot, crate::pilot::GOOD, dt);
-        if settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.picture(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
+        if large.is_some() && settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.picture(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
             room = end - 40.0 * k - x;
             rect(out, end, y + 16.0 * k, wide_, high, see(INK, 1.0));
             self.insets.push(i);
@@ -953,8 +1003,13 @@ impl Ui {
         mid(out, fit(Face::Wide.at(34.0 * k), &team, room), &team, x + 6.0 * k, y + 44.0 * k, ink);
         let t = fit(Face::Big.at(228.0 * k), word, room);
         mid(out, t, word, x, y + 44.0 * k + (h - 44.0 * k) * 0.5 + 6.0 * k, ink);
-        // ---- Who, how, and how it stands.
-        let fy = y + h + edge;
+        match large {
+            Some([l, r]) => crate::kit::clip(out, from, [l, 0.0, r - l, size.1]),
+            None => out.truncate(from),
+        }
+        let from = out.len();
+        // ---- Who, how, and how it stands: that stays, and goes up to where the rest was.
+        let fy = y + (h + edge) * (1.0 - ease((since - CARD + 0.15) / 0.5));
         rect(out, 0.0, fy, size.0, foot, see(INK, 0.97));
         rect(out, 0.0, fy, 14.0 * k, foot, see(c, 1.0));
         let score = 480.0 * k;
@@ -1015,9 +1070,9 @@ impl Ui {
         } else if p.kick == kicks::GOAL && p.struck != 0 && p.phase == play::LIVE {
             &[]
         } else if p.phase == play::OVER {
-            if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "NEXT PLAY")] }
+            if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY")] }
         } else if pocket && p.phase == play::SET && seven {
-            &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY")]
+            &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY"), ("RT", "HOLD SHIFT", "PLAY ART"), ("PAD UP", "ENTER", "SIMULATE IT")]
         } else if pocket && a.carries != 0 && eleven::meets(p) {
             if eleven::only_runs(p) { &[("LB", "SPACE", "KEEP IT")] } else { &[("LB", "SPACE", "KEEP IT"), ("A X Y B RB", "1 2 3 4 5", "THROW IT")] }
         } else if pocket && a.carries != 0 && p.eleven != 0 {
@@ -1047,46 +1102,10 @@ impl Ui {
         let high = 30.0 * k * (room / long(30.0 * k)).clamp(0.6, 1.0);
         keys(out, &list, EDGE * k + self.left + long(high) * 0.5, size.1 - 52.0 * k, high, k, 1.0);
     }
-
-    fn pause(&self, out: &mut Out, size: (f32, f32), k: f32, since: f32) {
-        rect(out, 0.0, 0.0, size.0, size.1, see(INK, 0.80));
-        let rows: &[(&str, &str, &str)] = &[
-            ("MENU", "ESC", "GO ON"),
-            ("RS CLICK", "C", "CAMERA"),
-            ("", "WHEEL", "ZOOM IN OR OUT"),
-            ("", "X", "ALL PLAYS, BEFORE THE SNAP"),
-            ("LS CLICK", "B", "WEAR AND TEAR, SUBSTITUTES"),
-            ("VIEW", "P", "PRACTICE DRILLS"),
-            ("LB", "G", "OTHER SIDE, IN A DRILL"),
-            ("PAD UP", "ENTER", "PLAY AGAIN"),
-            ("PAD RIGHT", "I", "AI PLAYS YOUR PLAYER"),
-            ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
-            ("", "[ ]", "MOUSE SLOWER OR FASTER"),
-            ("Y", "O", "SETTINGS"),
-            ("", "M", "SOUND ON OR OFF"),
-            ("", "F8", "A REPORT OF WHAT WENT WRONG"),
-            ("", "BACKSPACE", if self.crew.names.is_empty() { "QUIT TO THE MENU" } else { "LEAVE: THE REST IS WORKED OUT" }),
-        ];
-        let rows: Vec<_> = rows.iter().filter(|r| self.keys || !r.0.is_empty()).collect();
-        let band = 172.0 * k;
-        banner(out, band, "PAUSED", "MARGINS / THE GAME WAITS", size, k, since);
-        // What there is to press, a row each.
-        // (As high as they fit with their heading.)
-        let high = ((size.1 - 132.0 * k) / rows.len() as f32 - 4.0 * k).min(56.0 * k);
-        let (x, w) = (band + 84.0 * k, 760.0 * k);
-        let y = (size.1 - (high + 4.0 * k) * rows.len() as f32 + 44.0 * k) * 0.5;
-        heading(out, "CONTROLS", rows.len(), x, y - 44.0 * k, w, k);
-        for (i, r) in rows.iter().enumerate() {
-            let y = y + i as f32 * (high + 4.0 * k);
-            let from = out.len();
-            rect(out, x, y, w, high, see(if i % 2 == 0 { PANEL } else { ROW }, PLATE));
-            mid(out, Face::Mono.at(11.0 * k), &format!("{:02}", i + 1), x + 20.0 * k, y + high * 0.5, see(DIM, 0.8));
-            crate::kit::key(out, if self.keys { r.1 } else { r.0 }, x + 66.0 * k, y + high * 0.5, 34.0 * k, see(LIT, 1.0));
-            mid(out, Face::Bold.at(14.0 * k), r.2, x + 250.0 * k, y + high * 0.5, see(BONE, 1.0));
-            comes(out, from, [x, y, w, high], since - 0.06 - 0.022 * i as f32, 9.0, k, LIT);
-        }
-    }
 }
+
+/// How long the large card of a touchdown stands (s).
+const CARD: f32 = 2.9;
 
 /// A band of colour down the left edge with a word that reads upwards, as on the hub.
 pub fn banner(out: &mut Out, band: f32, word: &str, small: &str, size: (f32, f32), k: f32, since: f32) {

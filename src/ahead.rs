@@ -1,0 +1,186 @@
+//! One play forward: what the next play would have come to, worked out in a moment instead of played, with those who would
+//! have been on the field for it, as they are now. The clock loses what it would have lost: what goes by between two plays
+//! if it runs, and the play itself.
+
+use crate::cast;
+use crate::eleven::{self, Kind};
+use crate::kicks;
+use crate::league::people::Uid;
+use crate::league::record::{End, Kick, Snap};
+use crate::league::sim::{self, From, Now, Wants};
+use crate::pace;
+use crate::play::{self, FRESH, LIVE, MATCH, OVER, Play, SET};
+use crate::seven::{self, YARD};
+use crate::traits::{KICK_ACCURACY, KICK_POWER};
+use crate::wear::{self, HOLDS, KICKS, MOST, PLACES, PUNTS, Shop, Size};
+use russet_core::components::Rng;
+use russet_core::grunge::Parts;
+use russet_ecs::World;
+
+/// Whether it can be done just now: any time but in the middle of a play.
+pub fn can(p: &Play) -> bool {
+    p.drill == MATCH && p.over == 0 && p.matches != 0 && matches!(p.phase, SET | OVER)
+}
+
+/// With the fast clock it takes them so long to line up and snap it (s).
+const LINES_UP: f32 = 5.5;
+
+/// What goes by until the snap if the clock runs (s).
+fn until(p: &Play) -> f32 {
+    if p.runs == 0 {
+        return 0.0;
+    }
+    if p.pace() == pace::FAST {
+        return (if p.phase == OVER { play::after(p) + LINES_UP } else { LINES_UP } - p.clock).max(0.0);
+    }
+    if pace::hurries(p) {
+        return if p.phase == OVER { 6.0 } else { 3.0 };
+    }
+    // (A broadcast's clock runs ahead to the last ten seconds, and it is snapped with a few of them left.)
+    (p.waits() - if p.pace() == pace::BROADCAST { 5.0 } else { pace::snaps(p).min(14.0) }).max(0.0)
+}
+
+/// How long the play itself takes off the clock (s).
+fn takes(s: &Snap, rng: &mut Rng) -> f32 {
+    match s.kick {
+        Kick::Two | Kick::Point => 0.0,
+        // (At a kick off only once somebody of theirs has it.)
+        Kick::Off | Kick::Onside => if matches!(s.end, End::Back | End::House | End::Ours) { 2.0 + 0.13 * s.yards.max(0) as f32 } else { 0.0 },
+        Kick::Goal => 4.0,
+        Kick::Punt => 6.0 + 0.12 * s.yards.max(0) as f32,
+        Kick::No => {
+            let far = if matches!(s.end, End::Incomplete | End::Dropped | End::Wide) { 0.0 } else { 0.11 * s.yards.max(0) as f32 };
+            if s.pass { rng.range(4.2, 6.0) + far } else { rng.range(3.4, 5.0) + far }
+        }
+    }
+}
+
+/// What is called already: whatever they stand there for. `looks`: what somebody just looks at among all the plays, by its
+/// number there, if they are to pick one.
+fn called(p: &Play, looks: Option<u32>) -> Wants {
+    let runs = |k: u32| match eleven::PLAYS[k as usize % eleven::PLAYS.len()].kind {
+        _ if p.eleven == 0 => Wants::Pass,
+        Kind::Run | Kind::Read => Wants::Run,
+        Kind::Rpo => Wants::Any,
+        _ => Wants::Pass,
+    };
+    if p.phase != SET {
+        return Wants::Any;
+    }
+    if let Some(k) = looks.filter(|_| p.then_kick == 0) {
+        let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+        return match k {
+            k if k < n => match runs(k) { Wants::Any => Wants::Pass, w => w },
+            k if k == n && p.tries == 0 => Wants::Kick(kicks::PUNT),
+            _ => Wants::Kick(kicks::GOAL),
+        };
+    }
+    if p.kick != 0 {
+        return Wants::Kick(p.kick);
+    }
+    match runs(p.call) {
+        // (Then it isn't settled yet; but it is a play and no kick.)
+        Wants::Any => if p.count.is_multiple_of(2) { Wants::Run } else { Wants::Pass },
+        w => w,
+    }
+}
+
+/// The next play. `who`: everybody there is of each club, by their number; `looks`: see [`called`]. How the match stands
+/// after it, and what it was; no play, if the quarter was over before that.
+pub fn plays(w: &World, who: &[Vec<Uid>; 2], looks: Option<u32>) -> Option<(Play, Option<Snap>)> {
+    let mut p = *w.query_ref::<&Play>().next()?;
+    if !can(&p) {
+        return None;
+    }
+    let mut rng = Rng::stream(((p.seed as u64) << 24) ^ ((p.count as u64) << 3) ^ p.phase as u64, "ahead");
+    let ready = p.phase == SET;
+    let wants = called(&p, looks);
+    // ---- What goes by before it.
+    p.left -= until(&p);
+    if p.left <= 0.0 && p.runs != 0 {
+        seven::quarter(&mut p);
+        goes(&mut p);
+        return Some((p, None));
+    }
+    // ---- Where it begins.
+    let yards = |x: f32| (x / YARD).round() as i32;
+    let (club, line, down, first) = if ready { (p.club, p.line, p.down, p.first) } else { (p.then_club, p.then_spot, p.then_down, p.then_first) };
+    let (off, tries) = if ready { (kicks::off(&p), p.tries != 0) } else { (p.then_kick != 0, p.then_try != 0) };
+    let mut f = From {
+        score: p.score,
+        quarter: p.quarter.clamp(1, 4),
+        left: p.left,
+        side: club.min(1) as usize,
+        at: if tries { 85 } else { (yards(line) + 50).clamp(1, 99) },
+        down: down.clamp(1, 4),
+        togo: yards(first - line).max(1),
+        opened: p.opened.min(1) as usize,
+        next: if off { Kick::Off } else if tries { Kick::Two } else { Kick::No },
+    };
+    // ---- With whom.
+    let cast = cast::of(w);
+    let shop = w.query_ref::<&Shop>().next().copied().unwrap_or_default();
+    let men = w.try_resource::<Parts>().map_or(PLACES, |parts| [0, 1].map(|c| play::squad(&parts.0, c).count()).into_iter().min().unwrap_or(0));
+    let size = Size::of(p.eleven != 0, men);
+    let now = [0usize, 1].map(|c| {
+        // (With few of them the same ones attack and defend, and nobody is there for the ends of the line.)
+        let of = |k: usize| if size.full { if k < PLACES { shop.fills[c][k] as usize } else { k } } else { shop.fills[c][match k % HOLDS { k if k < size.places => k, 7 => 0, 8 => 1, 9 => 0, _ => 5 }] as usize };
+        let rows = (0..MOST).map(|k| {
+            let mut r = play::has_now(&p, &shop, cast.as_ref(), c, of(k), size);
+            if !size.full && matches!(k, KICKS | PUNTS) {
+                [r[KICK_POWER], r[KICK_ACCURACY]] = p.legs[c];
+            }
+            r.map(|x| x.max(8.0))
+        });
+        Now { rows: rows.collect(), ids: (0..MOST).map(|k| who[c].get(of(k)).copied().unwrap_or(0)).collect(), likes: p.likes(c as u32) }
+    });
+    let s = sim::next(now, &mut f, wants, &mut rng);
+    // ---- And how it goes on from there.
+    p.left = (p.left - takes(&s, &mut rng)).max(0.0);
+    let spot = (f.at - 50) as f32 * YARD;
+    seven::series(&mut p, f.side as u32, spot);
+    (p.then_down, p.then_first) = (f.down, (spot + f.togo as f32 * YARD).min(seven::GOAL));
+    match f.next {
+        Kick::Off => kicks::next(&mut p, f.side as u32, spot),
+        Kick::Two => kicks::tries(&mut p, f.side as u32),
+        _ => {}
+    }
+    p.score = f.score;
+    let stays = matches!(s.end, End::Tackled | End::Sack | End::Kept) || s.end == End::Out && p.pace() != pace::FAST && !pace::late(&p);
+    p.runs = (stays && s.kick == Kick::No && f.side as u32 == club) as u32;
+    if !ready {
+        p.count += 1;
+    }
+    (p.gain, p.news) = (s.yards as f32 * YARD, 0);
+    // (With nothing left on the clock a point or two may not change anything any more.)
+    let lead = p.score[f.side] as i32 - p.score[1 - f.side] as i32;
+    if p.then_try != 0 && p.quarter >= 4 && p.left <= 0.0 && !(-2..=0).contains(&lead) {
+        p.then_try = 0;
+    }
+    pace::whistle(&mut p);
+    if p.runs != 0 && p.pace() == pace::FAST {
+        // (Nobody sees them get up.)
+        p.left = (p.left - play::after(&p)).max(0.0);
+    }
+    if p.left <= 0.0 && p.then_try == 0 {
+        seven::quarter(&mut p);
+    }
+    goes(&mut p);
+    Some((p, Some(s)))
+}
+
+/// They line up for the next one at once; or it is over.
+fn goes(p: &mut Play) {
+    (p.asks, p.picks, p.wants, p.hike) = (0, 0, 0, 0);
+    if p.over != 0 {
+        (p.phase, p.clock) = (OVER, 0.01);
+    } else {
+        p.phase = FRESH;
+    }
+    debug_assert!(p.phase != LIVE);
+}
+
+/// (For the tests and tools: nobody is anybody.)
+pub fn strangers() -> [Vec<Uid>; 2] {
+    [1u32, 2].map(|c| (0..wear::MOST as u32).map(|k| 100 * c + k).collect())
+}

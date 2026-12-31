@@ -1,7 +1,7 @@
 //! What is on the screen while something is loaded: it goes once the scene, its meshes, its pictures, its shaders and the
 //! pilots are all there, and not before.
 
-use crate::kit::{BONE, Face, INK, LIT, LINE, Out, PANEL, bands, barcode, center, chance, clip, comes, dashes, decode, fine, mid, plus, rect, right, ruler, see, slips, wide, write};
+use crate::kit::{BONE, Face, INK, LIT, LINE, Out, bands, barcode, center, chance, clip, dashes, logo, logo_to_left, decode, fine, mid, plus, rect, right, ruler, see, slips, wide, write};
 use margins::stage::CLUBS;
 
 /// So many pictures in a row have to come out with nothing left to wait for.
@@ -104,6 +104,18 @@ impl Load {
                 rect(out, x, 0.0, fine(k), size.1, see(LINE, if i % 4 == 0 { 0.55 } else { 0.28 }));
             }
         }
+        // The two colours come in from the edges and run out towards the middle.
+        for (i, c) in self.clubs.into_iter().flatten().enumerate().filter(|_| !flash) {
+            let hue = margins::brand::hues(c as usize)[0];
+            let come = 1.0 - (1.0 - (self.since / 1.1).clamp(0.0, 1.0)).powi(3);
+            let long = size.0 * 0.40 * come;
+            let n = (long / (6.0 * k)).ceil().max(1.0) as usize;
+            for j in 0..n {
+                let (a, b) = ((long * j as f32 / n as f32).round(), (long * (j + 1) as f32 / n as f32).round());
+                let u = 1.0 - (j as f32 + 0.5) / n as f32;
+                rect(out, if i == 0 { a } else { size.0 - b }, 0.0, b - a, size.1, see(hue, 0.92 * u * u * (3.0 - 2.0 * u)));
+            }
+        }
         // The name as an outline that fills from the left.
         let t = Face::Big.at(236.0 * k);
         let long = wide(t, "MARGINS");
@@ -120,21 +132,25 @@ impl Load {
             clip(out, n, [x - 40.0 * k, 0.0, x + long * full, size.1]);
         }
         slips(out, n, [x, y, long, t.high], if self.since < 0.25 || (self.since * 0.7).fract() < 0.06 { 24.0 * k } else { 0.0 }, (self.since * 24.0) as u32);
-        // Who plays, above it.
+        // Who plays: each of them out of its own side of the screen, in its colour, facing the other.
         if let Some(clubs) = self.clubs {
-            let t = Face::Wide.at(24.0 * k);
-            for (i, club) in clubs.into_iter().enumerate() {
-                let Some(club) = CLUBS.get(club as usize) else { continue };
-                let w = wide(t, &club.name) + 56.0 * k;
-                let bx = if i == 0 { size.0 * 0.5 - 50.0 * k - w } else { size.0 * 0.5 + 50.0 * k };
-                let by = y - 122.0 * k;
-                let from = out.len();
-                rect(out, bx, by, w, 58.0 * k, see(if flash { INK } else { PANEL }, 1.0));
-                rect(out, if i == 0 { bx } else { bx + w - 12.0 * k }, by, 12.0 * k, 58.0 * k, see(club.color, 1.0));
-                mid(out, t, &club.name, bx + if i == 0 { 32.0 } else { 24.0 } * k, by + 29.0 * k, see(BONE, 1.0));
-                comes(out, from, [bx, by, w, 58.0 * k], self.since - 0.10 - 0.1 * i as f32, 9.0, k, club.color);
+            let own = Face::Wide.at(30.0 * k);
+            for (i, c) in clubs.into_iter().enumerate() {
+                let Some(club) = CLUBS.get(c as usize) else { continue };
+                let left = i == 0;
+                let come = 1.0 - (1.0 - (self.since / 0.85).clamp(0.0, 1.0)).powi(4);
+                let big = (size.1 * 0.46).min(size.0 * 0.24).round();
+                let cx = -big * 0.6 + (big * 0.6 + big * 0.62) * come;
+                let cx = if left { cx } else { size.0 - cx };
+                (if left { logo } else { logo_to_left })(out, c as u8, cx, size.1 * 0.5, big, 1.0);
+                let ty = size.1 * 0.5 + big * 0.60 + 14.0 * k;
+                let t = crate::kit::fit(own, &club.name, big * 1.1);
+                let small = Face::Mono.at(14.0 * k);
+                let edge = if left { cx - big * 0.5 } else { cx + big * 0.5 };
+                for (f, text, dy) in [(small, &club.town, 0.0), (t, &club.name, 30.0 * k)] {
+                    if left { mid(out, f, text, edge, ty + dy, see(ink, 1.0)); } else { right(out, f, text, edge, ty + dy, see(ink, 1.0)); }
+                }
             }
-            center(out, Face::Big.at(34.0 * k), "VS", size.0 * 0.5, y - 93.0 * k, see(ink, 1.0));
         }
         // From goal line to goal line, and how far it has come.
         let y = y + t.high + 64.0 * k;

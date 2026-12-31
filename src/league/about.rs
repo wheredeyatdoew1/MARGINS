@@ -211,20 +211,20 @@ impl League {
     // ---- Who they are ----
     /// What a club is called in this league, whichever one is looked at just now.
     pub fn nick(&self, c: u8) -> String {
-        let own = &self.club(c).brand.name;
-        if own.is_empty() { crate::stage::first(c as usize).name.clone() } else { own.clone() }
+        let own = self.shows(c).name;
+        if own.is_empty() { crate::stage::first(c as usize).name.clone() } else { own }
     }
     pub fn bio(&self, c: u8) -> String {
         let own = &self.club(c).about.bio;
-        if own.is_empty() { CLUBS[c as usize].about.clone() } else { own.clone() }
+        if own.is_empty() { self.club(c).came.as_ref().map_or(&CLUBS[c as usize].about, |x| &x.bio).clone() } else { own.clone() }
     }
     pub fn lore(&self, c: u8) -> String {
         let own = &self.club(c).about.lore;
-        if own.is_empty() { told(c).3.into() } else { own.clone() }
+        if own.is_empty() { self.club(c).came.as_ref().map_or(told(c).3, |x| &x.lore).into() } else { own.clone() }
     }
     pub fn founded(&self, c: u8) -> String {
         let own = &self.club(c).about.founded;
-        if own.is_empty() { format!("{}, {} years before season 1", told(c).1, told(c).2) } else { own.clone() }
+        if let (true, Some(x)) = (own.is_empty(), &self.club(c).came) { x.founded.clone() } else if own.is_empty() { format!("{}, {} years before season 1", told(c).1, told(c).2) } else { own.clone() }
     }
 
     // ---- What they have played ----

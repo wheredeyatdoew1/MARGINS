@@ -164,6 +164,12 @@ impl Calls {
         self.places.clear();
     }
 
+    /// Which call somebody looks at just now, of those for the attack.
+    pub fn looks(&self) -> Option<u32> {
+        let k = *self.list().get(self.row)?;
+        self.items.get(k).filter(|_| self.open && !self.defends).map(|i| i.k)
+    }
+
     /// Opens them, or puts them away.
     pub fn turn(&mut self, p: &Play, h: crate::pads::Hands) {
         if self.open {
@@ -224,7 +230,7 @@ impl Calls {
 
     /// What is new in the hands.
     pub fn asks(&mut self, h: crate::pads::Hands) -> Vec<Does> {
-        use margins::{A, AGAIN, B, JUKE_LEFT, JUKE_RIGHT, LB, RB, SNAP};
+        use margins::{A, B, JUKE_LEFT, JUKE_RIGHT, LB, RB, SNAP};
         let was = std::mem::replace(&mut self.was, h);
         let step = |now: f32, was: f32| if now.abs() > 0.5 && (was.abs() <= 0.5 || was * now < 0.0) { now.signum() as i32 } else { 0 };
         let fresh = h.buttons & !was.buttons;
@@ -240,7 +246,7 @@ impl Calls {
         if fresh & RB != 0 {
             out.push(Does::Flip);
         }
-        if fresh & (SNAP | A | AGAIN) != 0 {
+        if fresh & (SNAP | A) != 0 {
             out.push(Does::Take);
         }
         if fresh & B != 0 {
@@ -288,10 +294,13 @@ impl Calls {
         }
         let k = crate::ui::scale(size);
         let list = self.list();
-        let (h, from) = (HIGH * k, out.len());
+        let h = HIGH * k;
         let y = size.1 - h;
+        // (It lets the field through, but not what else stands down there.)
+        out.retain(|s| s.at[1] < y);
+        let from = out.len();
         self.places.clear();
-        rect(out, 0.0, y, size.0, h, see(INK, 1.0));
+        rect(out, 0.0, y, size.0, h, see(INK, 0.66));
         rect(out, 0.0, y, size.0, 3.0 * k, see(LIT, 1.0));
         // ---- What it is for, and the groups.
         let (edge, top) = (28.0 * k, y + 32.0 * k);

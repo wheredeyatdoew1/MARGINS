@@ -28,6 +28,8 @@ winit = "0.30"
 miniz_oxide = "0.8"
 crc32fast = "1"
 ab_glyph = "0.2"
+# (Photographs that become logos.)
+jpeg-decoder = { version = "0.3", default-features = false }
 
 # Controllers. (On Linux it wants libudev; there the keyboard does.)
 [target.'cfg(windows)'.dependencies]

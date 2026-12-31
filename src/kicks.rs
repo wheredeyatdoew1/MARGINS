@@ -294,7 +294,7 @@ pub(crate) fn next(p: &mut Play, club: u32, from: f32) {
 }
 
 /// The next play is the try of `club` after a touchdown.
-fn tries(p: &mut Play, club: u32) {
+pub(crate) fn tries(p: &mut Play, club: u32) {
     seven::series(p, club, TRY_AT);
     (p.then_kick, p.then_try, p.then_first) = (0, 1, LINE);
 }

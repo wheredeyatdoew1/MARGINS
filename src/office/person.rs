@@ -36,7 +36,7 @@ const PILOT: [&str; 9] = ["IDENTITY", "BODY", "FACE", "HAIR", "EYES", "MAKEUP", 
 /// The last of each, which have pages of their own.
 const PARTY: usize = 8;
 const SKELETON: usize = 7;
-const MOODS_: usize = 7;
+pub(super) const MOODS_: usize = 7;
 const POSE: usize = 8;
 /// What of a face is changed there ([`Do::Slot`] from [`PIECE`] on), and what of it is chosen ([`Do::Part`] of these).
 const PIECES: [&str; 5] = ["WHOLE FACE", "EYES", "BROWS", "MOUTH", "BLUSH & EFFECTS"];
@@ -126,6 +126,17 @@ fn faced(look: &mut Look, temper: u32, mood: usize, s: u8, k: i8) {
         HELD_ => f.held = k,
         _ => f.shake = k,
     }
+}
+
+/// Something of how anybody looks is chosen, a pilot or one of the staff: whether it was that.
+pub(super) fn chosen(look: &mut Look, temper: u32, mood: usize, d: Do) -> bool {
+    match d {
+        Do::Reset => look.faces[mood] = Own::default(),
+        Do::Part(s, k) if (WHOLE..=SHAKES_).contains(&s) => faced(look, temper, mood, s, k),
+        Do::Part(s, k) if (32..32 + CHOICES.len() as u8).contains(&s) => (CHOICES[s as usize - 32].set)(look, k as u8),
+        _ => return false,
+    }
+    true
 }
 
 fn height(inches: u32) -> String {
@@ -635,12 +646,38 @@ impl Office {
         if yy + 40.0 < y + h {
             p.head("WHEN THEY SCORE", x, yy, w);
             let list: Vec<&str> = margins::party::likes(q.character as u32).into_iter().map(|k| margins::party::NAMES[k as usize]).collect();
-            p.para(Face::Mono, 11.0, &if q.party > 0 { format!("{}, EVERY TIME", margins::party::NAMES[q.party as usize % 23]) } else { list.join(" / ") }, x, yy + 26.0, w, 2, BONE);
+            p.para(Face::Mono, 11.0, &if q.party > 0 { format!("{}, EVERY TIME", margins::party::NAMES[q.party as usize % margins::party::NAMES.len()]) } else { list.join(" / ") }, x, yy + 26.0, w, 2, BONE);
             yy += 66.0;
         }
         if yy + 40.0 < y + h {
             p.head("SIGNATURE POSE", x, yy, w);
             p.t(Face::Mono, 11.0, &STANCES[margins::crew::stands(&q.look, q.temper)].to_uppercase(), x, yy + 26.0, BONE);
+        }
+    }
+
+    /// A page of somebody's notebook.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn leaf(&self, p: &mut P, g: &notebook::Page, px: f32, y: f32, pw: f32, h: f32) {
+        p.rect(px, y, pw, h, [236, 232, 218], 0.97);
+        // (Paper: lines, a margin, holes.)
+        for i in 0..((h - 90.0) / 30.0) as i32 {
+            p.rect(px + 18.0, y + 98.0 + i as f32 * 30.0, pw - 36.0, 1.0, [120, 140, 170], 0.45);
+        }
+        p.rect(px + 46.0, y, 2.0, h, [214, 90, 80], 0.6);
+        for i in 0..3 {
+            p.rect(px + 14.0, y + h * (0.2 + 0.3 * i as f32), 14.0, 14.0, INK, 1.0);
+        }
+        p.t(Face::Bold, 13.0, &g.when, px + 62.0, y + 28.0, [40, 44, 58]);
+        p.t(Face::Big, 26.0, &g.what, px + 62.0, y + 60.0, INK);
+        let mut yy = y + 89.0;
+        for t in &g.text {
+            for line in crate::kit::wrap(Face::Mono.at(13.0 * p.k), t, (pw - 90.0) * p.k) {
+                if yy + 14.0 > y + h {
+                    break;
+                }
+                p.t(Face::Mono, 13.0, &line, px + 62.0, yy, [38, 48, 92]);
+                yy += 30.0;
+            }
         }
     }
 
@@ -688,28 +725,8 @@ impl Office {
         }
         self.more_(p, n, first, shown, x + sw + 8.0, y, h);
         let (px, pw) = (x + sw + 24.0, w - sw - 24.0);
-        p.rect(px, y, pw, h, [236, 232, 218], 0.97);
-        // (Paper: lines, a margin, holes.)
-        for i in 0..((h - 90.0) / 30.0) as i32 {
-            p.rect(px + 18.0, y + 98.0 + i as f32 * 30.0, pw - 36.0, 1.0, [120, 140, 170], 0.45);
-        }
-        p.rect(px + 46.0, y, 2.0, h, [214, 90, 80], 0.6);
-        for i in 0..3 {
-            p.rect(px + 14.0, y + h * (0.2 + 0.3 * i as f32), 14.0, 14.0, INK, 1.0);
-        }
         if let Some(g) = notebook::page(q, self.old) {
-            p.t(Face::Bold, 13.0, &g.when, px + 62.0, y + 28.0, [40, 44, 58]);
-            p.t(Face::Big, 26.0, &g.what, px + 62.0, y + 60.0, INK);
-            let mut yy = y + 89.0;
-            for t in &g.text {
-                for line in crate::kit::wrap(Face::Mono.at(13.0 * p.k), t, (pw - 90.0) * p.k) {
-                    if yy + 14.0 > y + h {
-                        break;
-                    }
-                    p.t(Face::Mono, 13.0, &line, px + 62.0, yy, [38, 48, 92]);
-                    yy += 30.0;
-                }
-            }
+            self.leaf(p, &g, px, y, pw, h);
             p.right(Face::Mono, 11.0, &q.brief(), px + pw - 20.0, y + h - 18.0, [120, 116, 110]);
         }
         let _ = l;
@@ -827,7 +844,7 @@ impl Office {
         } else if sub == 0 {
             self.who_page(p, q, x, y, w, low);
         } else if sub == MOODS_ {
-            self.expressions(p, q, &d, x, y, w, low);
+            self.expressions(p, &q.look, Suit(d.suit.0), q.temper, d.club as usize, x, y, w, low);
         } else if sub == POSE {
             p.head("HOW THEY STAND WHEN SOMEBODY LOOKS", x, y, w);
             let list: Vec<Choice> = std::iter::once("by temper").chain(STANCES).enumerate().map(|(k, n)| {
@@ -838,63 +855,7 @@ impl Office {
             y = self.shown(p, STANCE_, &list, x, y + 20.0, w, low - y - 70.0, 6) + 10.0;
             p.para(Face::Mono, 12.0, &format!("In the garage, before a game, and wherever else the two of them are shown. By temper it is: {}.", STANCES[q.temper as usize % 4]), x, y, w, 2, DIM);
         } else {
-            let groups = ON[sub];
-            let open = (self.bay.group as usize).min(groups.len() - 1);
-            if groups.len() > 1 {
-                let list: Vec<(&str, Do)> = groups.iter().enumerate().map(|(i, g)| (g.0, Do::Slot(GROUP + i as u8))).collect();
-                p.tabs(&list, open, x, y - 12.0, 34.0, 11.0);
-                y += 44.0;
-            }
-            // (Nothing to dye.)
-            let list: Vec<usize> = groups[open].1.iter().copied().filter(|i| !(*i == 21 && q.look.ears == 0 || *i == 22 && q.look.bare)).collect();
-            // What the colours need, and what is left for each row of pictures.
-            let cols = |n: usize| match n { 0..=4 | 7 | 8 => 4, 5 => 5, 6 => 3, _ => 8 };
-            let need: f32 = list.iter().map(|i| { let c = &CHOICES[*i]; if c.names.is_empty() { if c.what.is_empty() { 60.0 } else { 102.0 } } else { 46.0 } }).sum();
-            let rows: usize = list.iter().map(|i| CHOICES[*i].names.len()).filter(|n| *n > 0).map(|n| n.div_ceil(cols(n))).sum();
-            let one = ((low - y - need) / rows.max(1) as f32).clamp(104.0, if rows == 1 { 290.0 } else { 240.0 });
-            for i in list {
-                let c = &CHOICES[i];
-                let more = c.what.is_empty();
-                if more {
-                    y -= 22.0;
-                } else {
-                    p.head(c.what, x, y, w);
-                    y += 20.0;
-                }
-                let own = (c.get)(&q.look);
-                if !c.names.is_empty() {
-                    let shows: Vec<Choice> = c.names.iter().enumerate().map(|(k, n)| {
-                        let mut look = q.look;
-                        if FACE_ONLY.contains(&i) {
-                            look.hair = OPEN;
-                        }
-                        (c.set)(&mut look, k as u8);
-                        let (suit, temper, club) = (Suit(d.suit.0), q.temper, d.club as usize);
-                        let want = if WHOLE_BODY.contains(&i) { Want::Body { stance: margins::crew::stands(&look, temper), look, suit, temper, club } } else { Want::Head { look, suit, temper, club, mood: 0 } };
-                        (Do::Part(32 + i as u8, k as i8), *n, own as usize == k, Some(want))
-                    }).collect();
-                    let n = cols(c.names.len());
-                    y = self.shown(p, 32 + i as u8, &shows, x, y, w, c.names.len().div_ceil(n) as f32 * one - 8.0, n) + 26.0;
-                } else {
-                    let high = if more { 38.0 } else { 54.0 };
-                    let from = if more { 90.0 } else { 0.0 };
-                    let cell = ((w - from) / c.inks.len() as f32 - 8.0).min(74.0);
-                    if more {
-                        let lit = p.place(Do::Part(32 + i as u8, 0), x, y, from - 8.0, high);
-                        p.rect(x, y, from - 8.0, high, if lit { LIT } else if own == 0 { BONE } else { PANEL }, 1.0);
-                        p.center(Face::Bold, 11.0, "STOCK", x + from * 0.5 - 4.0, y + high * 0.5, if lit || own == 0 { INK } else { BONE });
-                    }
-                    for (k, ink) in c.inks.iter().enumerate() {
-                        let (cx, k) = (x + from + k as f32 * (cell + 8.0), k + more as usize);
-                        let lit = p.place(Do::Part(32 + i as u8, k as i8), cx, y, cell, high);
-                        p.rect(cx, y, cell, high, *ink, 1.0);
-                        if k == own as usize || lit {
-                            p.frame(cx - 4.0, y - 4.0, cell + 8.0, high + 8.0, 3.0, if lit { LIT } else { BONE });
-                        }
-                    }
-                    y += high + 28.0;
-                }
-            }
+            self.dresses(p, sub, &q.look, Suit(d.suit.0), q.temper, d.club as usize, x, y, w, low);
         }
         // Round and round.
         for (i, (word, by)) in [("<", -1i8), ("FRONT", 0), (">", 1)].into_iter().enumerate() {
@@ -903,12 +864,73 @@ impl Office {
         let _ = l;
     }
 
+    /// One of the tabs of what somebody looks like, with everything there is to choose from: a pilot, or one of the staff.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn dresses(&mut self, p: &mut P, sub: usize, look: &Look, suit: Suit, temper: u32, club: usize, x: f32, mut y: f32, w: f32, low: f32) {
+        let groups = ON[sub];
+        let open = (self.bay.group as usize).min(groups.len() - 1);
+        if groups.len() > 1 {
+            let list: Vec<(&str, Do)> = groups.iter().enumerate().map(|(i, g)| (g.0, Do::Slot(GROUP + i as u8))).collect();
+            p.tabs(&list, open, x, y - 12.0, 34.0, 11.0);
+            y += 44.0;
+        }
+        // (Nothing to dye.)
+        let list: Vec<usize> = groups[open].1.iter().copied().filter(|i| !(*i == 21 && look.ears == 0 || *i == 22 && look.bare)).collect();
+        // What the colours need, and what is left for each row of pictures.
+        let cols = |n: usize| match n { 0..=4 | 7 | 8 => 4, 5 => 5, 6 => 3, _ => 8 };
+        let need: f32 = list.iter().map(|i| { let c = &CHOICES[*i]; if c.names.is_empty() { if c.what.is_empty() { 60.0 } else { 102.0 } } else { 46.0 } }).sum();
+        let rows: usize = list.iter().map(|i| CHOICES[*i].names.len()).filter(|n| *n > 0).map(|n| n.div_ceil(cols(n))).sum();
+        let one = ((low - y - need) / rows.max(1) as f32).clamp(104.0, if rows == 1 { 290.0 } else { 240.0 });
+        for i in list {
+            let c = &CHOICES[i];
+            let more = c.what.is_empty();
+            if more {
+                y -= 22.0;
+            } else {
+                p.head(c.what, x, y, w);
+                y += 20.0;
+            }
+            let own = (c.get)(look);
+            if !c.names.is_empty() {
+                let shows: Vec<Choice> = c.names.iter().enumerate().map(|(k, n)| {
+                    let mut look = *look;
+                    if FACE_ONLY.contains(&i) {
+                        look.hair = OPEN;
+                    }
+                    (c.set)(&mut look, k as u8);
+                    let want = if WHOLE_BODY.contains(&i) { Want::Body { stance: margins::crew::stands(&look, temper), look, suit, temper, club } } else { Want::Head { look, suit, temper, club, mood: 0 } };
+                    (Do::Part(32 + i as u8, k as i8), *n, own as usize == k, Some(want))
+                }).collect();
+                let n = cols(c.names.len());
+                y = self.shown(p, 32 + i as u8, &shows, x, y, w, c.names.len().div_ceil(n) as f32 * one - 8.0, n) + 26.0;
+            } else {
+                let high = if more { 38.0 } else { 54.0 };
+                let from = if more { 90.0 } else { 0.0 };
+                let cell = ((w - from) / c.inks.len() as f32 - 8.0).min(74.0);
+                if more {
+                    let lit = p.place(Do::Part(32 + i as u8, 0), x, y, from - 8.0, high);
+                    p.rect(x, y, from - 8.0, high, if lit { LIT } else if own == 0 { BONE } else { PANEL }, 1.0);
+                    p.center(Face::Bold, 11.0, "STOCK", x + from * 0.5 - 4.0, y + high * 0.5, if lit || own == 0 { INK } else { BONE });
+                }
+                for (k, ink) in c.inks.iter().enumerate() {
+                    let (cx, k) = (x + from + k as f32 * (cell + 8.0), k + more as usize);
+                    let lit = p.place(Do::Part(32 + i as u8, k as i8), cx, y, cell, high);
+                    p.rect(cx, y, cell, high, *ink, 1.0);
+                    if k == own as usize || lit {
+                        p.frame(cx - 4.0, y - 4.0, cell + 8.0, high + 8.0, 3.0, if lit { LIT } else { BONE });
+                    }
+                }
+                y += high + 28.0;
+            }
+        }
+    }
+
     /// What they feel, and the face they make at it: one of those there are, or put together out of parts.
     #[allow(clippy::too_many_arguments)]
-    fn expressions(&mut self, p: &mut P, q: &Person, d: &Dressed, x: f32, y: f32, w: f32, low: f32) {
+    pub(super) fn expressions(&mut self, p: &mut P, look: &Look, suit: Suit, temper: u32, club: usize, x: f32, y: f32, w: f32, low: f32) {
         let mood = self.bay.mood as usize % 8;
-        let own = q.look.faces[mood];
-        let usual = faces::set(q.temper);
+        let own = look.faces[mood];
+        let usual = faces::set(temper);
         p.head("WHAT THEY FEEL", x, y, w);
         let mut y = y + 20.0;
         let cw = (w + 8.0) / 4.0 - 8.0;
@@ -918,7 +940,7 @@ impl Office {
             let it = i == mood;
             p.rect(cx, cy, cw, 46.0, if lit { LIT } else if it { BONE } else { PANEL }, 1.0);
             p.fit(Face::Bold, 13.0, &s.name.to_uppercase(), cx + 14.0, cy + 23.0, cw - 34.0, if lit || it { INK } else { BONE });
-            if q.look.faces[i].on > 0 {
+            if look.faces[i].on > 0 {
                 // (This one is their own.)
                 p.rect(cx + cw - 16.0, cy + 19.0, 8.0, 8.0, if lit || it { INK } else { LIT }, 1.0);
             }
@@ -936,11 +958,11 @@ impl Office {
         // (Each on their own head, changed in just that.)
         let heads = |s: u8, names: Vec<&'static str>, it: usize| -> Vec<Choice<'static>> {
             names.into_iter().enumerate().map(|(k, n)| {
-                let mut look = q.look;
-                faced(&mut look, q.temper, mood, s, k as i8);
+                let mut look = *look;
+                faced(&mut look, temper, mood, s, k as i8);
                 (look.wear, look.gear, look.hair) = (0, 3, OPEN);
                 let own = if s == EXTRA_ { now.extra >> k & 1 == 1 } else { k == it };
-                (Do::Part(s, k as i8), n, own, Some(Want::Head { look, suit: Suit(d.suit.0), temper: q.temper, club: d.club as usize, mood }))
+                (Do::Part(s, k as i8), n, own, Some(Want::Head { look, suit, temper, club, mood }))
             }).collect()
         };
         let names = |l: &[(&'static str, faces::Face)]| l.iter().map(|x| x.0).collect::<Vec<_>>();
@@ -1003,6 +1025,11 @@ impl Office {
         y + names.len().div_ceil(cols) as f32 * one
     }
 
+    /// Which feeling's face, what of it, or which of a tab's groups.
+    pub(super) fn opens_slot(&mut self, k: u8) {
+        if k < PIECE { self.bay.mood = k } else if k < GROUP { self.bay.piece = k - PIECE } else { self.bay.group = k - GROUP }
+    }
+
     /// What is chosen there.
     pub(super) fn shapes(&mut self, d: Do) -> Event {
         let Page::Person(u) = self.at else { return Event::Nothing };
@@ -1028,7 +1055,7 @@ impl Office {
             _ => {}
         }
         if let Do::Slot(k) = d {
-            if k < PIECE { self.bay.mood = k } else if k < GROUP { self.bay.piece = k - PIECE } else { self.bay.group = k - GROUP }
+            self.opens_slot(k);
             return Event::Nothing;
         }
         if d == Do::Reset && !self.asked(d) {
@@ -1038,19 +1065,15 @@ impl Office {
         let Some(l) = &mut self.l else { return Event::Nothing };
         let q = l.p_mut(u);
         match d {
-            Do::Reset => q.look.faces[mood] = Own::default(),
             Do::Part(STANCE_, k) => q.look.stance = k as u8,
             Do::Part(PARTY_, k) => q.party = k as u8,
             Do::Part(BONES_, k) => q.bones = Some(k as u8),
-            Do::Part(s, k) if (WHOLE..=SHAKES_).contains(&s) => faced(&mut q.look, q.temper, mood, s, k),
             Do::Part(super::who::HOW, k) => {
                 self.spoken_of(u, k as usize);
                 return Event::Nothing;
             }
             Do::Part(s, k) if s < 7 => q.spec.0[s as usize] = k as u8,
-            Do::Part(s, k) if (32..32 + CHOICES.len() as u8).contains(&s) => {
-                (CHOICES[s as usize - 32].set)(&mut q.look, k as u8);
-            }
+            d if chosen(&mut q.look, q.temper, mood, d) => {}
             _ => return Event::Nothing,
         }
         self.touched();

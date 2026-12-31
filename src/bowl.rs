@@ -24,7 +24,7 @@ pub const SCREEN: [f32; 2] = [24.0, 13.5];
 /// Into how many pieces each corner is cut: enough that nobody sees them.
 const BENDS: usize = 24;
 /// Pixels of the boards they show: three screens, then the strip.
-pub const BOARDS: [[u32; 2]; 4] = [[768, 432], [768, 432], [768, 432], [6144, 108]];
+pub const BOARDS: [[u32; 2]; 4] = [[1024, 576], [1024, 576], [1024, 576], [6144, 108]];
 
 /// Something of the stadium; `side` says which way it is turned (the attack always goes towards +x, so with the other club
 /// everything else turns round).

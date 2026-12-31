@@ -144,16 +144,6 @@ pub fn passes(p: &mut Play, s: f32) {
     p.winds(p.pace(), p.waits() - s);
 }
 
-/// Whoever watches wants the next one now: what would have gone by does.
-pub fn skips(p: &mut Play) {
-    if p.pace() != FAST && !own(p) && matches!(p.phase, SET | OVER) {
-        let to = if p.pace() == BROADCAST { CUT } else { snaps(p).min(14.0) + if p.phase == OVER { 4.0 } else { 0.0 } };
-        if !hurries(p) {
-            passes(p, (p.waits() - to).max(0.0));
-        }
-    }
-}
-
 /// How long everybody is seen after a play.
 pub fn after(p: &Play) -> f32 {
     match (p.pace(), hurries(p)) {
@@ -261,22 +251,6 @@ mod tests {
         assert!(hurries(&behind) && !hurries(&ahead));
         assert!(gone(behind, 5.0) < 5.1 && gone(ahead, 5.0) > 15.0);
         assert!(super::after(&behind) < super::after(&ahead) && snaps(&ahead) < 3.0);
-    }
-
-    #[test]
-    fn what_is_skipped_goes_by_all_the_same() {
-        for (pace, least) in [(FAST, 0.0), (BROADCAST, 14.9), (FULL, 20.0)] {
-            let mut p = after(pace, TACKLED, |_| ());
-            let was = p.left;
-            skips(&mut p);
-            let gone = was - p.left;
-            assert!(gone >= least && gone < least + 16.0, "{pace}: {gone}");
-            // (Whoever has the ball themselves and calls the next one at once is in a hurry.)
-            let mut own = after(pace, TACKLED, |p| (p.auto, p.mine) = (0, 0));
-            let was = own.left;
-            skips(&mut own);
-            assert_eq!(own.left, was);
-        }
     }
 
     /// Whoever looks through the plays has the time for it, but for the full clock.

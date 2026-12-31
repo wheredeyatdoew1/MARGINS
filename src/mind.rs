@@ -213,12 +213,27 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     let m = &men[i];
     if m.a.carries != 0 {
         o.churn = o.sprint;
+        // A juke to its own left or right; in somebody's hands, a spin out of them.
+        let side = (fresh & JUKE_RIGHT != 0) as i32 - (fresh & JUKE_LEFT != 0) as i32;
+        if side != 0 && m.n.held > 0.0 {
+            o.shed = m.a.wait <= 0.0;
+        } else if side != 0 {
+            let way = if level(m.vel).length() > 1.5 { level(m.vel).normalize() } else { Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]) };
+            o.cut = Vec3::new(-way.z, 0.0, way.x) * side as f32;
+        }
         if m.a.job == Job::Passer as u32 && passes(p) && m.com.x < p.line - 0.5 {
             // In the pocket: a button each throws to somebody, the ball ready in both hands until he runs.
             if look == Vec3::ZERO {
                 o.face = Vec3::X;
             }
             o.holds = !(o.sprint && go.length() > 0.5);
+            if aim.length() > 0.6 && m.a.wait <= 0.0 {
+                if m.n.held > 0.0 { o.shed = true } else { o.cut = aim.normalize() }
+            }
+            if fresh & JUMP != 0 {
+                // Over somebody when he runs, else straight up: he can throw from up there, too.
+                if level(m.vel).length() > 3.5 { o.hurdles = true } else { o.leap = Vec3::Y * jump(m) }
+            }
             if p.button == 0 && let Some((b, _)) = TO.into_iter().find(|t| fresh & t.0 != 0) {
                 (p.button, p.held) = (b, 0.0);
             }
@@ -252,14 +267,6 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
                 o.go = if go.length() > 0.25 { go * 2.4 } else { o.face.normalize_or_zero() * 1.0 };
             }
             return o;
-        }
-        // A juke to its own left or right; in somebody's hands, a spin out of them.
-        let side = (fresh & JUKE_RIGHT != 0) as i32 - (fresh & JUKE_LEFT != 0) as i32;
-        if side != 0 && m.n.held > 0.0 {
-            o.shed = m.a.wait <= 0.0;
-        } else if side != 0 {
-            let way = if level(m.vel).length() > 1.5 { level(m.vel).normalize() } else { Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]) };
-            o.cut = Vec3::new(-way.z, 0.0, way.x) * side as f32;
         }
         if m.a.wait <= 0.0 {
             o.shed |= fresh & B != 0;
