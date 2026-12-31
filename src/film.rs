@@ -57,6 +57,12 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
         [x, y, z, fov] => crate::lens::ball(&app.world).map(|b| vec![b.x + x, b.y + y, b.z + z, b.x, b.y, b.z, fov]),
         _ => (v.len() == 7).then_some(v),
     });
+    // (MARGINS_NEAR=k,degrees: the head of the one in slot k from two metres away, so far round from ahead.)
+    let near = std::env::var("MARGINS_NEAR").ok().and_then(|t| t.split_once(',').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<f32>().ok()?))));
+    let own = near.and_then(|(k, yaw)| crate::lens::face(&app.world, k).map(|(at, ahead)| {
+        let way = glam::Quat::from_rotation_y(yaw.to_radians()) * glam::Vec3::new(ahead.x, 0.0, ahead.z).normalize_or(glam::Vec3::X) * 2.4;
+        vec![at.x + way.x, at.y + 0.2, at.z + way.z, at.x, at.y, at.z, 16.0]
+    })).or(own);
     let own = own.map(|v| View { eye: glam::Vec3::new(v[0], v[1], v[2]), target: glam::Vec3::new(v[3], v[4], v[5]), fov_y_deg: v[6], ..*view });
     let view = own.as_ref().unwrap_or(view);
     crate::lens::sun(&mut app.world);
@@ -295,6 +301,51 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
             return Err(format!("{kind:?} left something behind"));
         }
     }
+    // Whoever is asked, with what they did beside them (each of all there are).
+    let pane = r.add_model(&show::glass()).ok_or("no model")?;
+    let mut all: Vec<String> = Facts::of(&p, &book.snaps, &who, String::new(), |side, k| show::named(&app.world, &ui.crew, &p, side, k)).stars.into_iter().map(|s| s.robot).collect();
+    all.dedup();
+    for robot in all {
+        let mut s = Show::new(Kind::Bay, Facts::of(&p, &book.snaps, &who, String::new(), |_, _| None), &highs, true, true);
+        s.about(&highs, &margins::stage::who(&robot));
+        let mut t = 0.0;
+        while t < 30.0 {
+            let began = std::time::Instant::now();
+            s.clips(app, &highs, true, dt);
+            let took = began.elapsed().as_secs_f32() * 1e3;
+            if took > 4.0 {
+                println!("{robot} at {t:.2}: {took:.1} ms to bring in another play");
+            }
+            t += dt;
+            let Some(view) = s.seen() else { break };
+            if f.shots.iter().any(|x| (t - *x as f32 * 0.01).abs() < 0.5 * dt) {
+                n += 1;
+                let (mut shapes, insets) = (Vec::new(), vec![show::through(pane, 0, size)]);
+                crate::kit::rect(&mut shapes, 0.0, 0.0, size.0, size.1, [96, 104, 120, 255]);
+                s.draw_small(&highs, size, 1, &mut shapes);
+                let [_, _, w, h] = Show::small_at(size);
+                r.boards = vec![russet_render::Board { size: [w as u32, h as u32], view: Some(view), shapes: Vec::new() }];
+                r.only = Some(0);
+                crate::kit::plain(&mut shapes);
+                crate::kit::hand_over(&mut r, true);
+                (r.shapes, r.insets) = (shapes, insets);
+                crate::lens::sun(&mut app.world);
+                (0..3).for_each(|_| { r.render(&mut app.world, &view); });
+                let to = format!("{}/f{n:05}.png", f.out);
+                r.render(&mut app.world, &view).ok_or("no picture")?;
+                let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
+                russet_render::write_png(std::path::Path::new(&to), f.size.0, f.size.1, &px)?;
+                r.only = None;
+                println!("{n}: {robot} at {t:.2}");
+                written.push(to);
+            }
+        }
+        s.home(app);
+        if now(app) != before || of(app) != p {
+            return Err(format!("{robot} left something behind"));
+        }
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     // And what crosses the picture.
     let mut sting = Sting::new(Some((clubs[0], [margins::brand::hues(clubs[0] as usize)[0], margins::brand::hues(clubs[0] as usize)[1]])));
     for k in 0..44 {
@@ -498,6 +549,13 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         all = vec![
             vec![], vec![Do::Open(Page::Tab(9))], vec![Do::After], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Cut], vec![Do::Open(Page::Tab(0))], vec![Do::Cut, Do::Open(Page::Tab(3))], vec![Do::Open(Page::Person(someone))], vec![Do::Room, Do::See], vec![Do::Speed(2)],
             vec![Do::Speed(0), Do::Mine], vec![Do::Open(Page::Tab(2))], vec![Do::Room, Do::Choose(someone)], vec![Do::Choose(someone)], vec![Do::Cut, Do::Cut, Do::Cut], vec![Do::All], vec![],
+        ];
+    }
+    if std::env::var_os("MARGINS_LOOKS").is_some() {
+        // (Only what can be changed about how somebody looks: faces, the pose, the celebration.)
+        all = vec![
+            vec![Do::Open(Page::Person(own)), Do::Shape, Do::Sub(7)], vec![Do::Slot(5), Do::Part(64, 13)], vec![Do::Slot(9), Do::Part(65, 16)], vec![Do::Slot(10)], vec![Do::Slot(11), Do::Part(67, 18)], vec![Do::Slot(12), Do::Part(68, 2), Do::Part(69, 4), Do::Part(71, 4)],
+            vec![Do::Sub(8), Do::Part(72, 6)], vec![Do::Who(true), Do::Sub(7), Do::Part(73, 7)], vec![Do::Who(false), Do::Sub(0)], vec![Do::Back, Do::Sub(4)], vec![],
         ];
     }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };

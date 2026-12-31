@@ -214,9 +214,21 @@ mod tests {
                 *all.entry(g.text.join(" ")).or_insert(0) += 1;
             }
         }
-        // (Hardly any two are alike.)
-        let n: i32 = all.values().sum();
-        assert!(all.len() as f32 > n as f32 * 0.97, "{} of {n}", all.len());
+        // (Hardly any two are alike: over a few leagues, since each of them comes out a little differently.)
+        let own = |l: &League| {
+            let texts: Vec<String> = l.people.iter().flat_map(|p| (0..p.days.len()).filter_map(|k| page(p, k)).map(|g| g.text.join(" "))).collect();
+            let n = texts.len();
+            (texts.into_iter().collect::<std::collections::BTreeSet<_>>().len(), n)
+        };
+        let mut sum = own(&l);
+        assert_eq!(sum.0, all.len());
+        for seed in 13..16 {
+            let mut l = League::found(seed);
+            (0..25).for_each(|_| drop(l.advance_week()));
+            let one = own(&l);
+            sum = (sum.0 + one.0, sum.1 + one.1);
+        }
+        assert!(sum.0 as f32 > sum.1 as f32 * 0.97, "{sum:?}");
         if std::env::var("SHOW").is_ok() {
             for p in l.people.iter().step_by(23) {
                 let Some(g) = page(p, 3) else { continue };

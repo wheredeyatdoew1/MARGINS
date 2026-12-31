@@ -209,21 +209,30 @@ pub fn bot_with(spec: Spec, paint: &Paint, number: u32, dots: [f32; 2]) -> (Mode
 /// Which triangles of a pilot are what.
 pub struct Man {
     f: Figure,
+    /// How much it trembles with each of its faces.
+    shakes: Vec<f32>,
+}
+
+/// Where somebody's head goes who trembles so much ([`Face::shake`]): only from where it really shows.
+pub fn shivers(shake: f32, t: f32) -> Vec3 {
+    let k = (shake - 1.0).max(0.0) * 0.0022;
+    Vec3::new(0.0, (t * 71.0).sin() * k, (t * 53.0).sin() * k * 1.4)
 }
 
 /// A pilot who stands as their temper has them, with the face for each of these slots (eight at most), and the same with
 /// their eyes shut.
 pub fn man(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize]) -> (Model, Man) {
-    posed(look, suit, temper, club, slots, temper as usize % 4)
+    posed(look, suit, temper, club, slots, crew::stands(look, temper))
 }
 
 /// The same, standing in another way.
 pub fn posed(look: &Look, suit: &Suit, temper: u32, club: usize, slots: &[usize], stance: usize) -> (Model, Man) {
-    let own = faces::set(temper);
+    let own = faces::theirs(&look.faces, temper);
     let list: Vec<(Face, bool)> = slots.iter().flat_map(|s| [(own[*s % own.len()], false), (own[*s % own.len()], true)]).collect();
+    let shakes = slots.iter().map(|s| own[*s % own.len()].shake).collect();
     let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(stance)), || crew::picture(look, &list, club, 320));
     let m = std::mem::take(&mut f.clay).model(Some(image));
-    (m, Man { f })
+    (m, Man { f, shakes })
 }
 
 /// Only the head of somebody who moves ([`margins::actor`]), with these faces (eight at most), each with their eyes shut too.
@@ -231,7 +240,7 @@ pub fn head(look: &Look, suit: &Suit, club: usize, own: &[Face], fine: usize) ->
     let list: Vec<(Face, bool)> = own.iter().flat_map(|f| [(*f, false), (*f, true)]).collect();
     let (mut f, image) = rayon::join(|| crew::build(look, suit, Stance::Stands(0)), || crew::picture(look, &list, club, fine));
     let m = std::mem::take(&mut f.clay).model(Some(image));
-    (m, Man { f })
+    (m, Man { f, shakes: Vec::new() })
 }
 
 impl Man {
@@ -254,8 +263,10 @@ impl Man {
         let base = Piece { model, at, turn: q, ..Default::default() };
         let h = f.held + more;
         let sin = f32::sin;
-        let head = Quat::from_rotation_y((h.y + 2.4 * sin(t * 0.47) + 1.2 * sin(t * 1.13)).to_radians()) * Quat::from_rotation_z((h.z + 1.0 * sin(t * 1.5)).to_radians()) * Quat::from_rotation_x((h.x + 0.9 * sin(t * 0.73)).to_radians());
-        let on = Piece { at: at + q * (f.neck - head * f.neck), turn: q * head, ..base };
+        let shake = self.shakes.get(face % 8).copied().unwrap_or(0.0);
+        let much = shake * 0.8;
+        let head = Quat::from_rotation_y((h.y + 2.4 * sin(t * 0.47) + 1.2 * sin(t * 1.13)).to_radians()) * Quat::from_rotation_z((h.z + 1.0 * sin(t * 1.5) + much * sin(t * 39.0)).to_radians()) * Quat::from_rotation_x((h.x + 0.9 * sin(t * 0.73) + much * sin(t * 47.0)).to_radians());
+        let on = Piece { at: at + q * (f.neck - head * f.neck + shivers(shake, t)), turn: q * head, ..base };
         let cell = face % 8 * 2 + (t % 4.1 < 0.12) as usize;
         let c = [(cell % 4) as f32 * 0.25, (cell / 4) as f32 * 0.2];
         [Piece { part: f.body, shine: CLOTH, ..base }, Piece { part: f.skull, shine: HAIR, ..on }, Piece { part: f.face, cells: [c, c], facing: 0.10, shine: CLOTH, ..on }]

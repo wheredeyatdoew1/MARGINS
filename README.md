@@ -118,6 +118,11 @@ Whoever scores a touchdown celebrates it: twenty two ways, picked by which of tw
 a camera goes in close, and nothing goes on before they are done. After every other play people make of it what it was: those it went
 well for are glad and the others are not, in thirty two ways, by who they are and what they had to do with it.
 
+A pilot's page also holds their EXPRESSIONS (a face for each of eight things they can feel, ready made or built from eyes, brows,
+mouths, blushes, effects and shaking; the shape of their eyes stays theirs), their SIGNATURE POSE, and their unit's CELEBRATION,
+acted out in the garage. While somebody is interviewed in the pilot bay, their best plays of the match run in a small window.
+New people have names of up to six parts, and hair, clothes and beards that mostly go with how they are spoken of, but not always.
+
 Before each snap all the plays come up as cards along the bottom, with the coach's pick marked, on defence the covers. The clocks
 wait for you, unless the match is played with the FULL clock; SETTINGS says whether they come up by themselves.
 

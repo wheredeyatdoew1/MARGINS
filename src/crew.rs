@@ -15,8 +15,24 @@ pub const HAIR: [&str; 28] = [
     "crop", "quiff", "bob", "shag", "puffs", "afro", "locs", "tail", "twins", "fin", "sweep", "long", "knot", "buzz",
     "fade", "flat top", "slick back", "waves", "cornrows", "spikes", "mullet", "curtains", "twists", "top knot", "frohawk", "side part", "mane", "bald",
 ];
-/// What else a man's hair may be, by number in [`HAIR`].
-const HIS: [u8; 18] = [14, 14, 15, 16, 16, 17, 17, 18, 19, 19, 20, 21, 22, 22, 23, 24, 25, 26];
+/// How well each of them goes with somebody whose looks lean one way, and with the other ([`Lean`]): only for whoever is
+/// drawn by chance. Nobody is told, and anybody can have any of them.
+const HAIR_LEANS: [[u8; 2]; 28] = [
+    [1, 3], [0, 3], [4, 0], [3, 1], [3, 0], [2, 2], [2, 2], [4, 0], [4, 0], [1, 2], [3, 0], [4, 0], [3, 0], [0, 3],
+    [0, 4], [0, 2], [0, 4], [0, 3], [1, 2], [0, 3], [1, 2], [0, 3], [1, 3], [0, 2], [1, 2], [0, 3], [1, 2], [0, 1],
+];
+/// The same of outfits ([`CUTS`]).
+const CUT_LEANS: [[u8; 2]; 6] = [[3, 2], [2, 3], [2, 4], [4, 0], [3, 0], [2, 3]];
+/// Which way the looks of somebody drawn by chance lean: all of them one way, all of them the other, or each thing by
+/// itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lean {
+    Fem,
+    Masc,
+    Mixed,
+}
+/// So many in a hundred whose looks all go with how they are spoken of.
+pub const PLAIN_ONES: u64 = 85;
 pub const DIPS: [&str; 4] = ["none", "tips", "streak", "both"];
 pub const EYES: [&str; 5] = ["wide", "cat", "sleepy", "round", "hard"];
 pub const BROWS: [&str; 4] = ["thin", "bold", "sharp", "short"];
@@ -29,6 +45,7 @@ pub const EARS: [&str; 4] = ["none", "studs", "hoops", "drops"];
 pub const CUTS: [&str; 6] = ["flight", "racer", "varsity", "skater", "cargo", "coat"];
 /// What somebody in the stands has on: a wide jersey over jeans (as a [`Look::cut`]; nobody who plays is given it).
 pub const FAN: u8 = 200;
+pub const BEARDS: [&str; 8] = ["none", "stubble", "mustache", "handlebar", "goatee", "chin strap", "full beard", "long beard"];
 pub const GEAR: [&str; 4] = ["headset", "goggles", "clip", "none"];
 
 const fn h(x: u32) -> Rgb {
@@ -84,6 +101,15 @@ pub struct Look {
     /// What colour the gloves and what is in the ears are ([`DYE`], counted from 1; 0: what they come in).
     pub glove: u8,
     pub metal: u8,
+    pub beard: u8,
+    /// How they stand when somebody looks ([`STANCES`], counted from 1; 0: as their temper has them).
+    pub stance: u8,
+    /// Faces of their own for what they feel ([`crate::faces::SLOTS`]).
+    #[serde(skip_serializing_if = "none")]
+    pub faces: [crate::faces::Own; 8],
+}
+fn none(f: &[crate::faces::Own; 8]) -> bool {
+    f.iter().all(|f| f.on == 0)
 }
 
 /// Numbers out of a number, the same on every machine.
@@ -112,11 +138,25 @@ impl Dice {
 }
 
 impl Look {
-    /// Somebody's look, drawn from a number.
+    /// Somebody's look, drawn from a number: most of them lean the way their body does.
     pub fn fresh(seed: u64, woman: bool, build: u8, skin: u8) -> Look {
+        let lean = if !Dice(seed ^ 0x4c45_414e).is(PLAIN_ONES) { Lean::Mixed } else if woman { Lean::Fem } else { Lean::Masc };
+        Look::drawn(seed, lean, woman, build, skin)
+    }
+
+    /// The same for somebody who leans this way.
+    pub fn drawn(seed: u64, lean: Lean, woman: bool, build: u8, skin: u8) -> Look {
         let mut d = Dice(seed ^ 0x4d41_5247);
-        // (By their numbers in [`HAIR`].)
-        let hair = d.from(if woman { &[2, 3, 4, 5, 6, 7, 7, 8, 8, 9, 10, 10, 11, 11, 12, 0, 2, 3] } else { &[0, 0, 1, 1, 5, 6, 6, 9, 13, 13, 3, 10, 12, 11, 5, 0] });
+        // (For each thing anew where they are mixed: what goes with it is then drawn as for anybody who leans so.)
+        let mut ways = Dice(seed ^ 0x4841_4952);
+        let mut fem = || match lean { Lean::Fem => true, Lean::Masc => false, Lean::Mixed => ways.is(50) };
+        let (f_hair, f_cut, f_face, f_paint, f_ears, f_beard) = (fem(), fem(), fem(), fem(), fem(), fem());
+        let by = |d: &mut Dice, list: &[[u8; 2]], f: bool| -> u8 {
+            let of = |l: &[u8; 2]| l[!f as usize] as u64;
+            let mut u = d.next() % list.iter().map(of).sum::<u64>();
+            list.iter().position(|l| { let w = of(l); if u < w { true } else { u -= w; false } }).unwrap_or(0) as u8
+        };
+        let hair = by(&mut d, &HAIR_LEANS, f_hair);
         // (Half of them have a colour that nobody is born with.)
         let tint = if d.is(48) { d.from(&[0, 0, 1, 1, 2, 3, 5]) } else { 4 + d.of(TINT.len() - 4) };
         let dip = if d.is(46) { 1 + d.of(3) } else { 0 };
@@ -124,18 +164,16 @@ impl Look {
         if second == tint {
             second = if tint > 8 { 4 } else { 13 };
         }
-        // Darker skin, darker lips and so on is nobody's business here: everything goes with everything.
-        // (Drawn aside, so that everything else about them stays what it was.)
-        let mut own = Dice(seed ^ 0x4841_4952);
-        let hair = if !woman && own.is(62) { if own.is(5) { 27 } else { own.from(&HIS) } } else if woman && own.is(9) { own.from(&[14, 16, 18, 21, 22, 24]) } else { hair };
+        // (Darker skin, darker lips and so on is nobody's business here: everything goes with everything.)
         let hair_off = matches!(hair, 9 | 13 | 17 | 24 | 27);
+        let beard = if f_beard || !d.is(46) { 0 } else { d.from(&[1, 1, 1, 1, 2, 2, 3, 4, 4, 4, 5, 5, 6, 6, 6, 7]) };
         Look {
-            made: 1, woman, build, skin: skin % SKIN.len() as u8, face: if woman { d.from(&[0, 0, 2, 3, 1]) } else { d.from(&[1, 1, 3, 2, 0]) },
+            made: 1, woman, build, skin: skin % SKIN.len() as u8, face: if f_face { d.from(&[0, 0, 2, 3, 1]) } else { d.from(&[1, 1, 3, 2, 0]) },
             hair, tint, dip: if matches!(hair, 13 | 17) { dip & 1 } else { dip }, second,
-            eyes: d.of(EYES.len()), eye: d.of(EYE.len()), brow: if woman { d.from(&[0, 0, 2, 3]) } else { d.from(&[1, 1, 2, 3]) },
-            lash: if woman { d.of(LASHES.len()) } else { d.some(8, LASHES.len()) }, shadow: if woman { d.some(62, SHADOW.len()) } else { d.some(6, SHADOW.len()) },
-            lips: if woman { d.some(56, LIPS.len()) } else { 0 }, freckles: d.some(20, FRECKLES.len()), mark: d.some(26, MARKS.len()), wear: d.some(24, WEAR.len()),
-            ears: d.some(if woman { 60 } else { 34 }, EARS.len()), cut: d.of(CUTS.len()), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36), glove: 0, metal: 0,
+            eyes: d.of(EYES.len()), eye: d.of(EYE.len()), brow: if f_face { d.from(&[0, 0, 2, 3]) } else { d.from(&[1, 1, 2, 3]) },
+            lash: if f_paint { d.of(LASHES.len()) } else { d.some(4, LASHES.len()) }, shadow: if f_paint { d.some(62, SHADOW.len()) } else { d.some(3, SHADOW.len()) },
+            lips: if f_paint && beard < 2 { d.some(56, LIPS.len()) } else { 0 }, freckles: d.some(20, FRECKLES.len()), mark: d.some(26, MARKS.len()), wear: d.some(24, WEAR.len()),
+            ears: d.some(if f_ears { 60 } else { 24 }, EARS.len()), cut: by(&mut d, &CUT_LEANS, f_cut), gear: if hair_off { d.from(&[0, 0, 3]) } else { d.from(&[0, 0, 0, 1, 2, 3]) }, bare: d.is(36), beard, ..Look::default()
         }
     }
 
@@ -146,6 +184,23 @@ impl Look {
         own.map_or_else(|| crate::forge::SQUADS[club % crate::stage::CLUBS.len()][2 + club * 7 % 5].0, |n| n as u32)
     }
 
+    /// How those the clubs began with are spoken of ([`crate::league::names`]).
+    pub fn says(club: usize, number: u32, woman: bool) -> &'static str {
+        crate::league::names::spoken((club as u64) << 32 | number as u64, woman)
+    }
+    /// What one of them looks like: most go with that, and whoever is neither is a bit of everything.
+    fn said(club: usize, number: u32, woman: bool, build: u8, skin: u8) -> Look {
+        use crate::league::names;
+        let seed = (club as u64) << 32 | number as u64;
+        let plain = Dice(seed ^ 0x4c45_414e).is(PLAIN_ONES);
+        let lean = match Look::says(club, number, woman) {
+            names::SHE if plain && woman => Lean::Fem,
+            names::HE if plain && !woman => Lean::Masc,
+            _ => Lean::Mixed,
+        };
+        Look::drawn(seed, lean, woman, build, skin)
+    }
+
     /// Those the clubs began with, by club and number (`robots/crew.json`: who they are; what they look like is drawn).
     pub fn regular(club: usize, number: u32) -> (Look, Option<u32>) {
         let m = &CREW[&crate::stage::CLUBS[club % crate::stage::CLUBS.len()].id]["men"][number.to_string()];
@@ -153,10 +208,10 @@ impl Look {
             // (Nobody has written down who they are: drawn, and always the same.)
             let mut d = Dice(((club as u64) << 32 | number as u64) ^ 0x57_4152);
             let (woman, build, skin) = (d.is(50), if number >= 50 { d.from(&[2, 2, 1]) } else { d.from(&[0, 0, 1, 1, 2]) }, d.of(SKIN.len()));
-            return (Look::fresh((club as u64) << 32 | number as u64, woman, build, skin), Some(d.of(4) as u32));
+            return (Look::said(club, number, woman, build, skin), Some(d.of(4) as u32));
         }
         let build = BUILDS.iter().position(|b| m["build"] == **b).unwrap_or(1) as u8;
-        let look = Look::fresh((club as u64) << 32 | number as u64, m["body"] == "woman", build, m["skin"].as_u64().unwrap_or(3) as u8);
+        let look = Look::said(club, number, m["body"] == "woman", build, m["skin"].as_u64().unwrap_or(3) as u8);
         (look, crate::temper::NAMES.iter().position(|t| m["temper"] == **t).map(|t| t as u32))
     }
 
@@ -556,6 +611,78 @@ fn ball(at: Vec3, r: Vec3, c: Rgb, n: usize) -> Raw {
         (0..n).map(|j| { let (z, x) = (j as f32 / n as f32 * TAU).sin_cos(); at + r * Vec3::new(k * x, s, k * z) }).collect()
     }).collect();
     skin(&rows, true, [End::Flat; 2], false, &|_, _| c)
+}
+
+/// What grows on a face ([`BEARDS`]; stubble is drawn on it).
+fn beard(o: &mut Hair, style: u8) {
+    let t = o.head.tall();
+    let c = o.c;
+    // (Out from the skin at a height, so far round.)
+    let on = |o: &Hair, y: f32, az: f32, k: f32| { let p = o.head.at(y, az); Vec3::new(p.x * k + 0.004, y, p.z * k) };
+    let lip = |o: &mut Hair, curls: bool| {
+        for side in [1.0f32, -1.0] {
+            let mut way = vec![on(o, -0.0850, 0.0, 1.045), on(o, -0.0835, side * 9.0, 1.050), on(o, -0.0960, side * 19.0, 1.045)];
+            way[0].z = side * 0.0015;
+            if curls {
+                way.extend([on(o, -0.0930, side * 27.0, 1.09), on(o, -0.0640, side * 31.0, 1.12)]);
+            }
+            let mut l = lock(&[[0.0; 3]; 2], 0.021, 0.013).wide(if curls { &[(0.0, 0.013), (0.25, 0.021), (0.55, 0.017), (0.8, 0.009), (1.0, 0.0)] } else { &[(0.0, 0.014), (0.45, 0.023), (0.8, 0.014), (1.0, 0.0)] });
+            l.way = way;
+            o.put(&l);
+        }
+    };
+    // Along the jaw, from beside the ears to the chin; `top`: how high it begins, so far round.
+    let jaw = |o: &mut Hair, top: &dyn Fn(f32) -> f32, thick: f32| {
+        let low = LOW * t;
+        let rows: Vec<Vec<Vec3>> = [(0.0, 0.0), (0.02, 1.0), (0.30, 1.10), (0.62, 1.12), (0.86, 1.0), (1.0, 0.85), (1.06, 0.0)].iter().map(|(k, much)| (0..=44).map(|i| {
+            let az = -88.0 + 4.0 * i as f32;
+            let y = top(az.abs()) + (low - top(az.abs())) * k;
+            // (Thinner towards the ears.)
+            let much = much * thick * soft(&[(0.0, 1.0), (60.0, 0.9), (80.0, 0.55), (88.0, 0.25)], az.abs());
+            let p = o.head.at(y.max(low + 0.001), az);
+            let out = Vec3::new(p.x, 0.0, p.z).normalize_or(Vec3::X);
+            p + out * much - Vec3::Y * if *k > 0.8 { much * 0.8 } else { 0.0 }
+        }).collect()).collect();
+        let mut r = skin(&rows, false, [End::Open; 2], false, &|_, _| c);
+        turn_to(&mut r, v(1.0, 0.0, 0.0));
+        o.to.add(&r, How { ink: ink_of(c), ..o.how });
+    };
+    let tuft = |o: &mut Hair, az: f32, y: f32, long: f32, w: f32, k: f32| {
+        let a = on(o, y, az, k);
+        let b = Vec3::new(a.x * 0.98 + 0.012 * (k > 1.0) as u8 as f32, y - long * 0.55, a.z * 0.96);
+        let e = Vec3::new(a.x * 0.80 + 0.010, y - long, a.z * 0.62);
+        let mut l = lock(&[[0.0; 3]; 2], w, if k > 1.0 { 0.030 } else { 0.022 }).wide(&[(0.0, w * 0.8), (0.35, w), (0.7, w * 0.66), (1.0, 0.0)]);
+        l.way = vec![a, b, e];
+        l.up = Some(Vec3::new(a.x, 0.0, a.z).normalize_or(Vec3::X));
+        o.put(&l);
+    };
+    let round_mouth = |a: f32| soft(&[(0.0, -0.134), (13.0, -0.134), (21.0, -0.108), (30.0, -0.082), (52.0, -0.066), (72.0, -0.030), (88.0, 0.010)], a);
+    match style as usize % BEARDS.len() {
+        2 => lip(o, false),
+        3 => lip(o, true),
+        4 => {
+            lip(o, false);
+            tuft(o, 0.0, -0.137, 0.072, 0.052, 1.02);
+            tuft(o, 9.0, -0.139, 0.050, 0.034, 1.02);
+            tuft(o, -9.0, -0.139, 0.050, 0.034, 1.02);
+        }
+        5 => jaw(o, &|a| soft(&[(0.0, -0.142), (24.0, -0.138), (40.0, -0.112), (60.0, -0.078), (76.0, -0.030), (88.0, 0.010)], a), 0.007),
+        6 => {
+            jaw(o, &round_mouth, 0.012);
+            lip(o, false);
+            for (az, long) in [(36.0f32, 0.046f32), (-36.0, 0.046), (18.0, 0.058), (-18.0, 0.058), (0.0, 0.070)] {
+                tuft(o, az, LOW * t + 0.022, long, 0.056, 0.90);
+            }
+        }
+        7 => {
+            jaw(o, &round_mouth, 0.014);
+            lip(o, true);
+            for (az, long) in [(34.0f32, 0.085f32), (-34.0, 0.085), (17.0, 0.130), (-17.0, 0.130), (0.0, 0.170)] {
+                tuft(o, az, LOW * t + 0.030, long, 0.064, 1.02);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn hair(o: &mut Hair, style: u8) -> Vec<(u32, Vec3)> {
@@ -999,6 +1126,7 @@ pub const LOOSE: Grip = Grip([0.25, 0.22, 0.30, 0.38, 0.46], 0.35);
 pub const FIST: Grip = Grip([0.9, 1.0, 1.0, 1.0, 1.0], 0.0);
 pub const POINT: Grip = Grip([0.75, 0.0, 1.0, 1.0, 1.0], 0.0);
 pub const PEACE: Grip = Grip([0.95, 0.0, 0.0, 1.0, 1.0], 1.7);
+pub const THUMB: Grip = Grip([0.0, 1.0, 1.0, 1.0, 1.0], 0.0);
 pub const HOLD: Grip = Grip([0.55, 0.62, 0.62, 0.62, 0.62], 0.1);
 /// Round a stick as thick as [`crate::dash::THICK`]: its middle is where [`crate::dash::held`] has it.
 pub const STICK: Grip = Grip([0.45, 0.50, 0.52, 0.53, 0.53], 0.0);
@@ -1022,6 +1150,18 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
 }
 fn turned(t: [f32; 3]) -> Quat {
     Quat::from_rotation_y(t[1].to_radians()) * Quat::from_rotation_z(t[2].to_radians()) * Quat::from_rotation_x(t[0].to_radians())
+}
+
+/// How somebody can stand when they are looked at: [`Stance::Stands`] of each number. The first four are what a temper
+/// has by itself.
+pub const STANCES: [&str; 15] = [
+    "hand on the hip", "fists on the hips", "two fingers up", "at you", "ready",
+    "arms crossed", "hands behind head", "flexing", "saluting", "thinking",
+    "thumb up", "in the pockets", "double two", "fist up", "arms wide",
+];
+/// The one that is theirs.
+pub fn stands(look: &Look, temper: u32) -> usize {
+    if look.stance > 0 { (look.stance as usize - 1) % STANCES.len() } else { temper as usize % 4 }
 }
 
 pub fn pose(s: Stance) -> Pose {
@@ -1054,6 +1194,76 @@ pub fn pose(s: Stance) -> Pose {
             feet: [(v(-0.02, 0.085, 0.082), 12.0), (v(0.040, 0.085, -0.205), 34.0)],
             knees: [0.10, -0.75],
             hands: [(v(0.050, 0.800, 0.225), v(-0.8, 0.0, 0.35), v(0.12, -1.0, -0.20), v(0.35, -0.1, 1.0), FIST), (v(0.040, 0.795, -0.232), v(-0.5, 0.0, -1.0), v(0.10, -1.0, 0.15), v(0.25, 0.0, -1.0), FIST)],
+        },
+        // Arms crossed, chin up.
+        Stance::Stands(5) => Pose {
+            hip: v(0.0, 0.790, 0.018), pelvis: [-4.0, 0.0, 0.0], chest: [3.0, 0.0, 5.0], head: [-3.0, -5.0, 5.0],
+            feet: [(v(-0.01, 0.085, 0.120), 16.0), (v(0.035, 0.085, -0.165), 28.0)],
+            knees: [0.2; 2],
+            hands: [(v(0.175, 0.985, -0.075), v(-0.35, -0.75, 1.0), v(0.10, 0.30, -1.0), v(1.0, 0.25, 0.10), HOLD), (v(0.150, 0.945, 0.085), v(-0.35, -0.75, -1.0), v(-0.10, 0.10, 1.0), v(1.0, 0.0, 0.15), LOOSE)],
+        },
+        // At their ease, both hands behind the head.
+        Stance::Stands(6) => Pose {
+            hip: v(0.02, 0.788, 0.030), pelvis: [-8.0, 0.0, 0.0], chest: [6.0, 0.0, 7.0], head: [-5.0, 6.0, 4.0],
+            feet: [(v(-0.01, 0.085, 0.090), 14.0), (v(0.080, 0.085, -0.150), 32.0)],
+            knees: [0.2, 0.4],
+            hands: [1.0f32, -1.0].map(|s| (v(-0.150, 1.260, s * 0.120), v(0.10, 0.35, s), v(-0.25, 0.35, -s), v(-1.0, 0.1, s * 0.25), LOOSE)),
+        },
+        // One arm shows what it has.
+        Stance::Stands(7) => Pose {
+            hip: v(0.0, 0.785, -0.020), pelvis: [6.0, 8.0, 0.0], chest: [-9.0, 8.0, 4.0], head: [6.0, 14.0, 2.0],
+            feet: [(v(0.050, 0.085, 0.175), 26.0), (v(-0.030, 0.085, -0.110), 20.0)],
+            knees: [0.25; 2],
+            hands: [(v(0.030, 1.275, 0.310), v(0.0, -0.25, 1.0), v(-0.10, 0.75, -0.65), v(-0.25, 0.60, 0.75), FIST), (v(0.045, 0.862, -0.150), v(-0.35, 0.0, -1.0), v(0.5, -0.4, 0.70), v(0.50, 0.4, -0.75), FIST)],
+        },
+        // Heels together, a hand at the brow.
+        Stance::Stands(8) => Pose {
+            hip: v(0.0, 0.802, 0.0), pelvis: [0.0; 3], chest: [0.0, 0.0, 3.0], head: [0.0, 0.0, 2.0],
+            feet: [(v(0.0, 0.085, 0.062), 24.0), (v(0.0, 0.085, -0.062), 24.0)],
+            knees: [0.0; 2],
+            hands: [(v(0.120, 1.255, 0.300), v(-0.2, -0.25, 1.0), v(0.20, 0.72, -0.62), v(0.75, 0.45, 0.55), Grip([0.45, 0.0, 0.0, 0.0, 0.0], 0.0)), (v(0.020, 0.730, -0.205), v(-0.8, 0.0, -0.4), v(0.05, -1.0, 0.05), v(0.1, 0.0, -1.0), LOOSE)],
+        },
+        // A fist under the chin, the other arm under that one's elbow.
+        Stance::Stands(9) => Pose {
+            hip: v(0.0, 0.795, -0.025), pelvis: [6.0, 0.0, 0.0], chest: [-4.0, -4.0, 0.0], head: [7.0, -6.0, -3.0],
+            feet: [(v(0.050, 0.085, 0.160), 24.0), (v(-0.015, 0.085, -0.095), 12.0)],
+            knees: [0.25; 2],
+            hands: [(v(0.200, 1.022, 0.085), v(0.10, -1.0, 0.45), v(0.12, 0.80, -0.45), v(0.85, 0.15, 0.40), FIST), (v(0.165, 0.880, 0.075), v(-0.35, -0.6, -1.0), v(0.10, 0.10, 1.0), v(0.55, -0.8, 0.10), LOOSE)],
+        },
+        // Well done.
+        Stance::Stands(10) => Pose {
+            hip: v(0.0, 0.795, 0.030), pelvis: [-8.0, 4.0, 0.0], chest: [6.0, 4.0, 3.0], head: [-8.0, 4.0, 2.0],
+            feet: [(v(-0.015, 0.085, 0.085), 14.0), (v(0.060, 0.085, -0.180), 30.0)],
+            knees: [0.25; 2],
+            hands: [(v(0.330, 1.045, 0.190), v(-0.2, -1.0, 0.45), v(0.80, 0.05, -0.60), v(0.60, 0.0, 0.80), THUMB), (v(0.045, 0.868, -0.140), v(-0.35, 0.0, -1.0), v(0.55, -0.55, 0.62), v(0.45, 0.3, -0.8), HOLD)],
+        },
+        // Slouching, thumbs in the pockets.
+        Stance::Stands(11) => Pose {
+            hip: v(0.030, 0.780, -0.020), pelvis: [5.0, 0.0, 9.0], chest: [-3.0, 0.0, -11.0], head: [5.0, -6.0, 4.0],
+            feet: [(v(0.040, 0.085, 0.150), 28.0), (v(0.0, 0.085, -0.105), 16.0)],
+            knees: [0.3; 2],
+            hands: [1.0f32, -1.0].map(|s| (v(0.030, 0.790, s * 0.205), v(-0.85, 0.1, s * 0.8), v(0.22, -1.0, -s * 0.06), v(0.15, 0.10, s), LOOSE)),
+        },
+        // Two fingers up, twice.
+        Stance::Stands(12) => Pose {
+            hip: v(0.0, 0.790, 0.030), pelvis: [-9.0, 0.0, 0.0], chest: [7.0, 0.0, 4.0], head: [-10.0, 0.0, 2.0],
+            feet: [(v(-0.01, 0.085, 0.080), 6.0), (v(0.055, 0.085, -0.185), 26.0)],
+            knees: [0.1, 0.0],
+            hands: [1.0f32, -1.0].map(|s| (v(0.175, 1.235, s * 0.300), v(-0.2, -0.6, s), v(0.10, 1.0, s * 0.22), v(-1.0, 0.1, s * 0.15), PEACE)),
+        },
+        // Up with it.
+        Stance::Stands(13) => Pose {
+            hip: v(0.0, 0.788, 0.0), pelvis: [0.0, 6.0, 0.0], chest: [-6.0, 10.0, 5.0], head: [3.0, 10.0, 8.0],
+            feet: [(v(0.040, 0.085, 0.165), 22.0), (v(-0.050, 0.085, -0.150), 24.0)],
+            knees: [0.25; 2],
+            hands: [(v(0.060, 1.420, 0.330), v(-0.3, -0.2, 1.0), v(0.05, 1.0, 0.10), v(-0.4, 0.1, 1.0), FIST), (v(0.045, 0.862, -0.150), v(-0.35, 0.0, -1.0), v(0.5, -0.4, 0.70), v(0.50, 0.4, -0.75), FIST)],
+        },
+        // All of it is theirs.
+        Stance::Stands(14) => Pose {
+            hip: v(0.0, 0.782, 0.0), pelvis: [0.0, 0.0, 3.0], chest: [0.0, 0.0, 8.0], head: [4.0, 0.0, 7.0],
+            feet: [(v(0.020, 0.085, 0.170), 24.0), (v(0.020, 0.085, -0.170), 24.0)],
+            knees: [0.25; 2],
+            hands: [1.0f32, -1.0].map(|s| (v(0.110, 1.080, s * 0.430), v(-0.3, -1.0, s * 0.3), v(0.35, 0.10, s), v(0.10, -1.0, s * 0.2), Grip([0.05, 0.10, 0.10, 0.12, 0.16], 1.0))),
         },
         // Leaning in, a finger at whoever looks.
         Stance::Stands(_) => Pose {
@@ -1578,11 +1788,13 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     let mut hr = Hair { to, head, c: tint, dip: if dips == 0 { c } else { dip }, ends: dips & 1 == 1, streak: dips >= 2, how: PLAIN, locks: Vec::new(), skin: skin_c };
     let swings = hair(&mut hr, look.hair);
     out_locks = std::mem::take(&mut hr.locks);
+    (hr.ends, hr.streak) = (false, false);
+    beard(&mut hr, look.beard);
     // What they wear on it.
     let puff = [0.12f32, 0.05, 0.18, 0.16, 0.06, 0.56, 0.13, 0.12, 0.15, 0.03, 0.15, 0.16, 0.13, 0.03, 0.10, 0.03, 0.12, 0.04, 0.05, 0.12, 0.10, 0.13, 0.12, 0.09, 0.04, 0.12, 0.16, 0.0][look.hair as usize % HAIR.len()];
     // How far it stands off beside the ears.
     let off = [0.0f32, 0.0, 0.062, 0.034, 0.0, 0.0, 0.036, 0.0, 0.0, 0.0, 0.030, 0.052, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.010, 0.030, 0.0, 0.0, 0.0, 0.0, 0.034, 0.0][look.hair as usize % HAIR.len()];
-    let specs = to.len();
+    let (specs, specs_from) = (to.len(), to.points.len());
     // (Their arms lie beside the cheeks.)
     let beside = head.at(0.0, 90.0).z.max(head.at(-0.03, 90.0).z) + 0.007;
     match look.wear {
@@ -1619,9 +1831,9 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
         _ => {}
     }
     let specs = [specs, to.len() - specs];
-    let band = |to: &mut Clay, c: Rgb, r: f32| {
+    let band = |to: &mut Clay, c: Rgb, r: f32, more: [f32; 2]| {
         // Over the crown from ear to ear.
-        let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(TOP * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, TOP * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.004 + off * s.abs())); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
+        let way = Way((0..=8).map(|i| { let a = -92.0 + 23.0 * i as f32; let (s, q) = a.to_radians().sin_cos(); let p = head.at(TOP * q.max(-0.1) * 0.98, if s < 0.0 { -90.0 } else { 90.0 }); let top = v(-0.012, TOP * q * (1.0 + puff) + 0.012, s * (0.196 * (1.0 + puff * 0.9) + 0.012 + (off + more[(s < 0.0) as usize]) * s.abs())); if a.abs() > 85.0 { v(-0.010, p.y, top.z) } else { top } }).collect());
         let up = |t: f32| { let p = way.at(t); v(0.0, p.y + 0.02, p.z).normalize() };
         let one = |_: f32| r;
         let th = |_: f32| 0.012;
@@ -1630,9 +1842,14 @@ fn head_of(look: &Look, suit: &Suit, out: &mut Figure) {
     match look.gear % 4 {
         0 => {
             // A headset: one cup with a fin on each side, a microphone.
-            if look.hair != 5 { band(to, DARK, 0.017); }
+            // (It sits on the hair, not in it: as far out as what grows round the ear, within reason. What hangs down in front
+            // of it is lifted by it.)
+            let usual = 0.200 + if look.hair == 5 { 0.02 } else { 0.12 * puff.min(0.18) + off };
+            let grown = [1.0f32, -1.0].map(|s| to.points[from..specs_from].iter().map(|p| Vec3::from(p.pos)).filter(|p| (p.x + 0.010).hypot(p.y + 0.030) < 0.050).map(|p| p.z * s).fold(0.0, f32::max));
+            let cup = |s: f32| usual.max((grown[(s < 0.0) as usize] - 0.010).min(usual + match look.hair { 5 => 0.12, 8 => 0.0, _ => 0.045 }));
+            if look.hair != 5 { band(to, DARK, 0.017, [cup(1.0) - usual, cup(-1.0) - usual]); }
             for s in [1.0f32, -1.0] {
-                let z0 = 0.190 + if look.hair == 5 { 0.02 } else { 0.12 * puff.min(0.18) + off };
+                let z0 = cup(s);
                 let o = |x: f32, y: f32, z: f32| v(-0.010 + x, -0.030 + y, s * z);
                 let six = |r: f32, z: f32| (0..6).map(|i| { let (q, p) = (i as f32 / 6.0 * TAU + 0.52).sin_cos(); o(r * p, r * q * 1.12, z) }).collect::<Vec<_>>();
                 to.add(&prism(&six(0.050, z0 - 0.004), &six(0.056, z0 + 0.018), DARK), PLAIN);
@@ -1767,6 +1984,27 @@ pub fn picture(look: &Look, faces: &[(crate::faces::Face, bool)], club: usize, n
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whoever leans one way has nothing of the other; those who are mixed have some of both; and nothing there is is left
+    /// to nobody.
+    #[test]
+    fn looks_lean_one_way_or_are_mixed() {
+        let some = |lean: Lean, woman: bool| (0..4000u64).map(|k| Look::drawn(k * 7919, lean, woman, 0, 0)).collect::<Vec<_>>();
+        let (fem, masc, mixed) = (some(Lean::Fem, true), some(Lean::Masc, false), some(Lean::Mixed, false));
+        assert!(fem.iter().all(|l| HAIR_LEANS[l.hair as usize][0] > 0 && CUT_LEANS[l.cut as usize][0] > 0 && l.beard == 0));
+        assert!(masc.iter().all(|l| HAIR_LEANS[l.hair as usize][1] > 0 && CUT_LEANS[l.cut as usize][1] > 0 && l.lips == 0));
+        let share = |all: &[Look], f: &dyn Fn(&Look) -> bool| all.iter().filter(|l| f(l)).count() as f32 / all.len() as f32;
+        assert!((0.38..0.54).contains(&share(&masc, &|l| l.beard > 0)));
+        let skirts = |l: &Look| l.cut >= 3 && CUT_LEANS[l.cut as usize][1] == 0;
+        assert!(share(&fem, &skirts) > 0.3 && share(&masc, &skirts) == 0.0 && (0.10..0.40).contains(&share(&mixed, &skirts)));
+        for k in 0..HAIR.len() as u8 {
+            assert!([&fem, &masc].iter().any(|a| a.iter().any(|l| l.hair == k)), "nobody has {}", HAIR[k as usize]);
+        }
+        assert!((1..BEARDS.len() as u8).all(|b| masc.iter().any(|l| l.beard == b)));
+        // (Only a body to go by: most of them lean the way it does.)
+        let all: Vec<Look> = (0..4000u64).map(|k| Look::fresh(k * 7919, true, 0, 0)).collect();
+        assert!((0.88..0.96).contains(&share(&all, &|l| HAIR_LEANS[l.hair as usize][0] > 0)) || share(&all, &|l| HAIR_LEANS[l.hair as usize][0] > 0) > 0.88);
+    }
 
     /// How much of a lock goes through the skin before the face: the worst crossing (m)
     /// and where that is.

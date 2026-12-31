@@ -45,7 +45,7 @@ pub const CLAP: u32 = 23;
 /// Whoever comes over does something of their own. (From [`crate::react::BASE`] on: what everybody else makes of it.)
 const JOINS: u32 = 100;
 const MOPES: u32 = 200;
-/// [`Athlete::nature`] from here on is one of these and no other: for a look at it.
+/// [`Athlete::nature`] has so many times this on top of what they are like for whoever only ever does one of these.
 pub const JUST: u32 = 100;
 
 /// What each of the twelve does, and how often.
@@ -99,16 +99,16 @@ pub fn nature(temper: u32, u: f32) -> u32 {
 
 /// What somebody like that does, the likeliest first.
 pub fn likes(nature: u32) -> Vec<u32> {
-    let mut l = LIKES[nature as usize % 12].to_vec();
+    let mut l = LIKES[(nature % JUST) as usize % 12].to_vec();
     l.sort_by(|a, b| b.1.total_cmp(&a.1));
     l.into_iter().map(|x| x.0).collect()
 }
 
 fn picks(nature: u32, rng: &mut Rng) -> u32 {
     if nature >= JUST {
-        return (nature - JUST).clamp(1, COUNT);
+        return (nature / JUST).clamp(1, COUNT);
     }
-    let list = LIKES[nature as usize % 12];
+    let list = LIKES[(nature % JUST) as usize % 12];
     let mut u = rng.f32() * list.iter().map(|x| x.1).sum::<f32>();
     list.iter().find(|x| { u -= x.1; u <= 0.0 }).unwrap_or(&list[0]).0
 }
@@ -390,6 +390,9 @@ mod tests {
             let all: Vec<u32> = (0..200).map(|_| picks(n, &mut rng)).collect();
             assert!(LIKES[n as usize].iter().all(|x| all.contains(&x.0)));
         }
+        // (Whoever has one of their own does that and nothing else, and is still who they are.)
+        let mut rng = Rng::stream(7, "party");
+        assert!((0..40).all(|_| picks(6 + JUST * BOW, &mut rng) == BOW) && likes(6 + JUST * BOW) == likes(6));
         for t in 0..4 {
             let same: Vec<u32> = (0..12).map(|k| nature(t, k as f32 / 12.0)).collect();
             assert!(same.iter().all(|k| crate::league::people::CHARACTERS[*k as usize].temper == t));

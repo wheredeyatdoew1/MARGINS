@@ -162,7 +162,7 @@ fn picks(ways: &[(u32, f32)], rng: &mut Rng) -> u32 {
 
 /// What somebody like that does about something this good for them.
 fn chooses(a: &Athlete, p: &Play, good: f32, part: Part, rng: &mut Rng) -> u32 {
-    let n = a.nature as usize % 12;
+    let n = (a.nature % party::JUST) as usize % 12;
     let mut ways = if good > 0.0 { GLAD[n] } else { SORRY[n] }.to_vec();
     if good > 0.0 {
         if good < 0.45 && part != Part::Did || good < 0.25 {
@@ -236,7 +236,7 @@ pub fn begins(men: &mut [Man], p: &Play, rng: &Rng) {
         let far = level(men[i].com - ball).length();
         let part = if did.contains(&i) { Part::Did } else if far < 7.0 { Part::Near } else { Part::Far };
         let part = if part == Part::Did && good < 0.0 && a.team != 0 { Part::Was } else { part };
-        let much = good.abs() * match part { Part::Did | Part::Was => 1.9, Part::Near => 1.05, Part::Far => 0.75 } * SHOWS[a.nature as usize % 12];
+        let much = good.abs() * match part { Part::Did | Part::Was => 1.9, Part::Near => 1.05, Part::Far => 0.75 } * SHOWS[(a.nature % party::JUST) as usize % 12];
         // (The same number of dice for everybody.)
         let (u, late) = (rng.f32(), rng.f32());
         let kind = chooses(a, p, good, part, &mut rng);

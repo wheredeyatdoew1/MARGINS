@@ -4,11 +4,12 @@
 use crate::canvas::{Canvas, color, oval};
 use crate::clay::{Rgb, mix};
 use crate::crew::{EYE, HALF, Look, SHADE, SKIN, TINT};
-use crate::faces::Face;
+use crate::faces::{self, Face};
 use glam::{Affine2, Vec2};
 
 const INK: Rgb = [0x17, 0x11, 0x1f];
 const PAPER: Rgb = [0xff, 0xfc, 0xf4];
+const TONGUE: Rgb = [0xf0, 0x6a, 0x7c];
 
 fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
@@ -84,6 +85,12 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
     let kind = &KINDS[look.eyes as usize % KINDS.len()];
     let base = c.to;
     let deep = mix(skin, [0x9c, 0x2f, 0x4e], 0.36);
+    if look.beard == 1 {
+        // A day or two without shaving.
+        c.alpha = 0.26;
+        c.fill(&[round(&[(-1.95, -0.30, true), (-1.45, -0.74, false), (-0.80, -0.96, false), (-0.34, -0.90, false), (0.0, -0.87, false), (0.34, -0.90, false), (0.80, -0.96, false), (1.45, -0.74, false), (1.95, -0.30, true), (1.95, -2.1, true), (-1.95, -2.1, true)])], color(mix(hair, INK, 0.45)));
+        c.alpha = 1.0;
+    }
     // Freckles, marks.
     if !look.freckles.is_multiple_of(3) {
         let spots = [(0.72, -0.82), (0.90, -0.90), (1.08, -0.80), (0.82, -1.00), (1.02, -1.02), (1.22, -0.91), (0.60, -0.93)];
@@ -113,15 +120,43 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
         _ => {}
     }
     // Blush: slanted strokes.
-    if f.blush() > 0.05 {
-        c.alpha = f.blush().min(1.0);
+    const ROSE: Rgb = [0xf0, 0x5a, 0x72];
+    let red = f.blush().max(match f.flush() { 1 => 0.55, 2 | 3 => 1.0, _ => 0.0 });
+    if f.flush() >= 2 {
+        // (Hot under it, too.)
+        c.alpha = if f.flush() == 4 { 0.62 } else { 0.30 };
+        for s in [1.0f32, -1.0] {
+            c.fill(&[oval(s * 1.10, -0.82, if f.flush() == 4 { 0.27 } else { 0.40 }, 0.17)], color(ROSE));
+        }
+        if f.flush() == 3 {
+            c.fill(&[oval(0.0, -0.76, 1.05, 0.15)], color(ROSE));
+        }
+        c.alpha = 1.0;
+    }
+    if red > 0.05 {
+        c.alpha = red.min(1.0);
+        let stroke = |c: &mut Canvas, s: f32, x: f32| c.fill(&[vec![v(s * x, -0.90), v(s * (x + 0.10), -0.74), v(s * (x + 0.155), -0.74), v(s * (x + 0.055), -0.90)]], color(ROSE));
         for s in [1.0f32, -1.0] {
             for i in 0..3 {
-                let x = 0.92 + 0.17 * i as f32;
-                c.fill(&[vec![v(s * x, -0.90), v(s * (x + 0.10), -0.74), v(s * (x + 0.155), -0.74), v(s * (x + 0.055), -0.90)]], color([0xf0, 0x5a, 0x72]));
+                stroke(c, s, 0.92 + 0.17 * i as f32);
+            }
+        }
+        if f.flush() == 3 {
+            for i in 0..5 {
+                stroke(c, 1.0, -0.44 + 0.17 * i as f32);
             }
         }
         c.alpha = 1.0;
+    }
+    if f.has(faces::GLOOM) {
+        // Lines down from the brow, over a shadow.
+        c.alpha = 0.42;
+        c.fill(&[vec![v(-1.75, 1.6), v(1.75, 1.6), v(1.75, 0.34), v(0.0, 0.16), v(-1.75, 0.34)]], color([0x35, 0x35, 0x86]));
+        c.alpha = 1.0;
+        for i in 0..5 {
+            let x = -0.44 + 0.22 * i as f32;
+            brush(c, &[(x, 1.0, 0.05), (x, 0.55, 0.045), (x, [0.12, 0.30, 0.02, 0.26, 0.10][i], 0.0)], [0x2c, 0x2a, 0x62]);
+        }
     }
     // The nose: a cut of red.
     c.fill(&[vec![v(0.0, -0.76), v(0.10, -0.80), v(0.02, -0.845)]], color(deep));
@@ -141,13 +176,110 @@ pub fn draw(c: &mut Canvas, f: &Face, look: &Look, shut: bool) {
         c.paint(&m, color(INK));
         c.fill(&[p], color([0x9f, 0xe4, 0xff]));
     };
-    if f.sweat() > 0.05 {
-        drop(-1.52, 0.22, 0.8 + 0.4 * f.sweat());
+    if f.sweat() > 0.05 || f.has(faces::SWEAT) {
+        drop(-1.52, 0.22, 0.8 + 0.4 * f.sweat().max(if f.has(faces::SWEAT) { 0.8 } else { 0.0 }));
     }
-    if f.tear() > 0.05 {
+    if f.tear() > 0.05 || f.has(faces::TEARS) {
         drop(1.22, -0.86, 0.9);
         drop(-1.12, -0.82, 0.7);
     }
+    signs(c, f);
+}
+
+/// What only shows in drawings: anger, steam, sparkles, a question, a start.
+fn signs(c: &mut Canvas, f: &Face) {
+    if f.has(faces::VEIN) {
+        // Four bent strokes round a middle.
+        let at = v(-1.36, 0.50);
+        for i in 0..4 {
+            let q = Vec2::from_angle(std::f32::consts::FRAC_PI_2 * i as f32 + 0.2);
+            let p = |x: f32, y: f32, w: f32| { let r = at + q.rotate(v(x, y)); (r.x, r.y, w) };
+            brush(c, &[p(0.06, 0.25, 0.03), p(0.075, 0.075, 0.10), p(0.25, 0.06, 0.03)], [0xe0, 0x1f, 0x35]);
+        }
+    }
+    if f.has(faces::STEAM) {
+        // Puffs from both sides of the nose.
+        for s in [1.0f32, -1.0] {
+            let at = v(s * 0.42, -0.86);
+            let puff: Vec<Vec<Vec2>> = [(0.0, 0.0, 0.10), (0.15, 0.05, 0.13), (0.32, 0.03, 0.10), (0.20, -0.07, 0.10)].iter().map(|(x, y, r)| oval(at.x + s * x, at.y + y, *r, r * 0.86)).collect();
+            for p in &puff {
+                let m = c.wire(p, 0.05, true);
+                c.paint(&m, color(INK));
+            }
+            for p in puff {
+                c.fill(&[p], color([0xff, 0xff, 0xff]));
+            }
+        }
+    }
+    let star = |c: &mut Canvas, x: f32, y: f32, r: f32, ink: Rgb| c.fill(&[(0..8).map(|i| v(x, y) + Vec2::from_angle(std::f32::consts::FRAC_PI_4 * i as f32) * if i % 2 == 1 { r * 0.30 } else { r }).collect()], color(ink));
+    if f.has(faces::SPARKLES) {
+        for (x, y, r) in [(1.50, 0.42, 0.24), (1.24, 0.70, 0.13), (-1.48, -0.62, 0.20), (-1.30, -0.96, 0.11), (1.46, -0.70, 0.12)] {
+            star(c, x, y, r * 1.35, INK);
+            star(c, x, y, r, [0xff, 0xe2, 0x4a]);
+        }
+    }
+    if f.has(faces::QUESTION) {
+        let at = v(1.42, 0.40);
+        let p = |x: f32, y: f32, w: f32| (at.x - x, at.y + y, w);
+        for (ink, more) in [(INK, 0.09), ([0xff, 0xd8, 0x3d], 0.0)] {
+            brush(c, &[p(-0.13, 0.13, 0.06 + more), p(-0.06, 0.25, 0.10 + more), p(0.10, 0.22, 0.11 + more), p(0.10, 0.06, 0.10 + more), p(0.0, -0.03, 0.09 + more), p(0.0, -0.12, 0.08 + more)], ink);
+            c.fill(&[oval(at.x, at.y - 0.25, 0.06 + more * 0.5, 0.06 + more * 0.5)], color(ink));
+        }
+    }
+    if f.has(faces::SHOCK) {
+        // Three wedges away from the temple.
+        for (a, r) in [(24.0f32, 0.34), (52.0, 0.40), (80.0, 0.34)] {
+            let d = Vec2::from_angle(a.to_radians());
+            let (from, to) = (v(1.12, 0.40) + d * 0.10, v(1.12, 0.40) + d * (0.10 + r));
+            let w = d.perp() * 0.055;
+            c.fill(&[vec![from, to + w, to - w]], color(INK));
+        }
+    }
+}
+
+/// Eyes that are something else, in their place and about as large as theirs are.
+fn odd(c: &mut Canvas, f: &Face, k: &Kind, side: f32, iris: Rgb) {
+    let (w, h) = (k.wide, k.high.max(0.42));
+    let rim = |c: &mut Canvas, p: Vec<Vec2>, ink: Rgb, wide: f32| {
+        let m = c.wire(&p, wide, true);
+        c.paint(&m, color(INK));
+        c.fill(&[p], color(ink));
+    };
+    match f.odd() {
+        faces::STARS => {
+            let p: Vec<Vec2> = (0..10).map(|i| Vec2::from_angle(std::f32::consts::PI * (0.5 + 0.2 * i as f32)) * v(w, h * 1.10) * if i % 2 == 1 { 0.50 } else { 1.06 }).collect();
+            rim(c, p, [0xff, 0xd8, 0x3d], 0.13);
+            c.fill(&[oval(-side * w * 0.16, h * 0.20, 0.075, 0.075)], color(PAPER));
+        }
+        faces::HEARTS => {
+            let p: Vec<Vec2> = (0..48).map(|i| { let t = i as f32 / 48.0 * std::f32::consts::TAU; let (s, q) = t.sin_cos(); v(w * 0.98 * s * s * s, h * (0.98 * q - 0.38 * (2.0 * t).cos() - 0.15 * (3.0 * t).cos() - 0.06 * (4.0 * t).cos()) + h * 0.08) }).collect();
+            rim(c, p, [0xf2, 0x3d, 0x62], 0.13);
+            c.fill(&[oval(-w * 0.42, h * 0.42, 0.085, 0.065)], color(PAPER));
+        }
+        faces::CROSSES => for s in [1.0f32, -1.0] {
+            brush(c, &[(-w * 0.72, s * h * 0.72, 0.03), (0.0, 0.0, 0.17), (w * 0.72, -s * h * 0.72, 0.03)], INK);
+        },
+        faces::DOTS => c.fill(&[oval(0.0, -h * 0.05, 0.13, 0.20)], color(INK)),
+        faces::BLANK => {
+            rim(c, oval(0.0, 0.0, w * 0.90, h * 0.98), PAPER, 0.12);
+            brush(c, &[(-w * 0.98, h * 0.12, 0.0), (-w * 0.66, h * 0.72, 0.12), (0.0, h * 1.02, 0.18), (w * 0.68, h * 0.74, 0.17), (w * 1.06, h * 0.16, 0.0)], INK);
+        }
+        faces::LINES => brush(c, &[(-w * 0.86, 0.0, 0.08), (0.0, 0.0, 0.14), (w * 0.86, 0.0, 0.08)], INK),
+        faces::STREAMS => {
+            // Shut, and it runs down from them.
+            let y = -h * 0.04;
+            let p = vec![v(-w * 0.44, y), v(w * 0.56, y), v(w * 0.62, -1.02), v(w * 0.40, -1.16), v(-w * 0.26, -1.16), v(-w * 0.50, -1.02)];
+            let m = c.wire(&p, 0.05, true);
+            c.paint(&m, color(INK));
+            c.fill(&[p], color([0x9f, 0xe4, 0xff]));
+            for x in [-w * 0.16, w * 0.22] {
+                brush(c, &[(x, y - 0.12, 0.0), (x, -0.62, 0.05), (x, -0.98, 0.0)], PAPER);
+            }
+            brush(c, &[(-w * 1.0, y + h * 0.28, 0.0), (-w * 0.45, y - h * 0.08, 0.12), (w * 0.35, y - h * 0.08, 0.17), (w * 1.05, y + h * 0.30 + k.lift * 0.3, 0.04)], INK);
+        }
+        _ => {}
+    }
+    let _ = iris;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -159,6 +291,9 @@ fn eye(c: &mut Canvas, f: &Face, look: &Look, k: &Kind, side: f32, shut: bool, i
         // The lid: colour up to the brow, darker towards the lashes.
         let col = SHADE[s % SHADE.len()];
         c.fill(&[round(&[(-w * 1.02, -h * 0.10, true), (-w * 0.78, h * 1.02, false), (w * 0.20, h * 1.42, false), (w * 1.22, h * 0.92 + k.lift * 0.6, false), (w * 1.26, h * 0.10 + k.lift, true), (0.0, h * 0.2, false)])], color(col));
+    }
+    if (1..faces::SHINY).contains(&f.odd()) && !(shut && matches!(f.odd(), faces::STARS | faces::HEARTS | faces::DOTS | faces::BLANK)) {
+        return odd(c, f, k, side, iris);
     }
     if f.spiral() > 0.5 {
         c.fill(&[oval(0.0, 0.0, w * 0.98, h * 1.02)], color(INK));
@@ -224,11 +359,17 @@ fn eye(c: &mut Canvas, f: &Face, look: &Look, k: &Kind, side: f32, shut: bool, i
     c.fill(&[oval(x, y, rx * 0.27, ry * 0.27)], color(PAPER));
     let g = v(x - side * rx * 0.42, y + ry * 0.50);
     c.fill(&[vec![g + v(-0.085, 0.0), g + v(0.0, 0.085), g + v(0.085, 0.0), g + v(0.0, -0.085)]], color(PAPER));
+    if f.odd() == faces::SHINY {
+        // All light: large ones in them, and small ones.
+        for (dx, dy, a, b) in [(-0.34, 0.34, 0.30, 0.34), (0.36, -0.36, 0.20, 0.22), (0.38, 0.26, 0.10, 0.11), (-0.30, -0.44, 0.09, 0.10)] {
+            c.fill(&[oval(x + side * rx * dx, y + ry * dy, rx * a, ry * b)], color(PAPER));
+        }
+    }
     // (The same shade on the iris, in a darker tone, so its colour stays its own.)
     let inner = c.inside(&[oval(x, y, rx, ry)]);
     let whole = c.clip.take();
     c.clip = Some(match &whole { Some(w) => inner.both(w), None => inner });
-    c.alpha = 0.42;
+    c.alpha = if f.odd() == faces::SHINY { 0.16 } else { 0.42 };
     c.fill(&[shade], color([0x16, 0x10, 0x38]));
     c.alpha = 1.0;
     c.clip = was;
@@ -371,7 +512,7 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
             c.paint(&m, color(INK));
         }
     };
-    match f.name {
+    match f.mouth() {
         "calm" => line(c, &[(-0.24, 0.02, 0.0), (0.0, -0.05, 0.06), (0.25, 0.055, 0.0)]),
         "bored" => line(c, &[(-0.17, 0.0, 0.01), (0.0, 0.01, 0.055), (0.18, -0.01, 0.01)]),
         "smirk" => { line(c, &[(-0.20, -0.03, 0.0), (0.06, -0.04, 0.07), (0.30, 0.10, 0.03)]); brush(c, &[(0.27, 0.16, 0.0), (0.32, 0.09, 0.05), (0.30, 0.02, 0.0)], INK); }
@@ -396,7 +537,7 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
             c.paint(&m, color(INK));
         }
         "grit" | "wince" => {
-            let t = if f.name == "wince" { 0.05 } else { 0.0 };
+            let t = if f.mouth() == "wince" { 0.05 } else { 0.0 };
             hole(c, &[(-0.32, 0.05 - t, true), (0.0, 0.10, false), (0.32, 0.05 + t, true), (0.28, -0.10 + t, true), (0.0, -0.09, false), (-0.28, -0.10 - t, true)], true);
             for i in -2..=2 {
                 let x = i as f32 * 0.11;
@@ -410,6 +551,51 @@ fn mouth(c: &mut Canvas, f: &Face, look: &Look) {
         "grin" => hole(c, &[(-0.32, 0.08, true), (0.0, 0.045, false), (0.36, 0.12, true), (0.22, -0.12, false), (-0.08, -0.16, false)], false),
         "laugh" => hole(c, &[(-0.34, 0.12, true), (0.0, 0.09, false), (0.37, 0.15, true), (0.24, -0.19, false), (0.0, -0.28, false), (-0.22, -0.17, false)], false),
         "shout" => hole(c, &[(-0.27, 0.13, true), (0.0, 0.17, false), (0.30, 0.13, true), (0.25, -0.22, true), (0.0, -0.25, false), (-0.22, -0.22, true)], false),
+        "wow" => hole(c, &[(-0.13, 0.15, false), (0.13, 0.15, false), (0.20, -0.10, false), (0.0, -0.27, false), (-0.20, -0.10, false)], false),
+        "cat" => {
+            line(c, &[(-0.36, 0.05, 0.0), (-0.19, -0.095, 0.075), (0.0, 0.045, 0.06), (0.19, -0.095, 0.075), (0.36, 0.05, 0.0)]);
+        }
+        "tongue" => {
+            line(c, &[(-0.28, 0.03, 0.0), (0.0, -0.045, 0.07), (0.30, 0.07, 0.0)]);
+            let p = round(&[(-0.02, -0.045, true), (0.21, 0.0, true), (0.23, -0.17, false), (0.11, -0.26, false), (-0.01, -0.19, false)]);
+            let m = c.wire(&p, 0.055, true);
+            c.paint(&m, color(INK));
+            c.fill(&[p], color(TONGUE));
+            brush(c, &[(0.10, -0.05, 0.0), (0.105, -0.12, 0.03), (0.11, -0.19, 0.0)], INK);
+        }
+        "fangs" => {
+            hole(c, &[(-0.32, 0.09, true), (0.0, 0.05, false), (0.34, 0.11, true), (0.22, -0.15, false), (-0.18, -0.16, false)], false);
+            for x in [-0.19f32, 0.20] {
+                c.fill(&[vec![v(x - 0.055, 0.075), v(x + 0.055, 0.075), v(x, -0.055)]], color(PAPER));
+            }
+        }
+        "triangle" => hole(c, &[(0.0, 0.13, true), (0.19, -0.14, true), (-0.19, -0.14, true)], false),
+        "drool" => {
+            hole(c, &[(-0.20, 0.05, false), (0.02, 0.08, false), (0.22, 0.04, false), (0.02, -0.12, false)], false);
+            let p = round(&[(0.15, -0.04, true), (0.235, -0.02, true), (0.25, -0.22, false), (0.19, -0.30, false), (0.14, -0.20, false)]);
+            let m = c.wire(&p, 0.04, true);
+            c.paint(&m, color(INK));
+            c.fill(&[p], color([0x9f, 0xe4, 0xff]));
+        }
+        "whistle" => {
+            hole(c, &[(0.06, 0.055, false), (0.14, 0.0, false), (0.06, -0.055, false), (-0.02, 0.0, false)], false);
+            for (x, y) in [(-0.09, 0.09), (-0.09, -0.09)] {
+                brush(c, &[(x, y, 0.0), (x - 0.03, y * 0.4, 0.045), (x + 0.02, 0.0, 0.0)], INK);
+            }
+        }
+        "bite" => {
+            line(c, &[(-0.26, 0.03, 0.0), (0.0, -0.02, 0.07), (0.27, 0.05, 0.0)]);
+            let p = vec![v(-0.10, -0.010), v(0.12, -0.002), v(0.11, -0.105), v(-0.09, -0.110)];
+            let m = c.wire(&p, 0.040, true);
+            c.paint(&m, color(INK));
+            c.fill(&[p], color(PAPER));
+            brush(c, &[(0.01, -0.01, 0.02), (0.01, -0.105, 0.02)], INK);
+        }
+        "beam" => {
+            hole(c, &[(-0.38, 0.12, true), (0.0, 0.06, false), (0.42, 0.15, true), (0.26, -0.18, false), (0.0, -0.26, false), (-0.24, -0.17, false)], false);
+            c.fill(&[round(&[(-0.31, 0.085, true), (0.0, 0.035, false), (0.34, 0.11, true), (0.27, 0.015, true), (0.0, -0.05, false), (-0.25, -0.005, true)])], color(PAPER));
+            c.fill(&[round(&[(-0.14, -0.165, false), (0.02, -0.12, false), (0.17, -0.165, false), (0.02, -0.235, false)])], color(TONGUE));
+        }
         _ => line(c, &[(-0.2, 0.0, 0.0), (0.0, -0.02, 0.06), (0.2, 0.0, 0.0)]),
     }
     c.to = base;

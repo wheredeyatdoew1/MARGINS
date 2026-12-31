@@ -51,7 +51,7 @@ pub enum Where {
     Bay,
     /// In a garage, or any other room.
     Room,
-    /// While it loads: nowhere.
+    /// While it loads, and in the menu: nowhere.
     Nowhere,
 }
 

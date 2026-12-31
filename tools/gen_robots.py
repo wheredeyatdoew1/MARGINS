@@ -372,11 +372,14 @@ def head_cage(k, y):
     k.add("head", PAINT, side([(-0.128, y + 0.120), (0.118, y + 0.124), (0.122, y + 0.170), (0.060, y + 0.236), (-0.080, y + 0.240), (-0.140, y + 0.190)], -0.104, 0.104), 0.020)
     for s in (1, -1):
         k.add("head", PAINT, side([(-0.128, y + 0.030), (0.010, y + 0.010), (0.040, y + 0.060), (0.034, y + 0.130), (-0.138, y + 0.130)], 0.070, 0.112, 0.10), 0.012, s)
-        k.add("head", TRIM, side([(0.030, y + 0.022), (0.147, y - 0.001), (0.150, y + 0.013), (0.030, y + 0.042)], 0.074, 0.094), 0.004, s)
-        k.add("head", TRIM, side([(0.030, y + 0.070), (0.150, y + 0.053), (0.153, y + 0.067), (0.030, y + 0.090)], 0.074, 0.094), 0.004, s)
-        k.add("head", TRIM, side([(0.137, y + 0.002), (0.151, y + 0.002), (0.155, y + 0.112), (0.141, y + 0.112)], 0.020, 0.036), 0.003, s)
-    for v in (-0.004, 0.050, 0.100):
-        k.add("head", TRIM, side([(0.134, y + v), (0.156, y + v), (0.158, y + v + 0.018), (0.136, y + v + 0.018)], -0.090, 0.090), 0.004)
+        # (Two uprights, from inside one bar to inside the other.)
+        k.add("head", TRIM, side([(0.143, y + 0.002), (0.155, y + 0.002), (0.155, y + 0.060), (0.143, y + 0.060)], 0.018, 0.034), 0.001, s)
+    # Two bars, each bent round the face out of one piece: where it bends its lengths share an end.
+    for v, back in ((-0.004, 0.026), (0.050, 0.010)):
+        half = [((0.000, 0.102), (0.000, 0.084), back), ((0.116, 0.102), (0.107, 0.084), 0), ((0.158, 0.062), (0.140, 0.053), 0)]
+        ends = [[(x, y + v + up + h, side_ * z) for h in (0, 0.018) for x, z in (o, n)] for side_, row in ((1, half), (-1, half[::-1])) for o, n, up in row]
+        for a, b in zip(ends, ends[1:]):
+            k.add("head", TRIM, a + b, 0.001)
     k.add("head", TRIM, side([(-0.120, y + 0.238), (0.050, y + 0.234), (0.116, y + 0.178), (0.134, y + 0.184), (0.066, y + 0.256), (-0.110, y + 0.258)], -0.020, 0.020), 0.005)
 
 
@@ -441,9 +444,14 @@ def head_block(k, y):
 def head_visor(k, y):
     """A dome of flats with dark glass right round the front."""
     k.add("head", FRAME, fr(y + 0.004, (-0.064, 0.066, -0.050, 0.050), y + 0.080, (-0.084, 0.080, -0.072, 0.072)), 0.006)
-    k.add("head", PAINT, [(x, v, z) for v, a, b, z0, z1 in ((y + 0.132, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)) for x, w in ((a, z0), (a + 0.05, z1), (b - 0.05, z1), (b, z0)) for z in (-w, w)], 0)
+    # (The dark behind the glass, up into the dome and down into the jaw: nothing is to be seen through between them.)
+    k.add("head", FRAME, [(x, v, z) for v in (y + 0.030, y + 0.145) for x, w in ((0.084, 0.060), (0.048, 0.090), (-0.072, 0.090), (-0.112, 0.052)) for z in (-w, w)], 0.002)
+    # A ring of eight corners, smaller by `q` round `c`: flat faces between any two of them. (Not without a bevel: the scene
+    # would paint it as if it stood somewhere else.)
+    ring = lambda c, q, v, at: [(c + (x - c) * q, v, s * z * q) for x, z in at for s in (-1, 1)]  # noqa: E731
+    k.add("head", PAINT, [p for v, q in ((y + 0.132, 1.0), (y + 0.180, 0.90), (y + 0.226, 0.48)) for p in ring(-0.016, q, v, ((-0.128, 0.052), (-0.078, 0.098), (0.054, 0.098), (0.104, 0.052)))], 0.003)
     k.add("head", GLASS, [(x + (0.006 if v > y + 0.1 else 0), v, z) for v in (y + 0.048, y + 0.128) for x, w in ((0.110, 0.046), (0.052, 0.093), (-0.010, 0.093)) for z in (-w, w)], 0.003)
-    k.add("head", PAINT, [(x, v, z) for v, q in ((y - 0.012, 0.82), (y + 0.044, 1.0)) for x, w in ((0.112 * q, 0.044), (0.050, 0.096 * q), (-0.110, 0.092 * q), (-0.126, 0.050)) for z in (-w, w)], 0)
+    k.add("head", PAINT, [p for v, q in ((y - 0.012, 0.84), (y + 0.044, 1.0)) for p in ring(-0.030, q, v, ((0.112, 0.044), (0.050, 0.096), (-0.110, 0.092), (-0.126, 0.050)))], 0.003)
     for s in (1, -1):
         k.add("head", TRIM, side([(-0.110, y + 0.040), (-0.030, y + 0.040), (-0.014, y + 0.150), (-0.130, y + 0.160)], 0.088, 0.112, 0.14), 0.006, s)
 
@@ -615,7 +623,7 @@ def material(name, k, club, number, away=False):
     # (The Moths wear their eyespots there.)
     if club != "moths":
         digits("ns", "(q.x - (%s)) * sg" % (f % sx), "q.y - %s" % (f % (j["shoulder"] + sy)), ss, "step(0.6, abs(m.z)) * arm * step(%s, q.y)" % (f % (j["shoulder"] - 0.24)))
-    hy, hx, hs = {"ram": (0.170, -0.040, 0.085), "cage": (0.178, -0.036, 0.105), "drum": (0.150, -0.02, 0.001), "crest": (0.150, -0.030, 0.085), "hare": (0.156, -0.055, 0.060), "swept": (0.150, -0.030, 0.075), "block": (0.140, -0.030, 0.078), "visor": (0.150, -0.030, 0.070)}[k.spec["head"]]
+    hy, hx, hs = {"ram": (0.170, -0.040, 0.085), "cage": (0.178, -0.036, 0.105), "drum": (0.150, -0.02, 0.001), "crest": (0.150, -0.030, 0.085), "hare": (0.156, -0.055, 0.060), "swept": (0.150, -0.030, 0.075), "block": (0.140, -0.030, 0.078), "visor": (0.186, -0.022, 0.064)}[k.spec["head"]]
     vars_.append(("lo", "sheet(vec2<f32>(0.5 + (p.x - (%s)) * sg / %s, 0.5 + (y0 - %s) / %s), vec2<f32>(8.0, 8.0), %d.0)" % (f % hx, f % hs, f % (j["neck"] + 0.012 + hy), f % hs, 10 + ci)))
     marks.append(("lo", "step(0.45, abs(n.z)) * (1.0 - arm) * step(%s, y0)" % (f % (j["neck"] + 0.06)), "lo.rgb"))
     # (Written up the shin's outer side, as on the side of a car.)

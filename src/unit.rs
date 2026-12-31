@@ -59,6 +59,16 @@ impl Bent {
     }
 }
 
+/// The joint between two limbs of these lengths, on the side of `pole`.
+fn bent(a: Vec3, b: Vec3, la: f32, lb: f32, pole: Vec3) -> Vec3 {
+    let d = b - a;
+    let l = d.length().clamp((la - lb).abs() + 0.005, la + lb - 0.002);
+    let w = d.normalize_or(Vec3::NEG_Y);
+    let out = (pole - w * pole.dot(w)).normalize_or(w.any_orthonormal_vector());
+    let t = (la * la + l * l - lb * lb) / (2.0 * l);
+    a + w * t + out * (la * la - t * t).max(0.0).sqrt()
+}
+
 impl Unit {
     /// Where every bone is and how it is turned, for one that stands at `root` (on the ground), turned by `turn`.
     pub fn places(&self, b: &Bent, root: Vec3, turn: Quat) -> [(Vec3, Quat); 15] {
@@ -70,6 +80,73 @@ impl Unit {
         }
         out
     }
+    /// A celebration ([`crate::party`]) `t` seconds after it began, on the spot: for somebody who is only looked at. (On the
+    /// field its muscles do it.)
+    pub fn celebrates(&self, kind: u32, t: f32, root: Vec3, turn: Quat) -> [(Vec3, Quat); 15] {
+        use crate::party::{self, HOPS};
+        let long = party::lasts(kind);
+        let ease = |a: f32, b: f32| { let u = ((t - a) / (b - a)).clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) };
+        // (They come out of standing about, and go back to it.)
+        let much = ease(0.0, 0.35) * (1.0 - ease(long - 0.1, long + 0.45));
+        let q = party::pose(kind, t.clamp(0.0, long));
+        let at = &self.at;
+        let (thigh, shin) = (at[10].distance(at[9]), at[11].distance(at[10]));
+        let walks = if q.go[0] > 0.3 && !q.kneels { (q.go[0] / 1.4).min(1.0) * much } else { 0.0 };
+        let down = if q.kneels || kind == party::KNEE { let on = if kind == party::KNEE { ease(0.25, 0.75) * (1.0 - ease(2.6, 3.1)) } else { much * (1.0 - ease(1.6, 2.1)) }; on * (at[0].y - thigh - 0.10 - (at[0].y - at[9].y)) } else { 0.0 };
+        let low = 0.34 * self.leg * q.low * much + 0.012;
+        let u = (t - 0.35).rem_euclid(0.85);
+        let up = if kind == HOPS && t > 0.35 && t < 3.4 { (2.1 * u - 4.905 * u * u).max(0.0) } else { 0.0 };
+        let sway = if q.go[1] != 0.0 { 0.13 * (std::f32::consts::TAU * 0.95 * t).sin() * much } else { 0.0 };
+        let turn = turn * Quat::from_rotation_y(-q.yaw * much);
+        let bow = (q.dips + 0.6 * q.lean) * much;
+        let mut out = [(Vec3::ZERO, Quat::IDENTITY); 15];
+        // Everything first as if they stood at 0 and looked along +x.
+        out[0] = (at[0] + Vec3::new(-0.10 * q.dips * much, up - low.max(down), sway), Quat::from_rotation_y(-0.35 * q.twist * much) * Quat::from_rotation_z(-0.45 * bow));
+        let hang = |out: &[(Vec3, Quat); 15], i: usize, j: usize| out[i].0 + out[i].1 * (at[j] - at[i]);
+        out[1] = (hang(&out, 0, 1), Quat::from_rotation_y(-q.twist * much) * Quat::from_rotation_z(-1.1 * bow));
+        let nod = q.look.map_or(0.0, |l| (l / 3.0).atan().clamp(-0.6, 0.7)) * much;
+        out[2] = (hang(&out, 1, 2), Quat::from_rotation_y(-0.4 * q.twist * much - (q.aside / 3.0).atan() * much) * Quat::from_rotation_z(0.75 * nod - 0.6 * bow));
+        for side in 0..2 {
+            let s = [1.0f32, -1.0][side];
+            // An arm: from hanging down to where the hand is to be.
+            let (a, e, w) = (3 + side * 3, 4 + side * 3, 5 + side * 3);
+            let (la, lb) = (at[e].distance(at[a]), at[w].distance(at[e]));
+            let k = (la + lb) / 0.52;
+            let rest = Vec3::new(0.07, -0.485, 0.10);
+            let hand = q.hands[side].map_or(rest, |h| h.0);
+            let swing = Vec3::new(0.16 * walks * (std::f32::consts::TAU * 0.85 * t).sin() * s, 0.0, 0.0);
+            let h = (rest.lerp(hand, much) + if q.hands[side].is_none() { swing } else { Vec3::ZERO }) * k;
+            let from = hang(&out, 1, a);
+            let chest = Quat::from_rotation_y(-0.5 * q.twist * much);
+            let to = from + chest * Vec3::new(h.x, h.y, h.z * s);
+            let elbow = bent(from, to, la, lb, chest * Vec3::new(-0.45, -0.75, s * 0.75));
+            let straight = Quat::from_rotation_arc((at[e] - at[a]).normalize(), Vec3::NEG_Y);
+            let one = Quat::from_rotation_arc(Vec3::NEG_Y, (elbow - from).normalize()) * straight;
+            let two = Quat::from_rotation_arc(one * (at[w] - at[e]).normalize(), (to - elbow).normalize_or(Vec3::NEG_Y)) * one;
+            out[a] = (from, one);
+            out[e] = (hang(&out, a, e), two);
+            out[w] = (hang(&out, e, w), two);
+            // A leg: its foot stays where it is, unless they walk or kneel.
+            let (a, e, w) = (9 + side * 3, 10 + side * 3, 11 + side * 3);
+            let from = hang(&out, 0, a);
+            let ph = std::f32::consts::TAU * 0.85 * t + if side == 0 { 0.0 } else { std::f32::consts::PI };
+            let mut to = at[w] + Vec3::new(0.19 * walks * ph.sin(), up + 0.09 * walks * ph.cos().max(0.0), 0.0);
+            let k = if down > 0.0 { down / (at[0].y - thigh - 0.10 - (at[0].y - at[9].y)) } else { 0.0 };
+            let mut toe = 0.0;
+            if side == 0 {
+                to.x += k * (thigh * 0.96);
+            } else {
+                to += Vec3::new(-shin * 0.94, 0.02, 0.0) * k;
+                toe = -1.15 * k;
+            }
+            let knee = bent(from, to, thigh, shin, Vec3::new(1.0, if side == 1 { -0.5 * k } else { 0.3 * k }, s * 0.10));
+            out[a] = (from, Quat::from_rotation_arc((at[e] - at[a]).normalize(), (knee - from).normalize()));
+            out[e] = (hang(&out, a, e), Quat::from_rotation_arc((at[w] - at[e]).normalize(), (to - knee).normalize_or(Vec3::NEG_Y)));
+            out[w] = (hang(&out, e, w), Quat::from_rotation_z(toe));
+        }
+        out.map(|(p, r)| (root + turn * p, turn * r))
+    }
+
     pub fn pieces(&self, model: u32, places: &[(Vec3, Quat); 15]) -> impl Iterator<Item = Piece> {
         let (at, part, places) = (self.at, self.part, *places);
         (0..15).filter(move |i| part[*i][1] > 0).map(move |i| {
@@ -97,7 +174,8 @@ fn faces(pts: &[[f64; 3]]) -> Vec<(Vec3, Vec<Vec3>)> {
                     n = -n;
                 }
                 let d = n.dot(q[a]);
-                if out.iter().any(|f| f.0.dot(n) > 0.9999) || q.iter().any(|p| n.dot(*p) > d + 2e-5) {
+                // (Two faces can look almost the same way and still be two: only one that has these corners is this one.)
+                if out.iter().any(|f| f.0.dot(n) > 0.9999 && [a, b, c].iter().all(|i| f.0.dot(q[*i] - f.1[0]).abs() < 4e-5)) || q.iter().any(|p| n.dot(*p) > d + 2e-5) {
                     continue;
                 }
                 let mut on: Vec<Vec3> = Vec::new();
@@ -113,6 +191,10 @@ fn faces(pts: &[[f64; 3]]) -> Vec<(Vec3, Vec<Vec3>)> {
                 let u = (on[0] - m).normalize_or(n.any_orthonormal_vector());
                 let v = n.cross(u);
                 on.sort_by(|x, y| (*x - m).dot(v).atan2((*x - m).dot(u)).total_cmp(&(*y - m).dot(v).atan2((*y - m).dot(u))));
+                // (Whatever lies inside of the others' outline is no corner of it.)
+                while let Some(k) = (0..on.len()).find(|&k| { let (p, q, r) = (on[(k + on.len() - 1) % on.len()], on[k], on[(k + 1) % on.len()]); on.len() > 3 && (q - p).cross(r - q).dot(n) < -1e-7 }) {
+                    on.remove(k);
+                }
                 out.push((n, on));
             }
         }
@@ -158,6 +240,7 @@ pub struct Shape {
 /// Where the numbers and signs go.
 #[derive(Clone, Copy, Default)]
 struct Marks {
+    half: f32,
     shoulder: f32,
     shoulder_z: f32,
     waist: f32,
@@ -181,7 +264,7 @@ pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
 pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
     let spec = k.spec.unwrap_or(forge::Spec([0; 7]));
     let j = &k.j;
-    let marks = Marks { shoulder: j.shoulder as f32, shoulder_z: j.shoulder_z as f32, waist: j.waist as f32, neck: j.neck as f32, knee: j.knee as f32, ankle: j.ankle as f32, shin: j.shin as f32, core: spec.0[1] as usize % 4, shoulders: spec.0[2] as usize % 4, head: spec.0[0] as usize % 8 };
+    let marks = Marks { half: k.tall as f32 / 2.0, shoulder: j.shoulder as f32, shoulder_z: j.shoulder_z as f32, waist: j.waist as f32, neck: j.neck as f32, knee: j.knee as f32, ankle: j.ankle as f32, shin: j.shin as f32, core: spec.0[1] as usize % 4, shoulders: spec.0[2] as usize % 4, head: spec.0[0] as usize % 8 };
     let mut unit = Unit { tall: k.tall as f32, leg: (j.hip - j.ankle) as f32, chest: Vec3::new(0.0, j.shoulder as f32 - 0.06, 0.0), ..Default::default() };
     for (i, n) in BONES.iter().enumerate() {
         unit.at[i] = k.bones.iter().find(|b| b.0 == *n).map_or(Vec3::ZERO, |b| Vec3::new(b.1[0] as f32, b.1[1] as f32, b.1[2] as f32));
@@ -464,7 +547,8 @@ impl Coat<'_> {
         let m = &self.m;
         let sg = if p.z > 0.0 { 1.0 } else { -1.0 };
         if what == 3 {
-            let k = (p.y + 0.9 * p.z * sg) / 0.21 + 0.1;
+            // (Counted from its middle, as on the field.)
+            let k = (p.y - m.half + 0.9 * p.z * sg) / 0.21 + 0.1;
             return self.glass.lerp(Vec3::ONE, 0.34 * step(k - k.floor(), 0.16));
         }
         let (dy, dz) = (p.y - m.shoulder, p.z.abs() - m.shoulder_z);
@@ -498,7 +582,7 @@ impl Coat<'_> {
             c = digits(c, (q.x - sx) * sg, q.y - (m.shoulder + sy), ss);
         }
         if !arm && n.z.abs() >= 0.45 && p.y >= m.neck + 0.06 {
-            let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.150, -0.030, 0.070)][m.head];
+            let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)][m.head];
             let l = cell(0.5 + (p.x - hx) * sg / hs, 0.5 + (p.y - (m.neck + 0.012 + hy)) / hs, &self.signs.own, self.signs.sign);
             c = c.lerp(Vec3::new(l[0], l[1], l[2]), l[3]);
         }
@@ -699,4 +783,54 @@ pub fn sign(club: usize, n: usize) -> (u32, u32, Vec<u8>) {
     let by = if club < crate::stage::FILED as usize || crate::brand::pictured(club) { 1.0 } else { 0.88 };
     logos::draw(&mut c, club, Vec2::splat((1.0 - by) * 0.5 * n as f32), by * n as f32);
     (n as u32, n as u32, c.rgba())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::forge::{self, Spec};
+
+    /// Nothing of any head can be seen through: every block of it is closed all round. And every one that is painted has an
+    /// edge that is taken off, or the engine paints it as if it were elsewhere.
+    #[test]
+    fn heads_are_whole() {
+        let mut most = 0;
+        for head in 0..Spec::choices(0).len() as u8 {
+            let mut s = Spec([0; 7].map(|_| 0));
+            s.0[0] = head;
+            let k = forge::build(s);
+            for b in &k.blocks {
+                let f = faces(&b.pts);
+                let mut sum = Vec3::ZERO;
+                let mut all = 0.0;
+                for (n, on) in &f {
+                    let area = (1..on.len() - 1).map(|i| (on[i] - on[0]).cross(on[i + 1] - on[0])).sum::<Vec3>();
+                    assert!(area.dot(*n) > 0.0, "{head} {}: a face that is turned round", b.bone);
+                    (sum, all) = (sum + area, all + area.length());
+                }
+                assert!(f.len() >= 4 && sum.length() < 2e-3 * all, "{head} {}: {} faces, open by {} of {all}", b.bone, f.len(), sum.length());
+                assert!(b.round > 0.0 || b.bone != "head", "{head}: a block of the head without a bevel");
+                most = most.max(f.len());
+            }
+        }
+        assert!(most >= 6);
+    }
+
+    /// Whoever celebrates in the garage stands on its floor all the while, or is in the air for a moment.
+    #[test]
+    fn celebrations_stay_above_the_floor() {
+        let k = forge::build(crate::forge::SQUADS[0][0].1);
+        let u = shape(&k, [0.02; 2]).unit;
+        for kind in 1..=crate::party::COUNT {
+            let mut lowest = 9.0f32;
+            for i in 0..80 {
+                let at = u.celebrates(kind, i as f32 * 0.05, Vec3::ZERO, Quat::IDENTITY);
+                let low = [11, 14].map(|i| at[i].0.y).into_iter().fold(9.0f32, f32::min) - u.at[11].y;
+                assert!(low > -0.06 && low < 0.45, "{kind} at {}: its ankles are {low} from where they stand", i as f32 * 0.05);
+                assert!(at.iter().all(|x| x.0.is_finite() && x.1.is_finite()));
+                lowest = lowest.min(low);
+            }
+            assert!(lowest < 0.05, "{kind} never comes down");
+        }
+    }
 }
