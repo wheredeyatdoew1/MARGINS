@@ -1462,7 +1462,7 @@ fn a_touchdown_is_celebrated() {
                     app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, _)| e)
                 });
                 let Some(who) = who else { bad.push(format!("{}: nobody has it", NAMES[kind as usize])); continue };
-                app.world.query::<(Entity, &mut Athlete)>().find(|(e, _)| *e == who).unwrap().1.nature = party::JUST + kind;
+                app.world.query::<(Entity, &mut Athlete)>().find(|(e, _)| *e == who).unwrap().1.nature = party::JUST * kind;
                 let (e, p) = seat(&app);
                 app.world.insert(e, Play { phase: play::OVER, clock: -dt, result: seven::TOUCHDOWN, ..p });
                 let me = [who.index, who.generation];

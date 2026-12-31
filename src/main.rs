@@ -81,6 +81,8 @@ margins front [--at 60,...] [--size W,H]   pictures of the menu (its first four 
 margins shows [--plays N] [--at 60,...]    N plays of a match, then pictures of all that is shown between the quarters, so many
                                            hundredths of a second into each page
 margins crew [--size 2400x1350] [--out D]  pictures of pilots side by side, from before and behind, and of their faces
+margins heads [--clubs C,0] [--on NUMBER] [--size 2400x900] [--out D]
+                                           the heads of units from near by, all kinds from three sides
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot, 50 to 52 a referee;
@@ -923,7 +925,7 @@ fn filmed(a: &Args) -> Result<(), String> {
         if let Some(k) = party && game(app).1.phase == play::LIVE && game(app).1.clock > 0.5 {
             let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
             if let Some((_, m)) = app.world.query::<(Entity, &mut Athlete)>().find(|m| m.1.carries != 0 && (k != margins::party::SLIDE || m.1.runs[0].hypot(m.1.runs[1]) > 5.0)) {
-                m.nature = margins::party::JUST + k;
+                m.nature = m.nature % margins::party::JUST + margins::party::JUST * k;
                 party = None;
                 println!("{n}: {}, slot {}", margins::party::NAMES[k as usize % 23], m.slot);
                 let (e, p) = game(app);
@@ -1016,6 +1018,8 @@ fn main() -> ExitCode {
                 film::shows(&mut app, &f, a.plays)
             }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "parties" => lineup::parties(a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "heads" => lineup::heads(a.size, &a.out, a.clubs[0] as usize, a.on).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "sheet" => sheet(),

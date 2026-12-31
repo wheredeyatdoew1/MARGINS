@@ -61,16 +61,18 @@ fn head_swept(k: &mut Kit, y: f64) {
 /// A dome of flats with dark glass right round the front.
 fn head_visor(k: &mut Kit, y: f64) {
     k.add("head", FRAME, fr(y + 0.004, [-0.064, 0.066, -0.050, 0.050], y + 0.080, [-0.084, 0.080, -0.072, 0.072]), 0.006, 0.0, false);
+    // (The dark behind the glass, up into the dome and down into the jaw: nothing is to be seen through between them.)
+    k.add("head", FRAME, [y + 0.030, y + 0.145].into_iter().flat_map(|v| [(0.084, 0.060), (0.048, 0.090), (-0.072, 0.090), (-0.112, 0.052)].into_iter().flat_map(move |(x, z)| [[x, v, -z], [x, v, z]])).collect(), 0.002, 0.0, false);
     let both = |list: &[(f64, f64, f64)]| -> Vec<P> { list.iter().flat_map(|(x, v, w)| [[*x, *v, -w], [*x, *v, *w]]).collect() };
-    let mut dome = Vec::new();
-    for (v, a, b, z0, z1) in [(y + 0.132, -0.128, 0.104, 0.052, 0.098), (y + 0.180, -0.120, 0.086, 0.046, 0.090), (y + 0.226, -0.070, 0.034, 0.022, 0.050)] {
-        dome.extend([(a, v, z0), (a + 0.05, v, z1), (b - 0.05, v, z1), (b, v, z0)]);
-    }
-    k.add("head", PAINT, both(&dome), 0.0, 0.0, false);
+    // A ring of eight corners, smaller by `q` round `c`: flat faces between any two of them. (Not without a bevel: the scene
+    // would paint it as if it stood somewhere else.)
+    let ring = |c: f64, q: f64, v: f64, at: [(f64, f64); 4]| at.map(|(x, z)| (c + (x - c) * q, v, z * q));
+    let dome: Vec<(f64, f64, f64)> = [(y + 0.132, 1.0), (y + 0.180, 0.90), (y + 0.226, 0.48)].into_iter().flat_map(|(v, q)| ring(-0.016, q, v, [(-0.128, 0.052), (-0.078, 0.098), (0.054, 0.098), (0.104, 0.052)])).collect();
+    k.add("head", PAINT, both(&dome), 0.003, 0.0, false);
     let glass: Vec<(f64, f64, f64)> = [y + 0.048, y + 0.128].into_iter().flat_map(|v| [(0.110, 0.046), (0.052, 0.093), (-0.010, 0.093)].map(|(x, w)| (x + if v > y + 0.1 { 0.006 } else { 0.0 }, v, w))).collect();
     k.add("head", GLASS, both(&glass), 0.003, 0.0, false);
-    let jaw: Vec<(f64, f64, f64)> = [(y - 0.012, 0.82), (y + 0.044, 1.0)].into_iter().flat_map(|(v, q)| [(0.112 * q, v, 0.044), (0.050, v, 0.096 * q), (-0.110, v, 0.092 * q), (-0.126, v, 0.050)]).collect();
-    k.add("head", PAINT, both(&jaw), 0.0, 0.0, false);
+    let jaw: Vec<(f64, f64, f64)> = [(y - 0.012, 0.84), (y + 0.044, 1.0)].into_iter().flat_map(|(v, q)| ring(-0.030, q, v, [(0.112, 0.044), (0.050, 0.096), (-0.110, 0.092), (-0.126, 0.050)])).collect();
+    k.add("head", PAINT, both(&jaw), 0.003, 0.0, false);
     for s in [1.0, -1.0] {
         k.add("head", TRIM, side(&[[-0.110, y + 0.040], [-0.030, y + 0.040], [-0.014, y + 0.150], [-0.130, y + 0.160]], 0.088, 0.112, 0.14), 0.006, s, false);
     }
@@ -362,12 +364,20 @@ fn head_cage(k: &mut Kit, y: f64) {
     k.add("head", PAINT, side(&[[-0.128, y + 0.12], [0.118, y + 0.124], [0.122, y + 0.17], [0.06, y + 0.236], [-0.08, y + 0.24], [-0.14, y + 0.19]], -0.104, 0.104, 0.0), 0.02, 0.0, false);
     for s in [1.0, -1.0] {
         k.add("head", PAINT, side(&[[-0.128, y + 0.03], [0.01, y + 0.01], [0.04, y + 0.06], [0.034, y + 0.13], [-0.138, y + 0.13]], 0.07, 0.112, 0.1), 0.012, s, false);
-        k.add("head", TRIM, side(&[[0.03, y + 0.022], [0.147, y - 0.001], [0.15, y + 0.013], [0.03, y + 0.042]], 0.074, 0.094, 0.0), 0.004, s, false);
-        k.add("head", TRIM, side(&[[0.03, y + 0.07], [0.15, y + 0.053], [0.153, y + 0.067], [0.03, y + 0.09]], 0.074, 0.094, 0.0), 0.004, s, false);
-        k.add("head", TRIM, side(&[[0.137, y + 0.002], [0.151, y + 0.002], [0.155, y + 0.112], [0.141, y + 0.112]], 0.02, 0.036, 0.0), 0.003, s, false);
+        // (Two uprights, from inside one bar to inside the other.)
+        k.add("head", TRIM, side(&[[0.143, y + 0.002], [0.155, y + 0.002], [0.155, y + 0.060], [0.143, y + 0.060]], 0.018, 0.034, 0.0), 0.001, s, false);
     }
-    for v in [-0.004, 0.05, 0.1] {
-        k.add("head", TRIM, side(&[[0.134, y + v], [0.156, y + v], [0.158, y + v + 0.018], [0.136, y + v + 0.018]], -0.09, 0.09, 0.0), 0.004, 0.0, false);
+    // Two bars, each bent round the face out of one piece: where it bends its lengths share an end.
+    for (v, up) in [(-0.004, 0.026), (0.050, 0.010)] {
+        let ends = [([0.000, 0.102], [0.000, 0.084], up), ([0.116, 0.102], [0.107, 0.084], 0.0), ([0.158, 0.062], [0.140, 0.053], 0.0)];
+        let end = |i: usize| -> Vec<P> {
+            let ((o, n, up), z) = if i < 3 { (ends[i], 1.0) } else { (ends[5 - i], -1.0) };
+            let v = y + v + up;
+            vec![[o[0], v, z * o[1]], [n[0], v, z * n[1]], [o[0], v + 0.018, z * o[1]], [n[0], v + 0.018, z * n[1]]]
+        };
+        for i in 0..5 {
+            k.add("head", TRIM, [end(i), end(i + 1)].concat(), 0.001, 0.0, false);
+        }
     }
     k.add("head", TRIM, side(&[[-0.12, y + 0.238], [0.05, y + 0.234], [0.116, y + 0.178], [0.134, y + 0.184], [0.066, y + 0.256], [-0.11, y + 0.258]], -0.02, 0.02, 0.0), 0.005, 0.0, false);
 }

@@ -5,8 +5,11 @@ use super::pages::{P, color, name, short, tint, worth};
 use super::{Do, Event, Office, Page};
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, see};
 use russet_render::UiShape;
-use margins::crew::{BROWS, BUILDS, CUTS, DIPS, DYE, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
+use margins::crew::{BEARDS, BROWS, BUILDS, CUTS, DIPS, DYE, EARS, EYE, EYES, FACES, FRECKLES, GEAR, HAIR, LASHES, LIPS, Look, MARKS, SHADOW, SKIN, TINT, WEAR};
+use margins::crew::STANCES;
+use margins::faces::{self, Own};
 use margins::forge::{SLOTS, Spec};
+use super::bay::Shows;
 use margins::league::notebook;
 use margins::league::people::{GROWTH, Line, MOODS, Person, TIERS, WIRED, rating, sure, tier};
 use margins::league::{FREE, League, STEP};
@@ -37,8 +40,25 @@ pub(super) const INKS: [C; 48] = {
 };
 
 /// The tabs for a robot's parts, and for a pilot's looks. What colours they wear is their club's (`wardrobe`).
-const UNIT: [&str; 7] = ["HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET"];
-const PILOT: [&str; 7] = ["IDENTITY", "BODY", "FACE", "HAIR", "EYES", "MAKEUP", "OUTFIT"];
+const UNIT: [&str; 8] = ["HEAD", "CORE", "SHOULDERS", "ARMS", "HIPS", "LEGS", "FEET", "CELEBRATION"];
+const PILOT: [&str; 9] = ["IDENTITY", "BODY", "FACE", "HAIR", "EYES", "MAKEUP", "OUTFIT", "EXPRESSIONS", "SIGNATURE POSE"];
+/// The last of each, which have pages of their own.
+const PARTY: usize = 7;
+const MOODS_: usize = 7;
+const POSE: usize = 8;
+/// What of a face is changed there ([`Do::Slot`] from [`PIECE`] on), and what of it is chosen ([`Do::Part`] of these).
+const PIECES: [&str; 5] = ["WHOLE FACE", "EYES", "BROWS", "MOUTH", "BLUSH & EFFECTS"];
+const PIECE: u8 = 8;
+const WHOLE: u8 = 64;
+const LOOKS_: u8 = 65;
+const FROWNS_: u8 = 66;
+const MOUTHS_: u8 = 67;
+const FLUSH_: u8 = 68;
+const EXTRA_: u8 = 69;
+const HELD_: u8 = 70;
+const SHAKES_: u8 = 71;
+const STANCE_: u8 = 72;
+const PARTY_: u8 = 73;
 
 /// A choice about a pilot: what it is called, its names (or colours), and where it is kept.
 struct Choice {
@@ -48,7 +68,7 @@ struct Choice {
     get: fn(&Look) -> u8,
     set: fn(&mut Look, u8),
 }
-const CHOICES: [Choice; 23] = [
+const CHOICES: [Choice; 24] = [
     Choice { what: "BODY", names: &["type 1", "type 2"], inks: &[], get: |l| l.woman as u8, set: |l, v| l.woman = v == 1 },
     Choice { what: "BUILD", names: &BUILDS, inks: &[], get: |l| l.build, set: |l, v| l.build = v },
     Choice { what: "SKIN", names: &[], inks: &SKIN, get: |l| l.skin, set: |l, v| l.skin = v },
@@ -73,9 +93,10 @@ const CHOICES: [Choice; 23] = [
     // (These two belong to the ones above, and begin with what they come in.)
     Choice { what: "", names: &[], inks: &DYE, get: |l| l.metal, set: |l, v| l.metal = v },
     Choice { what: "", names: &[], inks: &DYE, get: |l| l.glove, set: |l, v| l.glove = v },
+    Choice { what: "BEARD", names: &BEARDS, inks: &[], get: |l| l.beard, set: |l, v| l.beard = v },
 ];
 /// Which of them each of the pilot's tabs has.
-const ON: [&[usize]; 7] = [&[], &[0, 1, 2], &[3, 4, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 21, 20, 22]];
+const ON: [&[usize]; 7] = [&[], &[0, 1, 2], &[3, 4, 23, 5, 6], &[7, 8, 9, 10], &[11, 12, 13], &[14, 15], &[16, 17, 18, 19, 21, 20, 22]];
 
 fn height(inches: u32) -> String {
     format!("{}'{}\"", inches / 12, inches % 12)
@@ -584,7 +605,12 @@ impl Office {
         if yy + 40.0 < y + h {
             p.head("WHEN THEY SCORE", x, yy, w);
             let list: Vec<&str> = margins::party::likes(q.character as u32).into_iter().map(|k| margins::party::NAMES[k as usize]).collect();
-            p.para(Face::Mono, 11.0, &list.join(" / "), x, yy + 26.0, w, 2, BONE);
+            p.para(Face::Mono, 11.0, &if q.party > 0 { format!("{}, EVERY TIME", margins::party::NAMES[q.party as usize % 23]) } else { list.join(" / ") }, x, yy + 26.0, w, 2, BONE);
+            yy += 66.0;
+        }
+        if yy + 40.0 < y + h {
+            p.head("SIGNATURE POSE", x, yy, w);
+            p.t(Face::Mono, 11.0, &STANCES[margins::crew::stands(&q.look, q.temper)].to_uppercase(), x, yy + 26.0, BONE);
         }
     }
 
@@ -728,11 +754,19 @@ impl Office {
         let tabs: &[&str] = if unit { &UNIT } else { &PILOT };
         let sub = (self.sub() as usize).min(tabs.len() - 1);
         let list: Vec<(&str, Do)> = tabs.iter().enumerate().map(|(i, s)| (*s, Do::Sub(i as u8))).collect();
-        p.tabs(&list, sub, EDGE, 168.0, 38.0, 12.0);
+        let need: f32 = tabs.iter().map(|s| p.wide(Face::Bold, 12.0, s) + 28.0).sum();
+        p.tabs(&list, sub, EDGE, 168.0, 38.0, (11.0 * (left - EDGE) / need).clamp(8.0, 12.0).floor());
+        self.bay.shows_off(match (unit, sub) {
+            (false, MOODS_) => Shows::Face,
+            (true, PARTY) => Shows::Party(if q.party > 0 { q.party as u32 } else { margins::party::likes(q.character as u32)[0] }),
+            _ => Shows::Nothing,
+        });
         p.rule(EDGE, 206.0, left - EDGE);
         let (x, w) = (EDGE, left - EDGE - 40.0);
         let mut y = 232.0;
-        if unit {
+        if unit && sub == PARTY {
+            self.celebration(p, q, x, y, w);
+        } else if unit {
             let slot = sub;
             p.head(SLOTS[slot].to_uppercase().as_str(), x, y, w);
             y = self.options(p, slot as u8, Spec::choices(slot), q.spec.0[slot], x, y + 20.0, w, 4, 54.0) + 26.0;
@@ -747,6 +781,14 @@ impl Office {
             p.para(Face::Mono, 12.0, "Heavy parts push and stand their ground; light ones turn and get away. What is bolted on is what plays. The paint is the club's: TEAM UNIFORM.", x, y + 110.0, w, 3, DIM);
         } else if sub == 0 {
             self.who_page(p, q, x, y, w, p.h - 78.0);
+        } else if sub == MOODS_ {
+            self.expressions(p, q, x, y, w);
+        } else if sub == POSE {
+            p.head("HOW THEY STAND WHEN SOMEBODY LOOKS", x, y, w);
+            let mut names = vec!["by temper"];
+            names.extend(STANCES);
+            y = self.options(p, STANCE_, &names, q.look.stance, x, y + 20.0, w, 3, 54.0) + 22.0;
+            p.para(Face::Mono, 12.0, &format!("In the garage, before a game, and wherever else the two of them are shown. By temper it is: {}.", STANCES[q.temper as usize % 4]), x, y, w, 2, DIM);
         } else {
             for i in ON[sub] {
                 let c = &CHOICES[*i];
@@ -792,6 +834,80 @@ impl Office {
         let _ = l;
     }
 
+    /// What they feel, and the face they make at it: one of those there are, or put together out of parts.
+    fn expressions(&mut self, p: &mut P, q: &Person, x: f32, y: f32, w: f32) {
+        let mood = self.bay.mood as usize % 8;
+        let own = q.look.faces[mood];
+        let usual = faces::set(q.temper);
+        p.head("WHAT THEY FEEL", x, y, w);
+        let mut y = y + 20.0;
+        let cw = (w + 8.0) / 4.0 - 8.0;
+        for (i, s) in faces::SLOTS.iter().enumerate() {
+            let (cx, cy) = (x + (i % 4) as f32 * (cw + 8.0), y + (i / 4) as f32 * 54.0);
+            let lit = p.place(Do::Slot(i as u8), cx, cy, cw, 46.0);
+            let it = i == mood;
+            p.rect(cx, cy, cw, 46.0, if lit { LIT } else if it { BONE } else { PANEL }, 1.0);
+            p.fit(Face::Bold, 13.0, &s.name.to_uppercase(), cx + 14.0, cy + 23.0, cw - 34.0, if lit || it { INK } else { BONE });
+            if q.look.faces[i].on > 0 {
+                // (This one is their own.)
+                p.rect(cx + cw - 16.0, cy + 19.0, 8.0, 8.0, if lit || it { INK } else { LIT }, 1.0);
+            }
+        }
+        y += 108.0;
+        p.fit(Face::Mono, 11.0, &faces::SLOTS[mood].when, x, y + 8.0, w - 90.0, DIM);
+        p.reset(Do::Reset, x + w - 60.0, y - 4.0, 60.0, self.sure == Some(Do::Reset), own.on > 0);
+        y += 34.0;
+        let piece = self.bay.piece as usize % PIECES.len();
+        let list: Vec<(&str, Do)> = PIECES.iter().enumerate().map(|(i, s)| (*s, Do::Slot(PIECE + i as u8))).collect();
+        p.tabs(&list, piece, x, y, 34.0, 11.0);
+        y += 50.0;
+        // (What shows now, whoever it is from.)
+        let now = if own.on > 0 { own } else { Own::like(&usual[mood]) };
+        let names = |l: &[(&'static str, faces::Face)]| l.iter().map(|x| x.0).collect::<Vec<_>>();
+        match piece {
+            0 => {
+                let mut names = vec!["by temper"];
+                names.extend(faces::LIBRARY.iter().map(|f| f.name));
+                let it = if own.on == 0 { 0 } else { faces::LIBRARY.iter().position(|f| Own::like(f) == own).map_or(99, |k| k as u8 + 1) };
+                y = self.options(p, WHOLE, &names, it, x, y, w, 4, 54.0) + 16.0;
+                p.para(Face::Mono, 12.0, &if it == 99 { "This one is put together by hand.".to_string() } else { format!("By temper it is: {}. Any of them can be changed further: eyes, brows, mouth and all the rest, one by one. The shape of their eyes stays theirs.", usual[mood].name) }, x, y, w, 3, DIM);
+            }
+            1 => { self.options(p, LOOKS_, &names(&faces::LOOKS), now.eyes, x, y, w, 5, 50.0); }
+            2 => { self.options(p, FROWNS_, &names(&faces::FROWNS), now.brows, x, y, w, 5, 50.0); }
+            3 => { self.options(p, MOUTHS_, &faces::MOUTHS.map(|m| m.0), now.mouth, x, y, w, 5, 50.0); }
+            _ => {
+                let one = 44.0;
+                p.head("BLUSH", x, y, w);
+                y = self.options(p, FLUSH_, &faces::FLUSH, now.flush, x, y + 18.0, w, 5, one) + 16.0;
+                p.head("EFFECTS, AS MANY AS YOU LIKE", x, y, w);
+                y += 18.0;
+                let cw = (w + 8.0) / 4.0 - 8.0;
+                for (i, n) in faces::EXTRA.iter().enumerate() {
+                    let (cx, cy) = (x + (i % 4) as f32 * (cw + 8.0), y + (i / 4) as f32 * one);
+                    let (lit, it) = (p.place(Do::Part(EXTRA_, i as i8), cx, cy, cw, one - 8.0), now.extra >> i & 1 == 1);
+                    p.rect(cx, cy, cw, one - 8.0, if lit { LIT } else if it { BONE } else { PANEL }, 1.0);
+                    p.fit(Face::Bold, 13.0, &n.to_uppercase(), cx + 14.0, cy + one * 0.5 - 4.0, cw - 26.0, if lit || it { INK } else { BONE });
+                }
+                y += 2.0 * one + 16.0;
+                p.head("HOW THE HEAD IS HELD", x, y, w);
+                y = self.options(p, HELD_, &faces::HELD.map(|h| h.0), now.held, x, y + 18.0, w, 5, one) + 16.0;
+                p.head("SHAKING", x, y, w);
+                self.options(p, SHAKES_, &faces::SHAKES.map(|h| h.0), now.shake, x, y + 18.0, w, 5, one);
+            }
+        }
+    }
+
+    /// What their unit does when it has scored.
+    fn celebration(&mut self, p: &mut P, q: &Person, x: f32, y: f32, w: f32) {
+        p.head("WHEN THEY SCORE", x, y, w);
+        let mut names = vec!["by character"];
+        names.extend(&margins::party::NAMES[1..]);
+        let y = self.options(p, PARTY_, &names, q.party, x, y + 20.0, w, 3, 50.0) + 18.0;
+        let list: Vec<&str> = margins::party::likes(q.character as u32).into_iter().map(|k| margins::party::NAMES[k as usize]).collect();
+        let what = if q.party > 0 { "Always this one, whoever is watching. The others still come over.".to_string() } else { format!("One of these each time, the first ones more often: {}.", list.join(", ").to_lowercase()) };
+        p.para(Face::Mono, 12.0, &what, x, y, w, 3, DIM);
+    }
+
     /// Names to choose from, side by side; where they end.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn options(&self, p: &mut P, slot: u8, names: &[&str], own: u8, x: f32, y: f32, w: f32, cols: usize, one: f32) -> f32 {
@@ -831,9 +947,39 @@ impl Office {
             }
             _ => {}
         }
+        if let Do::Slot(k) = d {
+            if k < PIECE { self.bay.mood = k } else { self.bay.piece = k - PIECE }
+            return Event::Nothing;
+        }
+        if d == Do::Reset && !self.asked(d) {
+            return Event::Nothing;
+        }
+        let mood = self.bay.mood as usize % 8;
         let Some(l) = &mut self.l else { return Event::Nothing };
         let q = l.p_mut(u);
         match d {
+            Do::Reset => q.look.faces[mood] = Own::default(),
+            Do::Part(STANCE_, k) => q.look.stance = k as u8,
+            Do::Part(PARTY_, k) => q.party = k as u8,
+            Do::Part(WHOLE, k) => q.look.faces[mood] = if k == 0 { Own::default() } else { Own::like(&faces::LIBRARY[k as usize - 1]) },
+            Do::Part(s, k) if (LOOKS_..=SHAKES_).contains(&s) => {
+                // (From what they have by their temper, one thing after the other.)
+                let temper = q.temper;
+                let f = &mut q.look.faces[mood];
+                if f.on == 0 {
+                    *f = Own::like(&faces::set(temper)[mood]);
+                }
+                let k = k as u8;
+                match s {
+                    LOOKS_ => f.eyes = k,
+                    FROWNS_ => f.brows = k,
+                    MOUTHS_ => f.mouth = k,
+                    FLUSH_ => f.flush = k,
+                    EXTRA_ => f.extra ^= 1 << (k & 7),
+                    HELD_ => f.held = k,
+                    _ => f.shake = k,
+                }
+            }
             Do::Part(super::who::HOW, k) => {
                 self.spoken_of(u, k as usize);
                 return Event::Nothing;

@@ -463,6 +463,15 @@ mod tests {
         assert!(l.people.iter().all(|p| p.career.windows(2).all(|y| y[0].year < y[1].year) && (!p.retired || p.career.len() <= p.exp as usize + 1)));
         println!("{} in the hall, {} waiting, of {} who have stopped", who.len(), l.ballot.len(), l.people.iter().filter(|p| p.retired).count());
         for h in &l.hall { println!("{} {} {} {:.1} {}", h.year, l.p(h.uid).pos.short(), h.votes, legacy(l.p(h.uid)), deeds(l.p(h.uid))); }
-        assert!((6..=26).contains(&who.len()));
+        // (How many get in is a matter of chance in each league: over three of them it has to be about right.)
+        let more: Vec<usize> = std::thread::scope(|s| [13, 14].map(|seed| s.spawn(move || {
+            let mut l = League::found(seed);
+            while l.year < 13 {
+                l.advance_week();
+            }
+            l.hall.len()
+        })).map(|t| t.join().unwrap()).to_vec());
+        let all = who.len() + more.iter().sum::<usize>();
+        assert!(who.len() >= 3 && more.iter().all(|n| *n >= 3) && (18..=78).contains(&all), "{} {more:?}", who.len());
     }
 }

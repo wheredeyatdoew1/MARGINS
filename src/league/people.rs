@@ -3,7 +3,7 @@
 
 use super::names;
 use crate::forge::{self, Paint, Spec};
-use crate::crew::{self, Look};
+use crate::crew::{self, Lean, Look};
 use crate::temper;
 use crate::traits::{self, *};
 use crate::wear::ZONES;
@@ -457,6 +457,9 @@ pub struct Person {
     pub spec: Spec,
     pub look: Look,
     pub character: u8,
+    /// What they do when they score ([`crate::party`]; 0: whatever somebody like that does).
+    #[serde(default)]
+    pub party: u8,
     /// For the first clubs' people: the temper their pilot was drawn with.
     pub temper: u32,
     pub growth: u8,
@@ -716,7 +719,29 @@ pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
     s
 }
 
-pub fn look(rng: &mut Rng, woman: bool, pos: Pos) -> Look {
+/// How somebody new is spoken of, which way their looks lean, what body they have, and whose names. `coin`: which of the
+/// two bodies it is where nothing else says so.
+pub fn draws_who(rng: &mut Rng, coin: bool) -> (&'static str, Lean, bool, names::Of) {
+    let says = match rng.f32() { u if u < 0.43 => names::SHE, u if u < 0.86 => names::HE, _ => names::THEY };
+    // (Most of whoever is one of the two is so through and through; the others are a bit of everything.)
+    let plain = rng.f32() < crew::PLAIN_ONES as f32 / 100.0;
+    let (lean, woman) = match says {
+        names::SHE if plain => (Lean::Fem, true),
+        names::HE if plain => (Lean::Masc, false),
+        _ => (Lean::Mixed, coin),
+    };
+    let u = rng.f32();
+    let of = match says {
+        _ if u < 0.06 => names::Of::Anybody,
+        names::SHE => names::Of::Women,
+        names::HE => names::Of::Men,
+        _ if u < 0.55 => names::Of::Anybody,
+        _ => woman.into(),
+    };
+    (says, lean, woman, of)
+}
+
+pub fn look(rng: &mut Rng, lean: Lean, woman: bool, pos: Pos) -> Look {
     let n = |rng: &mut Rng, n: usize| (rng.next_u64() % n as u64) as u8;
     let build = match pos {
         Pos::Tackle | Pos::Guard | Pos::Center | Pos::Nose => [1, 2, 2][n(rng, 3) as usize],
@@ -724,13 +749,15 @@ pub fn look(rng: &mut Rng, woman: bool, pos: Pos) -> Look {
         _ => n(rng, 3),
     };
     let skin = n(rng, crew::SKIN.len());
-    Look::fresh(rng.next_u64(), woman, build, skin)
+    Look::drawn(rng.next_u64(), lean, woman, build, skin)
 }
 
 /// Somebody new. `good`: how far above (or below) the usual they are, about -1.5 to 1.5; `age`: how old.
 pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
-    let woman = rng.next_u64() >> 63 == 1;
-    let (first, last) = names::person(rng, woman);
+    let coin = rng.next_u64() >> 63 == 1;
+    // (Dice of its own.)
+    let (says, lean, woman, of) = draws_who(&mut Rng::stream(rng.0 ^ uid as u64, "who"), coin);
+    let (first, last) = names::person(rng, of);
     let (mut top, mut gap) = traits::draw_for(rng, woman, pos.jobs());
     let young = ((25.0 - age as f32) / 4.0).clamp(-1.0, 1.0);
     for k in 0..COUNT {
@@ -740,7 +767,7 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
     }
     let character = (rng.next_u64() % CHARACTERS.len() as u64) as u8;
     let c = &CHARACTERS[character as usize];
-    let build = look(rng, woman, pos);
+    let build = look(rng, lean, woman, pos);
     let tall = (if woman { 66.0 } else { 70.0 } + rng.range(-4.0, 5.0)) as u32;
     let growth = match rng.f32() + 0.10 * good {
         u if u > 0.97 => 3,
@@ -751,8 +778,8 @@ pub fn born(uid: Uid, rng: &mut Rng, pos: Pos, age: u32, good: f32) -> Person {
     let base = crew::BUILDS.len() as f32;
     let heavy = ((tall as f32 - 60.0) * 4.6 + 118.0 + (build.build as f32 - (base - 1.0) / 2.0) * 26.0 + rng.range(-8.0, 9.0)).max(112.0) as u32;
     Person {
-        uid, own: names::own(uid as u64 ^ age as u64 * 977, &first, woman), first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
-        number: 0, spec: body_for(pos, rng), look: build, character, temper: c.temper, growth, xp: 0, top, gap,
+        uid, own: names::own(uid as u64 ^ age as u64 * 977, &first, of, says), first, last, woman, age, exp: age.saturating_sub(22), town: names::town(rng), school: names::school(rng), tall, heavy, pos,
+        number: 0, spec: body_for(pos, rng), look: build, character, party: 0, temper: c.temper, growth, xp: 0, top, gap,
         mood: std::array::from_fn(|i| 50.0 + c.bias[i] * 6.0 + rng.range(-5.0, 5.0)), form: rng.range(-0.3, 0.3), worn: [0.0; ZONES],
         club: None, last_club: None, deal: Deal::default(), captain: false, block: false, prospect: false, retired: false, season: Line::default(), days: Vec::new(), career: Vec::new(),
         notes: Vec::new(), trace: Vec::new(), honors: Vec::new(), drafted: [0; 3],

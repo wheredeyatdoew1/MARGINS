@@ -272,9 +272,19 @@ impl Replay {
         }
     }
 
+    /// Whether it was seen from the snap to the whistle: one that was over before it began has nothing to show.
+    fn whole(&self) -> bool {
+        self.marks.last().is_some_and(|m| m.what == What::Whistle)
+    }
+
+    /// Not this one: on without it.
+    pub fn skip(&mut self) {
+        self.shown = true;
+    }
+
     /// Whether this play is still to be shown once more.
     pub fn due(&self, p: &Play) -> bool {
-        !(self.takes == NONE || self.takes == LARGE && !large(p) || self.on() || self.shown || p.count != self.play || self.tape.len() < 8)
+        !(self.takes == NONE || self.takes == LARGE && !large(p) || self.on() || self.shown || p.count != self.play || self.tape.len() < 8 || p.phase == OVER && !self.whole())
     }
 
     /// Whether it is time for that: whoever has scored has had their moment, and nobody is at anybody's throat any more.
@@ -503,6 +513,24 @@ impl Replay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A play that was over before it had begun (the clock ran out) has nothing to show: nobody waits for it, and the
+    /// match goes on to its end.
+    #[test]
+    fn a_play_that_never_began_is_not_shown() {
+        let mut app = crate::alone(2, margins::play::MATCH, [0; 2], margins::stage::FIRST).unwrap();
+        let mut r = Replay { takes: margins::league::closet::EVERY, ..Default::default() };
+        for _ in 0..40 {
+            app.frame(app.cfg.frame_ns);
+            r.watch(&app.world, &Play { phase: margins::play::SET, ..crate::game(&app).1 });
+        }
+        let over = Play { phase: OVER, over: 1, ..crate::game(&app).1 };
+        for _ in 0..40 {
+            app.frame(app.cfg.frame_ns);
+            r.watch(&app.world, &over);
+        }
+        assert!(!r.due(&over) && !r.ready(&app.world, &over));
+    }
 
     /// A play is shown again, and the game goes on from exactly where it was.
     #[test]

@@ -30,7 +30,27 @@ pub struct Bay {
     clock: f32,
     /// The mouse holds them.
     pub drags: Option<f32>,
+    /// What is shown off just now, since when (s), and how near one is to a face for it.
+    off: Shows,
+    since: f32,
+    near: f32,
+    /// Which feeling's face is changed ([`margins::faces::SLOTS`]), and what of it.
+    pub mood: u8,
+    pub piece: u8,
 }
+
+/// Something about somebody that has to be seen to be chosen.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub enum Shows {
+    #[default]
+    Nothing,
+    /// The face for a feeling, from near by.
+    Face,
+    /// A celebration ([`margins::party`]), over and over.
+    Party(u32),
+}
+/// So long nothing happens between two of them (s).
+const REST: f32 = 1.1;
 
 /// How long the card stays at least (s), and how long it takes to go.
 pub const LEAST: f32 = 0.30;
@@ -53,8 +73,20 @@ impl Bay {
         });
         let (number, worn) = (d.number, stand::steps(&d.worn));
         self.unit_.ask(key((spec, paint, number, worn)), move || stand::bot_worn(spec, &paint, number, DOT, worn));
-        let (look, suit, temper, at) = (d.look, d.suit, d.temper, d.club as usize);
-        self.pilot.ask(key((look, suit, temper, at)), move || stand::man(&look, &suit, temper, at, &[0]));
+        let (mut look, suit, temper, at) = (d.look, d.suit, d.temper, d.club as usize);
+        let mut slot = 0;
+        if self.shapes && self.off == Shows::Face {
+            // (Nothing before their eyes while they are looked at.)
+            (slot, look.wear) = (self.mood as usize % 8, 0);
+        }
+        self.pilot.ask(key((look, suit, temper, at, slot)), move || stand::man(&look, &suit, temper, at, &[slot]));
+    }
+
+    /// The page is about this now.
+    pub fn shows_off(&mut self, what: Shows) {
+        if self.off != what {
+            (self.off, self.since) = (what, 0.0);
+        }
     }
 
     /// Nobody is looked at any longer: the next one has the card before them again.
@@ -72,6 +104,9 @@ impl Bay {
 
     pub fn step(&mut self, dt: f32) {
         self.clock += dt;
+        self.since += dt;
+        let to = (self.shapes && !self.unit && self.off == Shows::Face) as u32 as f32;
+        self.near += (to - self.near) * (1.0 - (-7.0 * dt).exp());
         self.lean += ((self.unit as u32 as f32) - self.lean) * (1.0 - (-7.0 * dt).exp());
         for (t, g) in self.turn.iter_mut().zip(self.goal) {
             *t += (g - *t) * (1.0 - (-9.0 * dt).exp());
@@ -113,7 +148,11 @@ impl Bay {
         let (room, g) = self.room.get()?;
         let mut pieces = g.pieces(room, self.clock);
         if let Some((m, b)) = self.unit_.get() {
-            let places = b.stands(&SHOWN, self.clock, UNIT + Vec3::Y * STAND, Quat::from_rotation_y(0.14 + 0.16 * self.lean + self.turn[1]));
+            let (at, turn) = (UNIT + Vec3::Y * STAND, Quat::from_rotation_y(0.14 + 0.16 * self.lean + self.turn[1]));
+            let places = match self.off {
+                Shows::Party(k) if self.shapes && self.unit => b.unit.celebrates(k, self.since % (margins::party::lasts(k) + REST), at, turn),
+                _ => b.stands(&SHOWN, self.clock, at, turn),
+            };
             pieces.extend(b.unit.pieces(m, &places));
         }
         if let Some((m, p)) = self.pilot.get() {
@@ -154,6 +193,10 @@ impl Bay {
         };
         let (e0, t0) = place(PILOT, 4.25, if self.shapes { 0.36 } else { 0.42 }, 0.92, 1.00, 0.42);
         let (e1, t1) = place(UNIT, 6.3, if self.shapes { 0.46 } else { 0.56 }, 1.15, 1.24, -2.1);
-        View { eye: e0.lerp(e1, u) + Vec3::new(0.0, b, a), target: t0.lerp(t1, u), fov_y_deg: fov, near: 0.1, far: 80.0 }
+        // (And right before a face.)
+        let k = self.near * self.near * (3.0 - 2.0 * self.near);
+        let (e2, t2) = place(PILOT, 2.15, 0.40, 1.42, 1.335, 0.10);
+        let (e0, t0) = (e0.lerp(e2, k), t0.lerp(t2, k));
+        View { eye: e0.lerp(e1, u) + Vec3::new(0.0, b, a) * (1.0 - 0.8 * k), target: t0.lerp(t1, u), fov_y_deg: fov, near: 0.1, far: 80.0 }
     }
 }

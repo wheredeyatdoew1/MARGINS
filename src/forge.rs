@@ -204,7 +204,7 @@ pub(crate) struct Block {
     pub bone: String,
     pub what: usize,
     pub pts: Vec<P>,
-    round: f64,
+    pub(crate) round: f64,
     pub slot: usize,
     /// Nothing touches it.
     free: bool,
@@ -493,7 +493,7 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
     if paint.pattern != 2 {
         digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y)", f(j.shoulder - 0.24)), &mut var);
     }
-    let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.150, -0.030, 0.070)][spec.0[0] as usize % 8];
+    let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)][spec.0[0] as usize % 8];
     var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), sign));
     marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)), "lo.rgb".into()));
     // (Written up the shin's outer side, as on the side of a car.)

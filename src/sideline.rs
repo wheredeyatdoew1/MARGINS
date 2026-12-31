@@ -665,19 +665,24 @@ impl Man {
 /// The marks of the light around the referees (see [`GLOWS`]).
 const TORN: f32 = 4.2;
 
-/// What shines out of a referee who has come apart: cyan and pink by turns, onto the grass and whoever ran through it.
+/// What shines out of a referee who has come apart: cyan and pink, onto the grass and whoever ran through it. It goes by what
+/// is there to be seen of them, so it is gone with it, also while a play is shown again.
 fn flickers(w: &mut World) {
-    let Some(c) = w.query_ref::<&margins::refs::Crew>().next().copied() else { return };
-    let Some(l) = w.try_resource_mut::<Look>() else { return };
-    for (k, r) in c.refs.iter().enumerate() {
-        let mark = TORN + 0.01 * k as f32;
-        let color = if r.pose % 2 == 0 { Vec3::new(0.10, 0.85, 1.0) } else { Vec3::new(1.0, 0.16, 0.62) };
-        let own = LightDef { at: Vec3::new(r.at[0], 1.25, r.at[1]), color, intensity: r.torn * (9.0 + 9.0 * ((r.pose * 7) % 5) as f32 / 4.0), range: mark, dusk: false };
-        match l.0.lights.iter_mut().find(|x| x.range == mark) {
-            Some(x) => *x = own,
-            None if r.torn > 0.0 => l.0.lights.push(own),
-            None => {}
+    let mut all = [(Vec3::ZERO, Vec3::ZERO, 0.0f32); margins::refs::REFS];
+    for (b, t) in w.query_ref::<(&margins::refs::Bit, &russet_core::components::Transform)>() {
+        // (Two halves of each colour, where nobody sees them unless they show.)
+        if (2..6).contains(&b.kind) && t.pos.y > -10.0 {
+            let x = &mut all[b.of as usize % margins::refs::REFS];
+            x.0 += t.pos;
+            x.1 += if b.kind < 4 { Vec3::new(0.10, 0.85, 1.0) } else { Vec3::new(1.0, 0.16, 0.62) };
+            x.2 += 1.0;
         }
+    }
+    let Some(l) = w.try_resource_mut::<Look>() else { return };
+    // (Whoever is whole gives no light at all.)
+    l.0.lights.retain(|x| !(TORN..TORN + 0.1).contains(&x.range));
+    for (k, (at, color, n)) in all.into_iter().enumerate().filter(|(_, x)| x.2 > 0.0) {
+        l.0.lights.push(LightDef { at: Vec3::new(at.x / n, 1.25, at.z / n), color: color / n, intensity: 4.5 * n, range: TORN + 0.01 * k as f32, dusk: false });
     }
 }
 

@@ -471,11 +471,12 @@ impl League {
                 let mut p = l.somebody(&mut rng, pos, None);
                 let (look, temper) = Look::regular(c as usize, number);
                 (p.number, p.spec, p.look) = (number, spec, look);
-                if p.woman != p.look.woman {
-                    p.woman = p.look.woman;
-                    p.first = names::person(&mut rng, p.woman).0;
-                    p.own = names::own(p.uid as u64, &p.first, p.woman);
-                }
+                // (Called and spoken of as they look: they have been here before.)
+                p.woman = p.look.woman;
+                let says = Look::says(c as usize, number, p.woman);
+                let of = if says == names::THEY && number % 2 == 0 { names::Of::Anybody } else { p.woman.into() };
+                p.first = names::person(&mut rng, of).0;
+                p.own = names::own(p.uid as u64, &p.first, of, says);
                 if let Some(t) = temper {
                     // (Somebody whose nature goes with the temper their pilot has.)
                     p.temper = t;
@@ -1283,6 +1284,8 @@ impl League {
         l.version = VERSION;
         // (Whoever looked like nobody does any longer.)
         l.people.iter_mut().for_each(|p| p.look = p.look.renewed(l.seed ^ (p.uid as u64) << 24));
+        // (Nobody had said how they are spoken of: all of them were "they".)
+        l.people.iter_mut().filter(|p| p.own.says.is_empty()).for_each(|p| p.own.says = names::spoken(p.uid as u64 ^ l.seed, p.woman).into());
         Some(l)
     }
 
@@ -1382,8 +1385,11 @@ mod tests {
             assert_eq!((p.last.as_str(), p.days.len()), (w["last"].as_str().unwrap(), w["days"].as_array().unwrap().len()));
             // (Those who had none may train with one.)
             assert!(p.club.map(|c| c as u64) == w["club"].as_u64() || w["club"].is_null() && l.trains(p.uid));
-            assert!(p.pos.unit() != 2);
+            assert!(p.pos.unit() != 2 && !p.own.says.is_empty());
         }
+        // (Nobody had been asked: most of them are what they look like.)
+        let share = |says: &str| l.people.iter().filter(|p| p.own.says == says).count() as f32 / l.people.len() as f32;
+        assert!((0.06..0.18).contains(&share(names::THEY)) && share(names::SHE) > 0.25 && share(names::HE) > 0.25);
         for c in &l.clubs {
             let has = |pos: Pos| c.men.iter().filter(|u| l.p(**u).pos == pos).count();
             assert!(people::ALL.into_iter().all(|p| has(p) >= SHEET.iter().filter(|q| **q == p).count()), "{} {:?}", c.id, people::ALL.map(has));
@@ -1395,6 +1401,32 @@ mod tests {
             l.advance_week();
             sound(&l);
         }
+    }
+
+    /// People are of all kinds, and most of them of one: what they are called, how they are spoken of and how they look go
+    /// together, but for some.
+    #[test]
+    fn most_people_go_with_their_looks() {
+        let mut rng = Rng::stream(11, "people");
+        let all: Vec<Person> = (1..6000).map(|u| people::born(u, &mut rng, people::ALL[u as usize % people::ALL.len()], 24, 0.0)).collect();
+        let share = |f: &dyn Fn(&&Person) -> bool, of: &dyn Fn(&&Person) -> bool| { let of: Vec<&Person> = all.iter().filter(of).collect(); of.iter().filter(|p| f(p)).count() as f32 / of.len() as f32 };
+        let says = |w: &'static str| move |p: &&Person| p.own.says == w;
+        assert!((0.12..0.16).contains(&share(&says(names::THEY), &|_| true)));
+        // (Skirts and beards, which only one of the two has: none at all for most, some for the rest.)
+        let skirt = |p: &&Person| (3..5).contains(&p.look.cut);
+        let beard = |p: &&Person| p.look.beard > 0;
+        for (who, own, other) in [(names::SHE, &skirt as &dyn Fn(&&Person) -> bool, &beard as &dyn Fn(&&Person) -> bool), (names::HE, &beard, &skirt)] {
+            let (a, b) = (share(own, &says(who)), share(other, &says(who)));
+            assert!(a > 0.35 && (0.01..0.06).contains(&b), "{who}: {a} {b}");
+        }
+        let (a, b) = (share(&skirt, &says(names::THEY)), share(&beard, &says(names::THEY)));
+        assert!((0.15..0.32).contains(&a) && (0.15..0.32).contains(&b), "{a} {b}");
+        assert!((0.42..0.58).contains(&share(&|p| p.woman, &|_| true)));
+        // Nearly every name is one of a kind.
+        let mut full: Vec<String> = all.iter().map(|p| format!("{} {}", p.first, p.last)).collect();
+        full.sort();
+        full.dedup();
+        assert!(full.len() > 5950, "{}", full.len());
     }
 
     /// Whoever is missing is stood in for from the practice squad, for a game.

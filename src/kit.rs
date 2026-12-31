@@ -279,6 +279,10 @@ pub fn hand_over(r: &mut Renderer, new: bool) {
         crate::settings::fit(r);
     }
     r.thrifty = std::env::var_os("MARGINS_ALL").is_none();
+    // (MARGINS_SCALE: drawn small and made large, as SETTINGS does it for the window: speed, balanced, quality.)
+    if let Some(u) = std::env::var("MARGINS_SCALE").ok().and_then(|s| russet_render::Upscale::parse(&s)) {
+        r.set_upscale(u);
+    }
 }
 
 pub fn wide(t: Type, text: &str) -> f32 {

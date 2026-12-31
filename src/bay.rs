@@ -234,6 +234,14 @@ impl Bay {
     pub fn many(&self) -> usize {
         self.shots.len()
     }
+    /// Who is asked something, if anybody is.
+    pub fn asked(&self) -> Option<&str> {
+        self.visit.star.as_ref().filter(|_| !self.visit.words.is_empty()).map(|s| s.robot.as_str())
+    }
+    /// Whether they are being asked just now.
+    pub fn talks(&self) -> bool {
+        self.shows() && matches!(self.shots.get(self.at), Some((Talk(_), _)))
+    }
     /// On to the next one.
     pub fn cut(&mut self) {
         (self.at, self.t) = (self.at + 1, 0.0);

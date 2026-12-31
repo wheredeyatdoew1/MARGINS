@@ -21,9 +21,16 @@ pub const SAD: usize = 5;
 pub const SHOUT: usize = 6;
 pub const FIRM: usize = 7;
 pub const FOND: usize = 8;
-pub fn mine() -> [Face; 9] {
+pub fn mine(look: &margins::crew::Look) -> [Face; 9] {
+    use crate::pilot::{BAD, DANGER, GOOD, LOCKED, RILED, WAITING};
     let f = ["calm", "smirk", "gasp", "grin", "laugh", "sad", "shout", "focus"].map(faces::named);
-    std::array::from_fn(|k| f.get(k).copied().unwrap_or(faces::FOND))
+    // (Whoever has a face of their own for what this is has it here too.)
+    let own = [WAITING, GOOD, DANGER, GOOD, GOOD, BAD, RILED, LOCKED].map(|s| look.faces[s]);
+    std::array::from_fn(|k| match (f.get(k), own.get(k)) {
+        (Some(_), Some(o)) if o.on > 0 && k != SMIRK => o.face(),
+        (Some(f), _) => *f,
+        _ => faces::FOND,
+    })
 }
 
 /// A hand: wrist, elbow's way, fingers, back; given for the right one and turned over for the left.

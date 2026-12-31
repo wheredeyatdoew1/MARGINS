@@ -106,7 +106,7 @@ fn player(look: Look, suit: Suit) -> (Model, Player) {
 }
 /// The same, their face so fine (dots).
 pub fn players(look: Look, suit: Suit, club: usize, fine: usize) -> (Model, Player) {
-    let (a, (m, man)) = rayon::join(|| Actor::new(&look, &suit), || stand::head(&look, &suit, club, &acting::mine(), fine));
+    let (a, (m, man)) = rayon::join(|| Actor::new(&look, &suit), || stand::head(&look, &suit, club, &acting::mine(&look), fine));
     (m, Player { man, actor: a })
 }
 

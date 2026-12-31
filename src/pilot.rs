@@ -23,14 +23,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 /// The slots, as robots/minds.json lists them.
-const WAITING: usize = 0;
+pub const WAITING: usize = 0;
 pub const LOCKED: usize = 1;
 pub const STRAINING: usize = 2;
-const DANGER: usize = 3;
+pub const DANGER: usize = 3;
 const HIT: usize = 4;
 pub const GOOD: usize = 5;
 pub const BAD: usize = 6;
-const RILED: usize = 7;
+pub const RILED: usize = 7;
 
 /// How long a face takes to turn into another (s).
 const TURN: f32 = 0.09;
@@ -298,7 +298,7 @@ const FINE: usize = 224;
 /// A pilot in their cockpit.
 fn drawn(s: &Sitter) -> Ready {
     let mut f = crew::build(&s.look, &s.suit, Stance::Sits);
-    let own = faces::set(s.temper);
+    let own = faces::theirs(&s.look.faces, s.temper);
     let top = f.clay.idx[f.skull[0] as usize..(f.skull[0] + f.skull[1]) as usize].iter().map(|i| f.clay.points[*i as usize].pos[1]).fold(0.0, f32::max);
     let head = Head { slots: faces::SLOTS.iter().map(|x| [x.rank, x.hold]).collect(), neck: f.neck, top, a: s.suit.0[0], faces: own.iter().map(|f| [f.nod, f.turn, f.roll, f.shake]).collect() };
     let list: Vec<(Face, bool)> = [false, true].iter().flat_map(|shut| own.map(|f| (f, *shut))).collect();
@@ -458,13 +458,13 @@ impl Mood {
         // Where their neck is, and how what is on it is turned.
         let (neck, head) = match body {
             Some((model, k, act)) => {
-                let n = *ROOT + crew::joints(&who.looks.0, &act.pose()).neck;
+                let n = *ROOT + crew::joints(&who.looks.0, &act.pose()).neck + crate::stand::shivers(shake, t);
                 pieces.extend(k.pieces(&act, 0, Piece { model, at: *ROOT, shine: crate::stand::CLOTH, ..own }));
                 // (The head keeps to the camera more than the chest does.)
                 (n, Quat::from_rotation_y(act.head.y.to_radians()) * Quat::from_rotation_z(act.head.z.to_radians()) * Quat::from_rotation_x((-0.6 * act.head.x).to_radians()) * head)
             }
             None => {
-                let at = NECK + Vec3::Y * (0.004 * sin(t * 1.9) - 0.02 * jolt);
+                let at = NECK + Vec3::Y * (0.004 * sin(t * 1.9) - 0.02 * jolt) + crate::stand::shivers(shake, t);
                 pieces.push(Piece { part: who.parts.body, at: at - lean * who.head.neck, turn: lean, shine: crate::stand::CLOTH, ..own });
                 (at, lean * head)
             }

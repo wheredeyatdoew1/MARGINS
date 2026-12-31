@@ -15,6 +15,7 @@ use margins::stage::CLUBS;
 use russet_core::snapshot::Snapshot;
 use russet_core::App;
 use russet_ecs::World;
+use russet_render::inset::{Model, Piece, Point, Window};
 use russet_render::{Inset, UiShape, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +65,28 @@ pub struct High {
     quarter: u32,
     /// Whose moment it was.
     club: u32,
+    /// Those who did something good in it.
+    robots: Vec<String>,
+}
+
+/// From this weight on it is one of the best plays of a match; what weighs less only counts for whoever did it.
+const GREAT: u32 = 200;
+
+/// Who did something good in that play.
+fn by(s: &Snap) -> Vec<Uid> {
+    let all = match s.end {
+        End::Flag | End::Missed | End::Astray | End::Touchback | End::Fair => [0; 2],
+        End::House | End::Back | End::Blocked | End::Ours | End::Picked | End::PickSix | End::Lost => [s.other, 0],
+        End::Sack | End::Safety => [s.stop, 0],
+        End::Good => [s.ball, 0],
+        End::Downed => [s.ball, 0],
+        _ if s.kicked() => [0; 2],
+        _ if s.stopped || s.end == End::Tackled && s.yards <= 0 => [s.stop, s.other],
+        End::Dropped | End::Wide | End::Incomplete | End::Kept => [s.other, 0],
+        _ if s.pass => [s.ball, s.passer],
+        _ => [s.ball, 0],
+    };
+    all.into_iter().filter(|u| *u != 0).collect()
 }
 
 /// Somebody of a club by their number: which robot that is, and what they are called.
@@ -78,29 +101,42 @@ pub fn named(w: &World, crew: &Crew, p: &Play, side: usize, k: usize) -> Option<
 /// The last play, if it is worth seeing again later. `tape`: what there is of it.
 pub fn high(app: &App, crew: &Crew, p: &Play, snaps: &[Snap], who: &[Vec<Uid>; 2], tape: Replay) -> Option<High> {
     let s = *snaps.last()?;
-    if s.weight() < 2 {
+    let of = |u: Uid| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).and_then(|k| named(&app.world, crew, p, c, k)));
+    let robots: Vec<String> = by(&s).into_iter().filter_map(of).map(|x| x.0).collect();
+    // (Less will do for somebody of whom there may be nothing better: a first down, a few yards, a stop.)
+    let some = s.weight() > 0 || matches!(s.end, End::Tackled | End::Out) && s.kick == Kick::No && (s.first || s.yards >= 6 || s.yards <= 0);
+    if !some || s.weight() < 2 && robots.is_empty() {
         return None;
     }
-    let what = tells(&s, |u| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).and_then(|k| named(&app.world, crew, p, c, k))).map(|x| x.1));
+    let what = tells(&s, |u| of(u).map(|x| x.1));
     // (The longer it went the better.)
     let weight = 100 * s.weight() + s.yards.clamp(0, 99) as u32;
-    Some(High { weight, snap: app.snapshot().inspect_err(|e| eprintln!("[margins] {e}")).ok()?, play: *p, tape, what, when: when(s.quarter, s.left), quarter: s.quarter as u32, club: if matches!(s.end, End::House | End::Back | End::Picked | End::PickSix | End::Lost | End::Sack | End::Safety | End::Blocked | End::Missed) { 1 - s.side.min(1) as u32 } else { s.side as u32 } })
+    Some(High { weight, snap: app.snapshot().inspect_err(|e| eprintln!("[margins] {e}")).ok()?, play: *p, tape, what, when: when(s.quarter, s.left), quarter: s.quarter as u32, club: if matches!(s.end, End::House | End::Back | End::Picked | End::PickSix | End::Lost | End::Sack | End::Safety | End::Blocked | End::Missed) { 1 - s.side.min(1) as u32 } else { s.side as u32 }, robots })
 }
 
 /// So many are kept of each half.
 const KEEPS: usize = 3;
 
-/// Puts one more among the best, and drops whichever is the least by then.
+/// And of whatever anybody did, and of all of that together (each is some megabytes).
+const EACH: usize = 2;
+const SMALL: usize = 12;
+
+/// Which of them goes, if one does: neither one of the best of its half nor of whoever did it, or the least of too many
+/// that are only somebody's (weight, in the second half, whose).
+fn goes(all: &[(u32, bool, &[String])]) -> Option<usize> {
+    // (Of two that are as good the later one stays.)
+    let better = |k: usize, f: &dyn Fn(usize) -> bool| (0..all.len()).filter(|&j| j != k && f(j) && (all[j].0, j) > (all[k].0, k)).count();
+    let best = |k: usize| all[k].0 >= GREAT && better(k, &|j| all[j].0 >= GREAT && all[j].1 == all[k].1) < KEEPS;
+    let own = |k: usize| all[k].2.iter().any(|r| better(k, &|j| all[j].2.contains(r)) < EACH);
+    let rest: Vec<usize> = (0..all.len()).filter(|&k| !best(k)).collect();
+    rest.iter().copied().find(|&k| !own(k)).or_else(|| if rest.len() > SMALL { rest.into_iter().min_by_key(|&k| (all[k].0, k)) } else { None })
+}
+
+/// Puts one more among the best, and drops whatever needn't be kept any longer.
 pub fn keeps(all: &mut Vec<High>, one: High) {
-    let half = one.quarter > 2;
     all.push(one);
-    let same = |h: &High| (h.quarter > 2) == half;
-    if all.iter().filter(|h| same(h)).count() > KEEPS {
-        // (Of two that are as good the later one stays.)
-        let least = all.iter().filter(|h| same(h)).map(|h| h.weight).min().unwrap_or(0);
-        if let Some(k) = all.iter().position(|h| same(h) && h.weight == least) {
-            all.remove(k);
-        }
+    while let Some(k) = goes(&all.iter().map(|h| (h.weight, h.quarter > 2, &h.robots[..])).collect::<Vec<_>>()) {
+        all.remove(k);
     }
 }
 
@@ -184,13 +220,17 @@ pub fn tells(s: &Snap, name: impl Fn(Uid) -> Option<String>) -> String {
         (_, End::PickSix) => return format!("{} RETURNS IT FOR SIX", of(s.other)),
         (_, End::Picked) => return format!("{} INTERCEPTS", of(s.other)),
         (_, End::Lost) => return format!("{} FORCES A FUMBLE", of(s.other)),
+        (_, End::Kept) if s.other != 0 => return format!("{} KNOCKS IT LOOSE", of(s.other)),
+        (_, End::Incomplete) if s.other != 0 => return format!("{} KNOCKS IT AWAY", of(s.other)),
+        (_, End::Ours) => "KICK RECOVERED".into(),
         (_, End::Safety) => "SAFETY".into(),
+        (_, End::Tackled) if s.stop != 0 && s.kick == Kick::No && (s.stopped || s.yards <= 0) => return format!("{} WITH THE STOP", of(s.stop)),
         (_, End::Sack) => return format!("{} WITH THE SACK", of(s.stop)),
         (_, End::Touchdown) => format!("{} YARD TOUCHDOWN {}", s.yards, if s.pass { "CATCH" } else { "RUN" }),
         _ if s.kick != Kick::No => format!("{} YARD RETURN", s.yards),
         _ => format!("{} YARD {}", s.yards, if s.pass { "CATCH" } else { "RUN" }),
     };
-    let who = if matches!(s.end, End::House | End::Blocked) || s.kick != Kick::No && s.end == End::Back { s.other } else { s.ball };
+    let who = if matches!(s.end, End::House | End::Blocked | End::Ours) || s.kick != Kick::No && s.end == End::Back { s.other } else { s.ball };
     let who = of(who);
     if who.is_empty() { what } else { format!("{who}, {what}") }
 }
@@ -202,6 +242,22 @@ pub fn when(quarter: u8, left: f32) -> String {
 }
 
 const NTH: [&str; 4] = ["1ST", "2ND", "3RD", "4TH"];
+
+/// A sheet of glass before an eye that looks along -x: whatever is drawn onto a board shows in it.
+pub fn glass() -> Model {
+    let at = |y: f32, z: f32| Point { pos: [0.0, y, z], rgba: [255, 255, 255, 0], uv: [0.5; 2], ..Point::default() };
+    Model { points: vec![at(-2.0, -2.0), at(2.0, -2.0), at(2.0, 2.0), at(-2.0, 2.0)], idx: vec![0, 1, 2, 0, 2, 3], image: None }
+}
+/// The small picture ([`Show::draw_small`]) through that glass, which is model `pane`.
+pub fn through(pane: u32, board: u32, size: (f32, f32)) -> Inset {
+    let [_, _, w, h] = Show::small_at(size);
+    let view = View { eye: Vec3::X, target: Vec3::ZERO, fov_y_deg: 60.0, near: 0.1, far: 10.0 };
+    Inset { size: [w, h], fine: 1.0, view, ink_wide: 0.0, pieces: vec![Piece { model: pane, part: [0, 6], window: Window::Out { board, of: [1.0; 2] }, ..Piece::default() }], ..Inset::default() }
+}
+/// Which board it is, once they are all there.
+pub fn points(all: &mut [Inset], pane: Option<u32>, board: u32) {
+    all.iter_mut().flat_map(|i| &mut i.pieces).filter(|p| Some(p.model) == pane).for_each(|p| p.window = Window::Out { board, of: [1.0; 2] });
+}
 
 /// What is behind the picture once it is covered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,13 +288,22 @@ pub struct Show {
     now: Option<Snapshot>,
     reel: Replay,
     over: bool,
+    /// What whoever is asked in the bay did in this match: which of the plays, which of those is on, since when, and
+    /// from where it is seen.
+    clips: Vec<usize>,
+    clip: Option<usize>,
+    came: f32,
+    seen: Option<View>,
 }
+
+/// How long a play in the small picture is at most: its end counts (s).
+const SHORT: f32 = 9.0;
 
 impl Show {
     /// `highs`: the best plays, those of this half first or all of them. `bay`: the pilots can be seen.
     pub fn new(kind: Kind, mut facts: Facts, highs: &[High], plays: bool, bay: bool) -> Show {
         let half = matches!(kind, Kind::Half);
-        let mut best: Vec<usize> = (0..highs.len()).filter(|k| !half || highs[*k].quarter <= 2).collect();
+        let mut best: Vec<usize> = (0..highs.len()).filter(|k| highs[*k].weight >= GREAT && (!half || highs[*k].quarter <= 2)).collect();
         best.sort_by_key(|k| std::cmp::Reverse(highs[*k].weight));
         best.truncate(if plays { KEEPS } else { 0 });
         best.sort();
@@ -255,7 +320,7 @@ impl Show {
             facts.player();
         }
         pages.retain(|p| !(*p == Page::Best && facts.stars.is_empty() || *p == Page::Numbers && !some || *p == Page::Bay && !bay));
-        Show { kind, pages, at: 0, since: 0.0, clock: 0.0, facts, moods: Default::default(), now: None, reel: Replay::default(), over: false }
+        Show { kind, pages, at: 0, since: 0.0, clock: 0.0, facts, moods: Default::default(), now: None, reel: Replay::default(), over: false, clips: Vec::new(), clip: None, came: 0.0, seen: None }
     }
 
     /// Whether nothing comes after this page.
@@ -324,8 +389,109 @@ impl Show {
         }
     }
 
+    /// Whoever is asked is this one (their robot, with or without the side it plays on): what there is of theirs is shown
+    /// beside it.
+    pub fn about(&mut self, highs: &[High], robot: &str) {
+        let theirs = |r: &str| r == robot || margins::stage::who(r) == robot;
+        let mut all: Vec<usize> = (0..highs.len()).filter(|k| highs[*k].robots.iter().any(|r| theirs(r))).collect();
+        all.sort_by_key(|k| std::cmp::Reverse(highs[*k].weight));
+        all.truncate(KEEPS);
+        all.sort();
+        self.clips = all;
+    }
+    /// How many plays there are for the small picture.
+    pub fn plays(&self) -> usize {
+        self.clips.len()
+    }
+    /// Whether there is a small picture, or will be.
+    pub fn small(&self) -> bool {
+        self.page() == Page::Bay && !self.clips.is_empty()
+    }
+    /// From where it is seen just now.
+    pub fn seen(&self) -> Option<View> {
+        self.seen.filter(|_| self.small())
+    }
+    /// Whether anything is shown that isn't so just now.
+    pub fn replays(&self) -> bool {
+        self.reel.on()
+    }
+
+    /// Goes on with the small picture by `dt`, one play after the other and again from the first one. `begins`: it may.
+    pub fn clips(&mut self, app: &mut App, highs: &[High], begins: bool, dt: f32) {
+        if !self.small() || !begins && self.clip.is_none() {
+            return;
+        }
+        if let Some(v) = self.reel.show(&mut app.world, dt, false) {
+            self.came += dt;
+            self.seen = Some(v);
+            return;
+        }
+        let next = self.clip.map_or(0, |k| (k + 1) % self.clips.len());
+        if self.now.is_none() {
+            self.now = app.snapshot().ok();
+        }
+        let done = self.now.is_some() && highs.get(self.clips[next]).is_some_and(|h| {
+            app.restore(&h.snap).is_ok() && {
+                self.reel = h.tape.kept_so();
+                self.reel.starts(&app.world, &h.play)
+            }
+        });
+        if !done {
+            // (None of them, then.)
+            self.home(app);
+            self.clips.clear();
+            return;
+        }
+        self.reel.seek(self.reel.to - SHORT);
+        self.came = if self.clip.is_none() { 0.0 } else { self.came.max(1.0) };
+        self.clip = Some(next);
+        self.seen = self.reel.show(&mut app.world, 1e-3, false).or(self.seen);
+    }
+
+    /// Where the small picture lies, below on the left (x, y, wide, high).
+    pub fn small_at(size: (f32, f32)) -> [f32; 4] {
+        let k = scale(size);
+        let (w, edge) = ((520.0 * k).min(size.0 * 0.28).round(), 46.0 * k);
+        [edge, size.1 - edge - w * 9.0 / 16.0, w, w * 9.0 / 16.0]
+    }
+
+    /// The small picture, once there is one, and what it is. `at`: which of the insets shows it.
+    pub fn draw_small(&self, highs: &[High], size: (f32, f32), at: u32, out: &mut Out) {
+        let (Some(h), true) = (self.clip.and_then(|k| highs.get(self.clips.get(k).copied()?)), self.seen.is_some()) else { return };
+        let k = scale(size);
+        let [x, y, w, high] = Show::small_at(size);
+        // (It comes in from the edge.)
+        let u = 1.0 - (1.0 - (self.came / 0.35).clamp(0.0, 1.0)).powi(3);
+        let x = x - (1.0 - u) * (x + w + 20.0 * k);
+        let color = CLUBS.get(self.facts.clubs[h.club.min(1) as usize] as usize).map_or(LIT, |_| self.facts.names[h.club.min(1) as usize].1);
+        let head = 40.0 * k;
+        out.push(UiShape { soft: 46.0 * k, ..UiShape::panel(x - 14.0 * k, y - head - 14.0 * k, w + 28.0 * k, high + head + 28.0 * k, 0.0, see(INK, 0.60)) });
+        rect(out, x, y - head, w, head, see(INK, 1.0));
+        rect(out, x, y - head, 7.0 * k, head, see(color, 1.0));
+        let t = Face::Bold.at(17.0 * k);
+        let time = Face::Mono.at(14.0 * k);
+        let when = h.when.split_once(" QUARTER ").map_or(h.when.clone(), |(q, t)| format!("Q{} {t}", &q[..1]));
+        let long = wide(time, &when);
+        right(out, time, &when, x + w - 14.0 * k, y - head * 0.5, see(BONE, 0.75));
+        mid(out, fit(t, &h.what, w - long - 60.0 * k), &h.what, x + 20.0 * k, y - head * 0.5, see(LIT, 1.0));
+        out.push(UiShape { picture: at, ..UiShape::panel(x, y, w, high, 0.0, [255; 4]) });
+        // How far it is, and which of how many.
+        let n = self.clips.len();
+        let (from, to) = ((self.reel.to - SHORT).max(self.reel.from), self.reel.to);
+        let far = ((self.reel.at() - from) / (to - from).max(0.1)).clamp(0.0, 1.0);
+        let gap = 5.0 * k;
+        let each = (w - gap * (n - 1) as f32) / n as f32;
+        for i in 0..n {
+            let part = match self.clip { Some(c) if i < c => 1.0, Some(c) if i == c => far, _ => 0.0 };
+            let left = x + i as f32 * (each + gap);
+            rect(out, left, y + high - 5.0 * k, each, 5.0 * k, see(INK, 0.55));
+            rect(out, left, y + high - 5.0 * k, each * part, 5.0 * k, see(LIT, 1.0));
+        }
+    }
+
     /// Everything on the field as it really is.
     pub fn home(&mut self, app: &mut App) {
+        (self.clip, self.seen) = (None, None);
         if self.reel.on() {
             self.reel.end(&mut app.world);
         }
@@ -679,6 +845,26 @@ impl Sting {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The best of each half stay, and what somebody did stays for them; but not everything anybody ever did.
+    #[test]
+    fn the_best_plays_are_kept() {
+        let mut all: Vec<(u32, bool, Vec<String>)> = Vec::new();
+        let mut dice = russet_core::components::Rng::stream(3, "plays");
+        for k in 0..160 {
+            let w = [100, 100, 100, 200, 300][(dice.next_u64() % 5) as usize] + (dice.next_u64() % 60) as u32;
+            all.push((w, k >= 80, vec![format!("r{}", dice.next_u64() % 9)]));
+            while let Some(k) = goes(&all.iter().map(|h| (h.0, h.1, &h.2[..])).collect::<Vec<_>>()) {
+                all.remove(k);
+            }
+            assert!(all.len() <= 2 * KEEPS + SMALL);
+        }
+        for half in [false, true] {
+            assert!(all.iter().filter(|h| h.1 == half && h.0 >= GREAT).count() >= KEEPS);
+        }
+        // (With nine of them everybody has theirs, unless somebody else's were better.)
+        assert!((0..9).filter(|r| all.iter().any(|h| h.2[0] == format!("r{r}"))).count() >= 6);
+    }
 
     #[test]
     fn a_band_covers_all_of_it_once() {

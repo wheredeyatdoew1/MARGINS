@@ -24,7 +24,7 @@ const BIO: u8 = WHO + 10;
 pub const LONG: [usize; 11] = [16, 18, 14, 16, 8, 8, 14, 24, 26, 20, 420];
 /// The usual ways to be spoken of ([`Do::Part`] of this slot).
 pub const HOW: u8 = 90;
-const USUAL: [&str; 3] = ["She/her", "He/him", "They/them"];
+const USUAL: [&str; 3] = [names::SHE, names::HE, names::THEY];
 
 fn now(q: &Person, k: u8) -> String {
     match k {
@@ -127,7 +127,7 @@ impl Office {
             },
             TOWN => q.town = t,
             SCHOOL => q.school = t,
-            SAYS => q.own.says = t,
+            SAYS => q.own.says = if t.is_empty() { names::THEY.into() } else { t },
             _ => q.own.bio = t,
         }
         self.touched();

@@ -83,6 +83,8 @@ struct Game {
     night: Option<Night>,
     /// What is behind the menu.
     aura: Aura,
+    /// What a small picture of the field shows through ([`crate::show::glass`]).
+    pane: Option<u32>,
     bench: Bench,
     calls: crate::calls::Calls,
     /// What was held when a play was picked: the game hears of it once it has been let go.
@@ -250,6 +252,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         office: Office::new(),
         night: None,
         aura: Aura::new(chance() as usize % 100_003),
+        pane: None,
         next: Some(next),
         load: Some(Load::new(None, 0.9, chance() as usize)),
         loads: chance() as usize,
@@ -819,6 +822,10 @@ impl Game {
             Next::Replay => {
                 if self.replay.starts(&self.app.world, &p) {
                     logbook::note("the replay begins");
+                } else {
+                    // (Whatever keeps it from being shown will be the same in a moment: no second try.)
+                    logbook::note("there is nothing to show again");
+                    self.replay.skip();
                 }
             }
             Next::Game => {
@@ -838,6 +845,10 @@ impl Game {
                 let facts = self.facts(&p);
                 let bay = self.visits(kind, &p, &facts);
                 let mut s = Show::new(kind, facts, &self.highs, self.takes != closet::NONE, bay);
+                if let Some(robot) = self.bay.asked().filter(|_| bay && self.takes != closet::NONE) {
+                    s.about(&self.highs, robot);
+                    logbook::note(format!("{robot} is asked, with {} of {} plays (glass {:?})", s.plays(), self.highs.len(), self.pane));
+                }
                 logbook::note(format!("{kind:?}"));
                 (self.opened, self.quarter) = (true, p.quarter);
                 self.closed |= kind == Kind::Final;
@@ -870,6 +881,9 @@ impl Game {
             }
         }
         let on = s.step(&self.ui.crew, dt, wants) || bay && self.bay.over;
+        if bay {
+            s.clips(&mut self.app, &self.highs, self.bay.talks(), dt);
+        }
         let view = s.view(&mut self.app, dt);
         let kind = s.kind;
         if let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) {
@@ -882,6 +896,10 @@ impl Game {
                 self.bay.over_it(on, crate::ui::scale(on), &mut shapes);
                 if let Some(i) = self.bay.picture(on) {
                     crate::stand::behind(&mut shapes, &mut insets, i);
+                }
+                if let (Some(pane), Some(_)) = (self.pane, s.seen()) {
+                    insets.push(crate::show::through(pane, 0, on));
+                    s.draw_small(&self.highs, on, insets.len() as u32, &mut shapes);
                 }
             }
             self.ui.insets = insets;
@@ -1284,6 +1302,7 @@ impl Game {
         self.kept = p.count;
         let (snaps, who) = self.written();
         if let Some(h) = crate::show::high(&self.app, &self.ui.crew, p, snaps, who, tape) {
+            logbook::note(format!("a play worth keeping: {}", h.what));
             crate::show::keeps(&mut self.highs, h);
         }
     }
@@ -1356,6 +1375,9 @@ impl Game {
         let bay = self.show.as_ref().is_some_and(|s| s.page() == Page::Bay);
         if self.menu.at == Screen::Field {
             self.bay.take(r, false, bay.then_some(size.width as f32 / size.height.max(1) as f32));
+            if self.pane.is_none() {
+                self.pane = r.add_model(&crate::show::glass());
+            }
         }
         let on = (size.width as f32, size.height as f32);
         crate::lens::shape(on);
@@ -1388,7 +1410,7 @@ impl Game {
         let field = self.menu.at == Screen::Field && self.load.is_some();
         // (On the field there is something to hear whatever is shown of it.)
         logbook::at(At::Sound);
-        let there = if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else if self.menu.at == Screen::Field { Where::Field } else { Where::Room };
+        let there = if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus => Where::Nowhere } };
         if let Some(b) = self.sounds.hear(there, Listener::looking(view.eye, view.target), gone) {
             self.player.play(b);
         }
@@ -1398,8 +1420,10 @@ impl Game {
         let domes = bay.then(|| self.bay.round().cloned()).flatten();
         let waits = domes.is_some() && !self.bay.sees();
         let round = domes.as_ref().filter(|_| waits).map(|d| d.view());
-        let view = round.as_ref().unwrap_or(view);
-        r.covered = (view.eye == SKY.eye && !field || bay && !waits) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
+        // (Or a play of whoever is asked, in a small picture: then that alone is drawn.)
+        let small = self.show.as_ref().and_then(Show::seen).filter(|_| !waits && self.pane.is_some());
+        let view = small.as_ref().or(round.as_ref()).unwrap_or(view);
+        r.covered = (view.eye == SKY.eye && !field || bay && !waits && small.is_none()) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if let Some(d) = &domes {
@@ -1419,14 +1443,23 @@ impl Game {
         } else {
             Vec::new()
         };
+        r.only = None;
+        if bay && self.show.as_ref().is_some_and(Show::small) {
+            // (There from the beginning: whatever is on the others would be lost with another one beside them.)
+            let [_, _, w, h] = Show::small_at(on);
+            r.boards.push(russet_render::Board { size: [w as u32, h as u32], view: Some(small.unwrap_or(*view)), shapes: Vec::new() });
+            r.only = small.map(|_| r.boards.len() - 1);
+            crate::show::points(&mut r.insets, self.pane, r.boards.len() as u32 - 1);
+        }
+        let again = self.replay.on() || self.show.as_ref().is_some_and(Show::replays);
         let how = if inside.is_some() { Taken::Inside } else if self.replay.on() || self.eye.aims() { Taken::Shot } else { Taken::Play };
-        r.lens = if field { crate::lens::glass(view, how, gone) } else { None };
+        r.lens = if field && small.is_none() { crate::lens::glass(view, how, gone) } else { None };
         let world = &mut self.app.world;
         if !covered {
             crate::lens::sun(world);
             self.log.lit(world);
             crate::fans::step(world, gone);
-            crate::sideline::step(world, gone, Some(view.eye), self.replay.on());
+            crate::sideline::step(world, gone, Some(view.eye), again);
         }
         crate::dlss::draws(r);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {

@@ -183,6 +183,12 @@ impl Lens {
     }
 }
 
+/// Where the head of the one in slot `slot` is, and which way it looks.
+pub fn face(w: &World, slot: u32) -> Option<(Vec3, Vec3)> {
+    let i = w.query_ref::<(Entity, &margins::Athlete)>().find(|x| x.1.slot == slot).map(|(e, _)| [e.index, e.generation])?;
+    w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == i && l.limb == body::HEAD as u32).map(|(_, t)| (t.pos, t.rot * Vec3::X))
+}
+
 /// A picture out of somebody's head has no head in it: it is out of the way while `f` draws, and back after.
 pub fn headless<T>(w: &mut World, who: Option<Id>, f: impl FnOnce(&mut World) -> T) -> T {
     let e = who.and_then(|i| w.query_ref::<(Entity, &Limb)>().find(|(_, l)| l.of == i && l.limb == body::HEAD as u32).map(|x| x.0));
