@@ -1382,6 +1382,7 @@ impl Game {
             crate::fans::step(world, gone);
             crate::sideline::step(world, gone, Some(view.eye), self.replay.on());
         }
+        crate::dlss::draws(r);
         if crate::lens::headless(world, inside, |w| r.render(w, view)).is_none() {
             r.resize(size.width, size.height);
         }

@@ -237,7 +237,7 @@ pub fn fit(r: &mut Renderer) {
     r.set_samples(if with { 1 } else { 1 << of(Is::Samples) });
     let how = if with { [Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Native][of(Is::Dlss) as usize - 1] } else { [Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Off][of(Is::Scale) as usize] };
     if with != r.with_dlss() || with && how != r.upscale() {
-        crate::dlss::turns(r);
+        crate::dlss::turns();
     }
     r.dlss(with);
     r.set_upscale(how);

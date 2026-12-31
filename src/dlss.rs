@@ -30,9 +30,9 @@ pub enum Is {
 /// (In a test it is there: the settings are to be gone through as they are where it is.)
 static NOW: AtomicU32 = AtomicU32::new(cfg!(test) as u32);
 static WHY: Mutex<String> = Mutex::new(String::new());
-/// Pictures until the guard goes; and whether any has been drawn with it.
+/// Pictures until the guard goes; and whether it has stood since what is drawn was last changed.
 static LEFT: AtomicU32 = AtomicU32::new(0);
-static DREW: AtomicBool = AtomicBool::new(false);
+static STOOD: AtomicBool = AtomicBool::new(false);
 
 pub fn now() -> Is {
     [Is::Not, Is::Ready, Is::Fell, Is::Next, Is::Broke][NOW.load(Relaxed) as usize % 5]
@@ -101,12 +101,19 @@ pub fn gpu(mut opts: GpuOptions) -> Result<Gpu, String> {
     Ok(gpu)
 }
 
+/// Before each picture: the first one it is to make has the guard stand.
+pub fn draws(r: &Renderer) {
+    if r.with_dlss() && !r.covered && !STOOD.swap(true, Relaxed) {
+        stand("drawing");
+        logbook::note(format!("DLSS: on, {:?}", r.upscale()));
+    }
+}
+
 /// After each picture.
 pub fn drew(r: &Renderer) {
-    if r.with_dlss() && !DREW.swap(true, Relaxed) {
-        logbook::note("DLSS: on");
-    }
-    if LEFT.load(Relaxed) > 0 && LEFT.fetch_sub(1, Relaxed) == 1 {
+    // (A menu that covers everything tries nothing.)
+    let tried = !r.with_dlss() || !r.covered;
+    if tried && LEFT.load(Relaxed) > 0 && LEFT.fetch_sub(1, Relaxed) == 1 {
         let _ = guard().map(std::fs::remove_file);
     }
     if now() == Is::Ready && r.gpu.nvidia.as_ref().is_some_and(|n| !n.works()) {
@@ -117,11 +124,9 @@ pub fn drew(r: &Renderer) {
     }
 }
 
-/// It is about to be used, or used in another way: the guard stands again.
-pub fn turns(r: &Renderer) {
-    if r.gpu.nvidia.is_some() {
-        stand("drawing");
-    }
+/// It is used in another way from here on: the guard is to stand again.
+pub fn turns() {
+    STOOD.store(false, Relaxed);
 }
 
 /// The game ends as it should.
