@@ -418,7 +418,7 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &Play, rng: &mut Rng, dt: 
     let m = &men[i];
     let (team, job) = (m.a.team, m.a.job);
     if m.a.carries != 0 {
-        return Some(if job == Job::Passer as u32 && m.com.x < p.line + 0.3 { pocket(men, i, p, rng) } else { run(men, i, rng) });
+        return Some(if job == Job::Passer as u32 && m.com.x < p.line + 0.3 && p.passed == 0 { pocket(men, i, p, rng) } else { run(men, i, rng) });
     }
     if pig.b.state == THROWN && pig.b.dead == 0 {
         return in_the_air(men, i, pig, p, rng);
@@ -533,7 +533,7 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
     // (Never just anywhere; and with hands on him already, only those who can still do something with it.)
     let enough = (4.6 - 0.9 * m.a.plan - hurry).max(1.5 + 0.7 * sees);
     let able = m.n.held < 0.5 + flight::cool(&m.a);
-    if p.clock > 1.15 - 0.3 * sees && good > enough && able && r.a.places > 0 {
+    if p.clock > 1.15 - 0.3 * sees && good > enough && able && r.a.places > 0 && !crate::brink::knows(m, p) {
         let far = level(ahead_of(r, 0.6) - m.com).length();
         // Hard into small windows, soft over the top of them.
         let zip = (0.95 - 0.028 * far + 0.12 * (3.0 - good.min(3.0)) + (rng.f32() - 0.5) * 0.5 * (1.0 - sees)).clamp(0.0, 1.0);

@@ -63,18 +63,29 @@ impl Canvas {
         let (lo, hi) = rings.iter().flatten().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(a, b), p| (a.min(*p), b.max(*p)));
         let Some((at, size)) = self.bounds(lo, hi) else { return Mask::empty() };
         let mut dots = vec![0.0f32; size[0] * size[1]];
-        let mut cuts: Vec<(f32, i32)> = Vec::new();
-        for row in 0..size[1] * FINE {
-            let y = at[1] as f32 + (row as f32 + 0.5) / FINE as f32;
-            cuts.clear();
-            for r in &rings {
-                for (i, a) in r.iter().enumerate() {
-                    let b = r[(i + 1) % r.len()];
+        // (Each line only looks at the rows it goes through: a traced picture has thousands of them.)
+        let rows = size[1] * FINE;
+        let mut all: Vec<(u32, f32, i32)> = Vec::new();
+        for r in &rings {
+            for (i, a) in r.iter().enumerate() {
+                let b = r[(i + 1) % r.len()];
+                let row = |y: f32| ((y - at[1] as f32) * FINE as f32 - 0.5).max(0.0) as usize;
+                for row in row(a.y.min(b.y)).saturating_sub(1)..(row(a.y.max(b.y)) + 2).min(rows) {
+                    let y = at[1] as f32 + (row as f32 + 0.5) / FINE as f32;
                     if (a.y <= y) != (b.y <= y) {
-                        cuts.push((a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) - at[0] as f32, if b.y > a.y { 1 } else { -1 }));
+                        all.push((row as u32, a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) - at[0] as f32, if b.y > a.y { 1 } else { -1 }));
                     }
                 }
             }
+        }
+        all.sort_by_key(|c| c.0);
+        let mut all = &all[..];
+        let mut cuts: Vec<(f32, i32)> = Vec::new();
+        for row in 0..rows {
+            let n = all.iter().take_while(|c| c.0 as usize == row).count();
+            cuts.clear();
+            cuts.extend(all[..n].iter().map(|c| (c.1, c.2)));
+            all = &all[n..];
             cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
             let line = &mut dots[row / FINE * size[0]..][..size[0]];
             let mut round = 0;

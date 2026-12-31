@@ -203,7 +203,10 @@ pub fn parts(men: &mut [Man], i: usize, half: &[f32], pig: &Pig, p: &mut Play, r
 /// How long a hand is out after a push (s of [`crate::Athlete::parts`]).
 pub const PUSHES: f32 = 1.48;
 
-fn flag(p: &mut Play, against: u32, x: f32, whom: crate::Id) {
+/// [`Play::flag`] for a throw from past the line, or a second one: neither of the two teams' numbers.
+pub const FORWARD: u32 = 3;
+
+pub(crate) fn flag(p: &mut Play, against: u32, x: f32, whom: crate::Id) {
     (p.flag, p.flag_at, p.flagged) = (against, x, whom);
     p.tally[FLAGS] += 1;
 }
@@ -259,6 +262,18 @@ pub fn settle(p: &mut Play, at: f32) -> bool {
                 return false;
             }
             seven::series(p, p.club, spot);
+        }
+        FORWARD => {
+            // From where it left his hand five yards back, and the try is gone. (They only want it if that is worse.)
+            let spot = (p.flag_at - 5.0 * YARD).max(-seven::GOAL + 0.5 * YARD);
+            if turned || p.result == seven::SAFETY || missed && spot >= p.line || !missed && at <= spot {
+                return false;
+            }
+            if p.down >= 4 {
+                seven::series(p, 1 - p.club.min(1), -spot);
+            } else {
+                (p.then_club, p.then_spot, p.then_down, p.then_first) = (p.club, spot, p.down + 1, p.first);
+            }
         }
         _ => return false,
     }

@@ -3,6 +3,7 @@
 use crate::kit::{BONE, DIM, Face, INK, LIT, Out, PANEL, ROW, Watch, chevron, comes, decode, fine, frame, mid, rect, right, see};
 use crate::pads::Hands;
 use crate::ui::{banner, club_of, down};
+use margins::ahead::{self, To};
 use margins::pace;
 use margins::play::{LIVE, MATCH, Play};
 
@@ -17,6 +18,10 @@ pub enum Does {
     /// Whether the computer plays the person's player.
     Auto,
     TimeOut,
+    /// Where to go in a moment ([`margins::ahead::far`]), and that way.
+    Sims,
+    Sim(To),
+    Back,
     Settings,
     Keys,
     Report,
@@ -37,6 +42,10 @@ pub struct Pause {
     row: usize,
     /// Asked once whether they really want to go.
     sure: bool,
+    /// The list of where to go is open.
+    sims: bool,
+    /// Which button that was.
+    first: usize,
     places: Vec<([f32; 4], Does)>,
     list: Vec<Does>,
     was: Hands,
@@ -53,6 +62,13 @@ fn tells(d: Does, g: &Game, sure: bool) -> (&'static str, String, &'static str) 
         Does::Camera(_) => ("CAMERA", g.camera.into(), "How the game is seen while you play."),
         Does::Auto => ("YOUR PLAYER", if g.p.auto != 0 { "AI" } else { "YOU" }.into(), "Who plays your player: you, or the computer."),
         Does::TimeOut => ("TIME OUT", format!("{outs} LEFT"), "Stops the clock until the next snap."),
+        Does::Sims => ("SIM TO", if ahead::can(g.p) { "" } else if g.p.phase == LIVE { "AFTER THIS PLAY" } else { "NOT NOW" }.into(), "The plays from here to where you want to go on, worked out in a moment."),
+        Does::Sim(To::Drive) => ("NEXT DRIVE", String::new(), "Until somebody begins a new drive, whoever that is."),
+        Does::Sim(To::Ball(c)) => ("NEXT POSSESSION", club_of(g.p, c).0.to_string(), if g.watches { "Until this team has the ball." } else { "Until your team has the ball the next time." }),
+        Does::Sim(To::Big) => ("NEXT BIG PLAY", String::new(), "Until a touchdown, a turnover, or 20 yards at once. It tells you what it was."),
+        Does::Sim(To::End) if sure => ("END THE GAME: PRESS AGAIN", String::new(), "The rest of the game is worked out, and counts."),
+        Does::Sim(To::End) => ("END OF THE GAME", String::new(), "All the rest of it."),
+        Does::Back => ("BACK", String::new(), "To everything else."),
         Does::Settings => ("SETTINGS", String::new(), "Graphics, sound, controls and everything else."),
         Does::Keys => ("CONTROLS", String::new(), "Which key and which button does what."),
         Does::Report => ("SAVE A REPORT", String::new(), "One file with what the game has written down, to send when something went wrong."),
@@ -76,7 +92,18 @@ impl Pause {
         let p = g.p;
         let own = !g.watches && p.drill == MATCH;
         let out = own && p.auto == 0 && p.phase != LIVE && p.runs != 0 && p.over == 0 && p.outs[p.mine.min(1) as usize] > 0;
-        self.list = [(Does::Resume, true), (Does::Players, p.drill == MATCH), (Does::Camera(1), true), (Does::Auto, own), (Does::TimeOut, out), (Does::Settings, true), (Does::Keys, true), (Does::Report, true), (Does::Leave, true)].into_iter().filter(|x| x.1).map(|x| x.0).collect();
+        if self.sims && ahead::can(p) {
+            // (Whoever plays wants the ball; whoever watches sees the others get it.)
+            let club = if own { p.mine.min(1) } else { 1 - if p.phase == LIVE || p.phase == margins::play::SET { p.club } else { p.then_club }.min(1) };
+            self.list = vec![Does::Sim(To::Drive), Does::Sim(To::Ball(club)), Does::Sim(To::Big), Does::Sim(To::End), Does::Back];
+            self.row = self.row.min(self.list.len() - 1);
+            return;
+        }
+        if std::mem::take(&mut self.sims) {
+            // (Not in the middle of a play.)
+            self.row = self.first;
+        }
+        self.list = [(Does::Resume, true), (Does::Players, p.drill == MATCH), (Does::Camera(1), true), (Does::Auto, own), (Does::TimeOut, out), (Does::Sims, p.drill == MATCH && p.over == 0 && p.matches != 0), (Does::Settings, true), (Does::Keys, true), (Does::Report, true), (Does::Leave, true)].into_iter().filter(|x| x.1).map(|x| x.0).collect();
         self.row = self.row.min(self.list.len() - 1);
     }
 
@@ -107,21 +134,35 @@ impl Pause {
             out.extend(own);
         }
         if fresh & B != 0 {
-            out.push(Does::Resume);
+            out.push(if self.sims { Does::Back } else { Does::Resume });
         }
         out
     }
 
     /// Something is chosen: whether it is to be done now.
     pub fn takes(&mut self, d: Does) -> bool {
-        let same = |a: Does, b: Does| std::mem::discriminant(&a) == std::mem::discriminant(&b);
+        let same = |a: Does, b: Does| a == b || !matches!(a, Does::Sim(_)) && std::mem::discriminant(&a) == std::mem::discriminant(&b);
         if let Does::Row(k) = d {
             (self.row, self.sure) = (k, false);
             return false;
         }
         self.row = self.list.iter().position(|x| same(*x, d)).unwrap_or(self.row);
-        let goes = d != Does::Leave || self.sure;
-        self.sure = d == Does::Leave;
+        match d {
+            Does::Sims => {
+                (self.sims, self.first, self.row, self.sure, self.since) = (true, self.row, 0, false, 0.12);
+                return false;
+            }
+            Does::Back => {
+                (self.sims, self.sure, self.since) = (false, false, 0.12);
+                self.row = self.first;
+                return false;
+            }
+            _ => {}
+        }
+        // (What can't be taken back is asked twice.)
+        let twice = matches!(d, Does::Leave | Does::Sim(To::End));
+        let goes = !twice || self.sure;
+        self.sure = twice;
         goes
     }
 
@@ -164,7 +205,7 @@ impl Pause {
             let (y, h) = (y + high * i as f32, high - 6.0 * k);
             let cy = y + h * 0.5;
             let own = i == self.row;
-            let over = hot.is_some_and(|q| std::mem::discriminant(&q) == std::mem::discriminant(&d));
+            let over = hot.is_some_and(|q| q == d || !matches!(q, Does::Sim(_)) && std::mem::discriminant(&q) == std::mem::discriminant(&d));
             let from = out.len();
             rect(out, x, y, w, h, see(if own { LIT } else if over { ROW } else { PANEL }, 1.0));
             self.places.push(([x, y, w, h], d));
@@ -211,7 +252,7 @@ mod tests {
     fn every_button_is_on_the_screen_and_leaving_takes_two() {
         let p = Play { drill: MATCH, matches: 1, quarter: 2, left: 70.0, runs: 1, phase: margins::play::SET, outs: [2, 1], ..Default::default() };
         for size in [(1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0), (3840.0, 2160.0)] {
-            for (watches, n) in [(false, 9), (true, 7)] {
+            for (watches, n) in [(false, 10), (true, 8)] {
                 let g = Game { p: &p, camera: "BROADCAST", watches, league: watches };
                 let mut s = Pause::default();
                 let mut out = Vec::new();
@@ -219,9 +260,19 @@ mod tests {
                 assert_eq!(s.list.len(), n);
                 assert!(s.places.iter().all(|(r, _)| r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= size.0 && r[1] + r[3] <= size.1), "{size:?}");
                 for d in s.list.clone() {
-                    assert!(s.takes(d) == (d != Does::Leave), "{d:?}");
+                    assert!(s.takes(d) == !matches!(d, Does::Leave | Does::Sims), "{d:?}");
+                    s.takes(Does::Back);
                 }
-                assert!(s.takes(Does::Leave));
+                // Where to go: its own list, and there and back again.
+                s.takes(Does::Sims);
+                s.draw(&mut out, &g, size, None, true, 1.0);
+                assert_eq!(s.list.len(), 5);
+                assert!(s.places.iter().all(|(r, _)| r[0] + r[2] <= size.0 && r[1] + r[3] <= size.1), "{size:?}");
+                assert!(s.takes(Does::Sim(To::Drive)) && !s.takes(Does::Sim(To::End)) && s.takes(Does::Sim(To::End)));
+                assert!(!s.takes(Does::Back));
+                s.draw(&mut out, &g, size, None, true, 1.0);
+                assert!(s.list.len() == n && s.list[s.row] == Does::Sims);
+                assert!(!s.takes(Does::Leave) && s.takes(Does::Leave));
                 s.takes(Does::Row(0));
                 assert!(!s.takes(Does::Leave));
             }

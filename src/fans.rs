@@ -9,7 +9,6 @@ use margins::crew::{self, FAN, Look, Stance, Suit};
 use margins::flight::Ball;
 use margins::play::{INTERCEPTED, FUMBLE, LIVE, OVER, Play};
 use margins::seats::{self, SEATING, SORTS, Stands};
-use margins::stage::CLUBS;
 use russet_core::components::Transform;
 use russet_core::throng::{FACE, FIRST, Figure, HEAD, LEVELS, OWN, One, SECOND, Throng, fewer, on_face, seen};
 use russet_ecs::World;
@@ -284,7 +283,7 @@ fn roll(s: &mut u32) -> f32 {
 
 /// They take their seats, in the colours of whom they are for.
 pub fn come(w: &mut World, clubs: [u32; 2]) {
-    let color = |k: usize| { let c = &CLUBS[clubs[k] as usize % CLUBS.len()]; (c.color, c.second, c.dark) };
+    let color = |k: usize| <(_, _, _)>::from(margins::brand::dress(clubs[k] as usize));
     let mut dice = 0x51ED;
     let mut all = Vec::with_capacity(SEATING.all.len());
     let mut own = Vec::with_capacity(SEATING.all.len());

@@ -90,7 +90,10 @@ pub const TOES: usize = 21;
 pub const BREAKS: usize = 22;
 /// Catches by how they were made, all of [`catch::KINDS`].
 pub const MANNERS: usize = 23;
-pub const COUNTS: usize = MANNERS + 7;
+/// Laterals, and fists that went for the ball.
+pub const LATERALS: usize = MANNERS + 7;
+pub const PUNCHES: usize = LATERALS + 1;
+pub const COUNTS: usize = PUNCHES + 1;
 
 /// How long everyone may be seen getting up before the next play (s), and how much longer it waits for
 /// those who aren't done.
@@ -243,6 +246,15 @@ pub struct Play {
     pub snapper: u32,
     pub taker: u32,
     pub muffs: u32,
+    /// A lateral ([`crate::toss`]): below 0 the arm swings, above it flies for so many seconds more; from whom and to whom,
+    /// how long ago either began, and how many there were in this play.
+    pub toss: f32,
+    pub toss_by: Id,
+    pub toss_to: Id,
+    pub tossed_for: f32,
+    pub laterals: u32,
+    /// Passes thrown forward in this play.
+    pub passed: u32,
 }
 
 impl Play {
@@ -255,7 +267,7 @@ impl Play {
 
 impl Default for Play {
     fn default() -> Self {
-        Play { human: NOBODY, ball: NOBODY, flagged: NOBODY, unsure: NOBODY, clubs: crate::stage::FIRST, swing: -1.0, legs: [[80.0; 2]; 2], ..Zeroable::zeroed() }
+        Play { human: NOBODY, ball: NOBODY, flagged: NOBODY, unsure: NOBODY, toss_by: NOBODY, toss_to: NOBODY, tossed_for: 9.0, clubs: crate::stage::FIRST, swing: -1.0, legs: [[80.0; 2]; 2], ..Zeroable::zeroed() }
     }
 }
 
@@ -459,6 +471,8 @@ pub fn step(w: &mut World, f: &mut Field) {
     for i in 0..men.len() {
         men[i].o.idle = crate::idle::at_ease(men, i, &p, now);
     }
+    let luck = apart(&p, w);
+    crate::toss::step(w, men, &mut f.grips, &mut pig, &mut p, luck, dt);
     let met = pops(w, men, &mut f.grips, &mut pig, &p, &mut rng, dt);
     referee(men, &mut pig, &mut p, &f.grips, met || gone, dt);
     kicks::step(w, men, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
@@ -478,7 +492,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     let pends = men.iter().position(|m| m.a.carries != 0).filter(|_| crate::snap::pending(&p));
     if let Some(k) = pends {
         men[k].a.carries = 0;
-        (men[k].o.throw, men[k].o.gives) = (None, None);
+        (men[k].o.throw, men[k].o.gives, men[k].o.toss) = (None, None, None);
     }
     hands(w, men, &mut f.grips, &mut pig, &mut p, &parts, &mut rng, dt);
     for i in 0..men.len() {
@@ -517,6 +531,9 @@ pub fn step(w: &mut World, f: &mut Field) {
     let hits = p.tally[HITS];
     for i in 0..men.len() {
         moves::boom(men, i, &mut f.grips, &mut p, &half, &mut rng, dt);
+    }
+    for i in 0..men.len() {
+        crate::punch::step(w, men, i, &mut f.grips, &mut pig, &mut p, &mut rng, dt);
     }
     if p.tally[HITS] != hits {
         for x in &f.grips {
@@ -970,6 +987,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
     (p.load, p.wish, p.loaded, p.swing, p.struck, p.spoilt, p.sways) = (0.0, 0.0, 0, -1.0, 0, 0, 0.0);
     (p.spot, p.spot_high, p.clean, p.hands_on, p.blocked, p.slaps) = ([0.0; 2], 0.0, 0.0, 0, 0, p.tally[SWATS]);
     (p.fair, p.waved, p.fielded, p.fielded_at, p.knelt, p.goes, p.how, p.wide, p.aims) = (0, 0.0, 0, 0.0, 0.0, 0.0, 0, 0, 0.0);
+    (p.toss, p.toss_by, p.toss_to, p.tossed_for, p.laterals, p.passed) = (0.0, NOBODY, NOBODY, 9.0, 0, 0);
     (p.human, p.ball) = (id(human), id(ball));
     p.count += 1;
 }
@@ -1041,6 +1059,10 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
         kicks::Says::Nothing => {}
         kicks::Says::GoesOn => return,
         kicks::Says::Over(how, x) => return end(p, how, x),
+    }
+    if crate::toss::flies(p) {
+        // (Nobody has it: nothing ends as long as it flies.)
+        return;
     }
     let carrier = men.iter().position(|m| m.a.carries != 0);
     if let Some(c) = carrier {
@@ -1324,6 +1346,8 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 // (Nobody goes for that one.)
                 continue;
             }
+            crate::brink::watches(&men[i], pig, p);
+            crate::brink::topples(&mut men[i]);
             p.tally[THROWS] += 1;
             wear::threw(&mut men[i].a, a.zip, level(q - from).length());
             men.iter_mut().for_each(|m| m.a.reads = 0);
@@ -1789,6 +1813,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
     let urge = if matches!(men[i].a.mode, DOWN | RISE) { crate::rise::urge(men, i, pig, p) } else { 0.0 };
     // Where whoever is to get the ball will have his arms.
     let belly = o.gives.map(|k| men[k].chest() - Vec3::Y * 0.22 + (men[k].vel - men[i].vel) * 0.10);
+    let toss_to = men.iter().find(|x| x.is(p.toss_to)).map(|x| x.com);
     let m = &mut men[i];
     m.a.drag = drag;
     let go = level(o.go).clamp_length_max(if drag > 0.0 { top_speed(&m.a) * (1.0 - drag) } else { 99.0 });
@@ -1906,7 +1931,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         (palm, along, at)
     };
     // (Hands out for the ball: from when it comes, and before that already right behind whoever snaps it.)
-    let gets = crate::snap::pending(p) && m.a.team == 0 && m.a.slot == p.taker && pig.b.state == flight::HELD && m.a.mode == UP && (p.phase == LIVE || p.phase == SET && p.line - m.com.x < 2.3 && eleven::off(m) < 0.55);
+    let flies = crate::toss::flies(p);
+    let gets = crate::snap::pending(p) && (if flies { m.is(p.toss_to) } else { m.a.team == 0 && m.a.slot == p.taker }) && pig.b.state == flight::HELD && m.a.mode == UP && (p.phase == LIVE || p.phase == SET && p.line - m.com.x < 2.3 && eleven::off(m) < 0.55);
+    let tosses = toss_to.and_then(|to| crate::toss::arm(p, m, to));
     n.leg = kicks::leg(m, pig, p);
     n.kneels = o.tees.is_some();
     if let Some(q) = &o.party {
@@ -1931,9 +1958,13 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         n.arms[k] = if let Some(at) = crate::snap::on_it(m, p, pig.t.pos, k).filter(|_| p.phase == SET && m.a.mode == UP && !crate::pace::huddles(p)) {
             (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, ahead)), fingers::Shape::Close);
             Arm { at: Some(at), tone: 1.0, firm: 1.3 }
-        } else if gets && let (at, s) = crate::snap::waits(m, p, pig.t.pos, z) {
+        } else if gets && let (at, s) = if flies { crate::toss::waits(m, pig.t.pos, z) } else { crate::snap::waits(m, p, pig.t.pos, z) } {
             (palm, n.fingers[k]) = (Some(((pig.t.pos - at).normalize_or(ahead), (ahead * 0.7 - Vec3::Y * 0.4 + right * z * 0.3).normalize())), s);
             Arm { at: Some(at), tone: 1.2, firm: 1.6 }
+        } else if let Some(at) = tosses.filter(|_| m.a.side == k as u32) {
+            // Low, and through, the palm after it.
+            (palm, n.fingers[k]) = (Some((level(at).normalize_or(ahead), (Vec3::NEG_Y * 0.8 + ahead * 0.4).normalize())), if carrying { fingers::Shape::Close } else { fingers::Shape::Wide });
+            Arm { at: Some(from + at), tone: 1.6, firm: 2.4 }
         } else if m.a.throws >= 0.0 {
             let (arm, face) = throwing(&m.a, m.a.side == k as u32, from, right * z, men_dir(pig, m.com, &m.a, ahead), m.b[body::hand(k)].x.pos, pig.v.lin, m.whip.is_some());
             palm = face;
@@ -1943,6 +1974,9 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             // From one to the other, in front of the ribs.
             let at = if carrying { m.chest() + r * Vec3::new(own + 0.17, -0.06, -0.02 * z) } else { pig.t.pos + r * Vec3::new(0.02, 0.0, 0.075 * z) };
             Arm { at: Some(at), tone: 1.3, firm: 1.8 }
+        } else if let Some(at) = crate::punch::arm(&m.a, k, from, ahead, right, pig.t.pos + level(pig.v.lin - m.vel) * crate::punch::leads(&m.a)) {
+            (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, (at - from).normalize_or(ahead))), fingers::Shape::Fist);
+            Arm { at: Some(at), tone: 3.0, firm: 3.0 }
         } else if let Some((h, s)) = o.party.and_then(|q| q.hands[k]).filter(|_| m.a.mode != RISE) {
             n.fingers[k] = if carrying { fingers::Shape::Close } else { s };
             Arm { at: Some(from + r * Vec3::new(h.x, h.y, h.z * z)), tone: 1.0, firm: 1.3 }
@@ -2089,6 +2123,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             n.kick += way * curve(u, &[(0.0, 0.0), (0.30, 1.0), (0.70, 5.0), (1.0, 2.0)]) * if o.go.dot(way) < -1.0 { 0.0 } else { 1.0 };
         }
     }
+    crate::brink::leans(m, &mut n, p);
     if p.phase == SET {
         n.low = 0.28;
     }

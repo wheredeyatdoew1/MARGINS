@@ -149,7 +149,7 @@ impl Aura {
             return None;
         }
         let u = (t / LONG).min(1.3);
-        let color = CLUBS[self.club(self.n)].color;
+        let color = margins::brand::hues(self.club(self.n))[0];
         let mut pieces = Vec::new();
         let mut unit = |k: usize, at: Vec3, yaw: f32, pose: Pose| {
             if let Some((m, b)) = set.bots[k].get() {
@@ -291,7 +291,7 @@ impl Aura {
         let name = Face::Wide.at(16.0 * k);
         let long = kit::wide(name, &CLUBS[c].name).max(150.0 * k) + 40.0 * k;
         rect(out, x - long, y - 26.0 * k, long, 58.0 * k, see(INK, 0.72 * a));
-        rect(out, x - 5.0 * k, y - 18.0 * k, 5.0 * k, 42.0 * k, see(CLUBS[c].color, a));
+        rect(out, x - 5.0 * k, y - 18.0 * k, 5.0 * k, 42.0 * k, see(margins::brand::hues(c)[0], a));
         kit::right(out, name, &CLUBS[c].name, x - 18.0 * k, y - 8.0 * k, see(BONE, a));
         kit::right(out, Face::Mono.at(12.0 * k), &format!("{} / {number:02}", if Self::shot(self.n) == Eyes { "PILOT" } else { "AGON UNIT" }), x - 18.0 * k, y + 15.0 * k, see(DIM, a));
     }

@@ -1375,6 +1375,10 @@ impl Office {
     }
 
     /// Whether this page has a live picture behind it.
+    /// Whether nothing of the uniform's page is still on its way.
+    pub fn loaded(&self) -> bool {
+        self.wardrobe.loads.is_none()
+    }
     fn staged(&self) -> bool {
         matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night | Page::Coach(..)) || self.at == Page::Hirings && self.desk.started()
     }

@@ -101,7 +101,7 @@ impl Duel {
         let mut back = Vec::new();
         for (k, s) in self.now.iter().enumerate() {
             let Some(o) = self.find(s.club, k) else { continue };
-            let color = CLUBS.get(s.club as usize).map_or([200; 3], |c| c.color);
+            let color = margins::brand::hues(s.club as usize)[0];
             let side = versus::Side { k, since: s.since, out: s.out, clock };
             let man = o.man.get();
             let (x, wide) = if k == 0 { (0.0, half) } else { (half, w - half) };
@@ -126,8 +126,8 @@ impl One {
             let (hero, spec) = Hero::drawn(c, k, want.2, want.3);
             (self.of, self.hero) = (Some(want), (hero, Some(spec)));
         }
-        let color = CLUBS.get(c).map_or([200; 3], |x| x.color);
-        self.wall.ask(key((c, k)), move || (decor::fade(c, color, k == 0), ()));
+        let color = margins::brand::hues(c)[0];
+        self.wall.ask(key((c, k, color)), move || (decor::fade(c, color, k == 0), ()));
         let number = self.hero.0.number;
         let spec = self.hero.1.unwrap_or(SQUADS[c][0].1);
         self.bot.ask(key((c, number)), move || stand::bot(spec, &Paint::club(c, false), number, 0.0022));

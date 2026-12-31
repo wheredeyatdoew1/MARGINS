@@ -2,7 +2,7 @@
 //! with it presses is what happens. And what only comes up in whole matches: covers under a ball that comes down short.
 
 use margins::play::{self, HANDED, MATCH, Play, THROWS};
-use margins::{A, Athlete, B, Id, JUKE_RIGHT, JUMP, LB, NOBODY, Pad, SNAP, UP, ahead, body, eleven, pace, seven, stage};
+use margins::{A, AIMS, Athlete, B, Id, JUKE_RIGHT, JUMP, LATERAL, LB, NOBODY, Pad, SNAP, UP, ahead, body, eleven, pace, seven, stage};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
 use russet_core::doll::Limb;
@@ -404,4 +404,127 @@ fn a_match_goes_by_one_play_at_a_time() {
         println!("{}: {plays} plays, {kicks} kicks, {:?}", pace::NAMES[clock as usize], p.score);
         assert!(p.over != 0 && (95..195).contains(&plays) && kicks > 6, "{plays} plays, {kicks} kicks, quarter {}, {} s left", p.quarter, p.left);
     }
+}
+
+/// So many plays forward at once, to wherever that was asked to go: the same rules, and it stops there.
+#[test]
+fn plays_go_by_until_something_happens() {
+    for seed in 0..6u64 {
+        let mut app = field(30 + seed, 1);
+        let (e, mut p) = seat(&app);
+        p.long = 300.0;
+        p.winds(seed as u32 % 3, 0.0);
+        app.world.insert(e, p);
+        frames(&mut app, 8);
+        let who = ahead::strangers();
+        let mut told = Vec::new();
+        for to in [ahead::To::Drive, ahead::To::Drive, ahead::To::Big, ahead::To::Ball(1), ahead::To::Ball(1), ahead::To::Ball(0), ahead::To::Big, ahead::To::End] {
+            let t = std::time::Instant::now();
+            let all = ahead::far(&app.world, &who, to);
+            let (last, s) = all.last().expect("nothing happens");
+            let (over, begins) = (last.over != 0, last.then_kick == 0 && last.then_try == 0);
+            assert!(match to {
+                ahead::To::Drive => over || begins,
+                ahead::To::Ball(c) => over || begins && last.then_club == c,
+                ahead::To::Big => over || s.as_ref().is_some_and(ahead::big),
+                ahead::To::End => over,
+            }, "{to:?}");
+            assert!(all.windows(2).all(|w| w[1].0.score[0] >= w[0].0.score[0] && w[1].0.count > w[0].0.count && (w[1].0.quarter > w[0].0.quarter || w[1].0.left <= w[0].0.left)));
+            told.push(format!("{to:?} {} ({:.0} ms)", all.len(), t.elapsed().as_secs_f32() * 1e3));
+            app.world.insert(e, *last);
+            if over {
+                break;
+            }
+            // (And the game goes on from there.)
+            frames(&mut app, 8);
+            assert!(seat(&app).1.phase == play::SET && seat(&app).1.club == last.then_club, "{to:?}");
+        }
+        println!("{}: {:?}", told.join(", "), seat(&app).1.score);
+    }
+}
+
+fn has(app: &App) -> Option<(Id, Athlete)> {
+    men(app).into_iter().find(|m| m.1.carries != 0)
+}
+
+/// Pressed with the ball, it goes to the nearest of theirs at once, underarm, and the person goes with it.
+#[test]
+fn a_lateral_goes_to_the_nearest() {
+    let (mut went, mut there) = (0, 0);
+    for (name, wait) in [("INSIDE ZONE", 95), ("OUTSIDE ZONE", 80), ("FOUR VERTS", 60), ("SLANTS", 45), ("LEAD TOSS", 110), ("DIVE", 90), ("CURLS", 70)] {
+        let mut app = snapped(name);
+        frames(&mut app, wait);
+        let p = seat(&app).1;
+        let Some((by, a)) = has(&app).filter(|_| p.phase == play::LIVE) else { println!("{name}: {:?} {} {} {}", has(&app).map(|x| x.1.slot), p.phase, p.clock, p.result); continue };
+        println!("{name}: {} has it, phase {}, clock {}", a.slot, p.phase, p.clock);
+        press(&mut app, LATERAL, 3);
+        for n in 0..90 {
+            frames(&mut app, 1);
+            let p = seat(&app).1;
+            if p.laterals > 0 && p.toss <= 0.0 {
+                let to = has(&app);
+                println!("{name}: from {} to {:?} after {n} frames, lost {}", a.slot, to.map(|t| t.1.slot), p.lost);
+                went += 1;
+                if let Some((to, _)) = to.filter(|_| p.lost == 0) {
+                    assert!(to != by);
+                    assert_eq!(seat(&app).1.human, to, "the person goes with it");
+                    there += 1;
+                }
+                break;
+            }
+        }
+    }
+    println!("{went} went, {there} got there");
+    assert!(went >= 5 && there + 1 >= went, "{went} went, {there} got there");
+}
+
+/// Right up at the line his feet stay behind it, and he goes down after the throw; past it there is a flag.
+#[test]
+fn a_passer_knows_where_the_line_is() {
+    let run = |press_at: f32| {
+        let mut app = snapped("FOUR VERTS");
+        // (Nobody comes for him.)
+        app.world.query::<&mut Athlete>().filter(|a| a.team == 1).for_each(|a| a.fits = 0.0);
+        let e = seat(&app).0;
+        let (mut thrown, mut far, mut fell, mut flag, mut pressed) = (None, f32::MIN, false, 0, 0);
+        for n in 0..420 {
+            let p = seat(&app).1;
+            let me = men(&app).into_iter().find(|m| m.1.slot == 0).unwrap();
+            let at = hips(&app).iter().find(|h| h.0 == me.0).unwrap().1;
+            let x = at.x - p.line;
+            // (Out round the others first.)
+            let go = if at.z.abs() < 5.0 && x < -2.5 { [0.1, 0.99] } else { [1.0, 0.0] };
+            if n % 12 == 0 {
+                print!("({:.1} {:.1}) ", x, at.z);
+            }
+            if thrown.is_none() {
+                let now = x > press_at;
+                pressed += now as u32;
+                app.world.insert(e, Pad { go, run: if x > -4.0 && press_at < 0.0 { 0.0 } else { 1.0 }, buttons: if (1..5).contains(&pressed) { A | AIMS } else { 0 }, ..Default::default() });
+                if p.passed > 0 {
+                    thrown = Some(n);
+                    app.world.insert(e, Pad::default());
+                }
+                if now {
+                    far = far.max(x);
+                }
+            } else {
+                if n % 3 == 0 {
+                    print!("[{} {:.2}] ", me.1.mode, me.1.footing);
+                }
+                fell |= me.1.mode == margins::FALL || me.1.mode == margins::DOWN;
+            }
+            flag = flag.max(p.flag);
+            if p.phase == play::OVER {
+                break;
+            }
+            frames(&mut app, 1);
+        }
+        println!("{:?}, pressed at {press_at}: thrown {thrown:?}, hips as far as {far:.2} m, fell {fell}, flag {flag}", { let p = seat(&app).1; (p.phase, p.result, p.clock, p.passed) });
+        (thrown.is_some(), far, fell, flag)
+    };
+    let (thrown, far, fell, flag) = run(-1.4);
+    assert!(thrown && far < 0.2 && fell && flag == 0);
+    let (thrown, _, _, flag) = run(0.8);
+    assert!(!thrown || flag == margins::craft::FORWARD);
 }

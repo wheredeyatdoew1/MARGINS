@@ -12,6 +12,7 @@
 pub mod actor;
 pub mod ahead;
 pub mod body;
+pub mod brink;
 pub mod cast;
 pub mod brand;
 pub mod canvas;
@@ -56,10 +57,12 @@ pub mod stage;
 pub mod pace;
 pub mod pod;
 pub mod party;
+pub mod punch;
 pub mod react;
 pub mod talk;
 pub mod temper;
 pub mod trace;
+pub mod toss;
 pub mod traits;
 pub mod wear;
 
@@ -275,11 +278,16 @@ pub struct Athlete {
     pub fits: f32,
     /// Which one of its club it is.
     pub which: u32,
+    /// A fist at the ball ([`punch`]): seconds since it began (below 0: none), and which one.
+    pub punch: f32,
+    pub punch_side: u32,
+    /// How far a passer leans over the line with a throw (0 to 1; [`brink`]).
+    pub brink: f32,
 }
 
 impl Default for Athlete {
     fn default() -> Self {
-        Athlete { met: 99.0, mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, fits: -1.0, wind: 1.0, arm: 1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
+        Athlete { met: 99.0, mass: 90.0, pace: 1.0, spring: 1.0, drive: 1.0, footing: 1.0, plant: 1.0, ahead: [1.0, 0.0], throws: -1.0, juke: -1.0, hurdle: -1.0, boom: -1.0, swaps: -1.0, fits: -1.0, punch: -1.0, wind: 1.0, arm: 1.0, target: NOBODY, mark: NOBODY, foe: NOBODY, ..Zeroable::zeroed() }
     }
 }
 
@@ -324,6 +332,10 @@ pub const BOOM: u32 = 262144;
 pub const LOW: u32 = 524288;
 /// A throw to a fifth one.
 pub const FIFTH: u32 = 1048576;
+/// The ball to whoever of theirs is nearest, underarm; or, for those who go after it, a fist at it.
+pub const LATERAL: u32 = 2097152;
+/// One of the keys that only throw: past the line, too, where a controller's buttons are for something else.
+pub const AIMS: u32 = 4194304;
 
 pub fn register(w: &mut World) {
     w.register_pod::<Athlete>();

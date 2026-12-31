@@ -213,12 +213,17 @@ pub fn sheet(first: &[u8], n: usize) -> Vec<u8> {
 pub fn sheet_of(first: &[u8], n: usize, clubs: impl Iterator<Item = (usize, usize, usize)>) -> Vec<u8> {
     const HUGE: f32 = 200.0;
     let one = n / 8;
-    let mut c = Canvas::new(n, n);
-    let corner = |k: usize| Vec2::new((k % 8 * one) as f32, (k / 8 * one) as f32);
-    for (club, sign, name) in clubs {
+    // Everybody's on threads of their own, a cell at a time. (Not on hands that help each other out: whoever has this drawn
+    // keeps others waiting, and they would wait for one another.)
+    let clubs: Vec<(usize, usize, usize)> = clubs.collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let of = |club: usize| {
+        let mut c = Canvas::new(one, one);
         // (A little smaller than its cell: nothing of it reaches the next one.)
-        draw(&mut c, club, corner(sign) + one as f32 * 0.02, one as f32 * 0.96);
-        c.to = Affine2::from_translation(corner(name)) * Affine2::from_scale(Vec2::splat(one as f32 / HUGE));
+        draw(&mut c, club, Vec2::splat(one as f32 * 0.02), one as f32 * 0.96);
+        let sign = c.rgba();
+        let mut c = Canvas::new(one, one);
+        c.to = Affine2::from_scale(Vec2::splat(one as f32 / HUGE));
         let ways = word(&CLUBS[club].short, 82.0, 176.0);
         for (w, _) in &ways {
             let m = c.wire(w, 9.0, true);
@@ -226,9 +231,26 @@ pub fn sheet_of(first: &[u8], n: usize, clubs: impl Iterator<Item = (usize, usiz
         }
         let m = c.inside(&ways.into_iter().map(|w| w.0).collect::<Vec<_>>());
         c.paint(&m, [1.0; 3]);
-        c.to = Affine2::IDENTITY;
+        [sign, c.rgba()]
+    };
+    let hands = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8).min(clubs.len().max(1));
+    let done: Vec<(usize, Vec<u8>)> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..hands).map(|_| s.spawn(|| {
+            let mut own = Vec::new();
+            while let Some(c) = clubs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                own.push((*c, of(c.0)));
+            }
+            own
+        })).collect();
+        all.into_iter().flat_map(|h| h.join().unwrap_or_default()).flat_map(|((_, a, b), [x, y])| [(a, x), (b, y)]).collect()
+    });
+    let mut out = vec![0u8; n * n * 4];
+    for (k, px) in &done {
+        let (x, y) = (k % 8 * one, k / 8 * one);
+        for row in 0..one {
+            out[((y + row) * n + x) * 4..][..one * 4].copy_from_slice(&px[row * one * 4..][..one * 4]);
+        }
     }
-    let mut out = c.rgba();
     for k in 0..10 {
         let (x, y) = (k % 8 * one, k / 8 * one);
         for row in y..y + one {

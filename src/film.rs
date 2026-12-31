@@ -210,6 +210,10 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if f.menu {
             let mut s = crate::pause::Pause::default();
             let g = crate::pause::Game { p: &p, camera: eye.cam.name(), watches: false, league: false };
+            // (MARGINS_SIMS: the list of where to go.)
+            if std::env::var_os("MARGINS_SIMS").is_some() {
+                s.takes(crate::pause::Does::Sims);
+            }
             for dt in [0.0, 3.0] {
                 let from = shapes.len();
                 s.draw(&mut shapes, &g, size, None, true, dt);
@@ -612,6 +616,12 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             all.push(vec![Do::Shape]);
             all.extend([0u8, 2, 6, 7, 8, 9].map(|k| vec![Do::Sub(k)]));
         }
+        "kit" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Vector(0)], vec![Do::Open(Page::Kit(1))], vec![Do::Side(1)], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Kit(1))]],
+        // (Somebody's page before their club's colours are changed, and after.)
+        "colors" => {
+            let u = o.l.as_ref().map_or(1, |l| l.club(1).men[0]);
+            all = vec![vec![Do::Open(Page::Person(u))], vec![Do::Back, Do::Open(Page::Kit(1))], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Person(u))], vec![Do::Sub(0)]];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -642,6 +652,22 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         let mut shapes = Vec::new();
         let mut insets = Vec::new();
         let mut drawn = 0.0f32;
+        // (MARGINS_REAL: as in the window, where nothing is waited for: how long until it is all there.)
+        if std::env::var_os("MARGINS_REAL").is_some() {
+            let t = std::time::Instant::now();
+            for i in 0..6000 {
+                o.step(1.0 / 60.0);
+                o.stage(&mut r, false);
+                let mut s = o.draw(px, true);
+                drop(o.portraits(&mut s, &mut crew, px, 1.0 / 60.0));
+                crew.take(&mut r, false);
+                if i > 2 && o.loaded() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(14));
+            }
+            eprintln!("[margins] page {n} is there after {:?}", t.elapsed());
+        }
         for i in 0..400 {
             o.step(1.0 / 60.0);
             let t = std::time::Instant::now();

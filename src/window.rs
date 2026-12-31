@@ -479,6 +479,11 @@ impl Game {
                 self.sets(hands);
                 self.settings.keys();
             }
+            pause::Does::Sims | pause::Does::Back => {}
+            pause::Does::Sim(to) => {
+                self.ask(el, Ask::Pause);
+                self.far(to);
+            }
             pause::Does::Report => self.report(),
             pause::Does::Leave => self.home(),
         }
@@ -875,6 +880,27 @@ impl Game {
             p.clock = margins::play::after(&p) + 5.0;
         }
         self.orders(p);
+    }
+
+    /// All the plays from here to there, in a moment: how many they were and what the last one came to is said.
+    fn far(&mut self, to: margins::ahead::To) {
+        let all = margins::ahead::far(&self.app.world, &self.written().1, to);
+        let Some((p, _)) = all.last().cloned() else { return };
+        self.calls.shut();
+        self.orders(p);
+        self.replay.skip();
+        let who = self.written().1.clone();
+        let of = |u: Uid| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).and_then(|k| self.named(&p, c, k))).map(|x| x.1);
+        let plays: Vec<_> = all.into_iter().filter_map(|(p, s)| Some((p, s?))).collect();
+        let last = plays.last().map(|x| crate::show::told(&x.1, of)).unwrap_or_default();
+        logbook::note(format!("{} plays forward ({to:?}): {last}", plays.len()));
+        self.ui.say(match plays.len() { 0 => last, 1 => last, n => format!("{n} PLAYS LATER: {last}") });
+        for (p, s) in plays {
+            match &mut self.night {
+                Some(n) => n.adds(s, &p, self.office.l.as_ref()),
+                None => self.book.adds(s),
+            }
+        }
     }
 
     /// One play forward, in a moment: what it came to is said, and they line up for the one after it.

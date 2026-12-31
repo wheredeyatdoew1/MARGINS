@@ -182,7 +182,8 @@ fn plays(clock: f32, much: f32) -> Act {
 /// How somebody leaves their pod, in it: where they are, and how far it is open. They look the way they go.
 fn leaves(t: f32) -> (Beat, f32) {
     let open = 0.10 + 0.90 * ease(0.4, 2.1, t);
-    let up = v(0.10, FLOOR, 0.0);
+    // (Up on their feet before the seat, not in it.)
+    let up = v(0.37, FLOOR, 0.0);
     let from = 3.1;
     let b = |at: Vec3, act: Act, yaw: f32| Beat { t, act, at, yaw, face: CALM };
     if t < 1.5 {
@@ -194,7 +195,11 @@ fn leaves(t: f32) -> (Beat, f32) {
         return (b(v(0.0, FLOOR, 0.0), a, 0.0), open);
     }
     if t < from {
-        let list = [Beat { t: 1.5, ..b(v(0.0, FLOOR, 0.0), acting::SIT, 0.0) }, Beat { t: 2.0, ..b(v(0.02, FLOOR, 0.0), acting::rising(), 0.0) }, Beat { t: 2.55, ..b(up, acting::STAND, -0.35) }, Beat { t: from, ..b(up, acting::STAND, -QUARTER) }];
+        // (First to the edge of it, the feet where they are.)
+        let mut edge = acting::SIT;
+        edge.feet.iter_mut().for_each(|f| f.0.x -= 0.09);
+        edge.chest.z -= 14.0;
+        let list = [Beat { t: 1.5, ..b(v(0.0, FLOOR, 0.0), acting::SIT, 0.0) }, Beat { t: 1.8, ..b(v(0.09, FLOOR, 0.0), edge, 0.0) }, Beat { t: 2.1, ..b(v(0.13, FLOOR, 0.0), acting::rising(), 0.0) }, Beat { t: 2.6, ..b(up, acting::STAND, -0.35) }, Beat { t: from, ..b(up, acting::STAND, -QUARTER) }];
         return (Beat { t, ..acting::plays(&list, t) }, open);
     }
     let stride = 0.50;
@@ -202,7 +207,7 @@ fn leaves(t: f32) -> (Beat, f32) {
     // (Over the edge, onto the step, and down.)
     let high = FLOOR - (FLOOR - 0.115) * ease(0.86, 1.16, far) - 0.115 * ease(1.42, 1.72, far);
     let act = acting::STAND.mix(&acting::walking(far / (stride / 0.60), stride), ease(from, from + 0.35, t));
-    (b(v(up.x, high, far), act, -QUARTER), open)
+    (b(v(up.x - 0.22 * ease(0.30, 0.95, far), high, far), act, -QUARTER), open)
 }
 
 impl Bay {

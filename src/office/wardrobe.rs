@@ -6,11 +6,11 @@ use super::pages::{P, name, worth};
 use super::{Do, Office, Page};
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, ROW, on, see};
 use crate::shelf::{Want, YAW};
-use crate::stand::{self, Bot, Man, Slot, key, spot};
+use crate::stand::{self, Bot, Man, Slot, key};
 use glam::{Mat4, Quat, Vec3};
 use margins::coats::{self, Coat, PARTS, TEXTS};
 use margins::crew::Suit;
-use margins::decor::{self, MARK_AT, PAIR, VOID};
+use margins::decor::{self, PAIR, VOID};
 use margins::forge::{FIGURES, PATTERNS, POISE, Paint, SHOWN};
 use margins::league::League;
 use margins::league::closet::WEARS;
@@ -61,10 +61,12 @@ const FOV: f32 = 24.0;
 
 #[derive(Default)]
 pub struct Wardrobe {
-    back: Slot<[[u32; 2]; 2]>,
+    back: Slot<()>,
     bot: Slot<Bot>,
     man: Slot<Man>,
     club: Option<u8>,
+    /// The club's first colour: it comes in from both sides.
+    color: C,
     pub about: About,
     /// Which colour is chosen.
     pub slot: u8,
@@ -101,9 +103,11 @@ impl Wardrobe {
         (self.club, self.loads, self.drags, self.about, self.cam, self.over) = (None, None, None, About::Both, None, None);
     }
 
-    /// Whose uniform it is seen on: whoever is their best.
+    /// Whose uniform it is seen on: whoever is their best. A club that has nobody yet (before the first draft of a league)
+    /// has it shown by one of those who are still free.
     pub fn hero(l: &League, club: u8) -> Option<&Person> {
-        l.men(club).max_by_key(|q| (worth(l, q), q.uid))
+        let any = || l.people.iter().filter(|q| q.club.is_none()).chain(l.people.iter()).take(l.people.len()).max_by_key(|q| ((q.uid ^ club as u32).wrapping_mul(0x9e37_79b1) >> 7, q.uid));
+        l.men(club).max_by_key(|q| (worth(l, q), q.uid)).or_else(any)
     }
 
     /// This club's uniform is to be seen.
@@ -115,10 +119,17 @@ impl Wardrobe {
         let Some(q) = Self::hero(l, club) else { return };
         let kit = l.wears(club, self.set);
         let (paint, suit) = (kit.paint.on(q.skeleton()), kit.suit());
-        self.back.ask(key((club, &l.club(club).brand.sign, l.wears(club, 0).paint)), move || decor::studio(club as usize));
+        let main = l.wears(club, 0).paint;
+        self.color = main.base;
+        // (As many dots as it has on the screen: it stays sharp, and it goes with the window.)
+        if let Some(b) = self.box_ {
+            let k = (1440.0 / b[3].max(1.0)).min(1.0);
+            let size = [b[2] * k, b[3] * k].map(|v| v.max(16.0) as u32);
+            self.back.ask(key((club, &l.club(club).brand.sign, main, size)), move || decor::studio(club as usize, main.base, size));
+        }
         let (spec, tag, look, temper) = (q.spec, q.tag(), q.look, q.temper);
         self.bot.ask(key((spec, &tag, paint)), move || stand::bot(spec, &paint, tag, DOT));
-        self.man.ask(key((look, suit, temper, club)), move || stand::posed(&look, &Suit(suit.0), temper, club as usize, &[0], STANCE));
+        self.man.ask(key((look, suit, temper, club, margins::brand::turn())), move || stand::posed(&look, &Suit(suit.0), temper, club as usize, &[0], STANCE));
     }
 
     pub fn take(&mut self, r: &mut Renderer, all: bool) {
@@ -148,7 +159,7 @@ impl Wardrobe {
             Some(c) => Cam { eye: c.eye.lerp(to.eye, u), to: c.to.lerp(to.to, u), high: c.high + (to.high - c.high) * u },
             None => to,
         });
-        let n = [self.back.there(), self.bot.there(), self.man.there()].iter().filter(|x| **x).count();
+        let n = [self.back.settled(), self.bot.settled(), self.man.settled()].iter().filter(|x| **x).count();
         if let Some(t) = &mut self.loads {
             let to = 0.06 + 0.94 * n as f32 / 3.0;
             self.done += (to - self.done) * (1.0 - (-16.0 * dt).exp());
@@ -185,10 +196,10 @@ impl Wardrobe {
         };
         match self.about {
             About::Both => {
-                let high = 2.42f32.max(4.3 / wide);
+                let high = 3.55f32.max(5.6 / wide);
                 let far = high * 0.5 / (FOV * 0.5).to_radians().tan();
                 let t = self.clock;
-                Cam { eye: Vec3::new(far, 1.10 + 0.03 * (t * 0.31).cos(), 0.10 * (t * 0.23).sin()), to: Vec3::new(0.0, 0.92, 0.0), high }
+                Cam { eye: Vec3::new(far, 1.10 + 0.03 * (t * 0.31).cos(), 0.10 * (t * 0.23).sin()), to: Vec3::new(0.0, 0.86, 0.0), high }
             }
             About::Pilot => side(PAIR[0] + Vec3::Y * 0.80, 1.86, 0.05),
             About::Unit => side(PAIR[1] + Vec3::Y * 0.98, 2.24, -0.05),
@@ -303,42 +314,50 @@ impl Wardrobe {
         }
     }
 
-    /// The two of them in the dark, as they are just now.
+    /// The two of them before their club's colour and sign, as they are just now.
     pub fn picture(&self, size: [f32; 2]) -> Inset {
-        let mut pieces = Vec::new();
-        if let Some((model, part)) = self.back.get() {
-            // (Close by, nobody needs it.)
-            pieces.push(Piece { model, part: part[0], at: MARK_AT, cells: [[0.0; 2], [0.5, 0.0]], mix: 0.96 * smooth(self.near * 1.5), ..Default::default() });
-            pieces.push(Piece { model, part: part[1], shine: 0.0, ..Default::default() });
-        }
-        if let (Some((m, b)), Some(places)) = (self.bot.get(), &self.places) {
-            pieces.extend(b.unit.pieces(m, places));
-        }
-        if let Some((m, p)) = self.man.get() {
-            pieces.extend(p.pieces(m, PAIR[0], self.turn[0] + 0.10, 0, self.clock));
-        }
-        let mut i = stand::lit(size, self.view(), VOID, pieces);
-        let (pilot, unit) = (PAIR[0], PAIR[1]);
         // (Whoever it isn't about stands in the dark.)
         let on = |it: bool| 1.0 - 0.94 * smooth(self.near) * it as u32 as f32;
         let (lp, lu) = (on(self.about != About::Pilot), on(self.about == About::Pilot));
-        i.key = Vec3::new(0.80, 0.60, 0.30);
+        let dim = |all: &mut Vec<Piece>, by: f32| all.iter_mut().for_each(|p| p.tint = p.tint.map(|t| t * by));
+        let view = self.view();
+        let mut pieces = Vec::new();
+        if let Some((model, _)) = self.back.get() {
+            // Behind everything, as wide and high as the picture wherever one looks from.
+            const FAR: f32 = 30.0;
+            let back = (view.eye - view.target).normalize_or(Vec3::X);
+            let side = Vec3::Y.cross(back).normalize_or(Vec3::NEG_Z);
+            let turn = Quat::from_mat3(&glam::Mat3::from_cols(back, (-side).cross(back), -side));
+            let scale = 2.0 * FAR * (FOV * 0.5).to_radians().tan();
+            // (Close by, nobody needs the sign.)
+            pieces.push(Piece { model, part: [0, 6], at: view.eye - back * FAR, turn, scale, cells: [[0.0; 2], [0.0, 0.5]], mix: smooth(self.near * 1.5), shine: 0.0, ..Default::default() });
+        }
+        if let (Some((m, b)), Some(places)) = (self.bot.get(), &self.places) {
+            let mut all: Vec<Piece> = b.unit.pieces(m, places).into_iter().collect();
+            dim(&mut all, lu);
+            pieces.extend(all);
+        }
+        if let Some((m, p)) = self.man.get() {
+            let mut all = p.pieces(m, PAIR[0], self.turn[0] + 0.10, 0, self.clock).to_vec();
+            dim(&mut all, lp);
+            pieces.extend(all);
+        }
+        let mut i = stand::lit(size, view, VOID, pieces);
+        // The lamp is up in the left corner, on their side of the glass.
+        i.key = Vec3::new(0.62, 0.74, 0.62);
         i.rim = Vec3::new(-0.75, 0.55, -0.10);
+        let c = decor::shines(self.color).map(|v| v as u8);
+        let near = 1.0 - 0.72 * smooth(self.near);
+        // The club's own light along their edges, from both sides and a little behind them.
+        let edge = |z: f32, up: f32, by: f32| stand::lamp(Vec3::new(-1.5, up, z), 9.0, c, by * near);
         i.real = Some(Real {
-            key: [0.30, 0.29, 0.28],
-            sky: [0.10, 0.105, 0.12],
-            ground: [0.045, 0.045, 0.05],
-            rim: [0.34, 0.36, 0.42],
-            lamps: [
-                // (One from above and before each of them, and a narrow one from behind.)
-                spot(pilot + Vec3::new(1.5, 3.3, 0.55), pilot + Vec3::Y * 0.75, 15.0, 7.0, [255, 246, 232], 11.0 * lp),
-                spot(unit + Vec3::new(1.5, 3.3, -0.55), unit + Vec3::Y * 0.90, 17.0, 7.0, [255, 246, 232], 11.0 * lu),
-                spot(pilot + Vec3::new(-1.7, 3.3, 0.9), pilot + Vec3::Y * 0.9, 15.0, 7.0, [214, 226, 255], 17.0 * lp),
-                spot(unit + Vec3::new(-1.7, 3.3, -0.9), unit + Vec3::Y * 1.1, 15.0, 7.0, [214, 226, 255], 18.0 * lu),
-            ],
-            haze: [0.010, 0.0105, 0.012],
-            thick: 0.05,
-            beams: 0.30,
+            key: [2.05, 1.98, 1.86],
+            soft: 0.05,
+            sky: [0.16, 0.165, 0.18],
+            ground: [0.07, 0.07, 0.075],
+            rim: [0.10, 0.10, 0.12],
+            lamps: [edge(3.6, 1.5, 34.0), edge(-3.6, 1.5, 34.0), edge(1.0, 3.2, 9.0), edge(-1.0, 3.2, 9.0)],
+            thick: 0.0,
             deep: [0.0; 3],
             ..stand::real(Vec3::new(0.2, 0.9, 0.0), 2.7)
         });
@@ -412,7 +431,7 @@ impl Office {
     /// Both of them, and which of the club's uniforms it is.
     fn pair(&mut self, p: &mut P, club: u8, set: u8, l: &League) {
         let k = p.k;
-        p.t(Face::Mono, 12.0, "UNIFORMS", 84.0, 56.0, DIM);
+        p.t(Face::Mono, 12.0, "UNIFORMS", 84.0, 56.0, BONE);
         p.fit(Face::Big, 46.0, name(club), 84.0, 96.0, p.w * 0.3, BONE);
         for (d, b, word) in [(Do::Who(false), self.wardrobe.pilot_box(), "PAINT THE PILOT"), (Do::Who(true), self.wardrobe.unit_box(), "PAINT THE UNIT")] {
             let Some(b) = b.map(|b| within(b.map(|v| v / k), [p.w, p.h])) else { continue };
@@ -714,6 +733,24 @@ mod tests {
             o.step(1.0 / 60.0);
             o.draw(SIZE, true);
         }
+    }
+
+    /// A club nobody plays for yet has a uniform to look at as well: somebody who is free wears it, always the same one.
+    #[test]
+    fn an_empty_club_has_somebody_to_wear_it() {
+        let mut l = League::found(5);
+        for c in 0..l.clubs.len() as u8 {
+            assert_eq!(Wardrobe::hero(&l, c).unwrap().club, Some(c));
+        }
+        for p in &mut l.people {
+            p.club = None;
+        }
+        l.clubs.iter_mut().for_each(|c| c.men.clear());
+        let all: Vec<u32> = (0..l.clubs.len() as u8).map(|c| Wardrobe::hero(&l, c).expect("nobody wears it").uid).collect();
+        assert_eq!(all, (0..l.clubs.len() as u8).map(|c| Wardrobe::hero(&l, c).unwrap().uid).collect::<Vec<_>>());
+        let mut w = Wardrobe { box_: Some([0.0, 0.0, 320.0, 180.0]), ..Default::default() };
+        w.shows(&l, 2);
+        assert!([w.back.asked(), w.bot.asked(), w.man.asked()].iter().all(|k| *k != 0) && w.loads.is_some());
     }
 
     /// Every part can be pressed where it is seen, each has paint of its own that nothing else gets, and one gets out the way

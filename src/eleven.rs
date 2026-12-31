@@ -145,6 +145,23 @@ pub fn eligible(slot: u32) -> bool {
     (1..=RUNNER).contains(&slot) || slot == TIGHT
 }
 
+/// Is it one of the five in the middle?
+pub fn lineman(slot: u32) -> bool {
+    slot == CENTER || GUARDS.contains(&slot) || TACKLES.contains(&slot)
+}
+
+/// Somebody gave the ball away underarm ([`crate::toss`]), from `a` to `b`: what that makes of the play that is called.
+pub fn gone(men: &mut [Man], p: &mut Play, _a: usize, b: usize) {
+    if p.eleven == 0 || p.kick != 0 || men[b].a.team != 0 || p.given != 0 {
+        return;
+    }
+    if men[b].a.slot == RUNNER {
+        p.given = 1;
+    } else if p.keeps == 0 && called(p).kind != Kind::Pass {
+        p.keeps = KEEPS;
+    }
+}
+
 /// Which play the computer calls. The one for the attack has one in mind and so has the head coach, by what each of them
 /// likes; whose it is depends on how much the head coach leaves to others. [`Play::caller`] says so.
 pub fn choose(p: &mut Play, rng: &mut Rng) -> u32 {

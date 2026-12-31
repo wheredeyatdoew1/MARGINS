@@ -399,7 +399,8 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     fn cards(&mut self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32, dt: f32) {
         let men: Vec<(Id, Athlete, Vec3)> = w.query_ref::<(Entity, &Athlete)>().filter_map(|(e, a)| { let i = [e.index, e.generation]; Some((i, *a, limb(w, i, body::PELVIS)?.0)) }).collect();
-        let mine = if p.auto == 0 { p.human } else { NOBODY };
+        // (Whom somebody only looks after, or out of whose head they look, is theirs as well.)
+        let mine = if p.auto == 0 || eye.cam.free() { p.human } else { NOBODY };
         let has = men.iter().find(|m| m.1.carries != 0);
         // (Before the snap nobody is after the ball yet, and whoever looks for somebody to throw to needs the view: then
         // only one who is really close.)
@@ -415,6 +416,13 @@ impl Ui {
         let own = |i: Id| if i == mine { NOBODY } else { i };
         let wants = [mine, own(has), own(foe)];
         let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
+        // Each line in a colour of their club: the first one its first, the next one another.
+        let whose = self.tags.each_ref().map(|t| men.iter().find(|m| m.0 == t.whose).map(|m| if m.1.team == 0 { p.club.min(1) } else { 1 - p.club.min(1) }));
+        let hues = lines(whose, [0, 1].map(|c| {
+            let club = p.clubs[c] as usize;
+            let [a, b] = margins::brand::hues(club);
+            [a, b, self.crew.who.iter().find(|s| s.club == club).map_or_else(|| margins::forge::Paint::club(club, false).third, |s| s.suit.0[2])]
+        }));
         // Side by side from the corner on: the person's own, whoever has the ball, the other one.
         let mut x = size.0 - EDGE * k;
         self.reach = size.0 - x;
@@ -427,7 +435,7 @@ impl Ui {
                 continue;
             };
             x -= port()[0] * k;
-            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i], LINES[i]);
+            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i], hues[i]);
             self.reach = size.0 - x;
             x -= GAP * k;
         }
@@ -873,7 +881,7 @@ impl Ui {
             seven::TOUCHDOWN | seven::RETURNED => ("TOUCHDOWN", true),
             _ if p.tries != 0 && !matches!(p.result, kicks::GOOD | kicks::MISSED) => ("NO GOOD", false),
             seven::SAFETY => ("SAFETY", true),
-            _ if p.news == seven::FLAGGED && p.drill == MATCH => ("PASS INTERFERENCE", false),
+            _ if p.news == seven::FLAGGED && p.drill == MATCH => (if p.flag == margins::craft::FORWARD { "ILLEGAL FORWARD PASS" } else { "PASS INTERFERENCE" }, false),
             _ if p.news == seven::STOPPED && p.drill == MATCH => ("TURNOVER ON DOWNS", true),
             kicks::GOOD => (if p.tries != 0 { "EXTRA POINT" } else { "IT IS GOOD" }, p.tries == 0),
             kicks::MISSED => (match p.how { kicks::BLOCKED => "BLOCKED", kicks::POST => "OFF THE POST", kicks::SHORT => "SHORT", _ => "WIDE" }, p.tries == 0),
@@ -898,7 +906,7 @@ impl Ui {
             format!("{} {} - {} {}", club_of(p, 0).0, p.score[0], club_of(p, 1).0, p.score[1])
         } else if p.news == seven::FLAGGED && p.drill == MATCH && !matches!(p.result, seven::TOUCHDOWN | seven::RETURNED | seven::SAFETY) {
             // (Whose it was.)
-            if p.flag == 1 { club_of(p, p.club).0.into() } else { them.into() }
+            if p.flag != 2 { club_of(p, p.club).0.into() } else { them.into() }
         } else if matches!(p.result, kicks::GOOD | kicks::MISSED) && p.tries == 0 {
             format!("{} YD", kicks::yards(p))
         } else if let Some(y) = kicks::back(p).filter(|_| p.result == kicks::RETURN && p.how == 0) {
@@ -1155,8 +1163,28 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
     }
 }
 
-/// Which line leads to whom: the person's own player, whoever has the ball, and the one who is after them.
-const LINES: [C; 3] = [[74, 208, 255], [255, 200, 62], [255, 116, 206]];
+/// What colour each line has: of whoever's club `whose` says, the first of its `colors` that no line before it has, and
+/// none that looks like one of those.
+fn lines(whose: [Option<u32>; 3], colors: [[C; 3]; 2]) -> [C; 3] {
+    let mut out = [LIT; 3];
+    for i in 0..3 {
+        let Some(c) = whose[i] else { continue };
+        let own = colors[c.min(1) as usize].map(seen);
+        let far = |x: C| (0..i).filter(|j| whose[*j] == whose[i]).map(|j| x.iter().zip(out[j]).map(|(a, b)| a.abs_diff(b) as u32).sum()).min().unwrap_or(999u32);
+        out[i] = own.into_iter().find(|x| far(*x) > 90).unwrap_or_else(|| own.into_iter().max_by_key(|x| far(*x)).unwrap_or(LIT));
+    }
+    out
+}
+
+/// A dark colour as light as it has to be to stand out from the grass, thin as a line is.
+fn seen(c: C) -> C {
+    let light = 0.30 * c[0] as f32 + 0.59 * c[1] as f32 + 0.11 * c[2] as f32;
+    // (As much more of itself as there is room for, and white for the rest.)
+    let most = c.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let more = (72.0 / light.max(1.0)).clamp(1.0, 255.0 / most);
+    let c = c.map(|x| (x as f32 * more) as u8);
+    mix(c, LIT, ((72.0 - light * more) / 255.0).clamp(0.0, 0.5))
+}
 
 /// One player's card: their pilot, and above that the trait that is asked for. `x`: where it stands; `wanted`: whether
 /// it stays or fades out.
@@ -1301,6 +1329,23 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two lines of one club never look the same, a dark one can be told from the grass, and another club has its own.
+    #[test]
+    fn lines_are_in_the_clubs_colors() {
+        let (blue, gold) = ([[20, 60, 200], [240, 190, 60], [250, 250, 250]], [[220, 170, 30], [12, 12, 20], [120, 20, 30]]);
+        let l = lines([Some(0), Some(0), Some(1)], [blue, gold]);
+        assert_eq!((l[1], l[2]), ([240, 190, 60], gold[0]));
+        assert!(l[0][2] > 200 && l[0][2] > 2 * l[0][1].max(l[0][0]) - 40, "{:?}", l[0]);
+        assert_eq!(lines([Some(1), None, Some(0)], [blue, gold])[0], gold[0]);
+        // (All three of one club, two of whose colours are the same.)
+        let l = lines([Some(0); 3], [[[200, 30, 30], [200, 30, 30], [245, 245, 245]], gold]);
+        assert_eq!(l[..2], [[200, 30, 30], [245, 245, 245]]);
+        for c in [[0, 0, 0], [8, 12, 40], [40, 0, 0]] {
+            let c = seen(c);
+            assert!(c.iter().map(|x| *x as u32).sum::<u32>() > 180, "{c:?}");
+        }
+    }
 
     /// All of a name while there is room for it; of a long one as much as can be read, and never more than there is room for.
     #[test]

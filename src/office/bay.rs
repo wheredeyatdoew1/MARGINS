@@ -69,7 +69,7 @@ impl Bay {
         }
         let (paint, spec) = (d.paint, d.spec);
         // (What lies about are spares of a stock unit: the room stays as it is when somebody's own is changed.)
-        self.room.ask(key((club, paint)), move || {
+        self.room.ask(key((club, paint, club.map(|c| margins::brand::rooms(c as usize)))), move || {
             let (g, m) = decor::garage(club, &paint, margins::forge::Spec::whole(0, 0));
             (m, g)
         });
@@ -81,7 +81,8 @@ impl Bay {
             // (Nothing before their eyes while they are looked at.)
             (slot, look.wear) = (self.mood as usize % 8, 0);
         }
-        self.pilot.ask(key((look, suit, temper, at, slot)), move || stand::man(&look, &suit, temper, at, &[slot]));
+        // (Their club's sign is on their back.)
+        self.pilot.ask(key((look, suit, temper, at, slot, margins::brand::turn())), move || stand::man(&look, &suit, temper, at, &[slot]));
     }
 
     /// The page is about this now.

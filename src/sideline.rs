@@ -10,7 +10,6 @@ use glam::{Quat, Vec2, Vec3};
 use margins::forge::{Paint, Pose, SQUADS, Spec, STAND};
 use margins::league::fixture::Fixture;
 use margins::play::{self, Play, WIDE};
-use margins::stage::CLUBS;
 use margins::wear::{self, Shop, ZONES};
 use margins::{Athlete, flight::Ball, unit};
 use russet_core::components::{Material, Transform, Velocity};
@@ -336,10 +335,9 @@ pub fn come(w: &mut World, fixture: Option<&Fixture>) {
 /// A club's tent; what comes back is what shines in it.
 fn tent(w: &mut World, p: &Play, club: usize) -> Option<Entity> {
     let s = if club == 0 { 1.0f32 } else { -1.0 };
-    let c = &CLUBS[p.clubs[club] as usize % CLUBS.len()];
     // (Seen from the field its front is at the origin; it goes away from there.)
     let turn = if s > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(std::f32::consts::PI) };
-    crate::bowl::tent(w, turn * Vec3::new(TENT, 0.0, TENT_FRONT), turn, TENT_SIZE, [c.color, c.second, c.dark])
+    crate::bowl::tent(w, turn * Vec3::new(TENT, 0.0, TENT_FRONT), turn, TENT_SIZE, margins::brand::dress(p.clubs[club] as usize))
 }
 
 impl Sideline {

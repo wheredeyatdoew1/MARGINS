@@ -222,7 +222,17 @@ pub fn high(wide: f32) -> f32 {
 }
 /// How wide one sees out of a cockpit (degrees).
 pub fn widest() -> f32 {
-    settings::of(Is::Cockpit) as f32
+    let more = f32::from_bits(MORE.load(Relaxed));
+    opened(if more > 0.0 { more } else { 1.0 })
+}
+/// The same with so much more to it (1: as it is in the settings).
+pub fn opened(more: f32) -> f32 {
+    (settings::of(Is::Cockpit) as f32 * more).clamp(45.0, 150.0)
+}
+/// What the wheel has made of it.
+static MORE: AtomicU32 = AtomicU32::new(0);
+pub fn opens(more: f32) {
+    MORE.store(more.to_bits(), Relaxed);
 }
 
 /// A camera in a robot's head: it goes wherever that goes, lies on its side with it and turns over with it.
@@ -272,7 +282,13 @@ impl Ride {
 
 /// Behind somebody, along `way`, so far back.
 pub fn behind(pivot: Vec3, way: Vec3, back: f32, fov: f32) -> View {
-    // (Under the grass as well, for whoever looks up far enough: from below there is nothing in the way.)
+    // (Never under the grass: it comes nearer instead. In the theater it may: [`under`].)
+    let back = if way.y > 0.0 { back.min((pivot.y - 0.22).max(0.3) / way.y) } else { back };
+    under(pivot, way, back, fov)
+}
+
+/// The same for whoever may look from under the grass as well: from below there is nothing in the way.
+pub fn under(pivot: Vec3, way: Vec3, back: f32, fov: f32) -> View {
     let eye = pivot - way * back;
     View { eye, target: eye + way, fov_y_deg: fov, near: 0.10, far: FAR }
 }

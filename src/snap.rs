@@ -38,7 +38,7 @@ pub fn who(p: &Play) -> Option<[u32; 2]> {
 
 /// Whether the ball isn't with whoever is to have it yet.
 pub fn pending(p: &Play) -> bool {
-    p.snaps != 0.0
+    p.snaps != 0.0 || p.toss > 0.0
 }
 
 /// Where it lies before that, across the field from whoever has it under their hand (z).

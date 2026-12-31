@@ -5,7 +5,7 @@ use margins::play::{self, CATCHES, GRABS, MATCH, OPEN_FIELD, PASSING, Play, SWAT
 use margins::seven;
 use margins::traits::Job;
 use margins::{kicks, runner, traits};
-use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
+use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LATERAL, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
 use russet_core::doll::Limb;
@@ -1587,4 +1587,70 @@ fn nobody_gets_up_with_arms_held_out() {
     });
     println!("{out} of {all}");
     assert!(all > 60 && out * 25 < all, "{out} of {all} frames with both arms held out");
+}
+
+/// A fist at the ball: one on one it gets there every few times, and now and then the ball is out.
+#[test]
+fn a_punch_goes_for_the_ball() {
+    let (mut met, mut out, mut threw) = (0, 0, 0);
+    for seed in 0..40 {
+        let mut app = field(200 + seed, OPEN_FIELD, 1, 0);
+        frames(&mut app, 2);
+        let mut was = -1.0;
+        for n in 0..900 {
+            let p = seat(&app).1;
+            let Some(c) = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|x| [x.0.index, x.0.generation]) else { break };
+            if p.phase == play::OVER {
+                break;
+            }
+            let (me, him) = (hips(&app, p.human).0, hips(&app, c));
+            let d = him.0 + him.1 * 0.15 - me;
+            let near = d.length() < 1.7;
+            let d = glam::Vec3::new(d.x, 0.0, d.z).normalize_or_zero();
+            hold(&mut app, Pad { go: [d.x, d.z], run: 1.0, buttons: if near && n % 8 == 0 { LATERAL } else { 0 }, ..Default::default() });
+            frames(&mut app, 1);
+            let now = app.world.query_ref::<(Entity, &Athlete)>().find(|x| [x.0.index, x.0.generation] == p.human).map_or(-1.0, |x| x.1.punch);
+            threw += (now >= 0.0 && was < 0.0) as u32;
+            was = now;
+            if seat(&app).1.tally[play::PUNCHES] > p.tally[play::PUNCHES] {
+                met += 1;
+                frames(&mut app, 12);
+                out += !app.world.query_ref::<&Athlete>().any(|a| a.carries != 0) as u32;
+                break;
+            }
+        }
+    }
+    println!("{threw} fists, {met} met it, {out} out");
+    assert!(met >= 6 && met * 3 >= threw && out >= 1, "{threw} {met} {out}");
+}
+
+/// A dive goes where the person looks, whichever way they run; a low one goes for whoever has the ball, wherever they look.
+#[test]
+fn a_dive_is_aimed_and_a_low_one_finds_the_ball() {
+    let first = |buttons: u32| {
+        let mut app = field(7, OPEN_FIELD, 1, 0);
+        frames(&mut app, 2);
+        for _ in 0..600 {
+            let p = seat(&app).1;
+            let c = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|x| [x.0.index, x.0.generation]).unwrap();
+            let (me, him) = (hips(&app, p.human).0, hips(&app, c).0);
+            let d = him - me;
+            let to = glam::Vec3::new(d.x, 0.0, d.z).normalize();
+            let aside = [-to.z, to.x];
+            let near = d.length() < 3.0;
+            // (It runs at him and looks to the side.)
+            hold(&mut app, Pad { go: [to.x, to.z], run: 1.0, look: if near { aside } else { [to.x, to.z] }, buttons: if near { buttons } else { 0 }, ..Default::default() });
+            frames(&mut app, if near { 3 } else { 1 });
+            if near {
+                let a = *app.world.query_ref::<(Entity, &Athlete)>().find(|x| [x.0.index, x.0.generation] == p.human).unwrap().1;
+                let way = glam::Vec2::from(a.boom_way).normalize_or_zero();
+                return (way.dot(glam::Vec2::from(aside)), way.dot(glam::Vec2::new(to.x, to.z)), a.dove, a.boom);
+            }
+        }
+        unreachable!()
+    };
+    let (dive, low) = (first(DIVE), first(LOW | ARM));
+    println!("{dive:?} {low:?}");
+    assert!(dive.0 > 0.97 && dive.2 != 0, "{dive:?}");
+    assert!(low.1 > 0.85 && low.3 >= 0.0, "{low:?}");
 }

@@ -3,7 +3,7 @@
 //! round it or in its head.
 
 use crate::eye::level;
-use crate::lens::{Lens, Ride, around, ball, behind, toward, yaw_of};
+use crate::lens::{Lens, Ride, around, ball, toward, under, yaw_of};
 use crate::kit::{BONE, C, Face, INK, LIT, LINE, Out, PANEL, PLATE, Watch, barcode, center, chevron, comes, corners, decode, does, does_wide, fine, mid, on, plate, plus, rect, ruler, see, wide};
 use crate::pads::Fly;
 use crate::replay::{Replay, faces};
@@ -252,15 +252,15 @@ impl Theater {
                 (Seat::Orbit, _) => {
                     self.far = (self.far - f.go[2] * speed * 0.6 * dt).clamp(if t == Thing::Ball { 0.7 } else { 1.4 }, 40.0);
                     self.yaw = around(0.0, self.yaw + f.go[0] * dt * 1.6);
-                    behind(Vec3::new(p.x, p.y.max(0.35), p.z), look, self.far, 48.0)
+                    under(Vec3::new(p.x, p.y.max(0.35), p.z), look, self.far, 48.0)
                 }
                 (Seat::Third, Thing::Robot(_)) => {
                     self.far = (self.far - f.go[2] * speed * 0.6 * dt).clamp(1.4, 40.0);
-                    behind(Vec3::new(p.x, p.y.max(0.6) + 0.42, p.z), there, self.far, 54.0)
+                    under(Vec3::new(p.x, p.y.max(0.6) + 0.42, p.z), there, self.far, 54.0)
                 }
                 (Seat::Third, _) => {
                     self.far = (self.far - f.go[2] * speed * 0.6 * dt).clamp(0.7, 40.0);
-                    behind(p + Vec3::Y * 0.16, there, self.far, 54.0)
+                    under(p + Vec3::Y * 0.16, there, self.far, 54.0)
                 }
                 (Seat::First, Thing::Robot(i)) => self.ride.see(w, i, [self.yaw, self.pitch], crate::lens::widest(), dt).unwrap_or(self.view),
                 _ => {

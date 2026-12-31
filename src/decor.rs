@@ -4,7 +4,6 @@
 
 use crate::clay::{Clay, Look as How, PLAIN, Raw, Rgb, block, mix, turn_to};
 use crate::forge::{self, Paint, Spec};
-use crate::stage::CLUBS;
 use crate::unit::{self, rod};
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use russet_render::inset::{Model, Piece};
@@ -72,10 +71,7 @@ struct Tone {
 
 fn tone(club: Option<u8>) -> Tone {
     let (main, second, dark) = match club {
-        Some(c) => {
-            let k = &CLUBS[c as usize % CLUBS.len()];
-            (k.color, k.second, k.dark)
-        }
+        Some(c) => crate::brand::rooms(c as usize).into(),
         None => ([236, 236, 242], [150, 150, 160], [40, 41, 48]),
     };
     let ink = [22, 23, 34];
@@ -353,43 +349,58 @@ pub fn fade(club: usize, color: Rgb, left: bool) -> Model {
 // ---- The studio ----
 /// Where the two stand whose uniform it is: the pilot on the left, the unit on the right.
 pub const PAIR: [Vec3; 2] = [Vec3::new(0.45, 0.0, 1.16), Vec3::new(0.0, 0.0, -1.20)];
-/// How large the sign between them is (m), and where its middle is: behind them.
-pub const MARK: f32 = 1.75;
-pub const MARK_AT: Vec3 = Vec3::new(-2.6, 1.16, 0.0);
-/// What the studio's ground is made of, and what is all round it.
-pub const GROUND: Rgb = [0x1b, 0x1c, 0x21];
+/// What a page is where nothing is on it.
 pub const VOID: Rgb = [0x08, 0x09, 0x0b];
+/// How large the sign between them is (of the picture's height), and how far down its middle.
+const MARK: [f32; 2] = [0.74, 0.42];
 
-/// What stands in the studio beside the two: a club's sign that shines by itself, and round it nothing but the dark (a
-/// wall of it, so that the light in the air goes just as far everywhere); then the ground, which only shows where light
-/// falls.
-pub fn studio(club: usize) -> (Model, [[u32; 2]; 2]) {
-    let n = 1024usize;
-    let (sw, _, sign) = unit::sign(club, n);
+/// A club's colour as light: however dark it is, it can be told from black.
+pub fn shines(color: Rgb) -> [f32; 3] {
+    let bright = color.iter().map(|c| *c as f32).fold(1.0, f32::max);
+    color.map(|c| c as f32 * (205.0 / bright).max(1.0))
+}
+
+/// What is behind the two in the studio, flat as paper: the club's colour from both sides, dark in the middle with its sign
+/// in it, a little light in the corner the lamp is in. No ground and no wall: nothing throws a shadow on it. So many dots
+/// wide and high; below it the same without the sign, for when it is to go ([`Piece::mix`]). As high as 1 in the model.
+pub fn studio(club: usize, color: Rgb, size: [u32; 2]) -> (Model, ()) {
+    let [w, h] = size.map(|v| v.max(16) as usize);
+    let big = (MARK[0] * h as f32) as usize;
+    // (Twice as fine as it shows: its edges stay clean.)
+    let n = (big * 2).min(2200);
+    let (_, _, sign) = unit::sign(club, n);
+    let color = shines(color).map(|c| c * 0.68);
+    let (left, top) = ((w - big.min(w)) / 2, (MARK[1] * h as f32) as usize - big / 2);
     use rayon::prelude::*;
-    // (On the right half of the image there is nothing, for when it is to fade: [`Piece::mix`].)
-    let mut px = [VOID[0], VOID[1], VOID[2], 255].repeat(n * n * 2);
-    px.par_chunks_exact_mut(n * 2 * 4).enumerate().for_each(|(y, row)| {
-        for x in 0..n {
-            let (u, t) = (x * sw as usize / n, y * sw as usize / n);
-            let l = &sign[(t * sw as usize + u) * 4..][..4];
-            row[x * 4..x * 4 + 3].copy_from_slice(&mix(VOID, [l[0], l[1], l[2]], l[3] as f32 / 255.0));
+    let mut px = vec![255u8; w * h * 2 * 4];
+    px.par_chunks_exact_mut(w * 4).enumerate().for_each(|(row, line)| {
+        let (y, plain) = (row % h, row >= h);
+        for x in 0..w {
+            let out = (x.min(w - 1 - x)) as f32 / (w as f32 * 0.5);
+            let u = (out / 0.80).clamp(0.0, 1.0);
+            let by = (1.0 - u * u * (3.0 - 2.0 * u)).powf(1.35);
+            let corner = (-3.2 * Vec2::new(x as f32, y as f32).length() / h as f32).exp() * 34.0;
+            let grain = (((x * 73_856_093) ^ (y * 19_349_663)) % 1013) as f32 / 1013.0 - 0.5;
+            let mut q: [f32; 3] = std::array::from_fn(|k| { let v = VOID[k] as f32 + 2.0; v + (color[k] - v) * by + corner });
+            if !plain && (left..left + big).contains(&x) && (top..top + big).contains(&y) {
+                let k = n as f32 / big as f32;
+                let (a, b) = (((x - left) as f32 * k) as usize, ((y - top) as f32 * k) as usize);
+                let mut sum = [0.0f32; 4];
+                let some = k.ceil() as usize;
+                for i in (0..some).flat_map(|v| (0..some).map(move |u| (b + v).min(n - 1) * n + (a + u).min(n - 1))) {
+                    let own = sign[i * 4 + 3] as f32 / 255.0;
+                    (0..3).for_each(|c| sum[c] += sign[i * 4 + c] as f32 * own);
+                    sum[3] += own;
+                }
+                let show = sum[3] / (some * some) as f32;
+                (0..3).for_each(|c| q[c] += (sum[c] / sum[3].max(1e-3) - q[c]) * show);
+            }
+            (0..3).for_each(|c| line[x * 4 + c] = (q[c] + grain * 1.6).clamp(0.0, 255.0) as u8);
         }
     });
-    let glow = How { crease: 0.985, wide: 0.0, shines: true, ..PLAIN };
     let mut r = Clay::default();
-    r.sign_(Vec3::ZERO, [MARK * 0.5; 2], [0.0, 0.0, 0.5, 1.0], 0.0, glow);
-    let q = |a: f32, b: f32| v(-0.01, b * 9.0, -a * 16.0);
-    let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], uv: vec![Vec2::NEG_ONE; 4], tri: vec![([0, 1, 2], [VOID; 3]), ([0, 2, 3], [VOID; 3])] };
-    turn_to(&mut g, Vec3::X);
-    r.add(&g, glow);
-    let first = r.idx.len() as u32;
-    let q = |a: f32, b: f32| v(b * 7.0 - 1.0, 0.0, -a * 9.0);
-    let mut g = Raw { at: vec![q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)], uv: vec![Vec2::NEG_ONE; 4], tri: vec![([0, 1, 2], [GROUND; 3]), ([0, 2, 3], [GROUND; 3])] };
-    turn_to(&mut g, Vec3::Y);
-    r.add(&g, How { crease: 0.985, wide: 0.0, ..PLAIN });
-    let parts = [[0, first], [first, r.idx.len() as u32 - first]];
-    (r.model(Some((n as u32 * 2, n as u32, px))), parts)
+    r.sign_(Vec3::ZERO, [w as f32 / h as f32 * 0.5, 0.5], [0.0, 0.0, 1.0, 0.5], 0.0, GLOW);
+    (r.model(Some((w as u32, h as u32 * 2, px))), ())
 }
 
 /// A turn from degrees about x, y and z (x first).
