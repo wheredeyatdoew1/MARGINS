@@ -36,7 +36,13 @@ somebody who presses anything.
 
 `project.json` says what the program is, what goes with it (`pack`) and where builds are published. From the engine's folder:
 
+    python3 tools/nvidia.py projects/MARGINS
     python3 tools/publish_project.py projects/MARGINS --exe PATH/margins.exe --note "What is new"
+
+The first line gets NVIDIA's files for DLSS into `nvidia/`, which goes with the program. They are NVIDIA's, under its own licenses
+(packed beside them), and so in no repository. On an NVIDIA RTX card SETTINGS, PERFORMANCE, NVIDIA DLSS has them make a full-size
+picture out of a smaller one; anywhere else, and without them, the game draws as it does by itself. NVIDIA is to be told before a
+game with them in it is sold.
 
 Russet Hub's PROJECTS page and `updater.exe` in the game's folder fetch it from there, with the game open or not.
 

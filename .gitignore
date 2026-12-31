@@ -3,3 +3,5 @@ target/
 shots/
 __pycache__/
 scenes/check.ron
+# NVIDIA's files for DLSS: theirs, so never in here (../../tools/nvidia.py gets them).
+nvidia/

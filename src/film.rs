@@ -87,7 +87,7 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
 pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) -> Result<Vec<String>, String> {
     // (MARGINS_CHECK=1: with Vulkan's own checks, if they are installed.)
     let check = std::env::var_os("MARGINS_CHECK").is_some();
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
@@ -226,7 +226,7 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
     use crate::show::{self, Facts, Kind, Show, Sting, Wants};
     use margins::league::book::Book;
     let check = std::env::var_os("MARGINS_CHECK").is_some();
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: check, prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, f.size.0, f.size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
@@ -314,7 +314,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     eprintln!("[margins] the scene: {:?}", t.elapsed());
     let (e, p) = field.world.query_ref::<(russet_ecs::Entity, &Play)>().next().map(|(e, p)| (e, *p)).ok_or("no Play")?;
     field.world.insert(e, Play { auto: 1, drill: margins::play::MATCH, ..p });
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -405,7 +405,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     for (u, worn) in battered.iter().zip([[0.2, 0.3, 0.1, 0.25, 0.2, 0.1], [0.1, 0.62, 1.0, 0.4, 0.5, 0.2], [0.75, 0.5, 0.2, 0.9, 0.3, 1.0], [0.6, 0.8, 0.3, 1.0, 1.0, 1.0]]) {
         if weeks > 0 { l.p_mut(*u).worn = worn; }
     }
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -569,7 +569,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     crate::bowl::rise(&mut app, f.clubs);
     crate::sideline::come(&mut app.world, Some(&f));
     crate::light::falls(&mut app.world, crate::light::Hour::by(0, id));
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -611,7 +611,7 @@ pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64])
     margins::unit::reads(&scenes);
     let mut l = margins::league::League::with(seed, margins::league::shape::shaped(0), first);
     if first { (0..2).for_each(|_| l.founds()) } else { while l.week < margins::league::DRAFT { l.advance(); } }
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -657,7 +657,7 @@ pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<St
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
     let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
     margins::unit::reads(&scenes);
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;

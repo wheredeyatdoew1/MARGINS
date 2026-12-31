@@ -67,7 +67,7 @@ key: Vec3::new(0.72, 0.52, 0.46).normalize(), rim: Vec3::new(-0.62, 0.50, -0.60)
 }
 
 pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, String> {
-    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None })?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 1);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let mut app = App::from_scene(Scene::from_ron("(name: \"none\", spawn: [(components: { \"Transform\": (pos: (0, 1, 3)), \"Camera\": (target: (0, 90, 0), fov_y_deg: 20.0) })])")?)?;

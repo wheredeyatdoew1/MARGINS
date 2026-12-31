@@ -1,7 +1,7 @@
 {
   "name": "MARGINS",
   "program": "margins",
-  "pack": ["scenes"],
+  "pack": ["scenes", "nvidia"],
   "repo": "wheredeyatdoew1/RUSSET-ENGINE",
   "tag": "margins"
 }

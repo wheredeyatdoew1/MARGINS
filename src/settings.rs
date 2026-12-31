@@ -33,6 +33,7 @@ pub enum Is {
     Vsync,
     Cap,
     Quick,
+    Dlss,
     Scale,
     Samples,
     Sharp,
@@ -112,6 +113,7 @@ const ROWS: [Row; N] = [
     row(Is::Vsync, 1, "V-SYNC", Pick(&["OFF", "FAST", "ADAPTIVE", "ON"]), 3, "ON never tears. ADAPTIVE shows a late picture at once. FAST draws freely without tearing. OFF is quickest and tears."),
     row(Is::Cap, 1, "FRAME LIMIT", Pick(&["NONE", "30", "60", "75", "90", "100", "120", "144", "165", "200", "240"]), 0, "The most pictures a second. Keeps a graphics card cool and quiet."),
     row(Is::Quick, 1, "LOW LATENCY", SWITCH, 1, "Starts each picture as late as it can, so that it shows what your hands do right now."),
+    row(Is::Dlss, 1, "NVIDIA DLSS", Pick(&["OFF", "PERFORMANCE", "BALANCED", "QUALITY", "DLAA"]), 0, "A sharp picture for less work, on NVIDIA RTX cards."),
     row(Is::Scale, 1, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "Draws the field smaller and makes it as large as the screen. Faster, and softer. What is written stays sharp."),
     row(Is::Samples, 1, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "How closely the edges of things are looked at. More is smoother, and slower."),
     row(Is::Sharp, 1, "SHARPNESS", Slide(0, 100, 10, "%"), 30, "How much the finished picture is sharpened."),
@@ -229,10 +231,22 @@ pub fn fit(r: &mut Renderer) {
     r.quality.grass = [0.0, 0.45, 0.7, 1.0, 1.6][of(Is::Grass) as usize];
     r.quality.shadow = if of(Is::Shadows) == 2 { 1.0 } else { 0.4 };
     r.quality.coarse = [3.0, 1.7, 1.0][of(Is::Detail) as usize];
-    r.sharpen = (2.5 * part(Is::Sharp)).min(1.0);
-    r.set_samples(1 << of(Is::Samples));
-    r.set_upscale([Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Off][of(Is::Scale) as usize]);
+    let with = dlss();
+    // (DLSS leaves less to sharpen, and sees to the edges by itself.)
+    r.sharpen = if with { part(Is::Sharp) } else { (2.5 * part(Is::Sharp)).min(1.0) };
+    r.set_samples(if with { 1 } else { 1 << of(Is::Samples) });
+    let how = if with { [Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Native][of(Is::Dlss) as usize - 1] } else { [Upscale::Speed, Upscale::Balanced, Upscale::Quality, Upscale::Off][of(Is::Scale) as usize] };
+    if with != r.with_dlss() || with && how != r.upscale() {
+        crate::dlss::turns(r);
+    }
+    r.dlss(with);
+    r.set_upscale(how);
     r.track(on(Is::Smears));
+}
+
+/// Whether DLSS makes the picture: it is wanted, and can be had.
+pub fn dlss() -> bool {
+    on(Is::Dlss) && crate::dlss::now() == crate::dlss::Is::Ready
 }
 
 /// How pictures meet the screen.
@@ -247,6 +261,10 @@ fn step(is: Is, by: i32, round: bool) {
         Pick(l) => (0, l.len() as i32 - 1 - (is == Is::Quality) as i32, 1),
         Slide(a, b, s, _) => (a, b, s),
     };
+    // (What isn't there can't be chosen; what fell can be asked for again.)
+    if is == Is::Dlss && crate::dlss::word().is_some() {
+        return crate::dlss::again();
+    }
     let v = of(is) + by * each;
     change(is, if v > most { if round { least } else { most } } else if v < least { if round { most } else { least } } else { v });
 }
@@ -254,6 +272,16 @@ fn step(is: Is, by: i32, round: bool) {
 /// What it says beside its name.
 fn says(is: Is) -> String {
     let v = of(is);
+    match is {
+        Is::Dlss if let Some(w) = crate::dlss::word() => return w.into(),
+        Is::Scale | Is::Samples if dlss() => return "BY DLSS".into(),
+        _ => {}
+    }
+    named(is, v)
+}
+
+/// The same as the file has it.
+fn named(is: Is, v: i32) -> String {
     match row_of(is).kind {
         Pick(l) => l[(v.max(0) as usize).min(l.len() - 1)].into(),
         Slide(a, _, _, "") if a < 0 && v != 0 => format!("{v:+}"),
@@ -270,7 +298,7 @@ fn file() -> Option<PathBuf> {
 fn written() -> String {
     ROWS.iter().filter(|r| of(r.is) != r.usual).map(|r| match r.kind {
         // (By its word: the list may grow.)
-        Pick(_) => format!("{:?} = {}\n", r.is, says(r.is)),
+        Pick(_) => format!("{:?} = {}\n", r.is, named(r.is, of(r.is))),
         Slide(..) => format!("{:?} = {}\n", r.is, of(r.is)),
     }).collect()
 }
@@ -540,7 +568,8 @@ impl Settings {
         let y = size.1 - 150.0 * k;
         rect(out, x, y, w, 78.0 * k, see(PANEL, 1.0));
         rect(out, x, y, 6.0 * k, 78.0 * k, see(LIT, 1.0));
-        let what = list.get(self.row).map_or("Puts everything on this page back to how it came.", |r| r.what);
+        let told = crate::dlss::what();
+        let what = list.get(self.row).map_or("Puts everything on this page back to how it came.", |r| if r.is == Is::Dlss { &told } else { r.what });
         let s = Face::Mono.at(14.0 * k);
         let lines = wrap(s, what, w - 52.0 * k);
         for (j, l) in lines.iter().enumerate() {
@@ -593,6 +622,17 @@ impl Rate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dlss_says_who_draws_and_the_file_keeps_what_was_set() {
+        assert_eq!((says(Is::Dlss), says(Is::Samples), dlss()), ("OFF".into(), "4X".into(), false));
+        put(Is::Dlss, 3);
+        assert!(dlss() && says(Is::Dlss) == "QUALITY" && says(Is::Scale) == "BY DLSS" && says(Is::Samples) == "BY DLSS");
+        put(Is::Samples, 3);
+        assert!(written().contains("Dlss = QUALITY\n") && written().contains("Samples = 8X\n"), "{}", written());
+        put(Is::Dlss, 0);
+        assert_eq!((says(Is::Samples), dlss()), ("8X".into(), false));
+    }
 
     #[test]
     fn every_setting_can_be_changed_kept_and_put_back() {
