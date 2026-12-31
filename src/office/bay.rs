@@ -37,6 +37,8 @@ pub struct Bay {
     /// Which feeling's face is changed ([`margins::faces::SLOTS`]), and what of it.
     pub mood: u8,
     pub piece: u8,
+    /// Which of a tab's groups of choices is open.
+    pub group: u8,
 }
 
 /// Something about somebody that has to be seen to be chosen.
@@ -71,8 +73,8 @@ impl Bay {
             let (g, m) = decor::garage(club, &paint, margins::forge::Spec::whole(0, 0));
             (m, g)
         });
-        let (number, worn) = (d.number, stand::steps(&d.worn));
-        self.unit_.ask(key((spec, paint, number, worn)), move || stand::bot_worn(spec, &paint, number, DOT, worn));
+        let (tag, worn) = (d.tag.clone(), stand::steps(&d.worn));
+        self.unit_.ask(key((spec, paint, &tag, worn)), move || stand::bot_worn(spec, &paint, tag, DOT, worn));
         let (mut look, suit, temper, at) = (d.look, d.suit, d.temper, d.club as usize);
         let mut slot = 0;
         if self.shapes && self.off == Shows::Face {

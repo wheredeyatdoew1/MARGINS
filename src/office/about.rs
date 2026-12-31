@@ -28,7 +28,7 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if k == super::mixer::HEX { (7, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.
@@ -224,7 +224,7 @@ impl Office {
             p.fit(Face::Bold, 13.0, word, cx + 14.0, cy + 33.0, sw - 28.0, on(ink));
             p.frame(cx, cy, sw, 66.0, if i == own { 4.0 } else { 1.4 }, if i == own { LIT } else if lit { BONE } else { LINE });
         }
-        self.inks(p, two[own], rx + sw + 20.0, y + 34.0, rw - sw - 20.0, 142.0, 16);
+        self.inks(p, two[own], rx + sw + 20.0, y + 34.0, rw - sw - 20.0, 142.0);
     }
 
     /// A box somebody can write more than a line in.
@@ -288,6 +288,17 @@ impl Office {
         self.save();
     }
 
+    /// One of its two colours on pages and boards.
+    pub(super) fn brands_in(&mut self, c: u8, ink: C) {
+        let slot = (self.wardrobe.slot as usize).min(1);
+        if let Some(l) = &mut self.l {
+            let mut two = margins::brand::hues(c as usize);
+            two[slot] = ink;
+            l.clubs[c as usize].brand.ui = Some(two);
+        }
+        self.branded();
+    }
+
     pub(super) fn brands(&mut self, d: Do) -> Event {
         let Page::About(c) = self.at else { return Event::Nothing };
         match d {
@@ -309,18 +320,12 @@ impl Office {
             _ => {}
         }
         let again = matches!(d, Do::Restore | Do::Reset) && self.asked(d);
-        let slot = (self.wardrobe.slot as usize).min(1);
         let Some(l) = &mut self.l else { return Event::Nothing };
         let club = &mut l.clubs[c as usize];
         match d {
             Do::Slot(k) => {
                 self.wardrobe.slot = k;
                 return Event::Nothing;
-            }
-            Do::Tint(k) => {
-                let mut two = margins::brand::hues(c as usize);
-                two[slot] = super::person::INKS[k as usize % super::person::INKS.len()];
-                club.brand.ui = Some(two);
             }
             Do::Reset if again => club.brand.ui = None,
             Do::Reset => return Event::Nothing,

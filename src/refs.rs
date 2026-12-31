@@ -188,6 +188,32 @@ fn touched(r: &Ref, men: &[Man], ball: Vec3) -> bool {
     near(ball, 0.32) || men.iter().any(|m| near(m.chest(), 1.7) && m.b.iter().any(|b| near(b.x.pos, 0.38)))
 }
 
+/// How fast one goes that gets out of the way (m/s), and how much room it wants (m).
+const DODGES: f32 = 5.6;
+const ROOM: f32 = 1.35;
+
+/// Which way one at `at` has to go (m/s) so that nobody runs through it: away from where each of them will be when they are
+/// nearest.
+fn away(at: Vec3, own: Vec3, men: &[Man], pig: &Pig) -> Vec3 {
+    let flies = (pig.b.state == THROWN && pig.t.pos.y < 2.4).then(|| (level(pig.t.pos), level(pig.v.lin), 0.6));
+    men.iter().map(|m| (level(m.com), level(m.vel), ROOM)).chain(flies).fold(Vec3::ZERO, |sum, (x, v, room)| {
+        let (d, v) = (at - x, v - own * 0.5);
+        if d.length_squared() > 81.0 {
+            return sum;
+        }
+        let t = (d.dot(v) / v.length_squared().max(0.01)).clamp(0.0, 1.15);
+        let miss = d - v * t;
+        let near = miss.length();
+        if near >= room {
+            return sum;
+        }
+        // (Straight at it: to whichever side, always the same one for the same run.)
+        let side = Vec3::new(-v.z, 0.0, v.x).normalize_or(Vec3::Z);
+        let out = if near > 0.06 { miss / near } else { side };
+        sum + out * (room - near) / room * (7.5 - 3.6 * t)
+    })
+}
+
 pub fn step(w: &mut World, p: &Play, men: &[Man], pig: &Pig, parts: &[Part], dt: f32) {
     if p.drill == LANE {
         return;
@@ -254,7 +280,11 @@ pub fn step(w: &mut World, p: &Play, men: &[Man], pig: &Pig, parts: &[Part], dt:
         let held = r.sign == FLAG || r.sign >= SCORE && r.since < 0.7;
         let most = if held { 1.0 } else if p.phase == OVER { 3.4 } else if p.phase == SET { 1.6 } else { TOP };
         let want = if way.length() < if up(r.v).length() < 0.3 { 0.9 } else { 0.25 } { Vec3::ZERO } else { (way * 1.5).clamp_length_max(most) };
-        let by = (want - up(r.v)).clamp_length_max(if want.length() < up(r.v).length() { 9.0 } else { 6.5 } * dt);
+        // Out of the way of whoever comes, and of the ball: to the side they pass on, sooner the faster they are.
+        let flees = away(up(r.at), up(r.v), men, pig);
+        let hurry = flees.length() > 0.4;
+        let want = if hurry { (want * 0.35 + flees).clamp_length_max(DODGES) } else { want };
+        let by = (want - up(r.v)).clamp_length_max(if hurry { 22.0 } else if want.length() < up(r.v).length() { 9.0 } else { 6.5 } * dt);
         let v = up(r.v) + by;
         (r.v, r.at) = (flat(v), flat(up(r.at) + v * dt));
         let speed = v.length();
@@ -484,7 +514,7 @@ mod tests {
                 }
             }
         }
-        assert!(torn > 0 && whole > 20 * torn, "torn {torn}, whole {whole}");
+        assert!(torn > 0 && whole > 120 * torn, "torn {torn}, whole {whole}");
         assert!(signs[0] > 5 && signs[2..].iter().sum::<i32>() > 4, "signs {signs:?}");
     }
 

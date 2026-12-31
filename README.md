@@ -126,6 +126,8 @@ New people have names of up to six parts, and hair, clothes and beards that most
 Before each snap all the plays come up as cards along the bottom, with the coach's pick marked, on defence the covers. The clocks
 wait for you, unless the match is played with the FULL clock; SETTINGS says whether they come up by themselves.
 
+Below everybody hangs a small tag with their name; SETTINGS, NAME TAGS, leaves it to the few that count, or takes them away.
+
 Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
 theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.
 
@@ -203,10 +205,15 @@ pronouns, the hand they throw with and a biography, all of it theirs to change.
 
 Everybody has a page with the garage behind it: their agon unit on its stand, themselves in front, in the club's colors.
 CUSTOMIZE changes either; PILOT and AGON UNIT say which: a body, a face, hair, makeup and clothes for the one, seven parts
-for the other. Drag to turn them.
+for the other, the color of its skeleton (six shades from white to black, which goes with them from club to club) and how it
+celebrates. Whatever there is to choose from is shown as it would look on them: a small live picture each. Drag to turn them.
 
-What colors they wear is their club's: UNIFORM on the club's page (or TEAM UNIFORM from a player's) has the paint, pattern and
-numbers of every unit and the suits of every pilot, for each of HOME, AWAY, ALTERNATE and BLACKOUT, shown on a pilot and their agon unit in front of the club's sign. The arrow below them turns both.
+What colors they wear is their club's: UNIFORM on the club's page (or TEAM UNIFORM from a player's) is a studio with the club's
+best player in it, the pilot on the left and their unit on the right, in HOME, AWAY, ALTERNATE or BLACKOUT. Press one of them to go
+up to them. The pilot has three colors, the unit five, a pattern (twenty six) and a kind of numbers; press one of its eleven parts,
+and just that part gets colors and a pattern of its own and, if you like, the player's name, the team's name or the number on it.
+ESC goes back a step. COLOR WHEEL, below the palette, mixes any color and puts it into the palette; a right click (X on a
+controller) deletes one. The palette is yours, for every league (`.russet/margins-colors.txt`).
 
 There are seventeen positions, from halfback and fullback to free safety and punter, 42 to a roster, 36 of them dressed, and a
 practice squad of six: whoever is needed is called up from it for one game (three at the most), or for good. DEPTH CHART has all
@@ -298,8 +305,8 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `closet.rs` a club's uniforms and the rules of a game, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
 - `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
 - `src/brand.rs` what clubs are called and show once somebody has changed that; `src/league/about.rs` their lore, history, records and the Hall of Fame; `src/league/squad.rs` the practice squad; `src/finder.rs` asks the system for a file
-- `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, what the uniforms are shown in front of; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen.
-- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `before.rs` before a game: the two teams, uniforms, rules, lineups, `bracket.rs` the playoffs, `who.rs` names and everything beside them, `room.rs` the draft room, `pages.rs`, `about.rs` for who a club is, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
+- `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, the studio for uniforms; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen; `src/coats.rs` what each part of a unit can have of its own, and the skeletons; `src/shelf.rs` the small pictures of whatever can be chosen; `src/palette.rs` the colors.
+- `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `before.rs` before a game: the two teams, uniforms, rules, lineups, `bracket.rs` the playoffs, `who.rs` names and everything beside them, `room.rs` the draft room, `pages.rs`, `about.rs` for who a club is, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `mixer.rs` the palette and its wheel, `shown.rs` things to choose from with a picture each, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
 - `src/bowl.rs` the stadium, its people and the grass (all of it only to look at: a match goes the same without it); `src/screens.rs` what its
   screens and the strip show; `src/light.rs` the light of day, dusk and night. The drawn look of builds up to 27 is still in every material (`cel`):
   `round: false` in `light.rs` brings it back on the field.

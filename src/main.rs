@@ -39,6 +39,8 @@ mod pilot;
 mod replay;
 mod seat;
 mod settings;
+mod palette;
+mod shelf;
 mod stand;
 mod sounds;
 mod steps;

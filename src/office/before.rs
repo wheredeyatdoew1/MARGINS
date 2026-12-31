@@ -88,9 +88,9 @@ impl Rivals {
             let Some(q) = best(l, c) else { continue };
             s.hero = Hero::of(q, l.eyes(q));
             let kit = l.wears(c, set);
-            let (paint, suit, spec, number, look, temper) = (kit.paint, kit.suit(), q.spec, q.number, q.look, q.temper);
+            let (paint, suit, spec, tag, look, temper) = (kit.paint.on(q.skeleton()), kit.suit(), q.spec, q.tag(), q.look, q.temper);
             let worn = stand::steps(&q.worn);
-            s.bot.ask(key((spec, number, paint, worn)), move || stand::bot_worn(spec, &paint, number, 0.0022, worn));
+            s.bot.ask(key((spec, &tag, paint, worn)), move || stand::bot_worn(spec, &paint, tag, 0.0022, worn));
             s.man.ask(key((look, suit, temper, c)), move || {
                 let (m, man) = stand::man(&look, &Suit(suit.0), temper, c as usize, &[0]);
                 (m, (man, [HIP, STAND, PROUD, PROUD][temper as usize % 4]))

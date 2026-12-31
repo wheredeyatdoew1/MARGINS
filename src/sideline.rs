@@ -13,12 +13,13 @@ use margins::play::{self, Play, WIDE};
 use margins::stage::CLUBS;
 use margins::wear::{self, Shop, ZONES};
 use margins::{Athlete, flight::Ball, unit};
-use russet_core::components::{Material, Transform};
+use russet_core::components::{Material, Transform, Velocity};
 use russet_core::doll::Limb;
 use russet_core::fx::Fx;
 use russet_core::grunge::Parts;
 use russet_core::look::{LightDef, Look};
-use russet_core::throng::{Figure, One, Throng, on_face};
+use russet_core::material::Materials;
+use russet_core::throng::{self, Figure, One, Throng};
 use russet_ecs::{Entity, World};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -113,36 +114,22 @@ struct Dressed {
     worn: [f32; ZONES],
 }
 
-/// How many dots a side the picture of a unit has.
-const SIDE: u32 = 256;
-
+/// Their blocks in all of the poses. They have no picture: they are of the same material as whoever is on the field, which
+/// is as sharp as one looks ([`russet_core::throng::Figure::rest`]).
 fn figure(d: &Dressed) -> Figure {
     let kit = margins::forge::build(d.spec);
-    // As fine as it fits.
-    let mut dot = 0.0090f32;
-    let shape = loop {
-        let s = unit::shape_in(&kit, [dot; 2], SIDE);
-        if s.image()[1] <= SIDE || dot > 0.05 {
-            break s;
-        }
-        dot *= 1.06;
-    };
+    let shape = unit::shape_in(&kit, [0.03; 2], 256);
     let m = shape.painted(&d.paint, d.number, &d.worn);
-    let (w, h, px) = m.image.as_ref().map_or((SIDE, 0, &[][..]), |i| (i.0, i.1, &i.2[..]));
-    // What is not painted by dots gets a corner of its own: as many plain colours as there are, below the rest.
-    let mut face = vec![[0u8; 4]; (SIDE * SIDE) as usize];
-    for y in 0..h.min(SIDE) {
-        for x in 0..w.min(SIDE) {
-            let p = &px[((y * w + x) * 4) as usize..][..4];
-            face[(y * SIDE + x) as usize] = [p[0], p[1], p[2], p[3]];
-        }
-    }
-    bleed(&mut face);
-    let paint = m.points.iter().map(|p| {
-        if p.uv[0] >= 0.0 { on_face(p.uv[0], p.uv[1] * h as f32 / SIDE as f32) } else { [p.rgba[0], p.rgba[1], p.rgba[2], russet_core::throng::OWN] }
+    let of = shape.of();
+    let paint: Vec<[u8; 4]> = m.points.iter().zip(&of).map(|(_, o)| {
+        // (What it is of, which material further on it has, whether it is on an arm: what `forge::material` reads.)
+        let battered = (d.worn[o.zone].clamp(0.0, 1.0) * 15.0 + 0.5) as u8;
+        [((o.what as f32 + 0.5) * 25.5) as u8, d.paint.coat(o.part), if o.arm { 255 } else { 0 }, throng::OWN + if o.bone == 2 { throng::HEAD } else { 0 } + throng::BATTERED * battered]
     }).collect();
+    let half = kit.tall as f32 * 0.5;
     let bot = stand::Bot::made(shape.unit.clone(), Arc::new(kit), d.worn, &m);
-    let mut poses = Vec::with_capacity(POSES as usize);
+    let mut poses = Vec::with_capacity(POSES as usize + 1);
+    let mut necks = Vec::with_capacity(POSES as usize + 1);
     for k in 0..POSES {
         let at = bot.stands(&pose(k), 0.0, Vec3::ZERO, Quat::IDENTITY);
         let mut pts = vec![(Vec3::ZERO, Vec3::Y); m.points.len()];
@@ -156,28 +143,15 @@ fn figure(d: &Dressed) -> Figure {
         }
         // (With nothing in the grass and nothing over it.)
         let low = pts.iter().map(|p| p.0.y).fold(9.0f32, f32::min);
-        if !(WALK..POSES).contains(&k) || low < 0.0 {
-            pts.iter_mut().for_each(|p| p.0.y -= low);
-        }
+        let low = if !(WALK..POSES).contains(&k) || low < 0.0 { low } else { 0.0 };
+        pts.iter_mut().for_each(|p| p.0.y -= low);
         poses.push(pts);
+        necks.push(at[2].0 - Vec3::Y * low);
     }
+    // Last of all as it was made, about its middle: that is where its material looks.
+    poses.push(m.points.iter().map(|p| (Vec3::from(p.pos) - Vec3::Y * half, Vec3::new(p.normal[0] as f32, p.normal[1] as f32, p.normal[2] as f32).normalize_or(Vec3::Y))).collect());
     let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
-    Figure { paint, poses, levels: [tris.clone(), tris.clone(), tris.clone(), tris], face: (SIDE, face), casts: true, reach: 2.9 }
-}
-
-/// Where there is nothing in a picture it takes on what is beside it, so that nothing dark comes in when it is small.
-fn bleed(px: &mut [[u8; 4]]) {
-    let n = SIDE as usize;
-    let mean = { let (mut s, mut k) = ([0u32; 3], 0); for p in px.iter().filter(|p| p[3] > 0) { (0..3).for_each(|c| s[c] += p[c] as u32); k += 1; } s.map(|v| (v / k.max(1)) as u8) };
-    for _ in 0..6 {
-        let was = px.to_vec();
-        for i in 0..px.len() {
-            if was[i][3] == 0 && let Some(p) = [i.wrapping_sub(1), i + 1, i.wrapping_sub(n), i + n].into_iter().filter_map(|j| was.get(j)).find(|p| p[3] > 0) {
-                px[i] = *p;
-            }
-        }
-    }
-    px.iter_mut().filter(|p| p[3] == 0).for_each(|p| *p = [mean[0], mean[1], mean[2], 255]);
+    Figure { paint, poses, levels: [tris.clone(), tris.clone(), tris.clone(), tris], face: (0, Vec::new()), casts: true, reach: 2.9, necks, rest: POSES }
 }
 
 /// Those that were made lately.
@@ -262,6 +236,9 @@ struct Man {
     /// How easily something gets to them (0 to 1).
     own: f32,
     leg: f32,
+    /// The material of their unit, and how far its head is turned.
+    material: u32,
+    look: [f32; 2],
     out: bool,
 }
 
@@ -292,6 +269,8 @@ pub fn come(w: &mut World, fixture: Option<&Fixture>) {
     let size = wear::Size::of(p.eleven != 0, has);
     let shop = w.query_ref::<&Shop>().next().copied();
     let cast = margins::cast::of(w).is_some();
+    // (The same material as on the field.)
+    let of = |name: &str| w.try_resource::<Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1);
     let mut dice = Dice(0x7A1E ^ p.clubs[0] << 8 ^ p.clubs[1]);
     let (mut all, mut men): (Vec<Dressed>, [Vec<Man>; 2]) = Default::default();
     for side in 0..2 {
@@ -307,7 +286,7 @@ pub fn come(w: &mut World, fixture: Option<&Fixture>) {
                     Dressed { spec: *spec, paint: Paint::club(club, false), number, worn: shop.map_or([0.0; ZONES], |s| stand::steps(&s.worn[side][k])) }
                 }
             };
-            men[side].push(Man { k, figure: all.len() as u16, spot: Vec2::ZERO, at: Vec2::ZERO, yaw: 0.0, trip: Trip::No, idle: (dice.roll() * SORTS as f32) as u8 % SORTS as u8, from: 0, to: 0, since: 0.0, long: 0.5 + 4.0 * dice.roll(), gait: dice.roll(), pace: 0.0, own: dice.roll(), leg: 1.0, out: true });
+            men[side].push(Man { k, figure: all.len() as u16, spot: Vec2::ZERO, at: Vec2::ZERO, yaw: 0.0, trip: Trip::No, idle: (dice.roll() * SORTS as f32) as u8 % SORTS as u8, from: 0, to: 0, since: 0.0, long: 0.5 + 4.0 * dice.roll(), gait: dice.roll(), pace: 0.0, own: dice.roll(), leg: 1.0, material: of(name), look: [0.0; 2], out: true });
             all.push(d);
         }
     }
@@ -349,7 +328,7 @@ pub fn come(w: &mut World, fixture: Option<&Fixture>) {
     men.iter_mut().flatten().for_each(|m| m.figure += crowd as u16);
     let first = margins::seats::SEATING.all.len();
     t.all.truncate(first);
-    t.all.extend(men.iter().flatten().map(|m| One { figure: m.figure, size: 0.0, ..Default::default() }));
+    t.all.extend(men.iter().flatten().map(|m| One { figure: m.figure, size: 0.0, material: m.material, ..Default::default() }));
     t.all.extend(films.iter().map(|m| One { figure: m.figure, size: 0.0, ..Default::default() }));
     w.insert_resource(Sideline { men, films, first, clock: 0.0, dice, next: if std::env::var_os("MARGINS_TENT").is_some() { [0.0; 2] } else { [6.0, 9.0] }, glow: [0.0; 2], lamps, play: u32::MAX, begun: false });
 }
@@ -376,11 +355,20 @@ impl Sideline {
         for (_, a) in w.query_ref::<(Entity, &Athlete)>() {
             on[wear::club(&p, a)].push(a.which as usize);
         }
-        for (l, t) in w.query_ref::<(&Limb, &Transform)>() {
-            if l.limb == margins::body::PELVIS as u32 && t.pos.z.abs() > WIDE - 1.0 {
-                near.push(Vec2::new(t.pos.x, t.pos.z) * side);
+        // (Where they are and where they will be in a moment: whoever comes running has room by the time they are there.)
+        for (l, t, v) in w.query_ref::<(&Limb, &Transform, &Velocity)>() {
+            if l.limb == margins::body::PELVIS as u32 {
+                let (at, goes) = (Vec2::new(t.pos.x, t.pos.z) * side, Vec2::new(v.lin.x, v.lin.z) * side);
+                for ahead in [0.0, 0.35, 0.7] {
+                    let q = at + goes * ahead;
+                    if q.y.abs() > WIDE + 0.5 && q.y.abs() < WIDE + 9.0 {
+                        near.push(q);
+                    }
+                }
             }
         }
+        // (And whoever films from there: nobody stands before the camera, and nobody in it.)
+        let seen_from = eye.filter(|e| e.y < 3.0 && e.z.abs() > WIDE && e.z.abs() < WIDE + 12.0 && ball.is_finite()).map(|e| Vec2::new(e.x, e.z) * side);
         let shop = w.query_ref::<&Shop>().next().copied();
         let moods = moods(w);
         let anew = self.play != p.count;
@@ -474,15 +462,26 @@ impl Sideline {
                 for o in &near {
                     let e = m.at - Vec2::new(o.x * s, o.y * s);
                     let l = e.length();
-                    if l < 2.6 {
-                        away += e.normalize_or(Vec2::Y) * (2.6 - l) * 3.2;
+                    if l < 2.4 {
+                        away += e.normalize_or(Vec2::Y) * (2.4 - l) * 5.0;
                     }
                 }
+                if let Some(e) = seen_from.map(|e| e * s).filter(|e| e.y > 0.0) {
+                    let to = (Vec2::new(ball.x * s, ball.z * s) - e).normalize_or(Vec2::NEG_Y);
+                    let d = m.at - e;
+                    let (ahead, off) = (d.dot(to), to.perp_dot(d));
+                    // (Out of the picture to whichever side is nearer; what is behind the camera stays.)
+                    let room = 0.9 + 0.42 * ahead.max(0.0);
+                    if (-0.7..7.0).contains(&ahead) && off.abs() < room {
+                        away += to.perp() * off.signum() * (room - off.abs()) * 6.0;
+                    }
+                }
+                let hurries = away.length() > 1.5;
                 v += away;
                 if !walks && d.length() < 0.25 && away.length() < 0.25 {
                     v = Vec2::ZERO;
                 }
-                let v = v.clamp_length_max(4.5);
+                let v = v.clamp_length_max(if hurries { 6.5 } else { 4.5 });
                 m.at += v * dt;
                 if !walks {
                     // (The bench and the tent stay clear.)
@@ -498,6 +497,13 @@ impl Sideline {
                 if turn.abs() > 0.22 || m.pace > 0.6 {
                     m.yaw = crate::lens::around(0.0, m.yaw + turn * (1.0 - (-if m.pace > 0.6 { 7.0 } else { 2.2 } * dt).exp()));
                 }
+                // Its head goes after the ball by itself, as far as a neck does.
+                let to = Vec3::new(b.x, ball.y - 1.75, b.y);
+                let side_ = crate::lens::around(0.0, (-to.z).atan2(to.x) - m.yaw);
+                let sees = matches!(m.trip, Trip::No) && side_.abs() < 2.0 && m.own * 7.0 % 1.0 > 0.12;
+                let want = if sees { [side_.clamp(-1.1, 1.1), to.y.atan2(b.length().max(1.0)).clamp(-0.35, 0.6)] } else { [0.0; 2] };
+                let ease = 1.0 - (-(3.0 + 4.0 * m.own) * dt).exp();
+                (0..2).for_each(|k| m.look[k] += (want[k] - m.look[k]) * ease);
                 m.gait = (m.gait + m.pace * dt / (4.0 * STRIDE as f32 * m.leg)).fract();
                 if self.clock - m.since >= m.long {
                     m.does(self.clock, moods[club], &mut self.dice);
@@ -512,14 +518,13 @@ impl Sideline {
         self.begun = true;
         let Some(t) = w.try_resource_mut::<Throng>() else { return };
         let half = if side < 0.0 { std::f32::consts::PI } else { 0.0 };
-        // (Nobody stands in front of whoever films from there.)
-        let hides = |at: Vec3| eye.is_some_and(|e| { let d = Vec2::new(at.x - e.x, at.z - e.z); e.y < 4.0 && (d.length() < 2.0 || e.z.abs() > WIDE + 2.0 && e.z.signum() == at.z.signum() && at.z.abs() < e.z.abs() + 0.8 && d.x.abs() < 9.0) });
         // (They are the last ones, however many sit in the stands.)
         let first = self.first.min(t.all.len().saturating_sub(self.men.iter().map(|l| l.len()).sum::<usize>() + self.films.len()));
         for (club, (one, m)) in t.all[first..].iter_mut().zip(self.men.iter().enumerate().flat_map(|(c, l)| l.iter().map(move |m| (c, m)))).map(|(o, (c, m))| (c, (o, m))) {
             let s = if club == 0 { 1.0f32 } else { -1.0 };
             let at = Vec3::new(m.at.x * s * side, 0.0, m.at.y * s * side);
-            one.size = if m.out || hides(at) { 0.0 } else { 1.0 };
+            one.size = if m.out { 0.0 } else { 1.0 };
+            one.look = m.look;
             one.at = at;
             one.yaw = m.yaw + half + if s < 0.0 { std::f32::consts::PI } else { 0.0 };
             if m.pace > 0.35 {
@@ -535,7 +540,7 @@ impl Sideline {
         for (one, m) in t.all[last..].iter_mut().zip(&self.films) {
             let s = if m.club == 0 { 1.0f32 } else { -1.0 };
             let at = Vec3::new(m.at.x * s * side, 0.0, m.at.y * s * side);
-            one.size = if hides(at) { 0.0 } else { 1.0 };
+            one.size = 1.0;
             one.at = at;
             one.yaw = m.yaw + half + if s < 0.0 { std::f32::consts::PI } else { 0.0 };
             (one.poses, one.mix) = if m.pace > 0.3 {

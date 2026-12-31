@@ -7,10 +7,10 @@ use margins::flight::Ball;
 use margins::play::{MATCH, Play, WIDE};
 use margins::{Id, body};
 use crate::settings::{self, Is};
-use russet_core::components::Transform;
+use russet_core::components::{Name, Transform};
 use russet_core::doll::Limb;
 use russet_ecs::{Entity, World};
-use russet_render::View;
+use russet_render::{Renderer, View};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const FAR: f32 = 900.0;
@@ -189,13 +189,22 @@ pub fn face(w: &World, slot: u32) -> Option<(Vec3, Vec3)> {
     w.query_ref::<(&Limb, &Transform)>().find(|(l, _)| l.of == i && l.limb == body::HEAD as u32).map(|(_, t)| (t.pos, t.rot * Vec3::X))
 }
 
-/// A picture out of somebody's head has no head in it: it is out of the way while `f` draws, and back after.
-pub fn headless<T>(w: &mut World, who: Option<Id>, f: impl FnOnce(&mut World) -> T) -> T {
-    let e = who.and_then(|i| w.query_ref::<(Entity, &Limb)>().find(|(_, l)| l.of == i && l.limb == body::HEAD as u32).map(|x| x.0));
-    let was = e.and_then(|e| w.get_mut::<Transform>(e)).map(|t| std::mem::replace(&mut t.pos, Vec3::new(0.0, -60.0, 0.0)));
-    let out = f(w);
-    if let (Some(e), Some(p)) = (e, was) && let Some(t) = w.get_mut::<Transform>(e) {
-        t.pos = p;
+/// A picture out of somebody's head has no head in it, and one from below the ground has no ground: that is out of the way
+/// while `f` draws, and back after.
+pub fn clear<T>(r: &mut Renderer, w: &mut World, who: Option<Id>, eye: Vec3, f: impl FnOnce(&mut Renderer, &mut World) -> T) -> T {
+    let mut away: Vec<Entity> = who.and_then(|i| w.query_ref::<(Entity, &Limb)>().find(|(_, l)| l.of == i && l.limb == body::HEAD as u32).map(|x| x.0)).into_iter().collect();
+    let grass = r.quality.grass;
+    if eye.y < 0.03 {
+        r.quality.grass = 0.0;
+        away.extend(w.query_ref::<(Entity, &Name)>().filter(|(_, n)| matches!(n.0.as_str(), "turf" | "lines" | "line_ball" | "line_first")).map(|x| x.0));
+    }
+    let was: Vec<(Entity, Vec3)> = away.into_iter().filter_map(|e| w.get_mut::<Transform>(e).map(|t| { let p = t.pos; t.pos.y -= 90.0; (e, p) })).collect();
+    let out = f(r, w);
+    r.quality.grass = grass;
+    for (e, p) in was {
+        if let Some(t) = w.get_mut::<Transform>(e) {
+            t.pos = p;
+        }
     }
     out
 }
@@ -263,8 +272,7 @@ impl Ride {
 
 /// Behind somebody, along `way`, so far back.
 pub fn behind(pivot: Vec3, way: Vec3, back: f32, fov: f32) -> View {
-    // (Never under the grass: it comes nearer instead.)
-    let back = if way.y > 0.0 { back.min((pivot.y - 0.22).max(0.3) / way.y) } else { back };
+    // (Under the grass as well, for whoever looks up far enough: from below there is nothing in the way.)
     let eye = pivot - way * back;
     View { eye, target: eye + way, fov_y_deg: fov, near: 0.10, far: FAR }
 }

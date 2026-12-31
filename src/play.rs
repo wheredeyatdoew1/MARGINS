@@ -2033,13 +2033,13 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             // Arms loose, hands flung out by it.
             let s = body::wave(m.a.shook * 2.8 + 0.25 * k as f32);
             Arm { at: Some(from - Vec3::Y * (0.44 - 0.06 * s.abs()) + right * z * (0.16 + 0.10 * s) + ahead * 0.08), tone: 0.7, firm: 0.8 }
-        } else if let Some((at, into)) = reaches[k].filter(|_| foe.is_some()) {
+        } else if let Some((at, into)) = reaches[k].filter(|x| foe.is_some() && (m.a.mode != RISE || m.a.rises > 0.80 || x.0.distance(from) < 0.60)) {
             // There: right at it.
             n.fingers[k] = fingers::Shape::Wide;
             let d = (at - from).normalize_or(ahead);
             palm = Some(((into + d * 0.6).normalize_or(d), (d + Vec3::Y * 0.10).normalize_or(ahead)));
             Arm { at: Some(at), tone: 1.6, firm: 2.0 }
-        } else if let Some((hips, chest, v, low, high)) = foe {
+        } else if let Some((hips, chest, v, low, high)) = foe.filter(|f| m.a.mode != RISE || m.a.rises > 0.80 || level(f.0 - m.com).length() < 0.9) {
             let u = if o.low > 0.3 { 0.15 } else { 0.55 };
             let c = hips.lerp(chest, u) + v * 0.05;
             let broad = low + (high - low) * u;
@@ -2056,7 +2056,8 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
         } else if o.stiff != Vec3::ZERO && m.a.carries != 0 {
             (palm, n.fingers[k]) = (Some((o.stiff.normalize_or(ahead), up(o.stiff))), fingers::Shape::Flat);
             Arm { at: Some(from + (o.stiff + Vec3::Y * 0.05).normalize_or(ahead) * 0.80), tone: 1.6, firm: 2.0 }
-        } else if m.a.mode != UP && m.a.mode != DOWN && (o.dives || m.a.dove == low::DIVE) {
+        } else if !matches!(m.a.mode, UP | DOWN | RISE) && (o.dives || m.a.dove == low::DIVE) {
+            // (Only on the way there: whoever gets up again needs both hands for that.)
             (palm, n.fingers[k]) = (Some((Vec3::NEG_Y, ahead)), fingers::Shape::Wide);
             Arm { at: Some(from + ahead * 0.55 - Vec3::Y * 0.10), tone: 1.0, firm: 1.0 }
         } else if let Some((h, s)) = o.idle.and_then(|q| q.hands[k]) {

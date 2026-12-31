@@ -4,6 +4,7 @@
 use super::people::Uid;
 use super::{DRESSED, League};
 use crate::cast::{Cast, One};
+use crate::coats::{Tag, Words};
 use crate::forge::{self, Paint, Spec};
 use crate::crew::{Look, Suit};
 use crate::stage::{self, CLUBS};
@@ -16,6 +17,8 @@ pub struct Dressed {
     pub uid: Uid,
     pub club: u8,
     pub number: u32,
+    /// What is written on their unit.
+    pub tag: Tag,
     /// "B. MARLOWE"
     pub name: String,
     /// All of it: "BENJAMIN MARLOWE JR."
@@ -33,7 +36,7 @@ impl Dressed {
     pub fn of(l: &League, u: Uid) -> Dressed {
         let p = l.p(u);
         let kit = l.kit(p.club);
-        Dressed { uid: u, club: p.club.unwrap_or(0), number: p.number, name: p.brief(), full: p.name(), spec: p.spec, paint: kit.paint, look: p.look, suit: kit.suit(), temper: p.temper, worn: p.worn }
+        Dressed { uid: u, club: p.club.unwrap_or(0), number: p.number, tag: p.tag(), name: p.brief(), full: p.name(), spec: p.spec, paint: kit.paint.on(p.skeleton()), look: p.look, suit: kit.suit(), temper: p.temper, worn: p.worn }
     }
     /// What its robot is called, whichever side it plays on: `kites_72`.
     pub fn robot(&self) -> String {
@@ -64,7 +67,7 @@ impl Fixture {
             l.club(clubs[side]).sheet.iter().take(DRESSED).enumerate().map(|(k, u)| {
                 let p = l.p(*u);
                 cast.club[side][k] = One { top: p.top, gap: std::array::from_fn(|t| p.gap_now(t)), worn: p.worn, form: p.form, temper: p.temper, woman: p.woman as u32, left: p.lefty() as u32, uid: *u, nature: p.character as u32 % 12 + 1 + crate::party::JUST * (p.party as u32 % (crate::party::COUNT + 1)) };
-                Dressed { paint: kit.paint, suit: kit.suit(), ..Dressed::of(l, *u) }
+                Dressed { paint: kit.paint.on(p.skeleton()), suit: kit.suit(), ..Dressed::of(l, *u) }
             }).collect::<Vec<_>>()
         });
         who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: l.rule.long(l.rules.minutes) as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
@@ -77,12 +80,13 @@ impl Fixture {
     /// The field with all of them on it.
     pub fn text(&self, scenes: &Path) -> Result<String, String> {
         let (mut mats, mut parts) = (String::new(), String::new());
+        let words = Words::of(self.who.iter().flatten().map(|d| (&d.paint, &d.tag)), &League::folder().unwrap_or_else(std::env::temp_dir));
         for (side, men) in ["home", "away"].iter().zip(&self.who) {
             for d in men {
                 let name = format!("{side}_{}", d.robot());
                 let kit = forge::build(d.spec);
-                mats += &forge::material(&name, &kit, &d.paint, d.number);
-                parts += &forge::player(&name, &kit);
+                mats += &forge::materials(&name, &kit, &d.paint, &d.tag, &words);
+                parts += &forge::painted(&name, &kit, Some(&d.paint));
                 (mats, parts) = (mats + "\n", parts + "\n");
             }
         }

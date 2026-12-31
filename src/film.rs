@@ -58,8 +58,13 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
         _ => (v.len() == 7).then_some(v),
     });
     // (MARGINS_NEAR=k,degrees: the head of the one in slot k from two metres away, so far round from ahead.)
-    let near = std::env::var("MARGINS_NEAR").ok().and_then(|t| t.split_once(',').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<f32>().ok()?))));
-    let own = near.and_then(|(k, yaw)| crate::lens::face(&app.world, k).map(|(at, ahead)| {
+    // (k,degrees,metres: all of them from so far.)
+    let near = std::env::var("MARGINS_NEAR").ok().and_then(|t| { let v: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect(); Some((*v.first()? as u32, *v.get(1)?, v.get(2).copied())) });
+    let own = near.and_then(|(k, yaw, far)| crate::lens::face(&app.world, k).map(|(at, ahead)| {
+        if let Some(far) = far {
+            let way = glam::Quat::from_rotation_y(yaw.to_radians()) * glam::Vec3::X * far;
+            return vec![at.x + way.x, 1.5, at.z + way.z, at.x, 0.75, at.z, 30.0];
+        }
         let way = glam::Quat::from_rotation_y(yaw.to_radians()) * glam::Vec3::new(ahead.x, 0.0, ahead.z).normalize_or(glam::Vec3::X) * 2.4;
         vec![at.x + way.x, at.y + 0.2, at.z + way.z, at.x, at.y, at.z, 16.0]
     })).or(own);
@@ -86,7 +91,7 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
     if std::env::var_os("MARGINS_TIMES").is_some() {
         times(r, app, view);
     }
-    crate::lens::headless(&mut app.world, inside, |w| r.render(w, view)).ok_or("no picture came out")?;
+    crate::lens::clear(r, &mut app.world, inside, view.eye, |r, w| r.render(w, view)).ok_or("no picture came out")?;
     let path = std::path::Path::new(&f.out).join(format!("f{n:05}.png"));
     let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
     russet_render::write_png(&path, f.size.0, f.size.1, &px)?;
@@ -552,11 +557,23 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         ];
     }
     if std::env::var_os("MARGINS_LOOKS").is_some() {
-        // (Only what can be changed about how somebody looks: faces, the pose, the celebration.)
-        all = vec![
-            vec![Do::Open(Page::Person(own)), Do::Shape, Do::Sub(7)], vec![Do::Slot(5), Do::Part(64, 13)], vec![Do::Slot(9), Do::Part(65, 16)], vec![Do::Slot(10)], vec![Do::Slot(11), Do::Part(67, 18)], vec![Do::Slot(12), Do::Part(68, 2), Do::Part(69, 4), Do::Part(71, 4)],
-            vec![Do::Sub(8), Do::Part(72, 6)], vec![Do::Who(true), Do::Sub(7), Do::Part(73, 7)], vec![Do::Who(false), Do::Sub(0)], vec![Do::Back, Do::Sub(4)], vec![],
-        ];
+        // (Only what can be changed about how somebody looks: the pilot, the unit, and the studio.)
+        let subs = |a: u8, b: u8| (a..b).map(|k| vec![Do::Sub(k)]).collect::<Vec<_>>();
+        all = vec![vec![Do::Open(Page::Person(own)), Do::Shape, Do::Sub(1)]];
+        for (tab, groups) in [(2, 3), (3, 1), (4, 1), (5, 1), (6, 4)] {
+            all.extend((0..groups).map(|g| vec![Do::Sub(tab), Do::Slot(16 + g)]));
+        }
+        all.extend((0..5).map(|k| vec![Do::Sub(7), Do::Slot(8 + k)]));
+        all.push(vec![Do::Sub(8)]);
+        all.push(vec![Do::Who(true), Do::Sub(0)]);
+        all.extend(subs(1, 9));
+        // (17 on: the studio.)
+        all.extend([
+            vec![Do::Open(Page::Kit(1))], vec![Do::Who(false)], vec![Do::Back, Do::Who(true)], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Limb(1), Do::Sub(0)],
+            vec![Do::Slot(0), Do::Tint(10), Do::Slot(3), Do::Tint(17), Do::Part(32, 16), Do::Part(35, 2), Do::Wheel], vec![Do::Idle, Do::Back, Do::Sub(1)],
+            vec![Do::Limb(0), Do::Part(32, 20)], vec![Do::Limb(7), Do::Sub(2), Do::Part(35, 4)], vec![Do::Limb(9), Do::Part(35, 2), Do::Sub(0), Do::Tint(30)], vec![Do::Limb(5), Do::Part(35, 3), Do::Sub(2)], vec![Do::Limb(3), Do::Sub(1), Do::Part(32, 17)],
+            vec![Do::Back], vec![Do::Back, Do::Side(3)], vec![Do::Side(0)], vec![Do::Open(Page::About(1)), Do::Sub(1), Do::Slot(0), Do::Wheel], vec![Do::Idle, Do::Back, Do::Open(Page::Person(own)), Do::Sub(0)], vec![],
+        ]);
     }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
     let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
@@ -624,6 +641,16 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
         let [a, b] = l.game(id).map_or([0; 2], |g| g.clubs()).map(|c| c as usize);
         l.clubs[a].brand = Brand { name: "ZEPPELINS".into(), short: "ZPL".into(), sign: Sign::Crest(8), ..Default::default() };
         l.clubs[b].brand.sign = margins::brand::pictures().first().map_or(Sign::Crest(3), |p| Sign::Picture(p.clone()));
+    }
+    // (MARGINS_COATS: the home side has every part painted by itself.)
+    if std::env::var_os("MARGINS_COATS").is_some() {
+        let c = l.game(id).map_or(0, |g| g.home);
+        let mut kit = l.wears(c, 0);
+        for (k, o) in kit.paint.parts.iter_mut().enumerate() {
+            let ink = crate::palette::FIRST;
+            *o = margins::coats::Coat { base: Some(ink[(k * 7 + 9) % 48]), second: Some(ink[(k * 11 + 3) % 48]), third: None, ink: Some(ink[(k * 5) % 48]), pattern: Some(16 + (k % 10) as u8), text: [2, 3, 0, 2, 3, 4, 1, 4, 1, 3, 0][k] };
+        }
+        l.sews(c, 0, kit);
     }
     margins::brand::wears(&l);
     margins::unit::reads(&scenes);

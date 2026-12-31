@@ -1,7 +1,7 @@
 //! Whoever came to see it: pilots in wide jerseys of their club. They are made once, in a few sorts and all of their
 //! poses, for the engine to draw by the thousand ([`russet_core::throng`]); here is what they feel, and what they do then.
 
-use crate::acting::{FIST, HEAD, HIGH, SIT, STAND, WAIT, WIDE};
+use crate::acting::{FIST, HEAD as GRIEF, HIGH, SIT, STAND, WAIT, WIDE};
 use glam::{Quat, Vec2, Vec3};
 use margins::actor::{Act, Actor, OPEN, SHUT};
 use margins::clay::Rgb;
@@ -11,7 +11,7 @@ use margins::play::{INTERCEPTED, FUMBLE, LIVE, OVER, Play};
 use margins::seats::{self, SEATING, SORTS, Stands};
 use margins::stage::CLUBS;
 use russet_core::components::Transform;
-use russet_core::throng::{FACE, FIRST, Figure, LEVELS, OWN, One, SECOND, Throng, fewer, on_face, seen};
+use russet_core::throng::{FACE, FIRST, Figure, HEAD, LEVELS, OWN, One, SECOND, Throng, fewer, on_face, seen};
 use russet_ecs::World;
 use russet_render::inset::Model;
 use std::sync::{Arc, LazyLock};
@@ -56,7 +56,7 @@ fn act(pose: u8) -> Act {
         PUMPS => FIST,
         CHEERS => HIGH,
         SPREADS => { let mut a = hands(WIDE, v(0.10, 1.270, 0.400), v(-0.2, -0.7, 0.8), v(0.10, 0.85, 0.50), v(-1.0, 0.1, 0.2), OPEN); a.head = v(0.0, 0.0, 10.0); a }
-        HOLDS_HEAD => HEAD,
+        HOLDS_HEAD => GRIEF,
         SLUMPS => Act { head: v(0.0, 0.0, -18.0), chest: v(0.0, 0.0, -20.0), ..WAIT },
         POINTS => Act { hands: [[v(0.330, 1.170, 0.130), v(-0.3, -0.8, 0.8), v(0.95, 0.25, -0.05), v(-0.1, 0.9, 0.3)], STAND.hands[1]], grip: [margins::actor::FINGER, SHUT], ..STAND },
         _ => SIT,
@@ -114,6 +114,7 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
     // open ones do for all).
     let grips = [OPEN, OPEN];
     let mut poses: Vec<Vec<(Vec3, Vec3)>> = Vec::with_capacity(POSES);
+    let mut necks = Vec::with_capacity(POSES);
     let mut paint: Vec<[u8; 4]> = body.points().iter().map(|p| dyed([p.rgba[0], p.rgba[1], p.rgba[2]])).collect();
     let mut tris: Vec<[u32; 3]> = body.pieces(&Act { grip: grips, ..STAND }, 0, Default::default()).flat_map(|p| body.idx[p.part[0] as usize..(p.part[0] + p.part[1]) as usize].as_chunks::<3>().0.to_vec()).collect();
     // The head at rest, its face in colours.
@@ -153,6 +154,7 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
         [r, g, b, 255]
     }).collect());
     paint.extend(hues);
+    let heads = head.len();
     tris.extend(more.iter().map(|t| t.map(|i| i + far as u32)));
     // What they hold.
     let had = holds.map(|(m, [from, n], at)| {
@@ -179,6 +181,7 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
         pts.extend(head.iter().map(|(at, o)| (p.neck + turn * *at + by, turn * *o)));
         pts.extend(had.iter().copied());
         poses.push(pts);
+        necks.push(p.neck + by);
     }
     // Only what shows, in as few triangles as each distance needs, and only the points those have.
     let tris = seen(&[&poses[picks[0]], &poses[picks[1]]], &tris);
@@ -202,8 +205,8 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
     // (It is darker down between the rows.)
     let stand = &poses[picks[3]];
     let low = |i: usize| { let y = stand[i].0.y; 0.52 + 0.48 * ((y - 0.10) / 0.75).clamp(0.0, 1.0) };
-    let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], if dark { low(*i) } else { 1.0 }); if c[3] == FACE { return c; } [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
-    Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels, face, casts: false, reach: 0.0 }
+    let paint = keep.iter().map(|i| { let (c, k) = (paint[*i], if dark { low(*i) } else { 1.0 }); let c = [c[0], c[1], c[2], c[3] + if (far..far + heads).contains(i) { HEAD } else { 0 }]; if c[3] & 3 == FACE { return c; } [(c[0] as f32 * k) as u8, (c[1] as f32 * k) as u8, (c[2] as f32 * k) as u8, c[3]] }).collect();
+    Figure { paint, poses: poses.into_iter().map(|p| keep.iter().map(|i| p[*i]).collect()).collect(), levels, face, casts: false, reach: 0.0, necks, rest: 0 }
 }
 
 /// Its own colour, or whose it is.
@@ -256,6 +259,8 @@ pub struct Fans {
     phase: u32,
     met: u32,
     side: f32,
+    /// Every other one of them looks where the ball is in this frame.
+    odd: usize,
 }
 
 fn roll(s: &mut u32) -> f32 {
@@ -265,7 +270,7 @@ fn roll(s: &mut u32) -> f32 {
 }
 
 /// They take their seats, in the colours of whom they are for.
-pub fn come(w: &mut World, clubs: [u32; 2], cloth: u32) {
+pub fn come(w: &mut World, clubs: [u32; 2]) {
     let color = |k: usize| { let c = &CLUBS[clubs[k] as usize % CLUBS.len()]; (c.color, c.second, c.dark) };
     let mut dice = 0x51ED;
     let mut all = Vec::with_capacity(SEATING.all.len());
@@ -275,15 +280,15 @@ pub fn come(w: &mut World, clubs: [u32; 2], cloth: u32) {
         let kind = roll(&mut dice);
         // (Most have it in the first colour, some in white or in the dark one.)
         let dyes = if kind < 0.70 { [a, b] } else if kind < 0.86 { [[226, 229, 236], a] } else if kind < 0.94 { [b, a] } else { [d, a] };
-        all.push(One { at: p.at, yaw: p.yaw, size: p.size, figure: p.sort as u16, poses: [SITS; 2], mix: 0.0, dyes });
+        all.push(One { at: p.at, yaw: p.yaw, size: p.size, figure: p.sort as u16, poses: [SITS; 2], mix: 0.0, dyes, ..Default::default() });
         let sits = if roll(&mut dice) < 0.3 { LEANS } else { SITS };
         own.push(Own { from: sits, to: sits, goal: sits, since: 0.0, long: 20.0 * roll(&mut dice), hop: 0.0, heard: 0 });
     }
-    w.insert_resource(Throng { figures: FIGURES.clone(), all, material: cloth, reach: 1.75 });
+    w.insert_resource(Throng { figures: FIGURES.clone(), all, reach: 1.75 });
     // (MARGINS_MOOD=1,-1: how both sides feel from the start, to look at.)
     let mood: Vec<f32> = std::env::var("MARGINS_MOOD").map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
     let mood = if let [a, b] = mood[..] { [a, b] } else { [0.0; 2] };
-    w.insert_resource(Fans { own, clock: 0.0, dice, mood, left: mood.map(|m| if m == 0.0 { 0.0 } else { 1e3 }), news: mood.map(|m| (m != 0.0) as u16), when: [0.0; 2], spot: Vec3::ZERO, score: [0; 2], phase: 0, met: 0, side: 1.0 });
+    w.insert_resource(Fans { own, clock: 0.0, dice, mood, left: mood.map(|m| if m == 0.0 { 0.0 } else { 1e3 }), news: mood.map(|m| (m != 0.0) as u16), when: [0.0; 2], spot: Vec3::ZERO, score: [0; 2], phase: 0, met: 0, side: 1.0, odd: 0 });
 }
 
 /// How both clubs' people feel just now (-1 to 1).
@@ -440,6 +445,8 @@ impl Fans {
                 self.does(i, mood);
             }
         }
+        let odd = self.odd;
+        self.odd = 1 - odd;
         let Some(t) = w.try_resource_mut::<Throng>() else { return };
         let taken = [0.0, 0.25, 0.55, 1.0][crate::settings::of(crate::settings::Is::Crowd) as usize & 3];
         for (k, ((one, o), q)) in t.all.iter_mut().zip(&self.own).zip(&SEATING.all).enumerate() {
@@ -450,6 +457,25 @@ impl Fans {
             if turned {
                 (one.at.x, one.at.z) = (q.at.x * side, q.at.z * side);
                 one.yaw = q.yaw + if side < 0.0 { std::f32::consts::PI } else { 0.0 };
+            }
+            // Their heads go after the ball: nearly all of them, each a little late, and some look at something else for a while.
+            if k % 2 == odd {
+                let own = (k as f32 * 0.618_034).fract();
+                let turn = self.clock * (0.11 + 0.09 * own) + 40.0 * own;
+                let other = (turn.floor() * 0.754_878 + own * 7.0).fract();
+                let to = if other < 0.13 { None } else { ball.map(|b| b.0 - (one.at + Vec3::Y * 1.15)) };
+                let bows = if matches!(o.to, HOLDS_HEAD | SLUMPS) { 0.45 } else { 1.0 };
+                let want = match to {
+                    Some(d) => {
+                        let round = crate::lens::around(0.0, (-d.z).atan2(d.x) - one.yaw);
+                        // (What is behind them they don't see.)
+                        if round.abs() < 2.2 { [round.clamp(-1.15, 1.15) * bows, d.y.atan2(d.x.hypot(d.z)).clamp(-0.55, 0.75) * bows] } else { [0.0; 2] }
+                    }
+                    // (Whoever sits beside them, the screens, their feet.)
+                    None => [(other * 61.0).sin() * 0.95, (other * 97.0).sin() * 0.30],
+                };
+                let ease = 1.0 - (-(3.5 + 5.0 * own) * 2.0 * dt).exp();
+                (0..2).for_each(|i| one.look[i] += (want[i] - one.look[i]) * ease);
             }
             // (A seat that is to stay empty: below the ground nobody is drawn.)
             one.at.y = if taken < 1.0 && (k as f32 * 0.618_034 + 0.31).fract() >= taken { -400.0 } else { q.at.y + y };
@@ -481,7 +507,7 @@ mod tests {
             for (k, l) in f.levels.iter().enumerate() {
                 assert!(l.len() <= MOST[k] && l.len() * 3 > MOST[k], "{i} {k}: {}", l.len());
             }
-            let of = |w: u8| f.paint.iter().filter(|p| p[3] == w).count();
+            let of = |w: u8| f.paint.iter().filter(|p| p[3] & 3 == w).count();
             assert!(of(FIRST) > 40 && of(SECOND) > 20 && of(OWN) > 100, "{i}: {} {} {}", of(FIRST), of(SECOND), of(OWN));
             for (k, p) in f.poses.iter().enumerate() {
                 let top = p.iter().map(|q| q.0.y).fold(0.0, f32::max);

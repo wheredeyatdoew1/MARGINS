@@ -5,6 +5,7 @@
 //! its own shape, so also its own width, reach and weight. +x is ahead, +y up, +z its right, metres. (The blocks of
 //! each part are in `forge_slots.rs`, taken over from the tool line by line; a test holds the two against each other.)
 
+use crate::coats::{self, Coats, Tag, Words};
 use crate::league::SHEET;
 use crate::league::people::{body_for, number};
 use crate::stage::CLUBS;
@@ -18,13 +19,13 @@ pub type Rgb = [u8; 3];
 type P = [f64; 3];
 
 // What a block is made of.
-const PAINT: usize = 0;
-const FRAME: usize = 1;
-const METAL: usize = 2;
-const GLASS: usize = 3;
-const TRIM: usize = 4;
-const SOLE: usize = 5;
-const LIGHT: usize = 6;
+pub(crate) const PAINT: usize = 0;
+pub(crate) const FRAME: usize = 1;
+pub(crate) const METAL: usize = 2;
+pub(crate) const GLASS: usize = 3;
+pub(crate) const TRIM: usize = 4;
+pub(crate) const SOLE: usize = 5;
+pub(crate) const LIGHT: usize = 6;
 /// kg: battery and motors, the same in everyone, in the core.
 const INSIDE: f64 = 50.0;
 /// kg/m^3: shells, not solid.
@@ -70,6 +71,15 @@ pub struct Paint {
     pub pattern: u8,
     pub logo: u8,
     pub figures: u8,
+    /// What single parts have of their own, and the skeleton of whoever wears it (none: nearly black, towards `dark`).
+    #[serde(default, skip_serializing_if = "plain")]
+    pub parts: Coats,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bones: Option<u8>,
+}
+
+fn plain(c: &Coats) -> bool {
+    *c == Coats::default()
 }
 
 /// How a number can be written.
@@ -90,7 +100,7 @@ static KITS: LazyLock<Vec<[Paint; 2]>> = LazyLock::new(|| {
     let of = |c: &serde_json::Value, k: usize, which: &str| {
         let kit = &c["kits"][which];
         let g = |n: &str| hex(kit[n].as_str().unwrap_or("#ffffff"));
-        Paint { base: g("jersey"), second: g("secondary"), third: g("trim"), number: g("number"), edge: g("number_outline"), dark: hex(c["colors"]["dark"].as_str().unwrap_or("#222233")), pattern: c["livery"].as_u64().unwrap_or(k as u64) as u8, logo: k as u8, figures: 0 }
+        Paint { base: g("jersey"), second: g("secondary"), third: g("trim"), number: g("number"), edge: g("number_outline"), dark: hex(c["colors"]["dark"].as_str().unwrap_or("#222233")), pattern: c["livery"].as_u64().unwrap_or(k as u64) as u8, logo: k as u8, figures: 0, parts: Default::default(), bones: None }
     };
     v["clubs"].as_array().into_iter().flatten().enumerate().map(|(k, c)| [of(c, k, "home"), of(c, k, "away")]).collect()
 });
@@ -200,7 +210,7 @@ fn disc(c: P, r: f64, half: f64, axis: u8, n: usize) -> Vec<P> {
     out
 }
 
-pub(crate) struct Block {
+pub struct Block {
     pub bone: String,
     pub what: usize,
     pub pts: Vec<P>,
@@ -398,7 +408,7 @@ pub(crate) fn mixed(c: Rgb, to: Rgb, k: f64) -> Rgb {
 
 /// Each club's pattern: where the second colour and the third go, 0 to 1. `h` is the height as a share of the
 /// shoulder's, `u` ahead, `v` out to its right, `o` = |v|, all of the robot as it stands with its arms down.
-const LIVERIES: [[&str; 3]; 16] = [
+const LIVERIES: [[&str; 3]; PATTERNS.len()] = [
     ["fract((h + 0.62 * v + 0.40 * u + 0.02) / 0.80)", "step(0.68, k)", "step(0.615, k) * step(k, 0.68)"],
     ["h + 0.85 * u - 0.55 * o", "step(0.5, fract(k * 4.6)) * step(0.12, o) * step(0.30, h)", "step(0.40, fract(k * 4.6)) * step(fract(k * 4.6), 0.5) * step(0.12, o) * step(0.30, h)"],
     ["min(length(vec2<f32>(u, 1.55 * (h - 0.985))), length(vec2<f32>(u - 0.01, 1.55 * (h - 0.53)))) + step(o, 0.16) * step(0.7, h) + step(o, 0.10)", "max(step(k, 0.028), max(step(0.056, k) * step(k, 0.088), step(h, 0.36 + 0.5 * u)))", "step(0.028, k) * step(k, 0.056)"],
@@ -415,9 +425,19 @@ const LIVERIES: [[&str; 3]; 16] = [
     ["length(fract(vec2<f32>((v + u) * 15.0, h * 23.0)) - vec2<f32>(0.5))", "step(k, 0.80 - 0.78 * h)", "step(k, 0.90 - 0.78 * h) * step(0.80 - 0.78 * h, k)"],
     ["h - 0.66 - 0.26 * abs(fract((v + u) * 4.2) - 0.5)", "step(abs(k), 0.052)", "step(abs(k + 0.115), 0.022) + step(abs(k - 0.115), 0.022)"],
     ["o + 0.35 * abs(u)", "step(0.93, h) + step(0.215, o) * step(0.42, h) + step(h, 0.13)", "step(0.905, h) * step(h, 0.93) + step(0.195, o) * step(o, 0.215) * step(0.42, h) + step(0.13, h) * step(h, 0.15)"],
+    ["fract(h * 3.4 + 1.3 * abs(fract(v * 2.6 + u * 1.2) - 0.5) + 0.5 * noise(vec3<f32>(v, h, u) * 9.0))", "step(0.62, k)", "step(0.54, k) * step(k, 0.62)"],
+    ["noise(vec3<f32>(u, h * 1.45, v) * 8.5) + 0.35 * noise(vec3<f32>(u, h * 1.45, v) * 19.0)", "step(0.76, k)", "step(k, 0.50)"],
+    ["noise(floor(vec3<f32>((v + u) * 16.0, h * 22.0, 3.0)))", "step(0.5, k) * step(abs(fract(h * 22.0) - 0.5), 0.13) + step(k, 0.5) * step(abs(fract((v + u) * 16.0) - 0.5), 0.13)", "step(0.80, k) * step(length(vec2<f32>(fract((v + u) * 16.0), fract(h * 22.0)) - vec2<f32>(0.5)), 0.36)"],
+    ["length(vec2<f32>(fract((v + u) * 13.0 + 0.5 * floor(h * 17.0)) - 0.5, 0.9 * fract(h * 17.0) - 0.9))", "step(abs(k - 0.50), 0.065)", "step(k, 0.20)"],
+    ["min(max(abs(fract((v + u) * 12.0) - 0.5), 0.5 * abs(fract((v + u) * 12.0) - 0.5) + 0.866 * abs(fract(h * 10.0) * 1.732 - 0.866)), max(abs(fract((v + u) * 12.0 - 0.5) - 0.5), 0.5 * abs(fract((v + u) * 12.0 - 0.5) - 0.5) + 0.866 * abs(fract(h * 10.0 - 0.5) * 1.732 - 0.866)))", "step(0.42, k)", "step(k, 0.15)"],
+    ["noise(vec3<f32>(floor(h * 30.0), floor((v + u) * 5.0 + 3.0 * noise(vec3<f32>(floor(h * 30.0), 1.0, 2.0))), 5.0))", "step(0.66, k)", "step(k, 0.14)"],
+    ["noise(vec3<f32>(u, h * 1.45, v) * 26.0) + 0.5 * noise(vec3<f32>(u, h * 1.45, v) * 11.0)", "step(1.02, k)", "step(k, 0.40)"],
+    ["length(vec2<f32>(v, h - 0.80))", "step(0.5, fract(atan2(v, h - 0.80) * 2.5465)) * step(0.12, k)", "step(k, 0.12) * step(0.085, k)"],
+    ["noise(vec3<f32>(u, h * 1.45, v) * 4.2) * 7.0", "step(fract(k), 0.17)", "step(fract(k + 0.5), 0.09)"],
+    ["fract((h + 1.9 * o * o) * 8.0)", "step(0.5, k) * step(0.022, o) * step(0.40, h) * step(h, 0.99)", "step(o, 0.014)"],
 ];
 /// What the patterns are called.
-pub const PATTERNS: [&str; 16] = ["SPLIT DIAMOND", "FLIGHT FEATHERS", "EYESPOTS", "SPEED STRIPES", "SWEPT WINGS", "CHEQUERED BAND", "FLAMES", "RAGGED ICE", "HOOPS", "HALVES", "SASH", "CHEVRONS", "PINSTRIPES", "HALFTONE", "LIGHTNING", "YOKE AND CUFFS"];
+pub const PATTERNS: [&str; 26] = ["SPLIT DIAMOND", "FLIGHT FEATHERS", "EYESPOTS", "SPEED STRIPES", "SWEPT WINGS", "CHEQUERED BAND", "FLAMES", "RAGGED ICE", "HOOPS", "HALVES", "SASH", "CHEVRONS", "PINSTRIPES", "HALFTONE", "LIGHTNING", "YOKE AND CUFFS", "TIGER", "CAMO", "CIRCUIT", "SCALES", "HONEYCOMB", "GLITCH", "SPATTER", "SUNBURST", "CONTOURS", "RIBS"];
 
 /// Where the signs are kept: the figures and the first eight clubs in one image, the figures once more and the other clubs
 /// in the next (`margins sheet` draws that one). Which of the two, and which of its cells hold a club's sign and its name.
@@ -434,15 +454,34 @@ pub fn signs(logo: u8) -> (String, usize, usize) {
 
 /// The material of a robot with this number on it.
 pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
+    one(name, k, paint, &number.into(), None, &Words::default())
+}
+
+/// All of a robot's materials: first that of whatever has nothing of its own, then one for each part that has, in order
+/// ([`Paint::coat`]).
+pub fn materials(name: &str, k: &Kit, paint: &Paint, tag: &Tag, words: &Words) -> String {
+    let mut out = one(name, k, paint, tag, None, words);
+    for part in (0..coats::PARTS.len()).filter(|p| paint.own(*p)) {
+        out += "\n";
+        out += &one(&format!("{name}_c{}", paint.coat(part)), k, paint, tag, Some(part), words);
+    }
+    out
+}
+
+fn one(name: &str, k: &Kit, paint: &Paint, tag: &Tag, part: Option<usize>, words: &Words) -> String {
+    let (coat, whole) = (part.map(|p| paint.parts[p]).unwrap_or_default(), paint);
+    let paint = &part.map_or(*whole, |p| whole.over(p));
+    let number = tag.number;
     let j = &k.j;
     let (sheet, sign, letters) = signs(paint.logo);
     let spec = k.spec.unwrap_or(Spec([0; 7]));
     let f = |x: f64| format!("{x:.4}");
     let ink: Rgb = hex("#1c1b26");
-    let bare = text_of(mixed(mixed(paint.dark, ink, 0.62), [0; 3], 0.05));
-    let metal = text_of(mixed(hex("#8d90a8"), paint.dark, 0.28));
+    let bone = coats::bones(paint, mixed(mixed(paint.dark, ink, 0.62), [0; 3], 0.05));
+    let bare = text_of(bone);
+    let metal = text_of(mixed(hex("#8d90a8"), if paint.bones.is_some() { bone } else { paint.dark }, 0.28));
     let glass = text_of(mixed(hex("#2b3350"), paint.dark, 0.35));
-    let sole = text_of(mixed(paint.dark, ink, 0.35));
+    let sole = text_of(if paint.bones.is_some() { mixed(bone, ink, 0.35) } else { mixed(paint.dark, ink, 0.35) });
     let [a, b, c, num, edge] = [paint.base, paint.second, paint.third, paint.number, paint.edge].map(text_of);
     let livery = LIVERIES[paint.pattern as usize % LIVERIES.len()];
     let d: Vec<u32> = if number > 9 { vec![number / 10 % 10, number % 10] } else { vec![number] };
@@ -457,13 +496,35 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
     // Arms down: where a point is, and which way it faces.
     var("q", format!("vec3<f32>(p.x, mix(y0, {} + 0.70711 * (dy - dz), arm), sg * mix(abs(p.z), {} + 0.70711 * (dy + dz), arm))", f(j.shoulder), f(j.shoulder_z)));
     var("m", "vec3<f32>(n.x, mix(n.y, 0.70711 * (n.y - n.z * sg), arm), mix(n.z, sg * 0.70711 * (n.y + n.z * sg), arm))".into());
-    var("h", format!("q.y / {}", f(j.shoulder)));
-    var("u", "q.x".into());
-    var("v", "q.z".into());
-    var("o", "abs(q.z)".into());
+    match part.filter(|_| coat.pattern.is_some()).map(|p| k.frame(p)) {
+        // (A pattern of its own goes over all of this part, as large as fits it, the same on both sides.)
+        Some(w) => {
+            let more = w.more(j.shoulder);
+            var("h", format!("0.22 + (q.y - {}) * {}", f(w.y[0]), f(more / j.shoulder)));
+            var("u", format!("(q.x - {}) * {}", signed(w.mid()[0]), f(more)));
+            var("v", if w.out() > 0.0 { format!("(abs(q.z) - {}) * {}", f(w.out()), f(more)) } else { format!("q.z * {}", f(more)) });
+            var("o", "abs(v)".into());
+        }
+        None => {
+            var("h", format!("q.y / {}", f(j.shoulder)));
+            var("u", "q.x".into());
+            var("v", "q.z".into());
+            var("o", "abs(q.z)".into());
+        }
+    }
     var("k", livery[0].into());
-    var("lb", format!("sat({})", livery[1]));
-    var("lc", format!("sat({}) * (1.0 - lb)", livery[2]));
+    let own = part.filter(|_| coat.pattern.is_some()).map(|p| k.frame(p).more(j.shoulder));
+    if own.is_some() || paint.pattern >= 16 {
+        // (From so far away that a pixel is as large as what it is made of, only how much of each colour there is still
+        // shows: else it would sparkle.)
+        let [b, c] = crate::unit::much(paint.pattern);
+        var("far", format!("smoothstep(0.022, 0.085, pixel(q) * {})", f(own.unwrap_or(1.0))));
+        var("lb", format!("mix(sat({}), {}, far)", livery[1], f(b)));
+        var("lc", format!("mix(sat({}) * (1.0 - lb), {}, far)", livery[2], f(c)));
+    } else {
+        var("lb", format!("sat({})", livery[1]));
+        var("lc", format!("sat({}) * (1.0 - lb)", livery[2]));
+    }
     var("body", format!("mix(mix({a}, {b}, lb), {c}, lc)"));
     // Numbers: chest and back, both shoulders. A logo on each side of the head's back half and a short name on the shin.
     let mut marks: Vec<(String, String, String)> = Vec::new();
@@ -483,31 +544,67 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
             marks.push((cell, format!("{when}{more}"), c));
         }
     };
-    // (Stock, slab, blade, curve.)
-    let core = spec.0[1] as usize % 4;
-    let big = [0.205, 0.250, 0.150, 0.150][core];
-    let yc = j.shoulder - [0.064, 0.060, 0.066, 0.060][core];
-    digits("nc", "-p.z * sign(n.x)", &format!("y0 - {}", f(yc)), big, &format!("step(0.45, abs(n.x)) * (1.0 - arm) * step({}, y0) * step(y0, {})", f(j.waist + 0.05), f(j.neck + 0.02)), &mut var);
-    let (ss, sy, sx) = [(0.128, -0.070, 0.0), (0.170, -0.105, 0.0), (0.084, -0.010, -0.030), (0.068, 0.006, 0.0)][spec.0[2] as usize % 4];
-    // (Eyespots have that place.)
-    if paint.pattern != 2 {
-        digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y)", f(j.shoulder - 0.24)), &mut var);
+    let mut image = sheet;
+    if let (Some(p), true) = (part, coat.text != coats::AS_IT_COMES) {
+        // Something else than what comes there: a word, or the number.
+        let text = tag.word(coat.text);
+        let (cell, drawn) = (words.find(text), (!text.is_empty()).then(|| coats::word(text)));
+        let wide = if coat.text == coats::NUMBER { 0.62 * d.len() as f64 / 0.80 } else { drawn.as_ref().map_or(1.0, |w| w.wide as f64) };
+        let at = k.place(p, wide);
+        let [x, y, z] = at.at;
+        let (across, when) = if at.front {
+            (if z > 0.0 { format!("-(p.z - sg * {}) * sign(n.x)", f(z)) } else { "-p.z * sign(n.x)".into() }, "step(0.45, abs(n.x))")
+        } else {
+            (format!("(q.x - ({})) * sg", f(x)), "step(0.55, m.z * sg)")
+        };
+        let up = format!("q.y - {}", f(y));
+        if coat.text == coats::NUMBER {
+            digits("nt", &across, &up, at.cap / 0.80, when, &mut var);
+        } else if let (Some(cell), Some(w)) = (cell, drawn) {
+            let high = at.cap / w.cap as f64;
+            let long = high * coats::CELL[0] as f64 / coats::CELL[1] as f64;
+            let (s, t) = if at.along { (format!("({up})"), format!("-({across})")) } else { (format!("({across})"), format!("({up})")) };
+            var("ww", format!("sheet(vec2<f32>(0.5 + {s} / {}, 0.5 + {t} / {}), vec2<f32>({}.0, {}.0), {cell}.0)", f(long), f(high), coats::CELLS[0], coats::CELLS[1]));
+            let (c, more) = figure("ww");
+            marks.push(("ww".into(), format!("{when}{more}"), c));
+            image = words.file.clone();
+        }
+    } else {
+        // (Stock, slab, blade, curve.)
+        let core = spec.0[1] as usize % 4;
+        let big = [0.205, 0.250, 0.150, 0.150][core];
+        let yc = j.shoulder - [0.064, 0.060, 0.066, 0.060][core];
+        digits("nc", "-p.z * sign(n.x)", &format!("y0 - {}", f(yc)), big, &format!("step(0.45, abs(n.x)) * (1.0 - arm) * step({}, y0) * step(y0, {})", f(j.waist + 0.05), f(j.neck + 0.02)), &mut var);
+        let (ss, sy, sx) = [(0.128, -0.070, 0.0), (0.170, -0.105, 0.0), (0.084, -0.010, -0.030), (0.068, 0.006, 0.0)][spec.0[2] as usize % 4];
+        // (Eyespots have that place.)
+        if paint.pattern != 2 {
+            digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y)", f(j.shoulder - 0.24)), &mut var);
+        }
+        let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)][spec.0[0] as usize % 8];
+        var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), sign));
+        marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)), "lo.rgb".into()));
+        // (Written up the shin's outer side, as on the side of a car.)
+        let ty = j.ankle + 0.52 * j.shin;
+        var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), letters));
+        marks.push(("wo".into(), format!("step(0.6, n.z * sg) * (1.0 - arm) * step(y0, {}) * step({}, y0)", f(j.knee), f(j.ankle)), format!("mix({edge}, {num}, wo.r)")));
     }
-    let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)][spec.0[0] as usize % 8];
-    var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), sign));
-    marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)), "lo.rgb".into()));
-    // (Written up the shin's outer side, as on the side of a car.)
-    let ty = j.ankle + 0.52 * j.shin;
-    var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), letters));
-    marks.push(("wo".into(), format!("step(0.6, n.z * sg) * (1.0 - arm) * step(y0, {}) * step({}, y0)", f(j.knee), f(j.ankle)), format!("mix({edge}, {num}, wo.r)")));
-    let mut skin = "body".to_string();
-    for (v, when, c) in &marks {
-        skin = format!("mix({skin}, {c}, {v}.a * {when})");
-    }
+    let on = |from: &str| marks.iter().fold(from.to_string(), |skin, (v, when, c)| format!("mix({skin}, {c}, {v}.a * {when})"));
     // Trim plates take the second colour, or the third where the pattern has put the second.
     let lamp = format!("mix({}, #ffffff, step(0.5, eyes))", text_of(mixed(hex(&bare), [255; 3], 0.16)));
-    var("skin", skin);
-    var("sound", format!("select(select(select(select(select(select({sole}, {lamp}, role > 5.5), mix(mix({b}, {b}, 0.0), {c}, lb), role < 4.5), mix({glass}, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16)), role < 3.5), {metal}, role < 2.5), {bare}, role < 1.5), skin, role < 0.5)"));
+    let mut trim = format!("mix(mix({b}, {b}, 0.0), {c}, lb)");
+    let (mut bare, mut metal) = (bare, metal);
+    if let Some(p) = part {
+        if coat.text != coats::AS_IT_COMES {
+            var("trim", on(&trim));
+            trim = "trim".into();
+        }
+        // (Where nothing is ever painted the bare parts are, once somebody has picked a colour.)
+        if coat.base.is_some() && k.bare(p) {
+            (bare, metal) = ("skin".into(), "skin".into());
+        }
+    }
+    var("skin", on("body"));
+    var("sound", format!("select(select(select(select(select(select({sole}, {lamp}, role > 5.5), {trim}, role < 4.5), mix({glass}, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16)), role < 3.5), {metal}, role < 2.5), {bare}, role < 1.5), skin, role < 0.5)"));
     // What hits have left on it: cuts with a bright lip first, then paint that flakes off down to the metal, then soot.
     var("cut", "gouged(p + 3.0, m, 0.105) * smoothstep(0.02, 0.30, battered) + gouged(p + 9.0, m, 0.062) * smoothstep(0.35, 0.70, battered)".into());
     var("come", "battered * 0.60 - flaked(p + 1.7, 0.046)".into());
@@ -523,7 +620,12 @@ pub fn material(name: &str, k: &Kit, paint: &Paint, number: u32) -> String {
     let lit = "mix(mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, #4a3a6e, 0.30), dn), #ffffff, on)";
     let shade = "mix(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, #ffffff, on)";
     let vars: Vec<String> = vars.iter().map(|(n, e)| format!("(\"{n}\", \"{e}\")")).collect();
-    format!("(name: \"{name}\", image: \"{}\", vars: [{}], color: \"{lit}\", glow: \"0.9 * on\", cel: Some((shade: \"{shade}\", ink: \"1.0 + floor(base.g * 60.0 + 0.5)\"))),", sheet, vars.join(", "))
+    format!("(name: \"{name}\", image: \"{}\", vars: [{}], color: \"{lit}\", glow: \"0.9 * on\", cel: Some((shade: \"{shade}\", ink: \"1.0 + floor(base.g * 60.0 + 0.5)\"))),", image, vars.join(", "))
+}
+
+/// A number that may be below nothing, as it stands in a formula.
+fn signed(x: f64) -> String {
+    format!("({x:.4})")
 }
 
 // ---- Text ----
@@ -540,14 +642,15 @@ fn vec(p: &[f64]) -> String {
 }
 
 /// The pieces and bones of its part, as a scene has them.
-fn pieces(name: &str, k: &Kit) -> String {
+fn pieces(name: &str, k: &Kit, paint: Option<&Paint>) -> String {
     let mut rows = String::new();
     for (i, b) in k.blocks.iter().enumerate() {
         let arm = matches!(&b.bone[..3], "arm" | "for" | "han");
         let c = [(b.what as f64 + 0.5) / 10.0, (i % 58 + 1) as f64 / 60.0, arm as u32 as f64];
         let r = if b.round > 0.0 { format!("round: {}, ", num(b.round)) } else { String::new() };
         let pts: Vec<String> = b.pts.iter().map(|p| vec(p)).collect();
-        let _ = write!(rows, "(name: \"{}_{i}\", points: [{}], {r}color: Some({}), material: \"{name}\", bone: \"{}\", collide: false),\n            ", SLOTS[b.slot], pts.join(", "), vec(&c), b.bone);
+        let own = paint.map(|p| p.coat(coats::part_of(b, &k.j))).filter(|c| *c > 0).map_or(String::new(), |c| format!("_c{c}"));
+        let _ = write!(rows, "(name: \"{}_{i}\", points: [{}], {r}color: Some({}), material: \"{name}{own}\", bone: \"{}\", collide: false),\n            ", SLOTS[b.slot], pts.join(", "), vec(&c), b.bone);
     }
     let h = num(k.tall / 2.0);
     let _ = write!(rows, "(name: \"solid\", box: (0.12, {h}, 0.16), at: (0, {h}, 0), render: false),");
@@ -563,9 +666,13 @@ pub fn weighs(spec: Spec) -> f32 {
 }
 
 pub fn player(name: &str, k: &Kit) -> String {
+    painted(name, k, None)
+}
+/// The same, each part of the material this paint has for it.
+pub fn painted(name: &str, k: &Kit, paint: Option<&Paint>) -> String {
     // (Two of them, the same but for the lamps on its hands: `eyes` in its material.)
     let still = [("still", "off"), ("holds", "on")].map(|(n, l)| format!("(name: \"{n}\", length: 1, loop: true, face: [(0, \"{l}\")], tracks: [(bone: \"head\", turn: [(0, (0, 0, 0))])])")).join(", ");
-    format!("        (name: \"{name}\", pieces: {}, {} clips: [{still}], faces: Some((looks: [(\"off\", 0, 0), (\"on\", 1, 0)]))),", pieces(name, k), body(k))
+    format!("        (name: \"{name}\", pieces: {}, {} clips: [{still}], faces: Some((looks: [(\"off\", 0, 0), (\"on\", 1, 0)]))),", pieces(name, k, paint), body(k))
 }
 
 // ---- The body ----
