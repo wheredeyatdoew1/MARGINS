@@ -2,10 +2,12 @@
 //! has on the field. Each part of it is as coloured as it is worn; what is broken is only a shell, and hangs apart.
 
 use crate::kit::{BONE, C, LIT, Out, RED, chance, mix, rect, see};
-use glam::{Vec2, Vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3};
+use margins::body;
 use margins::wear::{self, HIGH, SEVERE, SLIGHT, ZONES};
 use russet_core::grunge::Part;
 use russet_core::hull::HullRef;
+use russet_core::turn::Turn;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -67,9 +69,32 @@ fn zones(part: &Part) -> Vec<usize> {
     out
 }
 
+/// How what is on each bone goes from how it is built (arms held out) to how somebody stands: arms at the sides, one elbow
+/// bent a little more than the other. Points in the figure's own frame.
+fn stands(part: &Part) -> Vec<Affine3A> {
+    let mut out = vec![Affine3A::IDENTITY; part.bones.len() + 1];
+    let Some(s) = &part.doll else { return out };
+    let about = |at: Vec3, q: Quat| Affine3A::from_translation(at) * Affine3A::from_quat(q) * Affine3A::from_translation(-at);
+    let mut limbs = vec![Affine3A::IDENTITY; s.limbs.len()];
+    for k in 0..2 {
+        let z = body::sign(k);
+        let at = [body::arm(k), body::fore(k), body::hand(k)].map(|l| s.limbs[l].at);
+        let to = |a: Vec3, b: Vec3| <Quat as Turn>::arc((a).normalize(), b.normalize());
+        let upper = about(at[0], to(at[1] - at[0], Vec3::new(-0.10, -0.97, 0.20 * z)));
+        let elbow = upper.transform_point3(at[1]);
+        let way = upper.transform_vector3(at[2] - at[1]);
+        let lower = about(elbow, to(way, Vec3::new(0.30 + 0.12 * k as f32, -0.93, 0.02 * z))) * upper;
+        (limbs[body::arm(k)], limbs[body::fore(k)], limbs[body::hand(k)]) = (upper, lower, lower);
+    }
+    for (i, b) in part.bones.iter().enumerate() {
+        out[i + 1] = s.limbs.iter().position(|l| l.bone == i).map(|l| limbs[l]).unwrap_or_else(|| b.parent.map_or(Affine3A::IDENTITY, |p| out[p as usize + 1]));
+    }
+    out
+}
+
 impl Figure {
     fn new(part: &Part, hulls: &[HullRef], high: usize) -> Figure {
-        let zones = zones(part);
+        let (zones, stands) = (zones(part), stands(part));
         // Its corners as they are seen from behind: right is +z.
         let mut tris: Vec<([Vec3; 3], usize, f32)> = Vec::new();
         for p in part.pieces.iter().filter(|p| p.render && !p.cut) {
@@ -78,7 +103,8 @@ impl Figure {
             let zone = zones.get(bone as usize).copied().unwrap_or(wear::TRUNK);
             // (What it is painted as makes some of its plates darker.)
             let paint = p.color.map_or(0.5, |c| chance((c.x * 97.0) as u32, (c.y * 89.0) as u32 + 7));
-            tris.extend(s.tris.iter().map(|t| (t.map(|i| { let v = s.verts[i as usize]; Vec3::new(v.z, v.y, v.x) }), zone, paint)));
+            let hangs = stands.get(bone as usize).copied().unwrap_or(Affine3A::IDENTITY);
+            tris.extend(s.tris.iter().map(|t| (t.map(|i| { let v = hangs.transform_point3(s.verts[i as usize]); Vec3::new(v.z, v.y, v.x) }), zone, paint)));
         }
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
         for v in tris.iter().flat_map(|t| t.0) {
@@ -230,7 +256,7 @@ mod tests {
         let mut all = Vec::new();
         for i in margins::play::squad(parts, 0) {
             let f = of(&parts[i], hulls, 56);
-            assert!(f.high == 56 && (18..56).contains(&f.wide), "{} wide", f.wide);
+            assert!(f.high == 56 && (14..40).contains(&f.wide), "{} wide", f.wide);
             for z in 0..ZONES {
                 let n = f.dots.iter().filter(|d| **d > 0 && (**d as usize - 1) / 4 == z).count();
                 assert!(n > if z == 0 { 20 } else { 40 }, "{}: {} has {n} dots", parts[i].name, wear::NAMES[z]);

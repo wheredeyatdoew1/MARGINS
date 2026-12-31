@@ -21,6 +21,8 @@ pub enum Ask {
     Bench,
     /// The log as a file to send.
     Log,
+    /// The settings, from a game that waits ([`crate::settings`]).
+    Set,
 }
 
 /// The sticks as they are held (right, away) and the buttons.
@@ -159,6 +161,7 @@ impl Keys {
             KeyCode::KeyC => Some(Ask::View),
             KeyCode::KeyV => Some(Ask::Theater),
             KeyCode::KeyB => Some(Ask::Bench),
+            KeyCode::KeyO => Some(Ask::Set),
             KeyCode::BracketLeft => Some(Ask::Look(-1)),
             KeyCode::BracketRight => Some(Ask::Look(1)),
             _ => None,
@@ -199,7 +202,8 @@ impl Keys {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn stick(x: f32, y: f32) -> [f32; 2] {
     let long = (x * x + y * y).sqrt();
-    let k = ((long - 0.16) / 0.78).clamp(0.0, 1.0) / long.max(1e-4);
+    let loose = crate::settings::part(crate::settings::Is::Loose);
+    let k = ((long - loose) / (0.94 - loose)).clamp(0.0, 1.0) / long.max(1e-4);
     [x * k, y * k]
 }
 
@@ -258,6 +262,7 @@ mod real {
                             Button::DPadDown => ask.push(Ask::Hints),
                             Button::RightThumb => ask.push(Ask::View),
                             Button::LeftThumb => ask.push(Ask::Bench),
+                            Button::North => ask.push(Ask::Set),
                             _ => {}
                         }
                     }
@@ -322,6 +327,10 @@ mod real {
 
         /// A knock in the hands, 0 to 1.
         pub fn knock(&mut self, hard: f32) {
+            let hard = hard * crate::settings::part(crate::settings::Is::Rumble);
+            if hard <= 0.0 {
+                return;
+            }
             let Some((g, i)) = self.g.as_mut().zip(self.at) else { return };
             if !g.connected_gamepad(i).is_some_and(|p| p.is_ff_supported()) {
                 return;

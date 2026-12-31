@@ -20,8 +20,9 @@ pub struct Film {
     pub beside: bool,
     /// Only this one (slot), from there.
     pub on: Option<u32>,
-    /// With the menu open.
+    /// With the menu open; or this page of the settings.
     pub menu: bool,
+    pub sets: Option<usize>,
     pub bench: bool,
     /// Which camera the game and its replays are seen from; and the replay as a theater, flown by itself.
     pub cam: usize,
@@ -62,7 +63,7 @@ fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shap
     // (MARGINS_GLASS: what a lens does to it; `shot`: as in a replay.)
     if let Ok(t) = std::env::var("MARGINS_GLASS") {
         r.track(true);
-        r.lens = crate::lens::glass(view, if t == "shot" { crate::lens::Taken::Shot } else { crate::lens::Taken::Play }, Default::default(), 1.0 / 60.0);
+        r.lens = crate::lens::glass(view, if t == "shot" { crate::lens::Taken::Shot } else { crate::lens::Taken::Play }, 1.0 / 60.0);
     }
     let mut screens = crate::screens::Screens::default();
     // (Each has its turn first, so that none is dark.)
@@ -142,6 +143,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
                 let shapes = t.draw(&app.world, &p, &replay, size, true);
                 replay.theater = Some(t);
                 if f.shots.contains(&n) {
+                    r.up = replay.up();
                     written.push(shot(&mut r, app, f, n, &view, shapes, &[], replay.inside())?);
                 }
                 continue;
@@ -151,6 +153,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if let Some(view) = again {
             let shapes = ui.replay(&app.world, &p, &replay, size, dt);
             if f.shots.contains(&n) {
+                r.up = replay.up();
+                ui.crew.take(&mut r, true);
                 written.push(shot(&mut r, app, f, n, &view, shapes, &ui.insets, replay.inside())?);
             }
             continue;
@@ -195,6 +199,19 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             b.draw(&mut shapes, &app.world, &p, size, None, true, 2.0);
             ui.insets.clear();
         }
+        if let Some(tab) = f.sets {
+            let mut s = crate::settings::Settings::default();
+            s.show(true, Default::default());
+            s.act(crate::settings::Does::Tab(tab));
+            s.act(crate::settings::Does::Row(1));
+            shapes.clear();
+            s.draw(&mut shapes, size, None, true, 0.0);
+            shapes.clear();
+            s.draw(&mut shapes, size, None, true, 3.0);
+            ui.insets.clear();
+        }
+        r.up = if f.beside { glam::Vec3::Y } else { eye.up() };
+        ui.crew.take(&mut r, true);
         written.push(shot(&mut r, app, f, n, &eye.view, shapes, &ui.insets, if f.beside { None } else { eye.inside() })?);
     }
     if check {
@@ -304,7 +321,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
     let (mut menu, mut aura, mut written) = (Menu::new(Screen::Hub), crate::aura::Aura::new(3), Vec::new());
     menu.ready = true;
     let (mut wipe, mut load) = (Wipe::default(), None::<crate::load::Load>);
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let dt = field.cfg.frame_ns as f32 * 1e-9;
     let stays = shots.iter().any(|n| *n > 1200);
     let on = std::env::var("MARGINS_ON").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
@@ -474,7 +491,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         ];
     }
     let end = if weeks == 0 { usize::MAX } else { all.len() - 1 };
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let mut crew = crate::pilot::Crew::new();
     let mut eye = Eye::new();
     let mut written = Vec::new();
@@ -563,7 +580,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     ui.crew.names = n.names();
     ui.crew.take(&mut r, true);
     ui.watches = true;
-    let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let px = (size.0 as f32, size.1 as f32);
     let mut written = Vec::new();
@@ -598,7 +615,7 @@ pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64])
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let (mut d, mut eye, mut written) = (crate::draft::Draft::default(), Eye::new(), Vec::new());
     let px = (size.0 as f32, size.1 as f32);
     let k = crate::ui::scale(px);
@@ -644,7 +661,7 @@ pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<St
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, cam: 0, theater: false };
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let n = margins::stage::CLUBS.len() as u64;
     let clubs = [(seed % n) as u32, ((seed + 1 + seed / n) % n) as u32];
     let squads: Vec<_> = clubs.iter().flat_map(|c| crate::pilot::Sitter::regulars(*c as usize)).collect();

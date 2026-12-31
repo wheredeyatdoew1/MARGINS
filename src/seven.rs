@@ -59,6 +59,9 @@ pub const PLAYS: [(&str, [Route; 4]); 8] = [
     ("SCREEN", [&[[24.0, 3.0]], &[[24.0, 0.0]], &[[9.0, 4.0]], &[[-1.6, -6.0], [-1.0, -9.0]]]),
 ];
 
+/// Which of them the passer looks at first, play by play.
+pub const FIRST: [usize; 8] = [2, 0, 0, 2, 2, 2, 0, 3];
+
 /// A place in the lineup.
 pub struct Place {
     pub slot: u32,
@@ -460,7 +463,7 @@ pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f
         let gain = q.x - p.line;
         // (Next to the line only for those who will have it in time.)
         let out = q.z.abs() > WIDE - 0.45 - 2.5 * crate::grip::takes(&r.a, 0.0).min(0.6) || q.x > END - 0.8 || long > 0.080 * flight::arm(&m.a).powi(2);
-        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.6) - 0.055 * (long - 15.0).max(0.0) - deep * (gain - 14.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 };
+        let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.6) - 0.055 * (long - 15.0).max(0.0) - deep * (gain - 14.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 } + if p.clock < 2.6 && crate::eleven::first(p, r.a.slot) { 0.35 } else { 0.0 };
         if out { -9.0 } else { good }
     };
     men.iter().filter(|x| eligible(x.a.slot) && x.a.places > 0 && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1))

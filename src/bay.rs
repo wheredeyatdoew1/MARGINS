@@ -12,7 +12,9 @@ use margins::actor::{Act, OPEN, Posed, ROUND};
 use margins::clay::{Rgb, mix};
 use margins::crew::{Look, Suit};
 use margins::forge::Paint;
-use margins::pod::{self, FLOOR, PLACES, Pod, STICKS};
+use crate::seat::{ROOT, Seat};
+use margins::dash::{self, Dash, Moves};
+use margins::pod::{self, FLOOR, PLACES, Pod};
 use margins::sets::{self, Props, Set};
 use margins::stage::CLUBS;
 use margins::talk::{Topic, Words, talks};
@@ -124,6 +126,7 @@ pub struct Bay {
     room: Slot<Set>,
     props: Slot<Props>,
     pods: [Slot<Pod>; 2],
+    dash: Slot<Dash>,
     people: [Slot<Player>; ALL],
     visit: Visit,
     /// Those who sit, once and for all, and the ones who move, in every picture anew.
@@ -158,16 +161,16 @@ fn reads(t: &str) -> f32 {
     (1.2 + 0.28 * t.split(' ').count() as f32).max(2.4)
 }
 
-/// Somebody who plays: hands on both sticks, which are never quite still, eyes on the screen.
+/// Where the sticks are for somebody who plays: never quite still.
+fn steers(clock: f32, much: f32) -> [[f32; 2]; 2] {
+    let f = |a: f32, b: f32| (1.5 * (clock * a).sin() * (clock * b + 1.0).sin() * much).clamp(-1.0, 1.0);
+    [[f(1.9, 0.7), f(2.6, 1.1)], [f(3.1, 0.9), f(2.2, 1.7)]]
+}
+/// Both hands on them, their eyes on the screen.
 fn plays(clock: f32, much: f32) -> Act {
     let f = |a: f32, b: f32| ((clock * a).sin() * (clock * b + 1.0).sin()) * much;
-    let hand = |s: f32, k: f32| [STICKS[0] * v(1.0, 1.0, s) + v(0.018 * f(5.1 + k, 2.3), 0.0, 0.014 * f(3.7, 4.9 + k)), v(-0.55, -0.35, s), v(0.72, -0.62, -0.10 * s), v(0.62, 0.72, 0.25 * s)];
-    Act {
-        hands: [hand(1.0, 0.0), hand(-1.0, 0.7)], grip: [ROUND; 2],
-        chest: v(2.5 * f(1.3, 0.7), 2.0 * f(0.9, 1.7), -3.0 + 2.0 * f(1.1, 0.5)),
-        head: v(3.0 * f(0.8, 1.9), 13.0 * f(0.6, 1.1), 2.0 + 4.0 * f(0.7, 1.3)),
-        ..acting::SIT
-    }
+    let a = Seat::at(clock, steers(clock, much)).act();
+    Act { head: a.head + v(0.0, 13.0 * f(0.6, 1.1), 2.0 + 4.0 * f(0.7, 1.3)), ..a }
 }
 
 /// How somebody leaves their pod, in it: where they are, and how far it is open. They look the way they go.
@@ -253,6 +256,7 @@ impl Bay {
         let vis = &self.visit;
         let Some([own, others]) = vis.paints else { return };
         self.room.ask(1, || { let (s, m) = pod::bay(); (m, s) });
+        self.dash.ask(1, || { let (d, m) = dash::dash(); (m, d) });
         self.props.ask(1, || { let (s, m) = sets::props(); (m, s) });
         for (k, (a, b)) in [(own, others), (others, own)].into_iter().enumerate() {
             self.pods[k].ask(key((a.base, a.second, b.base, b.second)), move || { let (p, m) = pod::pod(&a, &b); (m, p) });
@@ -276,7 +280,7 @@ impl Bay {
         }
     }
     fn there(&self) -> bool {
-        self.room.there() && self.props.there() && self.pods.iter().all(|p| p.there()) && self.people.iter().all(|p| p.there())
+        self.room.there() && self.props.there() && self.dash.there() && self.pods.iter().all(|p| p.there()) && self.people.iter().all(|p| p.there())
     }
 
     /// Whatever has been made is handed over; `looks`: and somebody looks, `wide` over high. `all`: waits for the rest.
@@ -292,6 +296,7 @@ impl Bay {
         }
         self.room.take(r, all);
         self.props.take(r, all);
+        self.dash.take(r, all);
         self.pods.iter_mut().for_each(|p| { p.take(r, all); });
         // (One of them at a time, or a game that goes on meanwhile would stop short.)
         for p in &mut self.people {
@@ -356,7 +361,22 @@ impl Bay {
             if let Some((m, p)) = self.pods[row].get() {
                 let sits = SITS.iter().any(|s| s.1 == k);
                 let open = if k == LEFT && gone { leaver_open } else if sits { [0.88, 0.80, 0.94][k % 3] } else { 0.0 };
-                pieces.extend(p.pieces(m, at, yaw, open, if k == LEFT && gone { ease(1.0, 1.9, leaver.t) } else { 0.0 }, 1.0, colors[row]));
+                pieces.extend(p.pieces(m, at, yaw, open, 1.0, colors[row]));
+                if let Some((m, d)) = self.dash.get().filter(|_| open > 0.0) {
+                    // (The same cockpit as everywhere, its sticks where the hands of whoever sits there are.)
+                    let own = k == LEFT && gone;
+                    let sticks = if own {
+                        steers(leaver.t, 0.4 * ease(1.5, 1.1, leaver.t))
+                    } else if close && k == 1 {
+                        steers(clock, ease(1.1, 0.8, t).max(ease(4.0, 4.4, t)))
+                    } else {
+                        SITS.iter().position(|s| s.1 == k).map_or([[0.0; 2]; 2], |n| steers(3.0 * n as f32, 1.0))
+                    };
+                    let beat = |j: usize| 0.6 + 0.4 * (clock * [0.9, 1.7, 0.6][j] + (j + k) as f32 * 2.0).sin().signum();
+                    let moves = Moves { dials: [0.6, 0.8, 0.4, 0.3], switches: 0b1011010110 >> (k % 3), sticks, alarm: 0.0, keys: std::array::from_fn(beat) };
+                    let q = turned(yaw);
+                    pieces.extend(d.stands(m, &moves, mix(colors[row], [255; 3], 0.30), at + q * (Vec3::Y * FLOOR - *ROOT), q, if own { ease(1.0, 1.9, leaver.t) } else { 0.0 }));
+                }
             }
         }
         // ---- Who moves ----

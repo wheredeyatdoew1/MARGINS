@@ -66,6 +66,8 @@ pub struct Order {
     pub shows_off: bool,
     /// Because somebody scored ([`crate::party`]).
     pub party: Option<crate::party::Pose>,
+    /// What it does while nothing is asked of it ([`crate::idle`]).
+    pub idle: Option<crate::idle::Idle>,
     /// A push against this one (by number), to get away from them.
     pub parts: Option<usize>,
     /// Hands on the chest of this one (by number), to keep them off or get past them.

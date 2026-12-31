@@ -1,7 +1,8 @@
 //! Where it is seen from. Which way that looks also says what "up" on the stick means.
 
 use glam::{Mat4, Vec3};
-use crate::lens::{FAR, Lens, around, behind, first, head, toward, yaw_of};
+use crate::lens::{FAR, Lens, Ride, around, behind, toward, widest, yaw_of};
+use crate::settings::{self, Is};
 use margins::flight::{Ball, THROWN};
 use margins::kicks;
 use margins::play::{MATCH, OVER, Play, passes};
@@ -22,6 +23,7 @@ pub struct Eye {
     pivot: Vec3,
     back: f32,
     lens: Lens,
+    ride: Ride,
     at: Vec3,
     to: Vec3,
     /// Which play it looks at (a new one: at once, not in a swing).
@@ -85,7 +87,7 @@ const RESTS: f32 = 2.5;
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: FAR };
-        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, had: margins::NOBODY, near: None, view }
+        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), ride: Ride::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, had: margins::NOBODY, near: None, view }
     }
 
     /// The person turns their view (radians, to the right and up).
@@ -105,6 +107,11 @@ impl Eye {
     /// Out of whose head it is seen.
     pub fn inside(&self) -> Option<Id> {
         (self.cam == Cam::First).then_some(self.whose)
+    }
+
+    /// Which way is up in its picture.
+    pub fn up(&self) -> Vec3 {
+        if self.cam == Cam::First && self.ride.up != Vec3::ZERO { self.ride.up } else { Vec3::Y }
     }
 
     /// Which way the person looks, for their player to look there too; zero from the sidelines.
@@ -144,8 +151,8 @@ impl Eye {
             self.pitch += (pitch - self.pitch) * ease(2.0);
         }
         // A hit shakes it, once.
-        if a.jolt > self.knock + 0.8 {
-            self.knock = a.jolt.min(5.0);
+        if a.jolt > self.knock + 0.8 && settings::on(Is::Shakes) {
+            self.knock = a.jolt.min(5.0) * settings::part(Is::Shakes);
         }
         self.knock *= (-7.0 * dt).exp();
         let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.0035;
@@ -188,20 +195,24 @@ impl Eye {
         let seen = match self.cam {
             Cam::Broadcast => self.lens.broadcast(w, p.human, live, dt),
             Cam::Sideline => self.lens.sideline(w, p.human, live, dt),
-            Cam::First => head(w, p.human).map(|(at, _)| {
-                // (A robot's neck takes the worst out of each step.)
-                self.pivot = Vec3::new(at.x, if other || fresh { at.y } else { self.pivot.y + (at.y - self.pivot.y) * ease(16.0) }, at.z);
-                first(self.pivot, way, 66.0 + 6.0 * quick)
-            }),
+            // (Where the head looks, that is where one looks: the mouse says where it is to look.)
+            Cam::First => {
+                if fresh {
+                    self.ride.cut();
+                }
+                self.ride.see(w, p.human, [0.0, self.pitch], widest(), dt)
+            }
             Cam::Behind => None,
         };
         if let Some(v) = seen {
+            let shake = if self.cam == Cam::First { shake * 0.5 } else { shake };
             self.view = View { eye: v.eye + shake * 0.6, target: v.target + shake * 0.3, ..v };
             (self.at, self.back) = (level(hips), 4.3);
             return;
         }
         // Over the shoulder; further back and up for a passer, who has a field to read.
         let (back, up, wide) = if pocket { if p.drill == MATCH { (6.4, 2.85, 62.0) } else { (6.0, 2.35, 60.0) } } else { (4.2, 1.72, 54.0) };
+        let (back, wide) = (back * settings::part(Is::Back), wide * settings::part(Is::Wide));
         self.at += (level(hips) - self.at) * if fresh { 1.0 } else { 1.0 - (-18.0 * dt).exp() };
         // (Not left behind: somebody else of theirs is at once, a runner within a step.)
         if self.at.distance(level(hips)) > if other { 0.0 } else { 1.2 } {
@@ -317,7 +328,7 @@ impl Eye {
     /// Where a place in the world is on a screen of `w` by `h` pixels; None behind the eye.
     pub fn on_screen(&self, p: Vec3, (w, h): (f32, f32)) -> Option<[f32; 2]> {
         let v = &self.view;
-        let m = Mat4::perspective_rh(v.fov_y_deg.to_radians(), w / h, v.near, v.far) * Mat4::look_at_rh(v.eye, v.target, Vec3::Y);
+        let m = Mat4::perspective_rh(v.fov_y_deg.to_radians(), w / h, v.near, v.far) * Mat4::look_at_rh(v.eye, v.target, self.up());
         let c = m * p.extend(1.0);
         (c.w > 0.1).then(|| [(0.5 + 0.5 * c.x / c.w) * w, (0.5 - 0.5 * c.y / c.w) * h])
     }

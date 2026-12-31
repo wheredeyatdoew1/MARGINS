@@ -2,7 +2,6 @@
 //! (sounds/margins); without them it is quiet.
 
 use crate::steps::Step;
-use margins::Id;
 use russet_audio::mixer::{Bus, Cmd, Place, RATE};
 use russet_audio::voice::Make;
 use russet_audio::scape::Batch;
@@ -19,8 +18,8 @@ const PITCHES: [f32; 5] = [0.78, 0.87, 0.96, 1.06, 1.17];
 /// What the air of the stadium is called by.
 const AIR: u64 = 1;
 /// How loud it is on the field, and under the stands.
-const OUTSIDE: f32 = 0.55;
-const UNDER: f32 = 0.16;
+const OUTSIDE: f32 = 0.33;
+const UNDER: f32 = 0.10;
 
 /// Where whoever listens is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +42,9 @@ pub struct Sounds {
     /// How far this has come (samples).
     at: f64,
     queue: Vec<Cmd>,
+    /// How loud the air and the steps are to be, as whoever plays likes it (1: as it is meant).
+    pub air_by: f32,
+    pub steps_by: f32,
 }
 
 impl Sounds {
@@ -56,7 +58,7 @@ impl Sounds {
             let side = |k: usize| wav::resample(&all.iter().map(|x| x[k]).collect::<Vec<_>>(), rate);
             side(0).into_iter().zip(side(1)).map(|(l, r)| [l, r]).collect()
         });
-        Sounds { steps, outdoors: Arc::new(outdoors), last: 0, dice: 0x2545_F491, air: 0.0, at: 0.0, queue: Vec::new() }
+        Sounds { steps, outdoors: Arc::new(outdoors), last: 0, dice: 0x2545_F491, air: 0.0, at: 0.0, queue: Vec::new(), air_by: 1.0, steps_by: 1.0 }
     }
 
     fn roll(&mut self) -> u32 {
@@ -66,10 +68,10 @@ impl Sounds {
         self.dice
     }
 
-    /// Shoes on turf: one's own close by, the others from where they are; heavier ones lower.
-    pub fn steps(&mut self, steps: &[Step], me: Id) {
+    /// Shoes on turf, each from where it came down, whoever's it is; heavier ones lower.
+    pub fn steps(&mut self, steps: &[Step]) {
         for s in steps {
-            if self.steps.is_empty() || s.hard < 0.06 {
+            if self.steps.is_empty() || s.hard < 0.06 || self.steps_by <= 0.0 {
                 continue;
             }
             // (Never the same twice in a row.)
@@ -77,7 +79,8 @@ impl Sounds {
             self.last = (self.last + 1 + self.roll() as usize % (n - 1).max(1)) % n;
             let low = ((125.0 - s.heavy) / 14.0 + (self.roll() % 100) as f32 * 0.014 - 0.7).clamp(0.0, PITCHES.len() as f32 - 1.0).round();
             let samples = self.steps[self.last][low as usize].clone();
-            let (gain, place) = if s.who == me { (0.42, None) } else { (0.62, Some(Place { pos: s.at, near: 2.2, far: 34.0, ..Default::default() })) };
+            let place = Some(Place { pos: s.at, near: 1.9, far: 55.0, wide: 0.55, ..Default::default() });
+            let gain = 0.85 * self.steps_by;
             self.queue.push(Cmd::Play { key: 0, bus: Bus::Scene, make: Make::Clip { samples, looped: false }, gain: gain * (0.18 + 0.82 * s.hard), p: 0.0, q: 0.0, place });
         }
     }
@@ -85,12 +88,12 @@ impl Sounds {
     /// What is to be heard by somebody there, `dt` seconds after the last time (None: nothing, and it stays so).
     pub fn hear(&mut self, at: Where, ears: Listener, dt: f32) -> Option<Batch> {
         let want = match at {
-            Where::Field => OUTSIDE,
-            Where::Bay => UNDER,
+            Where::Field => OUTSIDE * self.air_by,
+            Where::Bay => UNDER * self.air_by,
             Where::Nowhere => 0.0,
         };
         let quiet = self.air == 0.0 && want == 0.0;
-        self.air += (want - self.air).clamp(-0.5 * dt, 0.35 * dt);
+        self.air += (want - self.air).clamp(-0.3 * dt, 0.21 * dt);
         let from = self.at as u64;
         self.at += dt as f64 * RATE as f64;
         let mut cmds = vec![(from, Cmd::Listen(ears))];
@@ -132,8 +135,8 @@ mod tests {
         }
         // Whoever is heavier sounds lower: the same step takes longer.
         let mut long = |heavy: f32| {
-            let all: Vec<Step> = (0..200).map(|_| Step { who: [1, 0], at: Vec3::ZERO, hard: 0.5, heavy }).collect();
-            s.steps(&all, [2, 0]);
+            let all: Vec<Step> = (0..200).map(|_| Step { at: Vec3::ZERO, hard: 0.5, heavy }).collect();
+            s.steps(&all);
             let b = s.hear(Where::Field, ears(), 0.01).unwrap();
             let n: Vec<(usize, *const f32)> = b.cmds.iter().filter_map(|c| if let Cmd::Play { key: 0, make: Make::Clip { samples, .. }, .. } = &c.1 { Some((samples.len(), samples.as_ptr())) } else { None }).collect();
             assert!(n.len() == 200 && n.windows(2).all(|w| w[0].1 != w[1].1), "never the same twice in a row");
@@ -176,8 +179,8 @@ mod tests {
         let mut plays = |each: usize| {
             let (mut sum, mut top, mut block) = (0.0f64, 0.0f32, [[0.0f32; 2]; 800]);
             for f in 0..240u32 {
-                let all: Vec<Step> = (0..each).filter(|k| (f as usize + 7 * k) % 10 == 0).map(|k| Step { who: [k as u32, 0], at: Vec3::new(3.0 + k as f32, 0.0, k as f32 - 9.0), hard: 0.75, heavy: 100.0 }).collect();
-                s.steps(&all, [0, 0]);
+                let all: Vec<Step> = (0..each).filter(|k| (f as usize + 7 * k) % 10 == 0).map(|k| Step { at: Vec3::new(3.0 + k as f32, 0.0, k as f32 - 9.0), hard: 0.75, heavy: 100.0 }).collect();
+                s.steps(&all);
                 let b = s.hear(Where::Field, ears(), 1.0 / 60.0).unwrap();
                 b.cmds.into_iter().for_each(|(at, c)| mixer.push(at, c));
                 mixer.fill(&mut block);
@@ -191,5 +194,29 @@ mod tests {
         let (air, alone, all) = (plays(0), plays(1), plays(22));
         eprintln!("the air {air:?}, one runs {alone:?}, all run {all:?}");
         assert!(air.0 > 0.005 && alone.1 > 1.4 * air.1 && all.0 > alone.0 && all.1 < 1.0);
+    }
+
+    /// A foot to the right is louder on the right, one behind the camera on the other side, and far ones are faint.
+    #[test]
+    fn a_step_comes_from_the_foot() {
+        let mut s = Sounds::new();
+        if s.steps.is_empty() {
+            return;
+        }
+        (s.air_by, s.air) = (0.0, 0.0);
+        let mut heard = |at: Vec3| {
+            let mut mixer = russet_audio::Mixer::new(russet_audio::Out::Headphones);
+            s.steps(&[Step { at, hard: 0.8, heavy: 100.0 }]);
+            mixer.push(0, Cmd::Listen(ears()));
+            s.hear(Where::Field, ears(), 0.01).unwrap().cmds.into_iter().for_each(|(_, c)| mixer.push(0, c));
+            let mut out = vec![[0.0f32; 2]; 14400];
+            mixer.fill(&mut out);
+            [0, 1].map(|k| out.iter().map(|x| (x[k] as f64).powi(2)).sum::<f64>().sqrt())
+        };
+        // (They look along x: their right is +z.)
+        let (right, left, far) = (heard(Vec3::new(3.0, 0.0, 6.0)), heard(Vec3::new(3.0, 0.0, -6.0)), heard(Vec3::new(20.0, 0.0, 40.0)));
+        eprintln!("to the right {right:?}, to the left {left:?}, far off {far:?}");
+        assert!(right[1] > 2.0 * right[0] && left[0] > 2.0 * left[1]);
+        assert!(far[1] < 0.3 * right[1] && far[1] > 0.0);
     }
 }

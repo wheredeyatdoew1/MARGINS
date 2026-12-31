@@ -3,7 +3,7 @@
 //! tape can be opened as a [`crate::theater`].
 
 use crate::eye::level;
-use crate::lens::{Lens, around, ball, behind, first, head, yaw_of};
+use crate::lens::{Lens, around, ball, behind, yaw_of};
 use crate::theater::Theater;
 use glam::{Quat, Vec3};
 use margins::league::closet::{LARGE, NONE};
@@ -118,6 +118,7 @@ pub struct Replay {
     lens: Lens,
     /// How whoever it is about faces, for the cameras that ride along.
     faces: f32,
+    ride: crate::lens::Ride,
     /// Where it is while it is shown, and where it starts and ends.
     now: Option<f32>,
     pub from: f32,
@@ -141,7 +142,7 @@ impl Default for Replay {
         let seen_from = View { eye: Vec3::new(0.0, 14.0, 40.0), target: Vec3::Y, fov_y_deg: 40.0, near: 0.12, far: 400.0 };
         Replay {
             tape: Vec::new(), marks: Vec::new(), play: 0, t: 0.0, seen: [0; 3], flies: false, had: NOBODY, moments: Vec::new(), near: None, who: NOBODY, angle: Angle::Cut, lens: Lens::default(),
-            faces: 0.0, now: None, from: 0.0, to: 0.0, shown: false, takes: 0, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, seen_from,
+            faces: 0.0, ride: Default::default(), now: None, from: 0.0, to: 0.0, shown: false, takes: 0, real: Vec::new(), fingers: Vec::new(), looks: Vec::new(), flying: Vec::new(), clock: 0.0, theater: None, seen_from,
         }
     }
 }
@@ -353,6 +354,15 @@ impl Replay {
         self.marks.iter().rfind(|m| m.what == What::Catch).map(|m| self.at() - m.t)
     }
 
+    /// Which way is up in its picture.
+    pub fn up(&self) -> Vec3 {
+        match &self.theater {
+            Some(t) => t.up(),
+            None if self.angle == Angle::First && self.ride.up != Vec3::ZERO => self.ride.up,
+            None => Vec3::Y,
+        }
+    }
+
     /// Out of whose head it is seen.
     pub fn inside(&self) -> Option<Id> {
         match &self.theater {
@@ -411,7 +421,10 @@ impl Replay {
                 if angle == Angle::Behind {
                     Some(behind(Vec3::new(chest.x, 1.75, chest.z), crate::lens::toward(self.faces, -0.17), 4.3, 54.0))
                 } else {
-                    head(w, self.who).map(|(at, _)| first(at, crate::lens::toward(self.faces, -0.10), 68.0))
+                    if first_ {
+                        self.ride.cut();
+                    }
+                    self.ride.see(w, self.who, [0.0; 2], crate::lens::widest(), dt)
                 }
             }
         };

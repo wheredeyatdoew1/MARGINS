@@ -3,6 +3,7 @@
 //! something to rely on, and slips to pieces the less there is. Between the two hangs a window: the robot's pilot, live
 //! ([`crate::pilot`]).
 
+use crate::settings::{self, Is};
 use crate::eye::{Eye, limb};
 use crate::figure;
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
@@ -67,7 +68,9 @@ const TEMPER: usize = traits::COUNT;
 const PANE: [f32; 2] = [184.0, 104.0];
 /// The pilot's window below it. The cards stand side by side in the lower right corner, so far from its edges and from
 /// each other.
-const PORT: [f32; 2] = [184.0, 192.0];
+fn port() -> [f32; 2] {
+    [184.0, if settings::on(Is::Pilots) { 192.0 } else { STRIP }]
+}
 const EDGE: f32 = 28.0;
 const GAP: f32 = 10.0;
 /// How wide the picture of what is worn is, in the lower left corner.
@@ -124,7 +127,6 @@ pub struct Ui {
     /// How long ago what changed.
     watch: Watch,
     pub keys: bool,
-    pub hints: bool,
     clock: f32,
     /// Something to say for a moment, and how long ago it was said.
     said: (f32, String),
@@ -140,7 +142,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, hints: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: (0, String::new()) }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: (0, String::new()) }
     }
 
     /// Says who broke what, and who came in.
@@ -185,11 +187,14 @@ impl Ui {
     pub fn draw(&mut self, w: &World, p: &Play, eye: &Eye, size: (f32, f32), dt: f32, paused: bool) -> Out {
         let mut out = Vec::new();
         self.insets.clear();
-        let k = scale(size);
+        let k = scale(size) * settings::part(Is::Size);
+        // (What comes in or goes takes its time in a paused game too.)
+        let real = dt.max(1.0 / 240.0);
+        self.watch.step(real);
+        let dt = if paused { 0.0 } else { dt };
         self.clock += dt;
-        self.watch.step(dt.max(1.0 / 240.0));
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
-        if p.drill == MATCH {
+        if p.drill == MATCH && settings::on(Is::Routes) {
             self.routes(&mut out, w, p, eye, size, k);
         }
         // (While it is paused there is only what the pause says.)
@@ -197,7 +202,11 @@ impl Ui {
             if let Some(a) = &me {
                 self.places(&mut out, w, p, a, eye, size, k);
             }
-            self.cards(&mut out, w, p, eye, size, k, dt);
+            if settings::on(Is::Cards) {
+                self.cards(&mut out, w, p, eye, size, k, dt);
+            } else {
+                self.reach = 0.0;
+            }
             if let Some(a) = me.as_ref().filter(|a| p.auto == 0 && p.side == 0 && kicks::ready(p) && a.slot == 0 && a.team == 0) {
                 self.leg(&mut out, w, p, a, eye, size, k);
             }
@@ -223,7 +232,7 @@ impl Ui {
             }
             let e = Entity { index: self.bearer[0], generation: self.bearer[1] };
             // (Out of a pilot's seat the dashboard says all of that.)
-            if let Some(a) = w.get::<Athlete>(e).copied().filter(|_| eye.cam != crate::eye::Cam::First) {
+            if let Some(a) = w.get::<Athlete>(e).copied().filter(|_| eye.cam != crate::eye::Cam::First && settings::on(Is::Worn)) {
                 self.corner(&mut out, w, e, &a, p, size, k);
             }
             self.tidings(w, p);
@@ -232,7 +241,7 @@ impl Ui {
         if !paused {
             self.ending(&mut out, p, size, k);
         }
-        if self.hints && !paused && let Some(a) = &me {
+        if settings::on(Is::Hints) && !paused && let Some(a) = &me {
             self.help(&mut out, p, a, size, k);
         }
         let since = self.watch.since("pause", paused as u64);
@@ -243,7 +252,7 @@ impl Ui {
                 self.switch(&mut out, p, size, k);
             }
         }
-        self.saying(&mut out, size, k, dt.max(1.0 / 240.0));
+        self.saying(&mut out, size, k, real);
         out
     }
 
@@ -251,7 +260,7 @@ impl Ui {
     pub fn replay(&mut self, w: &World, p: &Play, r: &Replay, size: (f32, f32), dt: f32) -> Out {
         let mut out = Vec::new();
         self.insets.clear();
-        let k = scale(size);
+        let k = scale(size) * settings::part(Is::Size);
         self.clock += dt;
         self.watch.step(dt);
         let bar = 66.0 * k;
@@ -360,8 +369,8 @@ impl Ui {
                 *t = Tag { whose: NOBODY, ..Default::default() };
                 continue;
             };
-            x -= PORT[0] * k;
-            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i]);
+            x -= port()[0] * k;
+            card(t, out, &mut self.insets, &scene, &a, x, t.whose == wants[i], LINES[i]);
             self.reach = size.0 - x;
             x -= GAP * k;
         }
@@ -543,6 +552,9 @@ impl Ui {
                 along += d;
                 at = to;
             }
+            // (Where the passer is meant to look first is red.)
+            let first = eleven::first(p, slot);
+            let c = if first { RED } else { BONE };
             let fade = |u: f32| show * (1.0 - 0.45 * u / REACH);
             for q in way.windows(2) {
                 out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, 8.0 * q[0].2, see(INK, 0.40 * fade(q[0].0))) });
@@ -550,12 +562,12 @@ impl Ui {
             for q in way.windows(2) {
                 // (A light runs along it, the way it goes.)
                 let run = 1.0 - (q[0].0 - self.clock * 12.0).rem_euclid(18.0) / 4.0;
-                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else { 2.6 } * q[0].2, see(if run > 0.0 { LIT } else { BONE }, fade(q[0].0))) });
+                out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else if first { 3.4 } else { 2.6 } * q[0].2, see(if run > 0.0 { mix(c, LIT, if first { 0.45 } else { 1.0 }) } else { c }, fade(q[0].0))) });
             }
             if let Some(q) = way.last() {
                 let d = 13.0 * q.2;
                 rect(out, q.1[0] - d * 0.5 - 2.0, q.1[1] - d * 0.5 - 2.0, d + 4.0, d + 4.0, see(INK, 0.6 * fade(q.0)));
-                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(LIT, fade(q.0)));
+                rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(if first { RED } else { LIT }, fade(q.0)));
             }
         }
     }
@@ -912,6 +924,7 @@ impl Ui {
             ("PAD RIGHT", "I", "AI PLAYS YOUR PLAYER"),
             ("PAD DOWN", "H", "HELP LINE ON OR OFF"),
             ("", "[ ]", "MOUSE SLOWER OR FASTER"),
+            ("Y", "O", "SETTINGS"),
             ("", "M", "SOUND ON OR OFF"),
             ("", "F8", "A REPORT OF WHAT WENT WRONG"),
             ("", "BACKSPACE", if self.crew.names.is_empty() { "QUIT TO THE MENU" } else { "LEAVE: THE REST IS WORKED OUT" }),
@@ -983,9 +996,12 @@ fn swing(at: &mut [f32; 2], goes: &mut [f32; 2], goal: [f32; 2], stiff: f32, sla
     }
 }
 
+/// Which line leads to whom: the person's own player, whoever has the ball, and the one who is after them.
+const LINES: [C; 3] = [[74, 208, 255], [255, 200, 62], [255, 116, 206]];
+
 /// One player's card: their pilot, and above that the trait that is asked for. `x`: where it stands; `wanted`: whether
 /// it stays or fades out.
-fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, x: f32, wanted: bool) {
+fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, x: f32, wanted: bool, hue: C) {
     let Scene { w, p, eye, size, k, dt, crew } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
@@ -1012,7 +1028,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     }
     t.turned *= (-5.0 * dt).exp();
     let from = eye.on_screen(chest + Vec3::Y * 0.12, size).filter(|_| eye.on_screen(head, size).is_some());
-    let ([pw, ph], [_, wh]) = (PANE.map(|x| x * k), PORT.map(|x| x * k));
+    let ([pw, ph], [_, wh]) = (PANE.map(|x| x * k), port().map(|x| x * k));
     let goal = [x, size.1 - EDGE * k - wh];
     if !t.seen || t.open < 0.02 {
         (t.port, t.port_goes, t.seen, t.born) = (goal, [0.0; 2], true, 0.0);
@@ -1031,7 +1047,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     let s = (t.show * 2.2).min(1.0) * t.open;
     let tall = if s < 0.02 { 0.0 } else { ph + APART * k };
     if t.open > 0.02 {
-        window(t, out, insets, crew, &name, team, from, tall, k);
+        window(t, out, insets, crew, &name, team, hue, from, tall, k);
     }
     if s < 0.02 {
         return;
@@ -1075,8 +1091,8 @@ fn last<'a>(names: &'a std::collections::HashMap<String, String>, robot: &str) -
 
 /// The pilot's window, and the line from their robot to it (to the tag, if there is one: `tall`, how much that adds).
 #[allow(clippy::too_many_arguments)]
-fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), from: Option<[f32; 2]>, tall: f32, k: f32) {
-    let [ww, wh] = PORT.map(|x| x * k);
+fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &str, team: (&str, C), hue: C, from: Option<[f32; 2]>, tall: f32, k: f32) {
+    let [ww, wh] = port().map(|x| x * k);
     let (x, y) = (t.port[0].round(), t.port[1].round());
     if let Some(from) = from {
         let top = y - tall;
@@ -1085,11 +1101,12 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
         let hook = [end[0], top - 26.0 * k];
         let line = |a, b, w: f32, c, out: &mut Out| out.push(UiShape { round: 0.0, ..UiShape::line(a, b, w, c) });
         line(from, hook, 5.0 * k, see(INK, 0.35 * t.open), out);
-        line(from, hook, 2.0 * k, see(BONE, t.open), out);
-        line(hook, end, 2.0 * k, see(BONE, t.open), out);
+        line(hook, end, 5.0 * k, see(INK, 0.35 * t.open), out);
+        line(from, hook, 2.6 * k, see(hue, t.open), out);
+        line(hook, end, 2.6 * k, see(hue, t.open), out);
         let d = 10.0 * k;
         rect(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, see(INK, t.open));
-        frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.0 * k, see(BONE, t.open));
+        frame(out, from[0] - d * 0.5, from[1] - d * 0.5, d, d, 2.6 * k, see(hue, t.open));
     }
     // (It comes as a block, and out of dashes; it goes the same way.)
     let first = out.len();
@@ -1102,7 +1119,7 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     }
     rect(out, x, y, ww, wh, see(INK, 1.0));
     let (m, strip) = (4.0 * k, STRIP * k);
-    if let Some(i) = t.mood.picture(crew, name, [ww - 2.0 * m, wh - strip - m]) {
+    if settings::on(Is::Pilots) && let Some(i) = t.mood.alive(crew, name, [ww - 2.0 * m, wh - strip - m]) {
         insets.push(i);
         out.push(UiShape { picture: insets.len() as u32, ..UiShape::panel(x + m, y + m, ww - 2.0 * m, wh - strip - m, 0.0, see(BONE, 1.0)) });
     }
@@ -1114,7 +1131,8 @@ fn window(t: &Tag, out: &mut Out, insets: &mut Vec<Inset>, crew: &Crew, name: &s
     mid(out, fit(Face::Bold.at(12.0 * k), own, ww - 48.0 * k), own, x + 10.0 * k, ty, see(ink, 1.0));
     right(out, Face::Big.at(18.0 * k), name.rsplit('_').next().unwrap_or(""), x + ww - 10.0 * k, ty, see(ink, 1.0));
     frame(out, x, y, ww, wh, fine(k), see(LINE, 1.0));
-    corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(BONE, 1.0));
+    corners(out, x, y, ww, wh, 14.0 * k, 3.0 * k, see(hue, 1.0));
+    rect(out, x, y, ww, 3.0 * k, see(hue, 1.0));
     let u = if stays < 1.0 { (stays - 0.05) / (crate::kit::GOES - 0.05) } else { (t.born - 0.10) / (crate::kit::COMES - 0.10) };
     let veil = out.len();
     dashes(out, veil, b, u, 9.0 * k, LIT);

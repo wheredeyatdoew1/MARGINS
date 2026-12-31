@@ -74,6 +74,11 @@ pub enum Job {
 }
 
 impl Job {
+    /// Which one it is by number.
+    pub fn of(k: u32) -> Job {
+        use Job::*;
+        [Runner, Tackler, Passer, Receiver, Cover, Blocker, Rusher, Backer, Deep, Kicker][k as usize % 10]
+    }
     fn asks(self) -> &'static [usize] {
         match self {
             Job::Runner => &[STRENGTH, SPEED, AGILITY, VISION, SECURITY, TOUGHNESS],

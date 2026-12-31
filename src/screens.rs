@@ -41,7 +41,7 @@ impl Screens {
         if w.query_ref::<&crate::bowl::Bowl>().next().is_none() {
             return Vec::new();
         }
-        let views = self.views(w, &p, dt);
+        let views = if crate::settings::on(crate::settings::Is::Cameras) { self.views(w, &p, dt) } else { [None; 3] };
         let mut out: Vec<Board> = views.into_iter().zip(crate::bowl::BOARDS).enumerate().map(|(k, (view, size))| {
             let mut s = Vec::new();
             caption(&mut s, &p, k, size.map(|x| x as f32));

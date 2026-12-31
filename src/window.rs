@@ -7,7 +7,8 @@ use crate::lens::Taken;
 use crate::sounds::{Sounds, Where};
 use crate::aura::Aura;
 use crate::duel::Duel;
-use crate::menu::{Act, Menu, Screen, Set};
+use crate::menu::{Act, Menu, Screen};
+use crate::settings::{self, Is, Settings};
 use crate::night::Night;
 use crate::office::{Do, Event, Office};
 use crate::pilot::Sitter;
@@ -37,7 +38,6 @@ use russet_core::app::LoopConfig;
 use russet_core::components::Time;
 use russet_core::scene::Scene;
 use russet_ecs::Entity;
-use russet_render::pace::Pacing;
 use russet_render::swapchain::{Swapchain, required_extensions};
 use russet_render::{Gpu, GpuOptions, Renderer, View};
 use std::path::{Path, PathBuf};
@@ -50,14 +50,9 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowId};
 
-const LOUD: f32 = 0.8;
 /// How far the view turns for a step of the mouse (radians), and how much quicker each notch makes it.
 const TURNS: f32 = 0.0021;
 const NOTCH: f32 = 1.16;
-/// What is in the notes, under the mouse, for what is switched off.
-const SHARP: [&str; 2] = ["no motion blur", "no depth of field"];
-/// The most notches either way.
-const MOST: i32 = 9;
 
 /// A scene on its way, made beside the window's own thread.
 type Coming = Receiver<Result<App, String>>;
@@ -116,12 +111,12 @@ struct Game {
     /// The mouse is the camera's: how far it has moved since the last frame, and how quickly that turns it.
     holds: bool,
     moved: [f32; 2],
-    notch: i32,
-    /// What the lens does to the picture.
-    glass: crate::lens::Glass,
+    /// Their page, and which change of them is seen to already ([`settings::turn`]).
+    settings: Settings,
+    fits: Option<u32>,
+    rate: settings::Rate,
     focused: bool,
     paused: bool,
-    silent: bool,
     last: Instant,
     player: Player,
     sounds: Sounds,
@@ -178,11 +173,6 @@ fn field() -> Result<PathBuf, String> {
     places.into_iter().find(|p| p.is_file()).ok_or("scenes/field.ron is missing: keep the `scenes` folder beside the program".into())
 }
 
-/// Where the person's own choice of how quickly the mouse turns the view is kept.
-fn notes() -> Option<PathBuf> {
-    russet_core::cache::folder().map(|f| f.with_file_name("margins-mouse.txt"))
-}
-
 /// The game with these two clubs on the field, and where its [`Play`] is.
 fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<Hour>, set: impl FnOnce(&mut Play)) -> Result<App, String> {
     stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, hour.unwrap_or_else(|| Hour::of(seed as u32)), set).map(|mut app| {
@@ -224,6 +214,7 @@ fn chance() -> u64 {
 /// Opens it: at the menu, or in a drill (`Some`: which, and on which side of the ball).
 pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<(), String> {
     margins::plug_in();
+    settings::load();
     let fell = logbook::open();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -269,13 +260,13 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         tick: 0,
         holds: false,
         moved: [0.0; 2],
-        notch: notes().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.lines().next()?.trim().parse::<i32>().ok()).unwrap_or(0).clamp(-MOST, MOST),
-        glass: notes().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| { let off = |w: &str| t.lines().any(|l| l.trim() == w); crate::lens::Glass { smears: !off(SHARP[0]), focus: !off(SHARP[1]) } }).unwrap_or_default(),
+        settings: Settings::default(),
+        fits: None,
+        rate: settings::Rate::default(),
         focused: true,
         paused: false,
-        silent: false,
         last: Instant::now(),
-        player: Player::start(Out::Headphones, LOUD),
+        player: Player::start(Out::Headphones, settings::part(Is::Loud)),
         sounds: Sounds::new(),
         steps: Steps::new(),
         replay: Replay::default(),
@@ -295,7 +286,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         book: Book::new(),
         strangers: [1u32, 2].map(|c| (0..64).map(|k| 1000 * c + k).collect()),
         takes: 0,
-        cams: [Cam::Behind, Cam::Broadcast],
+        cams: [Is::Plays, Is::Watches].map(|i| Cam::ALL[settings::of(i) as usize & 3]),
         seated: None,
         held: 0,
         jolt: 0.0,
@@ -331,12 +322,11 @@ impl Game {
         let wh = window.window_handle().map_err(|e| e.to_string())?.as_raw();
         let pipelines = russet_core::cache::folder().map(|f| f.with_file_name("pipelines"));
         let gpu = Gpu::new(GpuOptions { surface_extensions: required_extensions(dh)?, validation: false, prefer: None, pipelines })?;
-        let (size, pacing) = (window.inner_size(), Pacing::default());
+        let (size, pacing) = (window.inner_size(), settings::pacing());
         let sc = Swapchain::new(&gpu, dh, wh, size.width, size.height, pacing.vsync)?;
         let mut r = Renderer::windowed(gpu, sc, 4);
         r.set_pacing(pacing);
         // (Before anything is compiled, so that it is compiled once.)
-        r.track(self.glass.smears);
         kit::hand_over(&mut r, true);
         r.pacer.refresh = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).filter(|r| *r > 0).map(|r| Duration::from_secs_f64(1000.0 / r as f64));
         eprintln!("[margins] {} ({})", r.gpu.name, r.gpu.driver);
@@ -346,7 +336,21 @@ impl Game {
     }
 
     fn ask(&mut self, el: &ActiveEventLoop, a: Ask) {
+        if self.settings.open {
+            match a {
+                Ask::Pause | Ask::Quit | Ask::Set => return self.settings.shut(),
+                Ask::Sound | Ask::Full | Ask::Look(_) | Ask::Log => {}
+                _ => return,
+            }
+        }
         match a {
+            // (In front of the menu, or of a game that waits.)
+            Ask::Set => {
+                if self.then.is_none() && self.load.as_ref().is_none_or(|l| l.over()) && (self.menu.at == Screen::Hub || self.menu.at == Screen::Field && self.paused && !self.bench.open) {
+                    let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+                    self.settings.show(self.menu.at == Screen::Field, hands);
+                }
+            }
             // (Escape is the way back from the versus screen; the menu has nothing behind it.)
             Ask::Pause if self.load.as_ref().is_some_and(|l| !l.over()) => {}
             // (Out of the theater, on with the game.)
@@ -372,21 +376,17 @@ impl Game {
             Ask::Pause => {
                 self.paused = !self.paused;
                 logbook::note(if self.paused { "paused" } else { "goes on" });
-                if self.paused {
-                } else {
-                }
+                // (What was pressed meanwhile was not meant for the game.)
+                self.keys.seen();
+                self.pad.seen();
             }
             Ask::Hints if self.replay.theater.is_some() => self.replay.theater.iter_mut().for_each(|t| t.bare = !t.bare),
-            Ask::Hints => self.ui.hints = !self.ui.hints,
+            Ask::Hints => settings::choose(Is::Hints, 1 - settings::of(Is::Hints)),
             Ask::Sound => {
-                self.silent = !self.silent;
-                self.player.volume(if self.silent { 0.0 } else { LOUD });
+                settings::choose(Is::Sound, 1 - settings::of(Is::Sound));
+                self.ui.say(if settings::on(Is::Sound) { "SOUND ON" } else { "SOUND OFF" });
             }
-            Ask::Full => {
-                if let Some(w) = &self.window {
-                    w.set_fullscreen(w.fullscreen().is_none().then_some(Fullscreen::Borderless(None)));
-                }
-            }
+            Ask::Full => settings::choose(Is::Full, 1 - settings::of(Is::Full)),
             // (Only from the pause, so that no stray key ends a game: to the menu, and from there out.)
             // (In a replay C and V belong to it.)
             Ask::View if self.menu.at == Screen::Field && !self.paused => {
@@ -397,6 +397,8 @@ impl Game {
                     self.eye.swap(cam);
                     if let Some(auto) = self.seated {
                         self.cams[auto as usize] = cam;
+                        // (It is the one the next game begins from, too.)
+                        settings::choose(if auto { Is::Watches } else { Is::Plays }, cam as i32);
                     }
                     logbook::note(format!("camera: {}", cam.name()));
                     self.ui.say(cam.name());
@@ -405,9 +407,8 @@ impl Game {
             Ask::Theater if self.replay.on() && self.replay.theater.is_none() => self.curtain(),
             Ask::View | Ask::Theater => {}
             Ask::Look(by) => {
-                self.notch = (self.notch + by).clamp(-MOST, MOST);
-                self.ui.say(format!("MOUSE {:+}", self.notch));
-                self.notes_down();
+                settings::choose(Is::Mouse, settings::of(Is::Mouse) + by);
+                self.ui.say(format!("MOUSE {:+}", settings::of(Is::Mouse)));
             }
             Ask::Log => self.report(),
             Ask::Quit if self.menu.at == Screen::Hub => el.exit(),
@@ -474,39 +475,78 @@ impl Game {
             (self.wipe, self.then) = (Wipe::over(word), Some(Then::Does(a)));
             return;
         }
-        match self.menu.sets(a) {
-            Some(Set::Sound) => {
-                self.silent = !self.silent;
-                self.player.volume(if self.silent { 0.0 } else { LOUD });
-            }
-            Some(Set::Full) => {
-                if let Some(w) = &self.window {
-                    w.set_fullscreen(w.fullscreen().is_none().then_some(Fullscreen::Borderless(None)));
-                }
-            }
-            Some(Set::Smears) => {
-                self.glass.smears = !self.glass.smears;
-                self.notes_down();
-            }
-            Some(Set::Focus) => {
-                self.glass.focus = !self.glass.focus;
-                self.notes_down();
-            }
-            Some(Set::Mouse) => {
-                self.notch = if self.notch >= MOST { -MOST } else { self.notch + 1 };
-                self.notes_down();
-            }
-            None => {
-                self.menu.act(a);
-            }
+        if self.menu.sets(a) {
+            let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+            self.settings.show(false, hands);
+        } else {
+            self.menu.act(a);
         }
     }
 
-    fn notes_down(&self) {
-        if let Some(f) = notes() {
-            let _ = f.parent().map(std::fs::create_dir_all);
-            let _ = std::fs::write(f, [Some(self.notch.to_string()), (!self.glass.smears).then(|| SHARP[0].into()), (!self.glass.focus).then(|| SHARP[1].into())].into_iter().flatten().collect::<Vec<String>>().join("\n"));
+    /// Sees to everything that has been set since the last time.
+    fn fit(&mut self) {
+        let now = settings::turn();
+        if self.fits == Some(now) {
+            return;
         }
+        let Some(r) = self.renderer.as_mut() else { return };
+        self.fits = Some(now);
+        settings::fit(r);
+        if r.pacer.want != settings::pacing() {
+            r.set_pacing(settings::pacing());
+        }
+        if let Some(w) = &self.window && w.fullscreen().is_some() != settings::on(Is::Full) {
+            w.set_fullscreen(settings::on(Is::Full).then_some(Fullscreen::Borderless(None)));
+        }
+        self.loud();
+        self.player.out(if settings::on(Is::Ears) { Out::Headphones } else { Out::Speakers });
+        (self.sounds.air_by, self.sounds.steps_by) = (settings::part(Is::Air), settings::part(Is::Steps));
+        // The camera whoever sits there has now, if it is another one.
+        let cams = [Is::Plays, Is::Watches].map(|i| Cam::ALL[settings::of(i) as usize & 3]);
+        if cams != self.cams {
+            self.cams = cams;
+            if let Some(auto) = self.seated.filter(|a| cams[*a as usize] != self.eye.cam) {
+                self.eye.swap(cams[auto as usize]);
+            }
+        }
+        if let Some(h) = self.app.world.try_resource::<Hour>().copied() {
+            crate::light::falls(&mut self.app.world, h);
+        }
+    }
+
+    fn loud(&self) {
+        let heard = settings::on(Is::Sound) && (self.focused || settings::on(Is::Behind));
+        self.player.volume(if heard { settings::part(Is::Loud) } else { 0.0 });
+    }
+
+    /// What the hands do on the page of the settings; and what it looks like.
+    fn set(&mut self, size: (f32, f32), dt: f32) -> Shapes {
+        let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+        self.keys.seen();
+        self.pad.seen();
+        self.moved = [0.0; 2];
+        for d in self.settings.asks(hands) {
+            self.settings.act(d);
+        }
+        let mut out = Vec::new();
+        let hot = self.settings.under(self.ui.mouse);
+        self.settings.draw(&mut out, size, hot, self.ui.keys, dt);
+        out
+    }
+
+    /// The settings over a game that waits: whatever is changed shows beside them.
+    fn show_settings(&mut self, dt: f32) {
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
+            std::thread::sleep(Duration::from_millis(30));
+            return;
+        };
+        let shapes = self.set((size.width as f32, size.height as f32), dt);
+        self.ui.insets.clear();
+        if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+            self.eye.follow(&self.app.world, &p, 0.0);
+        }
+        let view = self.eye.view;
+        self.draw(&view, shapes);
     }
 
     // ---- Franchise mode ----
@@ -979,9 +1019,9 @@ impl Game {
 
     /// How far the mouse has turned the view since it was last asked (radians, right and up).
     fn turned(&mut self) -> [f32; 2] {
-        let k = TURNS * NOTCH.powi(self.notch);
+        let k = TURNS * NOTCH.powi(settings::of(Is::Mouse));
         let [x, y] = std::mem::take(&mut self.moved);
-        [x * k, -y * k]
+        [x * k, if settings::on(Is::Upside) { y } else { -y } * k]
     }
 
     /// Whoever plays sees it from behind, whoever only watches as on television, until they choose otherwise; and again
@@ -997,6 +1037,8 @@ impl Game {
     /// Everything that remembers the match before starts over.
     fn begin(&mut self) {
         // (The camera stays the one that was chosen: one for whoever plays, one for whoever watches.)
+        // (What is set may have changed since this match was put on the field.)
+        self.fits = None;
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
         (self.show, self.cuts, self.opened, self.closed, self.quarter, self.kept) = (None, None, false, false, 1, 0);
         (self.sting, self.book) = (Sting::default(), Book::new());
@@ -1058,11 +1100,12 @@ impl Game {
         let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
         self.keys.seen();
         self.pad.seen();
-        for a in self.menu.asks(hands) {
-            self.does(a);
+        if !self.settings.open {
+            for a in self.menu.asks(hands) {
+                self.does(a);
+            }
         }
         self.menu.step(dt);
-        self.menu.sets = [if self.silent { "OFF" } else { "ON" }.into(), if self.window.as_ref().is_some_and(|w| w.fullscreen().is_some()) { "ON" } else { "OFF" }.into(), format!("{:+}", self.notch), if self.glass.smears { "ON" } else { "OFF" }.into(), if self.glass.focus { "ON" } else { "OFF" }.into()];
         self.duel.ask(&self.menu);
         // (Not before those who stand there are.)
         if self.load.as_ref().is_none_or(|l| l.over()) && self.menu.at == Screen::Versus && self.menu.new_here() && !self.duel.there(&self.menu) {
@@ -1075,8 +1118,12 @@ impl Game {
             std::thread::sleep(Duration::from_millis(30));
             return;
         };
-        let hot = self.menu.under(self.ui.mouse);
-        let mut shapes = self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys);
+        let mut shapes = if self.settings.open && self.menu.at == Screen::Hub {
+            self.set((size.width as f32, size.height as f32), dt)
+        } else {
+            let hot = self.menu.under(self.ui.mouse);
+            self.menu.draw((size.width as f32, size.height as f32), hot, self.ui.keys)
+        };
         self.ui.insets.clear();
         if self.menu.at == Screen::Versus {
             self.standing += dt;
@@ -1180,6 +1227,8 @@ impl Game {
             self.stings(&p, if matches!(next, Next::Show(_)) { None } else { Some(p.club) }, next);
         }
         let view = self.replay.show(&mut self.app.world, dt, false);
+        let steps = self.steps.again(&self.app.world, dt);
+        self.sounds.steps(&steps);
         let Some(view) = view else {
             // (It came to its end before the picture was covered.)
             if let Some(next) = self.cuts.take() {
@@ -1245,7 +1294,9 @@ impl Game {
     fn phones(&mut self, shapes: &mut Shapes, size: (f32, f32), dt: f32) {
         if let Some(n) = &mut self.night {
             n.phones.step(dt);
-            n.phones.draw(shapes, size.0, self.ui.posts, crate::ui::scale(size));
+            if settings::on(Is::Posts) {
+                n.phones.draw(shapes, size.0, self.ui.posts, crate::ui::scale(size) * settings::part(Is::Size));
+            }
         }
     }
 
@@ -1262,7 +1313,8 @@ impl Game {
 
     /// The picture of a frame.
     fn draw(&mut self, view: &View, mut shapes: Shapes) {
-        let since = self.frame.elapsed().as_secs_f32().min(0.1);
+        let whole = self.frame.elapsed().as_secs_f32();
+        let since = whole.min(0.1);
         let inside = if self.load.as_ref().is_some_and(|l| !l.over()) || self.menu.at != Screen::Field {
             None
         } else if self.replay.on() {
@@ -1280,6 +1332,7 @@ impl Game {
             self.bay.take(r, false, bay.then_some(size.width as f32 / size.height.max(1) as f32));
         }
         let on = (size.width as f32, size.height as f32);
+        crate::lens::shape(on);
         // (The dashboard, under everything that is written over the picture.)
         match (inside, self.app.world.get::<Play>(self.seat).copied()) {
             (Some(who), Some(p)) => {
@@ -1292,8 +1345,14 @@ impl Game {
             }
             _ => self.cockpit.leaves(),
         }
-        self.sting.draw(&mut shapes, on, crate::ui::scale(on));
+        // (What a game that waits says is in front of it.)
+        if !self.paused {
+            self.sting.draw(&mut shapes, on, crate::ui::scale(on));
+        }
         self.wipe.draw(&mut shapes, on, crate::ui::scale(on));
+        if settings::on(Is::Rate) {
+            self.rate.draw(&mut shapes, on, whole);
+        }
         kit::hand_over(r, false);
         kit::plain(&mut shapes);
         r.shapes = shapes;
@@ -1308,13 +1367,13 @@ impl Game {
             self.player.play(b);
         }
         logbook::at(At::Draw);
+        r.up = if inside.is_none() { glam::Vec3::Y } else if self.replay.on() { self.replay.up() } else { self.eye.up() };
         r.covered = (view.eye == SKY.eye && !field || bay) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if self.menu.at == Screen::Field && view.eye != SKY.eye { self.screens.show(&self.app.world, gone) } else { Vec::new() };
         let how = if inside.is_some() { Taken::Inside } else if self.replay.on() || self.eye.aims() { Taken::Shot } else { Taken::Play };
-        r.lens = if field { crate::lens::glass(view, how, self.glass, gone) } else { None };
-        r.track(self.glass.smears);
+        r.lens = if field { crate::lens::glass(view, how, gone) } else { None };
         let world = &mut self.app.world;
         if !covered {
             crate::lens::sun(world);
@@ -1387,6 +1446,7 @@ impl Game {
         if self.pad.look(&mut asks) {
             self.ui.keys = false;
         }
+        self.fit();
         self.hold_mouse();
         for a in asks {
             self.ask(el, a);
@@ -1407,6 +1467,9 @@ impl Game {
         if self.bench.open {
             return self.show_bench(dt);
         }
+        if self.settings.open {
+            return self.show_settings(dt);
+        }
         logbook::at(At::Replay);
         if !self.paused && self.again(dt) {
             return;
@@ -1424,7 +1487,8 @@ impl Game {
             if !self.ui.keys && !hands.skill {
                 // (Fine in the middle, quick at the rim.)
                 let [x, y] = hands.right;
-                self.eye.turn(x * x.abs() * 3.6 * dt, y * y.abs() * 2.0 * dt);
+                let k = settings::part(Is::Stick) * dt;
+                self.eye.turn(x * x.abs() * 3.6 * k, y * y.abs() * if settings::on(Is::Upside) { -2.0 } else { 2.0 } * k);
             }
             self.play_on(hands);
             // (It holds its breath while something else comes into the picture.)
@@ -1453,7 +1517,7 @@ impl Game {
             self.replay.watch(&self.app.world, &p);
             logbook::at(At::Sound);
             let steps = self.steps.look(&mut self.app.world);
-            self.sounds.steps(&steps, p.human);
+            self.sounds.steps(&steps);
             let jolt = self.app.world.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).map_or(0.0, |a| a.jolt);
             if jolt > self.jolt + 0.6 {
                 self.pad.knock((jolt / 5.0).min(1.0));
@@ -1468,7 +1532,7 @@ impl Game {
         }
         let size = (size.width as f32, size.height as f32);
         logbook::at(At::Signs);
-        let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, still, self.paused);
+        let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, dt, self.paused);
         if !self.paused {
             self.phones(&mut shapes, size, dt);
         }
@@ -1499,10 +1563,12 @@ impl ApplicationHandler for Game {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Focused(true) => {
                 self.focused = true;
+                self.loud();
                 logbook::note("in front");
             }
             WindowEvent::Focused(false) => {
                 self.focused = false;
+                self.loud();
                 logbook::note("behind other windows");
                 self.keys.let_go();
                 // (The game goes on.)
@@ -1516,8 +1582,9 @@ impl ApplicationHandler for Game {
             WindowEvent::CursorMoved { .. } if self.holds => {}
             WindowEvent::CursorMoved { position, .. } => {
                 self.ui.mouse = Some([position.x as f32, position.y as f32]);
+                self.settings.drags(self.ui.mouse);
                 if let Some(w) = &self.window {
-                    let on = if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
+                    let on = if self.settings.open { self.settings.under(self.ui.mouse).is_some() } else if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
                     w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
                 }
             }
@@ -1530,6 +1597,17 @@ impl ApplicationHandler for Game {
                 self.office.rolls(-(by * 2.0).round() as i32);
             }
             WindowEvent::MouseInput { .. } if self.load.as_ref().is_some_and(|l| !l.over()) => {}
+            WindowEvent::MouseInput { state, button, .. } if self.settings.open => {
+                self.ui.keys |= state == ElementState::Pressed;
+                if button == MouseButton::Left && state == ElementState::Pressed {
+                    self.settings.grabs(self.ui.mouse);
+                    if let Some(d) = self.settings.under(self.ui.mouse) {
+                        self.settings.act(d);
+                    }
+                } else {
+                    self.settings.lets_go();
+                }
+            }
             WindowEvent::MouseInput { state, button, .. } if self.holds => {
                 let down = state == ElementState::Pressed;
                 self.ui.keys |= down;

@@ -39,19 +39,9 @@ pub enum Act {
 enum Way {
     Franchise,
     Match { eleven: bool },
-    /// Something the window sees to: sound, full screen, the mouse.
-    Set(Set),
+    Settings,
     /// Nothing yet.
     Soon,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Set {
-    Sound,
-    Full,
-    Mouse,
-    Smears,
-    Focus,
 }
 
 /// A row of the menu: what it is called, whether it is one of the large ones, and the tiles beside it (a name, what it
@@ -72,7 +62,7 @@ const MODES: [Mode; 11] = [
     Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
     Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
     Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
-    Mode { name: "SETTINGS", large: false, tiles: &[("SOUND", "On or off. M does it too.", Way::Set(Set::Sound)), ("FULL SCREEN", "The whole screen or a window. F11 does it too.", Way::Set(Set::Full)), ("MOUSE", "How quickly it turns the view.", Way::Set(Set::Mouse)), ("MOTION BLUR", "Fast things smear. Whoever you follow stays sharp.", Way::Set(Set::Smears)), ("DEPTH OF FIELD", "Softens the stands far behind, and more in replays.", Way::Set(Set::Focus))] },
+    Mode { name: "SETTINGS", large: false, tiles: &[("AS YOU LIKE IT", "Graphics, performance, sound, controls and the game itself: 50 settings on five pages. In a game: pause it and press O.", Way::Settings)] },
     Mode { name: "ACCESSIBILITY", large: false, tiles: &[("EASIER TO SEE AND HOLD", "Colors, sizes, fewer keys.", Way::Soon)] },
 ];
 
@@ -90,8 +80,6 @@ pub struct Menu {
     /// Which of its tiles is chosen, and whether the hands are on the tiles.
     tile: usize,
     beside: bool,
-    /// What the settings are at just now: sound, full screen, the mouse, what a lens does.
-    pub sets: [String; 5],
     sides: [Side; 2],
     clock: f32,
     /// Since this screen came up.
@@ -121,7 +109,7 @@ const LONG: [u32; 8] = [1, 2, 3, 5, 8, 10, 12, 15];
 impl Menu {
     pub fn new(at: Screen) -> Menu {
         let side = |now| Side { now, since: 9.0 };
-        Menu { at, row: 0, tile: 0, beside: false, sets: Default::default(), sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, rule: Rule::default(), scene: 1, line: RULES.len(), watch: Watch::default(), was: Hands::default() }
+        Menu { at, row: 0, tile: 0, beside: false, sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, rule: Rule::default(), scene: 1, line: RULES.len(), watch: Watch::default(), was: Hands::default() }
     }
 
     /// This screen has only just come up.
@@ -306,12 +294,9 @@ impl Menu {
         }
     }
 
-    /// What the window has to see to itself, if this is one of the settings.
-    pub fn sets(&self, a: Act) -> Option<Set> {
-        match self.way() {
-            Way::Set(s) if self.at == Screen::Hub && a == Act::Go => Some(s),
-            _ => None,
-        }
+    /// Whether this opens the settings, which the window sees to.
+    pub fn sets(&self, a: Act) -> bool {
+        self.at == Screen::Hub && a == Act::Go && self.way() == Way::Settings
     }
 
     /// How large the first screen is drawn, and how far its lists go to the right.
@@ -400,10 +385,7 @@ impl Menu {
             let low = th < 200.0 * k;
             let (first, name_at, line) = if low { (22.0 * k, 36.0 * k, 21.0 * k) } else { (30.0 * k, 52.0 * k, 25.0 * k) };
             mid(out, Face::Mono.at(11.0 * k), &format!("{:02} / {:02}", i + 1, mode.tiles.len()), tx + p, ty + first, see(dim, 1.0));
-            let word = match way {
-                Way::Set(s) => format!("{name}: {}", self.sets[*s as usize]),
-                _ => name.to_string(),
-            };
+            let word = name.to_string();
             let t = fit(Face::Big.at((74.0 * k).min(th * if low { 0.29 } else { 0.34 })), &word, tw - 2.0 * p);
             write(out, t, &word, tx + p, ty + name_at, see(ink, 1.0));
             let s = Face::Mono.at(if low { 13.0 } else { 14.0 } * k);
@@ -425,7 +407,7 @@ impl Menu {
                 if own {
                     let from = if low { tx + tw - p - 150.0 * k } else { tx + p };
                     let l = kit::key(out, key, from, foot, if low { 26.0 } else { 34.0 } * k, see(ink, 1.0));
-                    mid(out, Face::Bold.at(13.0 * k), if matches!(way, Way::Set(_)) { "CHANGE" } else { "GO" }, from + l + 12.0 * k, foot, see(ink, 1.0));
+                    mid(out, Face::Bold.at(13.0 * k), "GO", from + l + 12.0 * k, foot, see(ink, 1.0));
                 }
                 if self.waits && own {
                     for j in 0..3 {

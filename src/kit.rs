@@ -275,7 +275,9 @@ pub fn hand_over(r: &mut Renderer, new: bool) {
         }
     });
     // (Blades this short are gone before the engine would leave them out.)
-    r.quality.grass = 0.72;
+    if new {
+        crate::settings::fit(r);
+    }
     r.thrifty = std::env::var_os("MARGINS_ALL").is_none();
 }
 

@@ -2,20 +2,21 @@
 //! next, every point with the bones it belongs to. That is quick enough for a room full of them in every picture.
 //! Metres; x is ahead, y up, +z their right.
 
-use crate::crew::{self, FIST, Grip, HOLD, Joints, LOOSE, Look, Of, PEACE, POINT, Pose, Suit};
+use crate::crew::{self, FIST, Grip, HOLD, Joints, LOOSE, Look, Of, PEACE, POINT, Pose, STICK, Suit};
 use glam::{Mat3, Quat, Vec3};
 use russet_render::inset::{Piece, Point};
 
 /// A hand laid flat on something, and one that is open.
 pub const FLAT: Grip = Grip([0.10, 0.10, 0.10, 0.12, 0.14], 0.45);
 /// How a hand can be, by number.
-pub const GRIPS: [Grip; 6] = [LOOSE, FIST, HOLD, POINT, PEACE, FLAT];
+pub const GRIPS: [Grip; 7] = [LOOSE, FIST, HOLD, POINT, PEACE, FLAT, STICK];
 pub const EASY: u8 = 0;
 pub const SHUT: u8 = 1;
 pub const ROUND: u8 = 2;
 pub const FINGER: u8 = 3;
 pub const TWO: u8 = 4;
 pub const OPEN: u8 = 5;
+pub const STEERS: u8 = 6;
 
 /// A pose, all of which can lie between two others: the hips, how pelvis, chest and head are turned (degrees: leans to
 /// its left, turns to its left, tips back), the ankles with how far toes turn out and heels come up, which way the knees
@@ -66,7 +67,7 @@ impl Act {
             hands: [1, 0].map(|i| self.hands[i].map(m)), grip: [self.grip[1], self.grip[0]],
         }
     }
-    fn pose(&self) -> Pose {
+    pub fn pose(&self) -> Pose {
         Pose {
             hip: self.hip, pelvis: self.pelvis.to_array(), chest: self.chest.to_array(), head: self.head.to_array(),
             feet: self.feet.map(|f| (f.0, f.1)), knees: self.knees, hands: self.hands.map(|h| (h[0], h[1], h[2], h[3], LOOSE)),

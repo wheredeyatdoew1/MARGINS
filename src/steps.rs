@@ -4,7 +4,7 @@
 use crate::eye::level;
 use glam::{Quat, Vec3};
 use margins::{Athlete, Id, body};
-use russet_core::components::{Rng, Velocity};
+use russet_core::components::{Rng, Transform, Velocity};
 use russet_core::doll::Limb;
 use russet_core::fx::{Fx, LEAF, PUFF, Particle};
 use russet_core::turn::Turn;
@@ -13,7 +13,6 @@ use std::collections::HashMap;
 
 /// A foot that came down.
 pub struct Step {
-    pub who: Id,
     pub at: Vec3,
     /// How hard (0 to 1).
     pub hard: f32,
@@ -23,12 +22,14 @@ pub struct Step {
 
 pub struct Steps {
     was: HashMap<Id, [u32; 2]>,
+    /// In what is only shown once more: where each foot was, how low it ever was, and whether it is down.
+    seen: HashMap<(Id, u32), (Vec3, f32, bool)>,
     rng: Rng,
 }
 
 impl Steps {
     pub fn new() -> Steps {
-        Steps { was: HashMap::new(), rng: Rng::stream(1, "steps") }
+        Steps { was: HashMap::new(), seen: HashMap::new(), rng: Rng::stream(1, "steps") }
     }
 
     /// The steps since the last look; what they throw up is put among the world's effects.
@@ -46,7 +47,7 @@ impl Steps {
                 }
                 let hard = (0.07 * speed + 0.028 * push.length()).min(1.0);
                 let at = Vec3::new(a.spot[k][0], 0.0, a.spot[k][1]);
-                out.push(Step { who: l.of, at, hard, heavy: a.mass });
+                out.push(Step { at, hard, heavy: a.mass });
                 // Thrown against the push, or back along the run.
                 let back = -(level(v.lin) * 0.05 + push * 0.09);
                 let r = &mut self.rng;
@@ -91,6 +92,29 @@ impl Steps {
             && let Some(fx) = w.try_resource_mut::<Fx>()
         {
             fx.particles.extend(thrown);
+        }
+        out
+    }
+
+    /// The same in a replay, where only what is seen of a foot tells that it came down. `dt`: since the last look.
+    pub fn again(&mut self, w: &World, dt: f32) -> Vec<Step> {
+        let mut out = Vec::new();
+        for (l, t) in w.query_ref::<(&Limb, &Transform)>() {
+            if l.limb != body::foot(0) as u32 && l.limb != body::foot(1) as u32 {
+                continue;
+            }
+            let Some(a) = w.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }) else { continue };
+            let (was, least, on) = self.seen.get(&(l.of, l.limb)).copied().unwrap_or((t.pos, t.pos.y, true));
+            let least = least.min(t.pos.y.max(0.03));
+            let fast = level(t.pos - was).length() / dt.max(1e-3);
+            // (Cut to somewhere else, or shown from its beginning: that is no step.)
+            let jumps = fast > 25.0;
+            let down = t.pos.y < least + if on { 0.05 } else { 0.03 };
+            if down && !on && !jumps {
+                let hard = (0.30 + 0.05 * fast).min(0.8);
+                out.push(Step { at: t.pos, hard, heavy: a.mass });
+            }
+            self.seen.insert((l.of, l.limb), (t.pos, least, down || jumps));
         }
         out
     }

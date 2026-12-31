@@ -3,7 +3,7 @@
 //! round it or in its head.
 
 use crate::eye::level;
-use crate::lens::{Lens, around, ball, behind, first, head, toward, yaw_of};
+use crate::lens::{Lens, Ride, around, ball, behind, toward, yaw_of};
 use crate::kit::{BONE, C, Face, INK, LIT, LINE, Out, PANEL, PLATE, Watch, barcode, center, chevron, comes, corners, decode, does, does_wide, fine, mid, on, plate, plus, rect, ruler, see, wide};
 use crate::pads::Fly;
 use crate::replay::{Replay, faces};
@@ -77,6 +77,7 @@ pub struct Theater {
     faces: f32,
     was: Vec3,
     lens: Lens,
+    ride: Ride,
     /// The mouse is an arrow on the screen, not the camera's.
     pub cursor: bool,
     /// The timeline is held.
@@ -103,7 +104,7 @@ impl Theater {
         let d = (v.target - v.eye).normalize_or(Vec3::X);
         Theater {
             at: v.eye, yaw: yaw_of(d), pitch: d.y.clamp(-1.0, 1.0).asin(), fov: 55.0, speed: 3, pace: 4, playing: true, seat: Seat::Free, hook: None, barred: None, off: Vec3::ZERO, far: 4.5,
-            faces: 0.0, was: Vec3::ZERO, lens: Lens::default(), cursor: false, drags: false, places: Vec::new(), clock: 0.0, told: (9.0, String::new()), watch: Watch::default(), bare: false, view: *v,
+            faces: 0.0, was: Vec3::ZERO, lens: Lens::default(), ride: Ride::default(), cursor: false, drags: false, places: Vec::new(), clock: 0.0, told: (9.0, String::new()), watch: Watch::default(), bare: false, view: *v,
         }
     }
 
@@ -261,7 +262,7 @@ impl Theater {
                     self.far = (self.far - f.go[2] * speed * 0.6 * dt).clamp(0.7, 40.0);
                     behind(p + Vec3::Y * 0.16, there, self.far, 54.0)
                 }
-                (Seat::First, Thing::Robot(i)) => head(w, i).map_or(self.view, |(at, _)| first(at, there, 70.0)),
+                (Seat::First, Thing::Robot(i)) => self.ride.see(w, i, [self.yaw, self.pitch], crate::lens::widest(), dt).unwrap_or(self.view),
                 _ => {
                     self.off += goes;
                     self.off.y = self.off.y.max(0.12 - p.y);
@@ -322,6 +323,11 @@ impl Theater {
     /// Whether the mouse is on something.
     pub fn over(&self, at: Option<[f32; 2]>) -> bool {
         self.cursor && at.is_some_and(|m| self.places.iter().any(|(r, _)| (r[0]..r[0] + r[2]).contains(&m[0]) && (r[1]..r[1] + r[3]).contains(&m[1])))
+    }
+
+    /// Which way is up in its picture.
+    pub fn up(&self) -> Vec3 {
+        if self.inside().is_some() && self.ride.up != Vec3::ZERO { self.ride.up } else { Vec3::Y }
     }
 
     /// Out of whose head it is seen.

@@ -7,7 +7,7 @@ use margins::actor::{Act, Actor, OPEN, SHUT};
 use margins::clay::Rgb;
 use margins::crew::{self, FAN, Look, Stance, Suit};
 use margins::flight::Ball;
-use margins::play::{INTERCEPTED, FUMBLE, LIVE, OVER, Play, SET};
+use margins::play::{INTERCEPTED, FUMBLE, LIVE, OVER, Play};
 use margins::seats::{self, SEATING, SORTS, Stands};
 use margins::stage::CLUBS;
 use russet_core::components::Transform;
@@ -235,6 +235,8 @@ struct Own {
     long: f32,
     /// How high they jump on the way.
     hop: f32,
+    /// The last thing that happened that they took notice of ([`Fans::news`]).
+    heard: u16,
 }
 
 /// The crowd of a match (a resource).
@@ -245,6 +247,10 @@ pub struct Fans {
     /// How each club's people feel, -1 to 1, and how long that lasts.
     mood: [f32; 2],
     left: [f32; 2],
+    /// How often something has happened that means something to them, and when and where the last of it was.
+    news: [u16; 2],
+    when: [f32; 2],
+    spot: Vec3,
     /// What was seen last: points, phase and how the play ended, how often the ball met somebody.
     score: [u32; 2],
     phase: u32,
@@ -271,13 +277,13 @@ pub fn come(w: &mut World, clubs: [u32; 2], cloth: u32) {
         let dyes = if kind < 0.70 { [a, b] } else if kind < 0.86 { [[226, 229, 236], a] } else if kind < 0.94 { [b, a] } else { [d, a] };
         all.push(One { at: p.at, yaw: p.yaw, size: p.size, figure: p.sort as u16, poses: [SITS; 2], mix: 0.0, dyes });
         let sits = if roll(&mut dice) < 0.3 { LEANS } else { SITS };
-        own.push(Own { from: sits, to: sits, goal: sits, since: 0.0, long: 6.0 * roll(&mut dice), hop: 0.0 });
+        own.push(Own { from: sits, to: sits, goal: sits, since: 0.0, long: 20.0 * roll(&mut dice), hop: 0.0, heard: 0 });
     }
     w.insert_resource(Throng { figures: FIGURES.clone(), all, material: cloth, reach: 1.75 });
     // (MARGINS_MOOD=1,-1: how both sides feel from the start, to look at.)
     let mood: Vec<f32> = std::env::var("MARGINS_MOOD").map(|t| t.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
     let mood = if let [a, b] = mood[..] { [a, b] } else { [0.0; 2] };
-    w.insert_resource(Fans { own, clock: 0.0, dice, mood, left: mood.map(|m| if m == 0.0 { 0.0 } else { 1e3 }), score: [0; 2], phase: 0, met: 0, side: 1.0 });
+    w.insert_resource(Fans { own, clock: 0.0, dice, mood, left: mood.map(|m| if m == 0.0 { 0.0 } else { 1e3 }), news: mood.map(|m| (m != 0.0) as u16), when: [0.0; 2], spot: Vec3::ZERO, score: [0; 2], phase: 0, met: 0, side: 1.0 });
 }
 
 /// How both clubs' people feel just now (-1 to 1).
@@ -290,44 +296,42 @@ impl Fans {
         // (Something small doesn't end a feast.)
         if how.abs() >= self.mood[club].abs() * 0.8 || self.left[club] <= 0.0 {
             (self.mood[club], self.left[club]) = (how, long);
+            (self.news[club], self.when[club]) = (self.news[club].wrapping_add(1), self.clock);
         }
     }
 
-    /// What has happened since the last time.
+    /// What has happened since the last time. Between two plays, and while nothing comes of one, nobody gets excited.
     fn sees(&mut self, p: &Play, ball: Option<(Vec3, bool)>) {
         let with = (p.club & 1) as usize;
+        if let Some((at, _)) = ball {
+            self.spot = at;
+        }
+        let mut scored = false;
         for k in 0..2 {
             if p.score[k] > self.score[k] {
                 let big = p.score[k] - self.score[k] >= 3;
                 self.feels(k, if big { 1.0 } else { 0.6 }, if big { 11.0 } else { 4.0 });
-                self.feels(1 - k, if big { -1.0 } else { -0.4 }, 7.0);
+                self.feels(1 - k, if big { -1.0 } else { -0.5 }, if big { 9.0 } else { 4.0 });
+                scored = true;
             }
         }
-        if p.phase == OVER && self.phase != OVER {
+        if p.phase == OVER && self.phase != OVER && !scored {
+            let yards = p.gain / 0.9144;
             match p.result {
                 INTERCEPTED | FUMBLE => { self.feels(1 - with, 0.95, 7.0); self.feels(with, -0.9, 6.0); }
-                _ if p.gain > 13.0 => { self.feels(with, 0.85, 5.5); self.feels(1 - with, -0.5, 4.0); }
-                _ if p.gain > 5.5 => { self.feels(with, 0.45, 3.2); }
-                _ if p.gain < -0.5 => { self.feels(1 - with, 0.7, 4.0); self.feels(with, -0.4, 3.5); }
-                _ if p.down >= 3 && p.kick == 0 => { self.feels(1 - with, 0.55, 3.0); }
+                _ if p.kick != 0 => {}
+                _ if yards > 14.0 => { self.feels(with, 0.80, 5.0); self.feels(1 - with, -0.65, 5.0); }
+                _ if yards > 7.0 => { self.feels(with, 0.48, 3.2); self.feels(1 - with, -0.42, 3.5); }
+                _ if yards < -1.5 => { self.feels(1 - with, 0.70, 4.0); self.feels(with, -0.45, 3.5); }
+                _ if p.down >= 3 && p.line + p.gain < p.first => { self.feels(1 - with, 0.55, 3.0); self.feels(with, -0.40, 3.0); }
                 _ => {}
             }
         }
-        if p.phase == LIVE {
-            // Somebody is getting away, or a ball is on its way to somebody far off.
-            if let Some((at, flies)) = ball {
-                let far = at.x - p.line;
-                if far > 9.0 && p.kick == 0 {
-                    self.feels(with, (0.40 + 0.02 * far).min(0.8), 1.2);
-                } else if flies && far > 3.0 {
-                    self.feels(with, 0.30, 0.6);
-                    self.feels(1 - with, 0.20, 0.6);
-                }
+        if p.phase == LIVE && self.phase == LIVE && p.kick == 0 && self.when[with] < self.clock - p.clock {
+            // Somebody is getting away: once for a play.
+            if ball.is_some_and(|b| !b.1 && b.0.x - p.line > 13.0) {
+                self.feels(with, 0.55, 2.0);
             }
-        }
-        if p.phase == SET && p.down >= 3 && p.kick == 0 {
-            // (It matters now: whoever wants them stopped gets loud.)
-            self.feels(1 - with, 0.5, 1.0);
         }
         (self.score, self.phase) = (p.score, p.phase);
     }
@@ -341,6 +345,8 @@ impl Fans {
         let m = mood * (0.55 + 0.75 * q.own);
         let at = o.to;
         let quick = 0.75 + 0.5 * b;
+        // (So long they stay with it once they are there.)
+        let mut rests = 1.4 + 4.5 * b;
         let (goal, long, hop) = if at != o.goal {
             (o.goal, 0.26 * quick, 0.0)
         } else if m > 0.62 {
@@ -349,29 +355,37 @@ impl Fans {
                 SPREADS if a < 0.80 => (CHEERS, 0.24 * quick, 0.0),
                 PUMPS if a < 0.4 => (CHEERS, 0.18 * quick, 0.10),
                 PALMS_UP => (CLAPS_UP, 0.10 * quick, 0.0),
-                CLAPS_UP if a < 0.75 => (PALMS_UP, 0.12 * quick, 0.0),
-                _ => (if a < 0.55 { CHEERS } else if a < 0.72 { PUMPS } else if a < 0.92 { PALMS_UP } else { POINTS }, 0.28 * quick, 0.0),
+                CLAPS_UP if a < 0.60 => (PALMS_UP, 0.12 * quick, 0.0),
+                _ => (if a < 0.66 { CHEERS } else if a < 0.82 { PUMPS } else if a < 0.96 { PALMS_UP } else { POINTS }, 0.28 * quick, 0.0),
             }
         } else if m > 0.24 {
-            let stands = up(at) || q.own > 0.62;
+            // They clap: those who are up already, or always are the first to be, on their feet.
+            let stands = up(at) || q.own > 0.80;
             match at {
                 PALMS => (CLAPS, 0.11 * quick, 0.0),
-                CLAPS if a < 0.82 => (PALMS, 0.13 * quick, 0.0),
+                CLAPS => (PALMS, 0.13 * quick, 0.0),
                 PALMS_UP => (CLAPS_UP, 0.11 * quick, 0.0),
-                CLAPS_UP if a < 0.80 => (PALMS_UP, 0.13 * quick, 0.0),
-                _ if stands => (if a < 0.70 { PALMS_UP } else if a < 0.85 { PUMPS } else { STANDS }, 0.36 * quick, 0.0),
-                _ => (if a < 0.8 { PALMS } else { LEANS }, 0.36 * quick, 0.0),
+                CLAPS_UP => (PALMS_UP, 0.13 * quick, 0.0),
+                _ => (if stands { PALMS_UP } else { PALMS }, 0.36 * quick, 0.0),
             }
-        } else if m < -0.30 {
-            if up(at) && a < 0.72 { (HOLDS_HEAD, 0.55 * quick + b, 0.0) } else { (if a < 0.6 { SLUMPS } else { LEANS }, 0.8 * quick + 1.6 * b, 0.0) }
+        } else if m < -0.62 {
+            // Hands on the head, and then down into their seats with it.
+            match at {
+                HOLDS_HEAD | SLUMPS => (SLUMPS, 0.9 * quick, 0.0),
+                _ if q.own > 0.45 || up(at) => { rests = 1.6 + 2.6 * b; (HOLDS_HEAD, 0.40 * quick, 0.0) }
+                _ => (SLUMPS, 0.7 * quick, 0.0),
+            }
+        } else if m < -0.24 {
+            (SLUMPS, 0.8 * quick + 0.5 * b, 0.0)
         } else {
-            // Nothing much: they shift in their seats now and then.
-            (if a < 0.55 { SITS } else if a < 0.92 { LEANS } else { STANDS }, 0.9 * quick, 0.0)
+            // Nothing much: they watch, and shift in their seats once in a long while.
+            rests = 7.0 + 16.0 * b;
+            (if !up(at) && at == LEANS && a < 0.6 || at == SITS && a > 0.72 { LEANS } else { SITS }, 0.9 * quick, 0.0)
         };
         let to = next(at, goal);
         // (Whoever is where they want to be stays a while.)
         let stays = to == at;
-        self.own[i] = Own { from: at, to, goal, since: self.clock, long: if stays { 1.4 + 4.5 * b } else if to != goal { long.min(0.30) } else { long }, hop: if stays { 0.0 } else { hop } };
+        self.own[i] = Own { from: at, to, goal, since: self.clock, long: if stays { rests } else if to != goal { long.min(0.30) } else { long }, hop: if stays { 0.0 } else { hop }, heard: o.heard };
     }
 
     fn step(&mut self, w: &mut World, dt: f32) {
@@ -413,14 +427,22 @@ impl Fans {
             let o = self.own[i];
             let q = &SEATING.all[i];
             let mood = self.mood[q.club as usize & 1];
-            // (Something big gets everybody out of what they were at, one after the other.)
-            let wakes = mood.abs() > 0.5 && o.from == o.to && self.clock - o.since > 0.1 + 0.7 * q.own.fract() * 0.5 && !matches!(o.to, HOLDS_HEAD | SLUMPS);
-            if self.clock - o.since >= o.long || wakes {
+            // Something has happened: it goes through the stands from where it was, and each of them is as quick as they are.
+            let club = q.club as usize & 1;
+            let wakes = o.heard != self.news[club] && {
+                let far = (Vec3::new(q.at.x * side, 0.0, q.at.z * side) - self.spot).length();
+                self.clock - self.when[club] > 0.12 + far / 110.0 + 0.55 * (i as f32 * 0.618_034).fract()
+            };
+            if wakes {
+                self.own[i].heard = self.news[club];
+            }
+            if self.clock - o.since >= o.long || wakes && o.from == o.to {
                 self.does(i, mood);
             }
         }
         let Some(t) = w.try_resource_mut::<Throng>() else { return };
-        for ((one, o), q) in t.all.iter_mut().zip(&self.own).zip(&SEATING.all) {
+        let taken = [0.0, 0.25, 0.55, 1.0][crate::settings::of(crate::settings::Is::Crowd) as usize & 3];
+        for (k, ((one, o), q)) in t.all.iter_mut().zip(&self.own).zip(&SEATING.all).enumerate() {
             let u = ((self.clock - o.since) / o.long.max(1e-3)).clamp(0.0, 1.0);
             one.poses = [o.from, o.to];
             one.mix = u * u * (3.0 - 2.0 * u);
@@ -429,7 +451,8 @@ impl Fans {
                 (one.at.x, one.at.z) = (q.at.x * side, q.at.z * side);
                 one.yaw = q.yaw + if side < 0.0 { std::f32::consts::PI } else { 0.0 };
             }
-            one.at.y = q.at.y + y;
+            // (A seat that is to stay empty: below the ground nobody is drawn.)
+            one.at.y = if taken < 1.0 && (k as f32 * 0.618_034 + 0.31).fract() >= taken { -400.0 } else { q.at.y + y };
         }
     }
 }
@@ -503,16 +526,19 @@ mod tests {
                 took += t.elapsed();
             }
         };
-        go(&mut app.world, 6.0);
-        assert!(share(&app.world, 0, &|p| !up(p)) > 0.85);
+        // (Nothing has happened yet: nobody is up, and nobody claps.)
+        for _ in 0..6 {
+            go(&mut app.world, 3.0);
+            assert!(share(&app.world, 0, &|p| matches!(p, SITS | LEANS)) > 0.999);
+        }
         let mut p = *app.world.get::<Play>(game).unwrap();
         p.score[0] += 6;
         app.world.insert(game, p);
         go(&mut app.world, 3.0);
-        let (glad, sad) = (share(&app.world, 0, &up), share(&app.world, 1, &|p| matches!(p, SLUMPS | LEANS | HOLDS_HEAD | STANDS | SITS | RISES)));
+        let (glad, sad) = (share(&app.world, 0, &up), share(&app.world, 1, &|p| matches!(p, SLUMPS | HOLDS_HEAD | RISES | SITS)));
         go(&mut app.world, 25.0);
         let calm = share(&app.world, 0, &|p| !up(p));
-        eprintln!("glad {glad:.2}, sad {sad:.2}, calm again {calm:.2}; {:?} a frame", took / (34 * 60));
-        assert!(glad > 0.75 && sad > 0.85 && calm > 0.85, "{glad} {sad} {calm}");
+        eprintln!("glad {glad:.2}, sad {sad:.2}, calm again {calm:.2}; {:?} a frame", took / (46 * 60));
+        assert!(glad > 0.75 && sad > 0.95 && calm > 0.95, "{glad} {sad} {calm}");
     }
 }

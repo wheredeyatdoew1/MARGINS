@@ -1218,7 +1218,8 @@ fn hands_light_up_with_the_ball() {
             if p.clock < 0.05 {
                 continue;
             }
-            let has = a.carries != 0;
+            // (Not yet while it is on its way back from the line.)
+            let has = a.carries != 0 && p.snaps == 0.0;
             on += has as u32;
             off += !has as u32;
             assert_eq!(s.clip, 1 + has as u32, "slot {}", a.slot);
@@ -1337,27 +1338,29 @@ fn lined_up(app: &App) -> Vec<Athlete> {
 /// Good route runners keep to themselves where they are about to go.
 #[test]
 fn routes_are_given_away_by_those_who_run_them_badly() {
-    let gives = |much: f32| {
+    let gives = |much: f32, seed: u64| {
         let mut n = 0;
-        for seed in 11..=12 {
-            let mut app = field(seed, MATCH, 0, 1);
-            let mut was: Vec<bool> = Vec::new();
-            while seat(&app).1.count < 6 {
-                // (For each play they come on anew.)
-                for a in app.world.query::<&mut Athlete>() {
-                    (a.top[traits::ROUTES], a.gap[traits::ROUTES]) = (much, 0.0);
-                }
-                frames(&mut app, 1);
-                let now: Vec<bool> = lined_up(&app).iter().map(|a| a.leaks > 0.0).collect();
-                n += now.iter().zip(&was).filter(|x| *x.0 && !x.1).count();
-                was = now;
+        let mut app = field(seed, MATCH, 0, 1);
+        let mut was: Vec<bool> = Vec::new();
+        while seat(&app).1.count < 6 {
+            // (For each play they come on anew.)
+            for a in app.world.query::<&mut Athlete>() {
+                (a.top[traits::ROUTES], a.gap[traits::ROUTES]) = (much, 0.0);
             }
+            frames(&mut app, 1);
+            let now: Vec<bool> = lined_up(&app).iter().map(|a| a.leaks > 0.0).collect();
+            n += now.iter().zip(&was).filter(|x| *x.0 && !x.1).count();
+            was = now;
         }
         n
     };
-    let (poor, good) = (gives(55.0), gives(96.0));
-    println!("poor ones {poor} times, good ones {good}");
-    assert!(poor > 15 && poor > 4 * good, "poor ones {poor} times, good ones {good}");
+    // (A handful of plays says little about something that rare: eight matches of them.)
+    let gives = &gives;
+    let all = |much: f32| std::thread::scope(|s| (0..4).map(|k| s.spawn(move || (0..2).map(|i| gives(much, 11 + 2 * k + i)).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect::<Vec<usize>>());
+    let (poor, good) = (all(55.0), all(96.0));
+    println!("poor ones {poor:?} times, good ones {good:?}");
+    let (poor, good) = (poor.iter().sum::<usize>(), good.iter().sum::<usize>());
+    assert!(poor > 60 && poor > 4 * good, "poor ones {poor} times, good ones {good}");
 }
 
 /// What somebody is best at makes the runner they are.
