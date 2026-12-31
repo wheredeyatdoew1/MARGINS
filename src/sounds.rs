@@ -93,7 +93,7 @@ impl Sounds {
             Where::Nowhere => 0.0,
         };
         let quiet = self.air == 0.0 && want == 0.0;
-        self.air += (want - self.air).clamp(-0.5 * dt, 0.35 * dt);
+        self.air += (want - self.air).clamp(-0.3 * dt, 0.21 * dt);
         let from = self.at as u64;
         self.at += dt as f64 * RATE as f64;
         let mut cmds = vec![(from, Cmd::Listen(ears))];

@@ -463,6 +463,14 @@ impl Sideline {
                         away += if l > 1e-3 { e / l } else { Vec2::X } * (APART - l) * if walks { 1.2 } else { 4.5 };
                     }
                 }
+                // (Whoever films looks at the ball, and may be on their way out of somebody's.)
+                for f in self.films.iter().filter(|f| f.club == club) {
+                    let e = m.at - f.at;
+                    let l = e.length();
+                    if l < 0.9 {
+                        away += e.normalize_or(Vec2::X) * (0.9 - l) * 9.0;
+                    }
+                }
                 for o in &near {
                     let e = m.at - Vec2::new(o.x * s, o.y * s);
                     let l = e.length();
