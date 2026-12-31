@@ -1354,13 +1354,14 @@ fn routes_are_given_away_by_those_who_run_them_badly() {
         }
         n
     };
-    // (A handful of plays says little about something that rare: eight matches of them.)
+    // (A handful of plays says little about something that rare: 16 matches of them. It is 7 to 9 times a match for the poor
+    // ones, give or take: eight matches came to 55 to 72 by the seeds alone, in build 37 as in build 38.)
     let gives = &gives;
-    let all = |much: f32| std::thread::scope(|s| (0..4).map(|k| s.spawn(move || (0..2).map(|i| gives(much, 11 + 2 * k + i)).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect::<Vec<usize>>());
+    let all = |much: f32| std::thread::scope(|s| (0..4).map(|k| s.spawn(move || (0..4).map(|i| gives(much, 11 + 4 * k + i)).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect::<Vec<usize>>());
     let (poor, good) = (all(55.0), all(96.0));
     println!("poor ones {poor:?} times, good ones {good:?}");
     let (poor, good) = (poor.iter().sum::<usize>(), good.iter().sum::<usize>());
-    assert!(poor > 60 && poor > 4 * good, "poor ones {poor} times, good ones {good}");
+    assert!(poor > 100 && poor > 4 * good, "poor ones {poor} times, good ones {good}");
 }
 
 /// What somebody is best at makes the runner they are.
