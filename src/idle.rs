@@ -415,7 +415,11 @@ pub fn at_ease(men: &[Man], i: usize, p: &Play, now: f32) -> Option<Idle> {
     let passes = job == Job::Passer;
     let (kind, t, hand) = does(who, now, |k| likes(k, a.temper, puffs, talks, passes));
     // In and out of it.
-    let u = from(t, 0.0, 0.55);
+    let mut u = from(t, 0.0, 0.55);
+    if p.phase == SET {
+        // (They have only just come: nobody drops into the middle of a squat.)
+        u *= from(p.clock, 0.1, 1.1);
+    }
     Some(mixed(stands(now, own), pose(kind, t, own, hand), u))
 }
 
