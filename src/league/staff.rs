@@ -3,7 +3,8 @@
 //! steadier than the coach is good. Only their age moves a ceiling.
 
 use super::names;
-use super::people::{MOT, Person, Pos};
+use super::people::{MOT, Note, Person, Pos, Voice};
+use crate::crew::{Look, POLO, TIE};
 use crate::traits::*;
 use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
@@ -175,7 +176,32 @@ pub struct Coach {
     pub projects: Vec<Project>,
     /// Why they were hired.
     pub why: String,
+    /// What they look like (`made` 0: nobody has said, and it comes from who they are), the way they stand at their desk
+    /// ([`POSES`], counted from 1; 0: as somebody of their temperament does) and what their office is ([`OFFICES`], the same).
+    #[serde(default)]
+    pub look: Look,
+    #[serde(default)]
+    pub pose: u8,
+    #[serde(default)]
+    pub office: u8,
+    /// How they are spoken of, and what somebody has written about them (empty: as it is told).
+    #[serde(default)]
+    pub says: String,
+    #[serde(default)]
+    pub bio: String,
+    /// What they have won.
+    #[serde(default)]
+    pub honors: Vec<Note>,
 }
+
+/// How somebody can stand at their desk.
+pub const POSES: [&str; 12] = [
+    "arms crossed", "sitting on the edge", "hands on the desk behind", "worn out", "hands on the hips", "in the pockets",
+    "thinking", "coffee", "reading a sheet", "pointing at you", "arms wide", "rubbing the neck",
+];
+/// And where that is: what somebody of each temperament has made of their office, and the two places outside.
+pub const OFFICES: [&str; 10] = ["bunker", "open room", "data room", "the mess", "trophy room", "top floor", "store room", "film room", "camp by day", "camp at night"];
+pub const CAMP: usize = 8;
 
 fn unset() -> u8 {
     255
@@ -208,6 +234,7 @@ impl Coach {
         let mut c = Coach {
             first, last, woman, age, town: names::town(rng), years: (age - 30).min(2 + (rng.f32() * 24.0) as u32), before: names::one(rng, &BEFORE).into(), role, belief, is, at_once: 1 + (rng.next_u64() % 6) as u32, dials, stands: FRESH, overruled: 0, since: year, focus: None, why: String::new(),
             nature: 255, values: [0.5; 10], regard: [0.5; 4], hands_on: [0.0; 3], builds: Vec::new(), works: Vec::new(), projects: Vec::new(),
+            look: Look::default(), pose: 0, office: 0, says: String::new(), bio: String::new(), honors: Vec::new(),
         };
         c.settles_in(rng);
         c
@@ -278,6 +305,71 @@ impl Coach {
 
     pub fn name(&self) -> String {
         format!("{} {}", self.first, self.last).to_uppercase()
+    }
+    /// A number that is theirs.
+    pub fn number(&self) -> u64 {
+        self.town.bytes().chain(self.first.bytes()).chain(self.last.bytes()).fold(0x7374_6166_6601 ^ self.role as u64, |h, b| h.wrapping_mul(0x100_0000_01b3) ^ b as u64)
+    }
+    /// What they look like.
+    pub fn looks(&self) -> Look {
+        if self.look.made > 0 { self.look } else { self.drawn() }
+    }
+    /// How they look if nobody says otherwise: like anybody, in the clothes of somebody who works beside the field, and
+    /// their age shows in their hair.
+    pub fn drawn(&self) -> Look {
+        let n = self.number();
+        let u = |by: u32| (n.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(by) >> 48) as u32 % 100;
+        let mut l = Look::fresh(n, self.woman, (u(3) % 3) as u8, (u(11) % 8) as u8);
+        l.cut = match self.role {
+            Role::Manager => [TIE, TIE, TIE, 5][u(19) as usize % 4],
+            Role::Head => [TIE, POLO, POLO, 2, 5][u(19) as usize % 5],
+            _ => [POLO, POLO, POLO, 2, 0, TIE][u(19) as usize % 6],
+        };
+        l.gear = if self.role != Role::Manager && u(27) < 28 { 0 } else { 3 };
+        let grey = (self.age as i32 - 42) * 4;
+        if (u(35) as i32) < grey {
+            (l.tint, l.dip) = (if u(41) < 50 { 7 } else { 6 }, 0);
+        } else if self.age > 40 && l.tint > 5 && u(47) < 70 {
+            (l.tint, l.dip) = ([0, 0, 1, 1, 2, 3][u(53) as usize % 6], 0);
+        }
+        // (Glasses come with the years.)
+        if l.wear == 0 && (u(57) as i32) < (self.age as i32 - 34) {
+            l.wear = 1 + (u(5) % 2) as u8;
+        }
+        l
+    }
+    /// Which of the four tempers of a pilot ([`crate::temper::NAMES`]) is nearest to what they are like.
+    pub fn temper(&self) -> u32 {
+        [1, 0, 0, 3, 0, 1, 3, 0][self.nature as usize % 8]
+    }
+    /// How they talk.
+    pub fn voice(&self) -> Voice {
+        use Voice::*;
+        [Blunt, Steady, Blunt, Hot, Steady, Brash, Hedging, Steady][self.nature as usize % 8]
+    }
+    /// How they stand at their desk ([`POSES`]).
+    pub fn stands_like(&self) -> usize {
+        if self.pose > 0 {
+            return (self.pose as usize - 1) % POSES.len();
+        }
+        const OWN: [[usize; 3]; 8] = [[0, 4, 9], [1, 10, 7], [6, 8, 0], [10, 9, 1], [2, 7, 5], [0, 5, 4], [11, 3, 8], [2, 0, 7]];
+        // (A long career, or a manager who has had enough of them, and one can tell.)
+        if self.role != Role::Manager && self.stands < 0.40 {
+            return 3;
+        }
+        OWN[self.nature as usize % 8][(self.number() >> 21) as usize % 3]
+    }
+    /// Which office is theirs ([`OFFICES`]): some are never found inside.
+    pub fn sits_in(&self) -> usize {
+        if self.office > 0 {
+            return (self.office as usize - 1) % OFFICES.len();
+        }
+        let out = matches!(self.role, Role::Head | Role::Offense | Role::Defense | Role::Special) && (self.number() >> 33) % 100 < 24;
+        if out { CAMP + (self.number() >> 45) as usize % 2 } else { self.nature as usize % 8 }
+    }
+    /// How they are spoken of.
+    pub fn said(&self) -> &str {
+        if self.says.is_empty() { names::THEY } else { &self.says }
     }
     pub fn belief(&self) -> &'static Belief {
         let l = beliefs(self.role);

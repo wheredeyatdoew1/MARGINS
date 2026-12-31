@@ -355,10 +355,13 @@ pub fn parties(size: (u32, u32), out: &str) -> Result<Vec<String>, String> {
     let k = r.add_model(&m).ok_or("no room")?;
     let (cw, ch) = (size.0 as f32 / 5.0, size.1 as f32 / 3.0);
     let mut written = Vec::new();
-    for page in 0..2u32 {
+    for page in 0..3u32 {
         let (mut shapes, mut insets) = (Vec::new(), Vec::new());
-        for i in 0..11u32 {
-            let kind = page * 11 + i + 1;
+        for i in 0..12u32 {
+            let kind = page * 12 + i + 1;
+            if kind > margins::party::COUNT {
+                break;
+            }
             let (x, y) = ((i % 5) as f32 * cw, (i / 5) as f32 * ch);
             shapes.push(UiShape { picture: insets.len() as u32 + 1, ..UiShape::panel(x, y, cw, ch, 0.0, [255; 4]) });
             let v = View { eye: Vec3::new(14.0, 1.6, 0.0), target: Vec3::new(0.0, 1.15, 0.0), fov_y_deg: 10.4, near: 0.5, far: 30.0 };
@@ -416,6 +419,53 @@ pub fn heads(size: (u32, u32), out: &str, club: usize, body: Option<u32>) -> Res
         r.render(&mut app.world, &view).ok_or("no picture came out")?;
         let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
         let path = std::path::Path::new(out).join(format!("heads{page}.png"));
+        russet_render::write_png(&path, size.0, size.1, &px)?;
+        written.push(path.display().to_string());
+    }
+    Ok(written)
+}
+
+/// The clubs of a new league side by side, twelve to a picture: a unit of each, its crest and what it is called.
+pub fn teams(size: (u32, u32), out: &str, seed: u64) -> Result<Vec<String>, String> {
+    margins::plug_in();
+    margins::unit::reads(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"));
+    margins::brand::deals(seed);
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 1);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let mut app = App::from_scene(Scene::from_ron("(name: \"none\", spawn: [(components: { \"Transform\": (pos: (0, 1, 3)), \"Camera\": (target: (0, 90, 0), fov_y_deg: 20.0) })])")?)?;
+    let view = View::from_world(&app.world);
+    let (cw, ch) = (size.0 as f32 / 6.0, size.1 as f32 / 2.0);
+    let mut written = Vec::new();
+    for page in 0..2 {
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        for i in 0..12 {
+            let c = page * 12 + i;
+            let (number, spec) = margins::forge::SQUADS[c][3 + c % 5];
+            let (m, bot) = crate::stand::bot(spec, &Paint::club(c, false), number, 0.003);
+            let k = r.add_model(&m).ok_or("no room")?;
+            let at = bot.stands(&margins::forge::SHOWN, 0.0, Vec3::ZERO, Quat::IDENTITY);
+            let (x, y) = ((i % 6) as f32 * cw, (i / 6) as f32 * ch);
+            let club = &margins::stage::CLUBS[c];
+            let hue = margins::brand::hues(c);
+            shapes.push(UiShape::panel(x, y + ch - 70.0, cw, 70.0, 0.0, [hue[0][0], hue[0][1], hue[0][2], 255]));
+            shapes.push(UiShape { picture: insets.len() as u32 + 1, ..UiShape::panel(x, y, cw, ch - 70.0, 0.0, [255; 4]) });
+            crate::kit::logo(&mut shapes, c as u8, x + 60.0, y + 60.0, 100.0, 1.0);
+            let ink = crate::kit::on(hue[0]);
+            for (j, t) in [&club.town, &club.name].into_iter().enumerate() {
+                let f = crate::kit::Face::Bold.at([13.0, 20.0][j]);
+                crate::kit::mid(&mut shapes, crate::kit::fit(f, t, cw - 20.0), t, x + 12.0, y + ch - 50.0 + 26.0 * j as f32, crate::kit::see(ink, 1.0));
+            }
+            let way = Quat::from_rotation_y(24f32.to_radians()) * Vec3::new(9.0, 0.8, 0.0);
+            let pieces = (0..15).map(|i| Piece { model: k, part: bot.unit.part[i], at: at[i].0 - at[i].1 * bot.unit.at[i], turn: at[i].1, ..Default::default() }).collect();
+            insets.push(crate::stand::lit([cw, ch - 70.0], View { eye: Vec3::Y * 0.98 + way, target: Vec3::Y * 0.98, fov_y_deg: 14.5, near: 0.5, far: 30.0 }, [0x9a, 0xa2, 0xb4], pieces));
+        }
+        r.shapes = shapes;
+        r.insets = insets;
+        crate::kit::hand_over(&mut r, true);
+        r.render(&mut app.world, &view).ok_or("no picture came out")?;
+        let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
+        let path = std::path::Path::new(out).join(format!("teams{page}.png"));
         russet_render::write_png(&path, size.0, size.1, &px)?;
         written.push(path.display().to_string());
     }

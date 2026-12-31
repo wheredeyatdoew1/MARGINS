@@ -135,7 +135,7 @@ impl Sounds {
                 Made::Fall => (&self.steps[own][of(0.3 * low, PITCHES.len())], 0.25 + 0.75 * s.hard, 2.4, 42.0),
                 Made::Catch => (&self.steps[own][of(2.6, PITCHES.len())], 0.75, 2.4, 42.0),
                 // Hard: low, and all of it. A touch: high and thin.
-                Made::Hit => (&self.hits[own][of(4.9 * (1.0 - s.hard).powf(0.7) + 0.35 * low, BLOWS.len())], 0.035 + 0.62 * s.hard * s.hard.sqrt(), 2.6, 60.0),
+                Made::Hit => (&self.hits[own][of(4.9 * (1.0 - s.hard).powf(0.7) + 0.35 * low, BLOWS.len())], 0.012 + 0.86 * s.hard * s.hard, 2.6, 60.0),
                 Made::Slide => (&self.slides[own][of(0.3 * low, SLIPS.len())], 0.75 * s.hard, 2.2, 42.0),
             };
             let place = Some(Place { pos: s.at, near, far, wide: 0.55, ..Default::default() });
@@ -290,7 +290,7 @@ mod tests {
         let all: Vec<_> = [(Made::Hit, 0.1, 1), (Made::Hit, 0.5, 1), (Made::Hit, 1.0, 1), (Made::Hit, 1.0, 12), (Made::Step, 0.7, 1), (Made::Fall, 0.8, 1), (Made::Slide, 1.0, 1), (Made::Catch, 0.8, 1)].map(|(m, h, n)| (m, h, n, heard(m, h, n))).into();
         all.iter().for_each(|x| eprintln!("{x:?}"));
         let of = |k: usize| all[k].3;
-        assert!(of(2).0 > 1.6 * of(1).0 && of(1).0 > 2.0 * of(0).0 && of(3).1 < 1.0, "harder is louder, and a pile isn't too much");
+        assert!(of(2).0 > 2.0 * of(1).0 && of(1).0 > 4.0 * of(0).0 && of(3).1 < 1.0, "harder is louder, and a pile isn't too much");
         assert!((4..8).all(|k| of(k).0 < of(2).0), "a hard hit is the loudest there is");
     }
 

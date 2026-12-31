@@ -330,7 +330,7 @@ pub fn long(p: &Play) -> f32 {
 }
 
 /// The clock is out: another quarter, or the match is over.
-fn quarter(p: &mut Play) {
+pub(crate) fn quarter(p: &mut Play) {
     p.runs = 0;
     p.quarter += 1;
     p.left = long(p);

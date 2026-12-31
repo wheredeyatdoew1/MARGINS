@@ -313,6 +313,25 @@ pub fn logo(out: &mut Out, club: u8, x: f32, y: f32, size: f32, show: f32) {
     }
 }
 
+/// The same on the right hand side of something: one that looks somewhere looks the other way there. (Letters don't.)
+pub fn logo_to_left(out: &mut Out, club: u8, x: f32, y: f32, size: f32, show: f32) {
+    if margins::brand::shield(club as usize) || margins::brand::pictured(club as usize) {
+        return logo(out, club, x, y, size, show);
+    }
+    let n = (size.round() as u32).clamp(8, 512);
+    let all = SHEET.with_borrow_mut(|s| {
+        s.turns();
+        let key = club as usize | 1 << 41;
+        s.logos.get(&(key, n)).cloned().unwrap_or_else(|| {
+            let turned = inked(club as usize, n).into_iter().map(|(c, dots, [x, y, w, h])| (c, dots.chunks(w).flat_map(|r| r.iter().rev().copied()).collect(), [n as usize - x - w, y, w, h])).collect();
+            s.keeps(key, n, turned)
+        })
+    });
+    for (c, l) in all {
+        out.push(UiShape { letter: l.cut, ..UiShape::panel((x - n as f32 * 0.5).round() + l.off[0], (y - n as f32 * 0.5).round() + l.off[1], l.cut[2] as f32, l.cut[3] as f32, 0.0, see(c, show)) });
+    }
+}
+
 /// The same for a sign that somebody could choose for a club, or has chosen in another league, with these letters on it.
 #[allow(clippy::too_many_arguments)]
 pub fn sign(out: &mut Out, sign: &Sign, club: u8, two: [C; 2], short: &str, x: f32, y: f32, size: f32) {

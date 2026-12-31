@@ -1,7 +1,7 @@
 //! What the stadium's screens and its strip of light show ([`crate::bowl`]): three cameras of their own on the game as it
 //! is just now, with the score under it, and the score all the way round.
 
-use crate::kit::{BONE, C, Face, INK, LIT, Out, center, fit, logo, mid, on, rect, right, see, wide};
+use crate::kit::{BONE, C, Face, INK, LIT, Out, center, fit, logo, logo_to_left, mid, on, rect, right, see, wide};
 use crate::lens::{FAR, Lens, ball, side};
 use crate::ui::{club_of, down};
 use glam::Vec3;
@@ -57,45 +57,53 @@ impl Screens {
 
 /// The two clubs with their points along the lower edge of a screen.
 fn caption(out: &mut Out, p: &Play, k: usize, [w, h]: [f32; 2]) {
-    let high = 58.0;
+    // (All of it by how high the screen is: as many pixels as there are.)
+    let u = h / 432.0;
+    let high = 74.0 * u;
     let y = h - high;
     if p.drill != MATCH {
         rect(out, 0.0, y, w, high, see(INK, 0.92));
-        center(out, Face::Wide.at(22.0), "PRACTICE", w * 0.5, y + high * 0.5, see(BONE, 1.0));
+        center(out, Face::Wide.at(22.0 * u), "PRACTICE", w * 0.5, y + high * 0.5, see(BONE, 1.0));
         return;
     }
-    let mid_ = 150.0;
+    let mid_ = 150.0 * u;
     let half = (w - mid_) * 0.5;
     for i in 0..2 {
         let (short, c) = club_of(p, i as u32);
         let x = if i == 0 { 0.0 } else { half + mid_ };
         rect(out, x, y, half, high, see(c, 1.0));
         let ink = see(on(c), 1.0);
-        let (t, n) = (Face::Wide.at(24.0), Face::Big.at(40.0));
+        let (t, n) = (Face::Wide.at(28.0 * u), Face::Big.at(50.0 * u));
         let score = p.score[i].to_string();
+        // (The sign stands out over the bar: it is what one looks for.)
+        let (sign, size) = (y + high * 0.36, 104.0 * u);
         if i == 0 {
-            logo(out, p.clubs[0] as u8, x + 36.0, y + high * 0.5, 44.0, 1.0);
-            mid(out, t, short, x + 70.0, y + high * 0.5, ink);
-            right(out, n, &score, x + half - 18.0, y + high * 0.5, ink);
+            logo(out, p.clubs[0] as u8, x + 62.0 * u, sign, size, 1.0);
+            mid(out, t, short, x + 122.0 * u, y + high * 0.5, ink);
+            right(out, n, &score, x + half - 18.0 * u, y + high * 0.5, ink);
         } else {
-            logo(out, p.clubs[1] as u8, w - 36.0, y + high * 0.5, 44.0, 1.0);
-            right(out, t, short, w - 70.0, y + high * 0.5, ink);
-            mid(out, n, &score, x + 18.0, y + high * 0.5, ink);
+            logo_to_left(out, p.clubs[1] as u8, w - 62.0 * u, sign, size, 1.0);
+            right(out, t, short, w - 122.0 * u, y + high * 0.5, ink);
+            mid(out, n, &score, x + 18.0 * u, y + high * 0.5, ink);
         }
     }
     rect(out, half, y, mid_, high, see(INK, 1.0));
     let left = p.left.ceil() as u32;
-    center(out, Face::Bold.at(22.0), &format!("{}:{:02}", left / 60, left % 60), w * 0.5, y + 21.0, see(BONE, 1.0));
-    center(out, Face::Mono.at(12.0), &format!("QTR {}", p.quarter), w * 0.5, y + 44.0, see(LIT, 1.0));
+    center(out, Face::Bold.at(26.0 * u), &format!("{}:{:02}", left / 60, left % 60), w * 0.5, y + 28.0 * u, see(BONE, 1.0));
+    center(out, Face::Mono.at(14.0 * u), &format!("QTR {}", p.quarter), w * 0.5, y + 56.0 * u, see(LIT, 1.0));
     // (Whose eye it is.)
     let name = ["SIDELINE", "END ZONE", "OVERHEAD"][k.min(2)];
-    let t = Face::Mono.at(15.0);
-    rect(out, 18.0, 18.0, wide(t, name) + 44.0, 32.0, see(INK, 0.85));
-    rect(out, 28.0, 29.0, 10.0, 10.0, see([255, 60, 48], 1.0));
-    mid(out, t, name, 48.0, 34.0, see(BONE, 1.0));
+    let t = Face::Mono.at(15.0 * u);
+    rect(out, 18.0 * u, 18.0 * u, wide(t, name) + 44.0 * u, 32.0 * u, see(INK, 0.85));
+    rect(out, 28.0 * u, 29.0 * u, 10.0 * u, 10.0 * u, see([255, 60, 48], 1.0));
+    mid(out, t, name, 48.0 * u, 34.0 * u, see(BONE, 1.0));
     if let Some((word, c)) = shout(p) {
-        rect(out, 0.0, h * 0.30, w, h * 0.32, see(c, 0.94));
-        center(out, fit(Face::Big.at(104.0), word, w - 60.0), word, w * 0.5, h * 0.46, see(on(c), 1.0));
+        rect(out, 0.0, h * 0.26, w, h * 0.38, see(c, 0.94));
+        let sign = if c == INK { 0.0 } else { h * 0.46 };
+        if sign > 0.0 {
+            logo(out, p.clubs[p.club.min(1) as usize] as u8, sign * 0.60, h * 0.45, sign, 1.0);
+        }
+        center(out, fit(Face::Big.at(104.0 * u), word, w - 60.0 * u - sign * 1.1), word, w * 0.5 + sign * 0.55, h * 0.45, see(on(c), 1.0));
     }
 }
 
@@ -136,7 +144,7 @@ fn strip(out: &mut Out, p: &Play, [w, h]: [f32; 2]) {
             let x = x + i as f32 * tile;
             rect(out, x, 0.0, tile - 6.0 * u, h, see(c, 1.0));
             let ink = see(on(c), 1.0);
-            logo(out, p.clubs[i] as u8, x + 34.0 * u, cy, 34.0 * u, 1.0);
+            logo(out, p.clubs[i] as u8, x + 32.0 * u, cy, 39.0 * u, 1.0);
             mid(out, Face::Wide.at(22.0 * u), short, x + 64.0 * u, cy, ink);
             right(out, Face::Big.at(32.0 * u), &p.score[i].to_string(), x + tile - 26.0 * u, cy, ink);
         }

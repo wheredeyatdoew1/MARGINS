@@ -31,6 +31,9 @@ pub struct Eye {
     whose: Id,
     /// Given a knock by hits near by.
     knock: f32,
+    /// The person reads the field before the snap ([`Eye::reads`]): how far it has gone back for that.
+    pub reads: bool,
+    read: f32,
     /// How long it has looked at somebody who has scored, from where, and where they are.
     party: f32,
     front: Vec3,
@@ -98,7 +101,7 @@ const RESTS: f32 = 2.5;
 impl Eye {
     pub fn new() -> Eye {
         let view = View { eye: Vec3::new(-14.0, 4.0, 0.0), target: Vec3::Y, fov_y_deg: 50.0, near: 0.12, far: FAR };
-        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), ride: Ride::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, zoom: [[1.0; 2]; 4], rides: false, had: margins::NOBODY, near: None, view }
+        Eye { cam: Cam::Behind, yaw: 0.0, pitch: PITCH, idle: 99.0, pivot: Vec3::ZERO, back: 4.3, lens: Lens::default(), ride: Ride::default(), at: view.eye, to: view.target, play: 0, whose: margins::NOBODY, knock: 0.0, party: 0.0, front: Vec3::X, of: Vec3::ZERO, fov: view.fov_y_deg, quiet: false, zoom: [[1.0; 2]; 4], rides: false, had: margins::NOBODY, near: None, reads: false, read: 0.0, view }
     }
 
     /// The person turns their view (radians, to the right and up).
@@ -149,7 +152,8 @@ impl Eye {
         for z in &mut self.zoom {
             z[1] += (z[0] - z[1]) * (1.0 - (-14.0 * dt).exp());
         }
-        let zoom = self.zoom[self.cam as usize][1];
+        self.read += (self.reads as u32 as f32 - self.read) * (1.0 - (-7.0 * dt).exp());
+        let zoom = self.zoom[self.cam as usize][1] * (1.0 + if self.cam == Cam::Behind { 0.50 } else if self.cam == Cam::First { 0.0 } else { 0.20 } * self.read);
         let fresh = self.play != p.count;
         let other = self.whose != p.human;
         (self.play, self.whose) = (p.count, p.human);
@@ -183,7 +187,7 @@ impl Eye {
         self.knock *= (-7.0 * dt).exp();
         let shake = Vec3::new(0.0, (self.knock * 9.0).sin(), (self.knock * 7.0).cos()) * self.knock * 0.0035;
         let quick = (level(vel).length() / 9.0).min(1.0);
-        let way = toward(self.yaw, self.pitch);
+        let way = toward(self.yaw, self.pitch - if self.cam == Cam::Behind { 0.13 } else { 0.0 } * self.read);
         let live = p.phase != OVER || p.clock < 0.7;
         // Somebody has scored: from in front of them, near and a little below, until they have had their moment.
         let shows = |x: &(Entity, &Athlete)| margins::party::goes_on(x.1) && x.1.partied > 0.0;
@@ -201,8 +205,12 @@ impl Eye {
             self.of += (level(at) - self.of) * (1.0 - (-5.0 * dt).exp());
             let way = glam::Quat::from_rotation_y(0.42 - 0.10 * self.party) * self.front;
             // (Below the middle: what it was stands across the upper half.)
-            let to = self.of + Vec3::Y * 2.18;
-            self.view = View { eye: to + way * (6.1 - 0.18 * self.party) - Vec3::Y * 1.05, target: to, fov_y_deg: 44.0, ..self.view };
+            // (Once that has gone, in the middle again; and of whoever runs about with it more from above, over the
+            // heads of those who run after them.)
+            let far = margins::party::roams(x.party) as u32 as f32;
+            let low = ((self.party - 3.0) / 0.8).clamp(0.0, 1.0);
+            let to = self.of + Vec3::Y * (2.18 - 0.90 * low * low * (3.0 - 2.0 * low));
+            self.view = View { eye: to + way * (6.1 + 1.7 * far - 0.18 * self.party) + Vec3::Y * (2.9 * far - 1.05 + 0.5 * low), target: to, fov_y_deg: 44.0, ..self.view };
             (self.at, self.back, self.to) = (level(hips), 4.3, to);
             return;
         }
@@ -213,7 +221,7 @@ impl Eye {
         if let Some(e) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).filter(|_| p.phase == margins::play::LIVE || p.phase == OVER && p.clock < 0.2) {
             self.had = [e.0.index, e.0.generation];
         }
-        if let Some(v) = self.aside(w, p, dt) {
+        if let Some(v) = (!self.reads).then(|| self.aside(w, p, dt)).flatten() {
             self.view = v;
             (self.at, self.back, self.to) = (level(hips), 4.3, v.target);
             return;
@@ -252,7 +260,7 @@ impl Eye {
         // (Over the right shoulder: nobody sees through their own player.)
         let aside = Vec3::new(-self.yaw.sin(), 0.0, self.yaw.cos()) * if pocket { 0.70 } else { 0.42 };
         // (Far back it comes up a little, too: over the heads of those between.)
-        let v = behind(self.at + aside + Vec3::Y * (self.pivot.y + 0.9 * (zoom - 1.0).max(0.0)), way, self.back * zoom, self.fov);
+        let v = behind(self.at + aside + Vec3::Y * (self.pivot.y + 0.9 * (zoom - 1.0).max(0.0) + 2.6 * self.read), way, self.back * zoom, self.fov);
         self.view = View { eye: v.eye + shake, target: v.target + shake * 0.5, ..v };
         self.to = self.view.target;
     }

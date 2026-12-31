@@ -21,8 +21,8 @@ const HAIR_LEANS: [[u8; 2]; 28] = [
     [1, 3], [0, 3], [4, 0], [3, 1], [3, 0], [2, 2], [2, 2], [4, 0], [4, 0], [1, 2], [3, 0], [4, 0], [3, 0], [0, 3],
     [0, 4], [0, 2], [0, 4], [0, 3], [1, 2], [0, 3], [1, 2], [0, 3], [1, 3], [0, 2], [1, 2], [0, 3], [1, 2], [0, 1],
 ];
-/// The same of outfits ([`CUTS`]).
-const CUT_LEANS: [[u8; 2]; 6] = [[3, 2], [2, 3], [2, 4], [4, 0], [3, 0], [2, 3]];
+/// The same of outfits ([`CUTS`]; nobody who plays comes in the last two, but anybody can put them on).
+const CUT_LEANS: [[u8; 2]; 8] = [[3, 2], [2, 3], [2, 4], [4, 0], [3, 0], [2, 3], [0, 0], [0, 0]];
 /// Which way the looks of somebody drawn by chance lean: all of them one way, all of them the other, or each thing by
 /// itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +42,10 @@ pub const FRECKLES: [&str; 3] = ["none", "few", "many"];
 pub const LIPS: [&str; 5] = ["none", "coral", "red", "plum", "black"];
 pub const MARKS: [&str; 6] = ["none", "mole", "star", "scar", "stripes", "patch"];
 pub const EARS: [&str; 4] = ["none", "studs", "hoops", "drops"];
-pub const CUTS: [&str; 6] = ["flight", "racer", "varsity", "skater", "cargo", "coat"];
+pub const CUTS: [&str; 8] = ["flight", "racer", "varsity", "skater", "cargo", "coat", "polo", "suit and tie"];
+/// Those of whoever works beside the field.
+pub const POLO: u8 = 6;
+pub const TIE: u8 = 7;
 /// What somebody in the stands has on: a wide jersey over jeans (as a [`Look::cut`]; nobody who plays is given it).
 pub const FAN: u8 = 200;
 pub const BEARDS: [&str; 8] = ["none", "stubble", "mustache", "handlebar", "goatee", "chin strap", "full beard", "long beard"];
@@ -1123,7 +1126,7 @@ impl Spot {
 }
 
 /// How a hand is held: how far each finger is bent (thumb first, 0 straight, 1 a fist) and how far they stand apart.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Grip(pub [f32; 5], pub f32);
 pub const LOOSE: Grip = Grip([0.25, 0.22, 0.30, 0.38, 0.46], 0.35);
 pub const FIST: Grip = Grip([0.9, 1.0, 1.0, 1.0, 1.0], 0.0);
@@ -1522,7 +1525,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
     let rows = |t0: f32, t1: f32, d: f32, n: usize| -> Vec<(f32, f32)> {
         std::iter::once((t0 + 0.002, d - 0.010)).chain((0..=n).map(|i| (t0 + (t1 - t0) * i as f32 / n as f32, d))).chain([(t1 - 0.002, d - 0.012)]).collect()
     };
-    let glove = if look.bare { skin_c } else { dye(look.glove).unwrap_or([WHITE, c, dark, c, dark, WHITE, skin_c][cut]) };
+    let glove = if look.bare { skin_c } else { dye(look.glove).unwrap_or([WHITE, c, dark, c, dark, WHITE, dark, dark, skin_c][cut]) };
     let boots: [Rgb; 3];
     let (mut sole, mut heel) = (0.045f32, true);
     let sign = sign.then_some(SIGN);
@@ -1650,8 +1653,82 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
             to.add(&trunk.sign(0.69, 180.0, 0.20, 84.0, 0.0105, a, sign), FLAT);
             boots = [dark, WHITE, dark];
         }
-        // A jersey a few sizes too large, over jeans: it hangs from the shoulders and stands off everywhere below.
+        // A shirt with short sleeves over straight trousers, a whistle round the neck.
         6 => {
+            let straight = |t: f32| rl * soft(&[(0.0, 0.076), (0.25, 0.076), (0.48, 0.062), (0.75, 0.066), (1.0, 0.070)], t);
+            to.add(&trunk.wrap(&rows(0.0, 0.400, 0.007, 8), 0.0, false, &|_, _| dark), PLAIN);
+            for i in 0..2 {
+                leg(to, i, 0.0, 1.0, &straight, [End::Flat; 2], &|_, _| dark, 16);
+                arm(to, i, 0.0, till, &bare, [End::Round, End::Flat], false, &|_| skin_c);
+                arm(to, i, 0.0, 0.44, &|t| ra * soft(&[(0.0, 1.55), (0.18, 1.78), (0.44, 1.92)], t), [End::Round, End::Flat], true, &|t| if t > 0.385 { b } else { a });
+            }
+            to.add(&trunk.wrap(&rows(0.375, 0.420, 0.016, 2), 0.0, false, &|_, _| c), PLAIN);
+            to.add(&trunk.sign(0.398, 0.0, 0.065, 38.0, 0.020, STEEL, None), PLAIN);
+            let shirt: Vec<(f32, f32)> = vec![(0.412, 0.004), (0.416, 0.018), (0.45, 0.020), (0.55, 0.019), (0.68, 0.017), (0.80, 0.016), (0.90, 0.014), (0.955, 0.012), (0.965, 0.004)];
+            let side = |az: f32| (62.0..118.0).contains(&(az - 180.0).abs());
+            to.add(&trunk.wrap(&shirt, 0.0, true, &|t, az| if side(az) && t < 0.80 { b } else { a }), PLAIN);
+            to.add(&trunk.sign(0.86, 0.0, 0.15, 13.0, 0.0165, b, None), FLAT);
+            for (t, s) in [(0.815, 0.018f32), (0.865, 0.018)] {
+                to.add(&trunk.sign(t, 0.0, s, 4.0, 0.0185, WHITE, None), FLAT);
+            }
+            collar(to, &trunk, 0.024, 0.030, 24.0, b);
+            // (Its cord, and the whistle at the end of it.)
+            for az in [15.0f32, 345.0] {
+                to.add(&trunk.sign(0.755, az, 0.30, 2.6, 0.0200, dark, None), FLAT);
+            }
+            to.add(&trunk.sign(0.605, 0.0, 0.028, 33.0, 0.0215, dark, None), FLAT);
+            to.add(&trunk.sign(0.575, 0.0, 0.052, 17.0, 0.0290, h(0xf0c04a), None), PLAIN);
+            to.add(&trunk.sign(0.73, 322.0, 0.10, 30.0, 0.0180, a, sign), FLAT);
+            to.add(&trunk.sign(0.68, 180.0, 0.22, 104.0, 0.0195, a, sign), FLAT);
+            boots = [WHITE, c, dark];
+            (sole, heel) = (0.036, false);
+        }
+        // A jacket, a shirt and a tie.
+        7 => {
+            let straight = |t: f32| rl * soft(&[(0.0, 0.076), (0.25, 0.074), (0.48, 0.060), (0.75, 0.062), (1.0, 0.066)], t);
+            let low = mix(a, INK, 0.16);
+            to.add(&trunk.wrap(&rows(0.0, 0.42, 0.006, 8), 0.0, false, &|_, _| low), PLAIN);
+            to.add(&trunk.wrap(&rows(0.36, 0.965, 0.004, 8), 0.0, false, &|_, _| WHITE), PLAIN);
+            for i in 0..2 {
+                leg(to, i, 0.0, 1.0, &straight, [End::Flat; 2], &|_, _| low, 16);
+                arm(to, i, 0.0, 0.95, &|t| ra * soft(&[(0.0, 1.62), (0.18, 1.66), (0.5, 1.46), (0.95, 1.54)], t), [End::Round, End::Flat], true, &|_| a);
+                arm(to, i, 0.918, 0.972, &|_| ra * 1.40, [End::Flat; 2], true, &|_| WHITE);
+            }
+            // (Open down to one button: how far on each side of the middle the shirt shows, and what is turned over beside it.)
+            let open = |t: f32| along(&[(0.0, 26.0), (0.36, 10.0), (0.46, 0.0), (0.52, 4.0), (0.70, 24.0), (0.88, 40.0), (1.0, 46.0)], t);
+            let jacket: Vec<(f32, f32)> = std::iter::once((0.10, 0.004)).chain((0..=30).map(|k| { let t = 0.104 + 0.85 * k as f32 / 30.0; (t, soft(&[(0.10, 0.030), (0.30, 0.022), (0.46, 0.017), (0.80, 0.018), (0.95, 0.014)], t)) })).chain([(0.965, 0.004)]).collect();
+            to.add(&trunk.wrap(&jacket, 0.0, true, &|_, _| a), PLAIN);
+            // (Laid over it, so that their edges are straight: the shirt, what is turned over beside it, and the tie.)
+            let mut lies = |t: [f32; 2], l: &dyn Fn(f32) -> f32, r: &dyn Fn(f32) -> f32, d: f32, c: Rgb| {
+                let n = 9;
+                let rows: Vec<Vec<Vec3>> = (0..=n).map(|i| {
+                    let t = t[0] + (t[1] - t[0]) * i as f32 / n as f32;
+                    (0..=6).map(|j| trunk.on(t, l(t) + (r(t) - l(t)) * j as f32 / 6.0, soft(&[(0.10, 0.030), (0.30, 0.022), (0.46, 0.017), (0.80, 0.018), (0.95, 0.014)], t) + d)).collect()
+                }).collect();
+                let mut q = skin(&rows, false, [End::Open; 2], true, &|_, _| c);
+                let m = 0.5 * (t[0] + t[1]);
+                turn_to(&mut q, trunk.on(m, 0.5 * (l(m) + r(m)), 0.1) - trunk.line.at(m));
+                to.add(&q, FLAT);
+            };
+            lies([0.462, 0.955], &|t| open(t), &|t| -open(t), 0.0042, WHITE);
+            let turned_ = mix(a, INK, 0.34);
+            for s in [1.0f32, -1.0] {
+                lies([0.468, 0.930], &|t| s * open(t), &|t| s * (open(t) + 17.0 * (1.0 - ((t - 0.80) / 0.13).max(0.0))), 0.0060, turned_);
+            }
+            // (Something that shows on white.)
+            let light = |c: Rgb| c.iter().map(|x| *x as u32).sum::<u32>() > 560;
+            let tie = if !light(b) { b } else if !light(c) { c } else { h(0x9c2f3f) };
+            lies([0.500, 0.845], &|t| along(&[(0.50, 0.5), (0.545, 7.5), (0.70, 6.0), (0.845, 3.4)], t), &|t| -along(&[(0.50, 0.5), (0.545, 7.5), (0.70, 6.0), (0.845, 3.4)], t), 0.0064, tie);
+            lies([0.845, 0.905], &|t| along(&[(0.845, 3.4), (0.905, 8.5)], t), &|t| -along(&[(0.845, 3.4), (0.905, 8.5)], t), 0.0078, mix(tie, INK, 0.2));
+            to.add(&trunk.sign(0.475, 0.0, 0.026, 8.0, 0.0275, h(0xf0c04a), None), PLAIN);
+            to.add(&trunk.sign(0.735, 38.0, 0.035, 15.0, 0.0215, c, None), FLAT);
+            to.add(&trunk.sign(0.72, 322.0, 0.07, 22.0, 0.0205, a, sign), FLAT);
+            collar(to, &trunk, 0.018, 0.028, 20.0, WHITE);
+            boots = [dark, dark, dark];
+            (sole, heel) = (0.032, false);
+        }
+        // A jersey a few sizes too large, over jeans: it hangs from the shoulders and stands off everywhere below.
+        8 => {
             let jeans = h([0x3d4a6b, 0x23283a, 0x6d7a94, 0x4a4038][look.tint as usize % 4]);
             to.add(&trunk.wrap(&rows(0.0, 0.40, 0.007, 8), 0.0, false, &|_, _| jeans), PLAIN);
             for i in 0..2 {
@@ -1994,7 +2071,7 @@ mod tests {
         assert!(masc.iter().all(|l| HAIR_LEANS[l.hair as usize][1] > 0 && CUT_LEANS[l.cut as usize][1] > 0 && l.lips == 0));
         let share = |all: &[Look], f: &dyn Fn(&Look) -> bool| all.iter().filter(|l| f(l)).count() as f32 / all.len() as f32;
         assert!((0.38..0.54).contains(&share(&masc, &|l| l.beard > 0)));
-        let skirts = |l: &Look| l.cut >= 3 && CUT_LEANS[l.cut as usize][1] == 0;
+        let skirts = |l: &Look| (3..6).contains(&l.cut) && CUT_LEANS[l.cut as usize][1] == 0;
         assert!(share(&fem, &skirts) > 0.3 && share(&masc, &skirts) == 0.0 && (0.10..0.40).contains(&share(&mixed, &skirts)));
         for k in 0..HAIR.len() as u8 {
             assert!([&fem, &masc].iter().any(|a| a.iter().any(|l| l.hair == k)), "nobody has {}", HAIR[k as usize]);
@@ -2038,7 +2115,7 @@ mod tests {
     #[test]
     #[ignore]
     fn how_long_a_body_takes() {
-        for cut in 0..6 {
+        for cut in 0..8 {
             let look = Look { cut, ..Look::fresh(3, true, 1, 2) };
             let t = std::time::Instant::now();
             let mut n = 0;
@@ -2056,8 +2133,8 @@ mod tests {
     fn no_cuff_flickers() {
         use std::collections::HashMap;
         let mut bad = Vec::new();
-        for k in 0..24u8 {
-            let look = Look { made: 1, cut: k % 6, bare: k / 6 % 2 == 1, woman: k / 12 == 1, hair: 13, gear: 3, ..Default::default() };
+        for k in 0..32u8 {
+            let look = Look { made: 1, cut: k % 8, bare: k / 8 % 2 == 1, woman: k / 16 == 1, hair: 13, gear: 3, ..Default::default() };
             let f = build(&look, &Suit([[200, 40, 40], [40, 200, 40], [40, 40, 200]]), Stance::Stands(0));
             let c = &f.clay;
             let cuffs = pose(Stance::Stands(0)).hands.map(|h| h.0);

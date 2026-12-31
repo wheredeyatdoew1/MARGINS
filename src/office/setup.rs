@@ -30,7 +30,7 @@ impl Slot {
         let l = League::load(k)?;
         Some(Slot {
             club: l.you.map(|c| {
-                let (b, first) = (&l.club(c).brand, margins::stage::first(c as usize));
+                let (b, first) = (l.shows(c), margins::stage::first(c as usize));
                 let paint = l.kit(Some(c)).paint;
                 // (One that came with a drawn sign keeps it, whatever it wears.)
                 (if b.name.is_empty() { first.name.clone() } else { b.name.clone() }, b.sign.clone(), [paint.base, paint.second], if b.short.is_empty() { first.short.clone() } else { b.short.clone() })
@@ -83,16 +83,15 @@ pub struct Hire {
     pub speed: u8,
     /// Those handed out while it was watched, the last one at the end.
     pub given: Vec<(u8, u8)>,
+    /// Whoever has the job after that one already, and isn't seen yet.
+    pub ahead: Option<(u8, u8)>,
 }
 impl Default for Hire {
     fn default() -> Hire {
-        Hire { t: 0.0, speed: 0, given: Vec::new() }
+        Hire { t: 0.0, speed: 0, given: Vec::new(), ahead: None }
     }
 }
 pub const SPEEDS: [f32; 3] = [1.0, 2.0, 4.0];
-/// How long one of them is looked at (s).
-pub const LOOK: f32 = 1.9;
-
 /// The most letters in a name.
 pub const LONG: usize = 20;
 
@@ -389,17 +388,27 @@ impl Office {
 
     /// The jobs are handed out, one after the other.
     pub(super) fn hirings(&mut self, p: &mut P, l: &League, keys: bool) {
-        p.rect(0.0, 0.0, p.w, p.h, INK, 1.0);
         let all = l.clubs.len() * ROLES.len();
-        let n = l.founding.as_ref().filter(|f| f.step == Step::Hirings).map_or(all, |f| f.given);
+        let n = l.founding.as_ref().filter(|f| f.step == Step::Hirings).map_or(all, |f| f.given) - self.hire.ahead.is_some() as usize;
         let mid = p.w * 0.5;
-        p.t(Face::Mono, 14.0, &format!("{n} OF {all}"), EDGE, 54.0, DIM);
-        p.cells(EDGE, 74.0, 320.0, 10.0, all, n as f32 / all as f32, LIT);
+        let seen = self.signing(p, l, n, all);
+        if !seen {
+            p.rect(0.0, 0.0, p.w, p.h, INK, 1.0);
+            p.t(Face::Mono, 14.0, &format!("{n} OF {all}"), EDGE, 54.0, DIM);
+            p.cells(EDGE, 74.0, 320.0, 10.0, all, n as f32 / all as f32, LIT);
+        }
         if n < all {
+            p.button(Do::After, "NEXT", p.w - EDGE - 290.0 - 358.0, 30.0, 122.0, 48.0, false);
             for i in 0..SPEEDS.len() {
-                p.button(Do::Speed(i as u8), &format!("{}X", SPEEDS[i]), p.w - EDGE - 330.0 + 72.0 * i as f32 - 72.0 * 3.0 + 40.0, 30.0, 64.0, 48.0, self.hire.speed as usize == i);
+                p.button(Do::Speed(i as u8), &format!("{}X", SPEEDS[i]), p.w - EDGE - 290.0 - 226.0 + 72.0 * i as f32, 30.0, 64.0, 48.0, self.hire.speed as usize == i);
             }
             p.button(Do::HandOut, "SKIP TO THE END", p.w - EDGE - 290.0, 30.0, 290.0, 48.0, false);
+        }
+        if seen {
+            if n >= all {
+                p.button(Do::Open(super::HOME), "EVERY CHAIR IS TAKEN: ON TO THE DRAFT", p.w - EDGE - 520.0, 30.0, 520.0, 48.0, true);
+            }
+            return self.foot(p, keys, &[(if keys { "SPACE" } else { "A" }, "NEXT SHOT")]);
         }
         let Some((c, k)) = self.hire.given.last().copied() else {
             p.center(Face::Big, 60.0, "THE HIRINGS", mid, p.h * 0.42, BONE);

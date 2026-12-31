@@ -678,6 +678,54 @@ fn a_person_jumps_before_the_throw() {
     assert!(jumped >= 2, "{jumped}");
 }
 
+/// Behind the line a passer jukes to either side, jumps where he stands, and can throw from up there.
+#[test]
+fn a_passer_jukes_and_jumps() {
+    let start = |seed| {
+        let mut app = field(seed, PASSING, 0, 0);
+        frames(&mut app, 60);
+        hold(&mut app, Pad { buttons: SNAP, ..Default::default() });
+        frames(&mut app, 4);
+        hold(&mut app, Pad::default());
+        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < 0.35 {
+            frames(&mut app, 1);
+        }
+        let me = seat(&app).1.human;
+        assert!(of(&app, me).team == 0 && of(&app, me).carries != 0);
+        (app, me)
+    };
+    for (seed, button, way) in [(3, margins::JUKE_LEFT, -1.0f32), (4, margins::JUKE_RIGHT, 1.0)] {
+        let (mut app, me) = start(seed);
+        let from = hips(&app, me).0;
+        hold(&mut app, Pad { buttons: button, ..Default::default() });
+        frames(&mut app, 2);
+        hold(&mut app, Pad::default());
+        frames(&mut app, 40);
+        let z = (hips(&app, me).0.z - from.z) * way;
+        assert!(z > 0.5 && of(&app, me).carries != 0 && seat(&app).1.tally[play::JUKES] >= 1, "{z} m to the side");
+    }
+    let mut thrown = 0;
+    for seed in [3, 4, 5] {
+        let (mut app, me) = start(seed);
+        let stood = hips(&app, me).0.y;
+        hold(&mut app, Pad { buttons: JUMP, ..Default::default() });
+        frames(&mut app, 4);
+        hold(&mut app, Pad { buttons: margins::A, ..Default::default() });
+        frames(&mut app, 4);
+        hold(&mut app, Pad::default());
+        let (mut high, mut up) = (0.0f32, false);
+        for _ in 0..40 {
+            frames(&mut app, 1);
+            high = high.max(hips(&app, me).0.y - stood);
+            up |= of(&app, me).mode == margins::LEAP && app.world.query_ref::<&margins::flight::Ball>().any(|b| b.state == margins::flight::THROWN);
+        }
+        println!("seed {seed}: {high:.2} m up, thrown up there: {up}");
+        assert!(high > 0.25, "{high}");
+        thrown += up as u32;
+    }
+    assert!(thrown >= 2, "{thrown}");
+}
+
 /// On defence the person is whom they choose, and the computer goes on with the one they leave.
 #[test]
 fn a_person_switches_players() {
@@ -1448,7 +1496,7 @@ fn the_others_have_it_after_a_kick() {
 /// Whoever scores shows what they are like: with their own muscles, on their feet, and no longer than there is time for.
 #[test]
 fn a_touchdown_is_celebrated() {
-    use margins::party::{self, COUNT, HOPS, HOIST, KNEE, NAMES, ROCK, SKY, SLIDE};
+    use margins::party::{self, COUNT, FLOP, HOPS, HOIST, KNEE, NAMES, ROCK, SKY, SLIDE};
     let bad: Vec<String> = std::thread::scope(|s| {
         let runs: Vec<_> = (0..4).map(|t| s.spawn(move || {
             let mut bad = Vec::new();
@@ -1468,6 +1516,7 @@ fn a_touchdown_is_celebrated() {
                 app.world.insert(e, Play { phase: play::OVER, clock: -dt, result: seven::TOUCHDOWN, ..p });
                 let me = [who.index, who.generation];
                 let (mut fell, mut high, mut low, mut near, mut took, mut kept) = (0, 0.0f32, 9.0f32, 0, 0.0, 0);
+                let (mut way, mut last, mut out) = (0.0f32, None, 0.0f32);
                 for n in 0..720 {
                     frames(&mut app, 1);
                     let p = seat(&app).1;
@@ -1482,16 +1531,21 @@ fn a_touchdown_is_celebrated() {
                         high = high.max(hand);
                         low = low.min(hips(&app, me).0.y);
                         kept += (a.carries != 0) as u32;
+                        let at = hips(&app, me).0 * glam::Vec3::new(1.0, 0.0, 1.0);
+                        way += last.map_or(0.0, |b: glam::Vec3| b.distance(at));
+                        out = out.max((at.x.abs() - 59.0).max(at.z.abs() - 27.5));
+                        last = Some(at);
                     }
                     let at = hips(&app, me).0;
                     near = near.max(app.world.query_ref::<(Entity, &Athlete)>().filter(|(e, m)| *e != who && m.team == a.team && hips(&app, [e.index, e.generation]).0.distance(at) < 2.6).count());
                 }
-                println!("{:22} fell {fell:3} hand {high:.2} hips {low:.2} mates {near} took {took:.1} s, had it {kept}", NAMES[kind as usize]);
+                println!("{:22} fell {fell:3} hand {high:.2} hips {low:.2} mates {near} took {took:.1} s, had it {kept}, went {way:.1} m, out {out:.1}", NAMES[kind as usize]);
                 let up = high > if matches!(kind, SKY | HOPS | HOIST) { 1.9 } else { 0.7 };
                 // (Nobody is knocked over by those who come to join in; a knee goes down where it is meant to.)
-                let knee = matches!(kind, KNEE | SLIDE);
-                if fell > 0 || !up || took == 0.0 || took > 10.0 || knee != (low < 0.60) || (kept > 60) != matches!(kind, ROCK | HOIST) {
-                    bad.push(format!("{}: fell {fell}, hand {high:.2}, hips {low:.2}, {took:.1} s, had it {kept}", NAMES[kind as usize]));
+                let knee = matches!(kind, KNEE | SLIDE | FLOP);
+                let goes = way > if party::roams(kind) { if matches!(kind, FLOP | party::TWIRL) { 2.5 } else { 5.0 } } else { 0.0 } && out <= 0.0;
+                if (fell > 0) != (kind == FLOP) || !goes || !up || took == 0.0 || took > 10.0 || knee != (low < 0.60) || (kept > 60) != matches!(kind, ROCK | HOIST) {
+                    bad.push(format!("{}: fell {fell}, hand {high:.2}, hips {low:.2}, {took:.1} s, had it {kept}, {way:.1} m, out {out:.1}", NAMES[kind as usize]));
                 }
             }
             bad

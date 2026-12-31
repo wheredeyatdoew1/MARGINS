@@ -75,7 +75,7 @@ enum Shot {
 use Shot::*;
 
 /// How long it takes to read something (s).
-fn reads(t: &str) -> f32 {
+pub fn reads(t: &str) -> f32 {
     (1.1 + 0.29 * t.split(' ').count() as f32).max(2.4)
 }
 
@@ -224,8 +224,60 @@ impl<'a> Stage<'a> {
     }
 }
 
-fn turned(yaw: f32) -> Quat {
+pub fn turned(yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw)
+}
+
+/// Where the middle of a head is in a picture (a share of it), and how large it is there.
+pub fn seen(view: &View, p: Vec3, wide: f32) -> ([f32; 2], f32) {
+    let f = (view.target - view.eye).normalize();
+    let side = f.cross(Vec3::Y).normalize();
+    let (up, d) = (side.cross(f), p - view.eye);
+    let half = (view.fov_y_deg * 0.5).to_radians().tan() * d.dot(f);
+    ([0.5 + 0.5 * d.dot(side) / (half * wide), 0.5 - 0.5 * d.dot(up) / half], 0.5 * 0.40 / half)
+}
+
+/// Bends all of these, together in one model, and puts their heads on: what there is to draw, where the middle of each
+/// head is, and whether the graphics card had room for it (if not, the picture before this one is good enough).
+pub fn bodies_of(r: &mut Renderer, m: &mut Model, bodies: &mut Option<u32>, acts: &[(&Player, u32, Beat)], clock: f32) -> (Vec<Piece>, Vec<Vec3>, bool) {
+    m.points.resize(acts.iter().map(|a| a.0.actor.len()).sum(), Point::default());
+    m.idx.clear();
+    let mut starts = Vec::new();
+    let mut from = 0u32;
+    for (p, _, _) in acts {
+        starts.push(m.idx.len() as u32);
+        m.idx.extend(p.actor.idx.iter().map(|i| i + from));
+        from += p.actor.len() as u32;
+    }
+    let mut rest = &mut m.points[..];
+    let mut jobs = Vec::new();
+    for (p, _, b) in acts {
+        let (own, more) = rest.split_at_mut(p.actor.len());
+        jobs.push((&p.actor, &b.act, own));
+        rest = more;
+    }
+    use rayon::prelude::*;
+    let done: Vec<Posed> = stand::hands().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(act, own)).collect());
+    let there = !m.idx.is_empty() && match *bodies {
+        None => {
+            *bodies = r.add_model(m);
+            bodies.is_some()
+        }
+        Some(old) => r.swap_model(old, m),
+    };
+    let model = bodies.unwrap_or(0);
+    let (mut pieces, mut heads) = (Vec::new(), Vec::new());
+    for (((p, own, b), done), start) in acts.iter().zip(&done).zip(&starts) {
+        let q = turned(b.yaw);
+        pieces.extend(p.actor.pieces(&b.act, *start, Piece { model, at: b.at, turn: q, shine: stand::CLOTH, ..Default::default() }));
+        let neck = b.at + q * done.neck;
+        let h = b.act.head;
+        let turn = q * Quat::from_rotation_y(h.y.to_radians()) * Quat::from_rotation_z(h.z.to_radians()) * Quat::from_rotation_x(h.x.to_radians());
+        let blink = ((clock + b.at.z * 3.1 + b.at.x) % 3.9) < 0.12;
+        pieces.extend(p.man.on(*own, neck, turn, b.face, blink));
+        heads.push(neck + v(0.0, 0.17, 0.0));
+    }
+    (pieces, heads, there)
 }
 /// So much larger is a unit's head in somebody's hands: it has to hold its own beside theirs.
 const GROWN: f32 = 1.45;
@@ -546,56 +598,14 @@ impl Draft {
             let mid = (b.unit.at[2] + v(0.0, 0.10, 0.0)) * GROWN;
             s.pieces.push(Piece { model: m, part: b.unit.part[2], at: p - q * mid, turn: q, scale: GROWN, ..Default::default() });
         }
-        // ---- The bodies ----
         let Stage { acts, mut pieces } = s;
-        let n_: usize = acts.iter().map(|a| a.0.actor.len()).sum();
-        m.points.resize(n_, Point::default());
-        m.idx.clear();
-        let mut starts = Vec::new();
-        let mut from = 0u32;
-        for (p, _, _) in &acts {
-            starts.push(m.idx.len() as u32);
-            m.idx.extend(p.actor.idx.iter().map(|i| i + from));
-            from += p.actor.len() as u32;
-        }
-        let mut rest = &mut m.points[..];
-        let mut jobs = Vec::new();
-        for (p, _, b) in &acts {
-            let (own, more) = rest.split_at_mut(p.actor.len());
-            jobs.push((&p.actor, &b.act, own));
-            rest = more;
-        }
-        use rayon::prelude::*;
-        let done: Vec<Posed> = stand::hands().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(act, own)).collect());
-        // (No room for it yet: the picture before this one is good enough.)
-        let there = !m.idx.is_empty() && match bodies {
-            None => {
-                bodies = r.add_model(&m);
-                bodies.is_some()
-            }
-            Some(old) => r.swap_model(old, &m),
-        };
-        let model = bodies.unwrap_or(0);
-        let mut heads = Vec::new();
-        for (((p, own, b), done), start) in acts.iter().zip(&done).zip(&starts) {
-            let q = turned(b.yaw);
-            pieces.extend(p.actor.pieces(&b.act, *start, Piece { model, at: b.at, turn: q, shine: stand::CLOTH, ..Default::default() }));
-            let neck = b.at + q * done.neck;
-            let h = b.act.head;
-            let turn = q * Quat::from_rotation_y(h.y.to_radians()) * Quat::from_rotation_z(h.z.to_radians()) * Quat::from_rotation_x(h.x.to_radians());
-            let blink = ((clock + b.at.z * 3.1 + b.at.x) % 3.9) < 0.12;
-            pieces.extend(p.man.on(*own, neck, turn, b.face, blink));
-            heads.push(neck + v(0.0, 0.17, 0.0));
-        }
+        let (own, heads, there) = bodies_of(r, &mut m, &mut bodies, &acts, clock);
+        pieces.extend(own);
         let sway = v(0.0, 0.006 * (clock * 0.7).sin(), 0.008 * (clock * 0.43).cos());
         let view = View { eye: eye + sway, target: at, fov_y_deg: fov, near: 0.05, far: 40.0 };
         let said = said.and_then(|(k, name, what, text)| {
-            let p = *heads.get(k)?;
-            let f = (view.target - view.eye).normalize();
-            let side = f.cross(Vec3::Y).normalize();
-            let (up, d) = (side.cross(f), p - view.eye);
-            let half = (fov * 0.5).to_radians().tan() * d.dot(f);
-            Some(Said { name, what, text, color, since: t, head: [0.5 + 0.5 * d.dot(side) / (half * wide), 0.5 - 0.5 * d.dot(up) / half], size: 0.5 * 0.40 / half })
+            let (head, size) = seen(&view, *heads.get(k)?, wide);
+            Some(Said { name, what, text, color, since: t, head, size })
         });
         (self.made, self.bodies) = (m, bodies);
         if there {

@@ -97,6 +97,7 @@ pub fn falls(w: &mut World, hour: Hour) {
     }
     // What whoever plays wants of it.
     use crate::settings::{Is, of, on, part};
+    crate::settings::at_hour(hour as usize);
     (look.shadows.strength, look.shadows.ao) = (look.shadows.strength * on(Is::Shadows) as u8 as f32, look.shadows.ao * on(Is::Corners) as u8 as f32);
     look.sky.clouds *= on(Is::Clouds) as u8 as f32;
     (look.fog.density, look.fog.shafts) = (look.fog.density * part(Is::Fog), look.fog.shafts * part(Is::Fog).min(1.0));

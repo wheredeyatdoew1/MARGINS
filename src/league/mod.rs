@@ -8,6 +8,7 @@
 pub mod about;
 pub mod book;
 pub mod closet;
+pub mod coaches;
 pub mod crowd;
 pub mod fixture;
 pub mod founding;
@@ -23,6 +24,7 @@ pub mod sim;
 pub mod squad;
 pub mod staff;
 pub mod talk;
+pub mod teams;
 
 use crate::brand::Brand;
 use crate::forge::{Paint, SQUADS};
@@ -129,6 +131,9 @@ pub struct Club {
     pub brand: Brand,
     #[serde(default)]
     pub about: About,
+    /// How it came into this league (none: one of those that are always the same, [`CLUBS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<teams::Came>,
 }
 
 /// A uniform: the paint of a club's units, and its pilots' suits (none: the same colours).
@@ -141,7 +146,7 @@ pub struct Kit {
 impl Kit {
     /// What a club has worn from the start.
     pub fn first(club: u8) -> Kit {
-        Kit { paint: Paint::club(club as usize, false), suit: None }
+        Kit { paint: Paint::filed(club as usize, false), suit: None }
     }
     pub fn suit(&self) -> Suit {
         self.suit.unwrap_or(Suit([self.paint.base, self.paint.second, self.paint.third]))
@@ -445,7 +450,7 @@ impl League {
 
     /// What a club wears now; whoever has none wears grey.
     pub fn kit(&self, club: Option<u8>) -> Kit {
-        club.map_or(Kit { paint: people::BARE, suit: None }, |c| self.club(c).kit.unwrap_or(Kit::first(c)))
+        club.map_or(Kit { paint: people::BARE, suit: None }, |c| self.club(c).kit.unwrap_or(self.first_kit(c)))
     }
 
     // ---- The first day ----
@@ -508,7 +513,7 @@ impl League {
                 let least = l.rules.least;
                 l.p_mut(*u).deal = Deal { pay: least * TRAINS, years: 1 };
             }
-            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default() });
+            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default(), came: None });
         }
         for k in 0..l.clubs.len() * 17 / 2 {
             let pos = people::ALL[k % people::ALL.len()];
@@ -527,6 +532,32 @@ impl League {
             l.set_sheet(c);
         }
         l
+    }
+
+    /// Clubs nobody has seen before, in place of the ones that are always the same.
+    pub fn deals_clubs(&mut self) {
+        for (c, came) in self.clubs.iter_mut().zip(teams::deal(self.seed, CLUBS.len())) {
+            c.came = Some(came);
+        }
+    }
+    /// What a club wore when it came.
+    pub fn first_kit(&self, c: u8) -> Kit {
+        self.club(c).came.as_ref().map_or(Kit::first(c), |x| Kit { paint: x.paint, suit: None })
+    }
+    /// What it is called and shows by now: what somebody has changed about it, and else how it came.
+    pub fn shows(&self, c: u8) -> Brand {
+        let mut b = self.club(c).brand.clone();
+        if let Some(x) = &self.club(c).came {
+            for (own, came) in [(&mut b.town, &x.town), (&mut b.name, &x.name), (&mut b.short, &x.short)] {
+                if own.is_empty() {
+                    own.clone_from(came);
+                }
+            }
+            if b.sign == crate::brand::Sign::First {
+                b.sign = crate::brand::Sign::Crest(x.crest);
+            }
+        }
+        b
     }
 
     /// A cap that is enough for everybody, but not for everything, if nobody has said how much it is.
@@ -1173,6 +1204,17 @@ impl League {
         }
         for u in self.club(champion).men.clone() {
             self.p_mut(u).honors.push(Note { year, week: FINAL, text: "CHAMPION".into() });
+        }
+        for s in &mut self.clubs[champion as usize].staff {
+            s.honors.push(Note { year, week: FINAL, text: "CHAMPION".into() });
+        }
+        // (The coach whose club has come the furthest since last year; in the first one, whose is the best.)
+        let was = |c: u8| self.past.last().and_then(|s| s.table.iter().find(|r| r.club == c)).map_or(0.5, |r| r.rate());
+        if let Some(c) = table.iter().max_by(|a, b| (a.rate() * 1.3 - was(a.club)).total_cmp(&(b.rate() * 1.3 - was(b.club)))).map(|r| r.club) {
+            let s = &mut self.clubs[c as usize].staff[1];
+            s.honors.push(Note { year, week: FINAL, text: "COACH OF THE YEAR".into() });
+            let name = s.name();
+            self.tell(Kind::Honor, Some(c), 0, format!("{name} IS THE COACH OF THE YEAR."));
         }
         self.tell(Kind::Honor, Some(champion), 0, format!("THE {} {} ARE CHAMPIONS OF SEASON {year}.", CLUBS[champion as usize].town, CLUBS[champion as usize].name));
         let games = self.games.iter().filter_map(|g| g.played.as_ref().map(|p| (g.clubs(), p.score, g.week))).collect();

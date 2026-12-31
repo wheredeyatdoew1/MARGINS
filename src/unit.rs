@@ -84,7 +84,7 @@ impl Unit {
     /// A celebration ([`crate::party`]) `t` seconds after it began, on the spot: for somebody who is only looked at. (On the
     /// field its muscles do it.)
     pub fn celebrates(&self, kind: u32, t: f32, root: Vec3, turn: Quat) -> [(Vec3, Quat); 15] {
-        use crate::party::{self, HOPS};
+        use crate::party;
         let long = party::lasts(kind);
         let ease = |a: f32, b: f32| { let u = ((t - a) / (b - a)).clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) };
         // (They come out of standing about, and go back to it.)
@@ -92,12 +92,16 @@ impl Unit {
         let q = party::pose(kind, t.clamp(0.0, long));
         let at = &self.at;
         let (thigh, shin) = (at[10].distance(at[9]), at[11].distance(at[10]));
-        let walks = if q.go[0] > 0.3 && !q.kneels { (q.go[0] / 1.4).min(1.0) * much } else { 0.0 };
+        let walks = if q.go[0].abs() > 0.3 && !q.kneels { (q.go[0].abs() / 1.4).min(1.0) * much } else { 0.0 };
         let down = if q.kneels || kind == party::KNEE { let on = if kind == party::KNEE { ease(0.25, 0.75) * (1.0 - ease(2.6, 3.1)) } else { much * (1.0 - ease(1.6, 2.1)) }; on * (at[0].y - thigh - 0.10 - (at[0].y - at[9].y)) } else { 0.0 };
         let low = 0.34 * self.leg * q.low * much + 0.012;
-        let u = (t - 0.35).rem_euclid(0.85);
-        let up = if kind == HOPS && t > 0.35 && t < 3.4 { (2.1 * u - 4.905 * u * u).max(0.0) } else { 0.0 };
-        let sway = if q.go[1] != 0.0 { 0.13 * (std::f32::consts::TAU * 0.95 * t).sin() * much } else { 0.0 };
+        let up = party::hops(kind).filter(|h| t > h[2] && t < h[3] + 0.5).map_or(0.0, |h| {
+            let u = (t - h[2]).rem_euclid(h[0]);
+            if t - u < h[3] { (h[1] * u - 4.905 * u * u).max(0.0) } else { 0.0 }
+        });
+        // (Flat on the floor for a moment, and up again.)
+        let flat = if kind == party::FLOP { ease(party::RUN_UP, party::RUN_UP + 0.45) * (1.0 - ease(2.0, 2.7)) } else { 0.0 };
+        let sway = if q.go[1] != 0.0 && matches!(kind, party::SWAY | party::STRUMS | party::SHUFFLE) { 0.13 * (std::f32::consts::TAU * 0.95 * t).sin() * much } else { 0.0 };
         let turn = turn * Quat::from_rotation_y(-q.yaw * much);
         let bow = (q.dips + 0.6 * q.lean) * much;
         let mut out = [(Vec3::ZERO, Quat::IDENTITY); 15];
@@ -144,6 +148,11 @@ impl Unit {
             out[a] = (from, Quat::from_rotation_arc((at[e] - at[a]).normalize(), (knee - from).normalize()));
             out[e] = (hang(&out, a, e), Quat::from_rotation_arc((at[w] - at[e]).normalize(), (to - knee).normalize_or(Vec3::NEG_Y)));
             out[w] = (hang(&out, e, w), Quat::from_rotation_z(toe));
+        }
+        if flat > 0.0 {
+            let over = Quat::from_rotation_z(-1.5 * flat);
+            let arc = 0.36 * (std::f32::consts::PI * ease(party::RUN_UP, party::RUN_UP + 0.45)).sin();
+            out.iter_mut().for_each(|(p, r)| (*p, *r) = (over * *p + Vec3::new(-0.85 * flat, 0.16 * flat + arc, 0.0), over * *r));
         }
         out.map(|(p, r)| (root + turn * p, turn * r))
     }
@@ -517,6 +526,7 @@ fn livery(pattern: u8, h: f32, u: f32, v: f32) -> (f32, f32) {
             let k = h - 0.42 - 0.34 * (f(q * 5.2) - 0.5).abs() - 0.20 * (f(q * 2.3 + 0.3) - 0.5).abs() + 0.5 * u;
             (step(k, 0.0).max(step(v, -0.165) * step(0.55, h)), step(0.0, k) * step(k, 0.040))
         }
+        26 => (0.0, 0.0),
         8 => {
             let (k, on) = (f(h * 5.2 + 0.18), step(0.34, h));
             (step(0.5, k) * on, step(0.40, k) * step(k, 0.5) * on)
@@ -968,7 +978,7 @@ pub fn rod(a: Vec3, b: Vec3, r: f32, n: usize, c: Rgb) -> Raw {
 pub fn sign(club: usize, n: usize) -> (u32, u32, Vec<u8>) {
     let mut c = crate::canvas::Canvas::new(n, n);
     // (A crest fills more of its square than an animal does.)
-    let by = if club < crate::stage::FILED as usize || crate::brand::pictured(club) { 1.0 } else { 0.88 };
+    let by = if !crate::brand::shield(club) { 1.0 } else { 0.88 };
     logos::draw(&mut c, club, Vec2::splat((1.0 - by) * 0.5 * n as f32), by * n as f32);
     (n as u32, n as u32, c.rgba())
 }

@@ -1,6 +1,6 @@
 //! What the person's hands do: an Xbox controller, or the keyboard, whichever was touched last.
 
-use margins::{A, AGAIN, ARM, AUTO, B, BOOM, DIVE, DRILL, FIFTH, JUKE_LEFT, JUKE_RIGHT, JUMP, LOW, RB, SIDES, SNAP, SWITCH, TIME_OUT, X, Y};
+use margins::{A, AGAIN, ARM, AUTO, B, BOOM, DIVE, FIFTH, JUKE_LEFT, JUKE_RIGHT, JUMP, LOW, RB, SNAP, SWITCH, TIME_OUT, X, Y};
 use std::collections::BTreeSet;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -72,7 +72,7 @@ pub struct Keys {
     tapped: u32,
 }
 
-const BUTTONS: [(KeyCode, u32); 18] = [
+const BUTTONS: [(KeyCode, u32); 16] = [
     (KeyCode::Space, SNAP | JUMP),
     (KeyCode::Digit1, A),
     (KeyCode::Digit2, X),
@@ -86,8 +86,6 @@ const BUTTONS: [(KeyCode, u32); 18] = [
     (KeyCode::KeyF, RB),
     (KeyCode::Tab, SWITCH),
     (KeyCode::KeyO, TIME_OUT),
-    (KeyCode::KeyP, DRILL),
-    (KeyCode::KeyG, SIDES),
     (KeyCode::KeyI, AUTO),
     (KeyCode::Enter, AGAIN),
     (KeyCode::NumpadEnter, AGAIN),
@@ -218,7 +216,7 @@ mod real {
     use super::{Ask, Fly, Hands, stick};
     use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Replay, Ticks};
     use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
-    use margins::{A, AGAIN, AUTO, B, DRILL, LB, RB, SIDES, SWITCH, TIME_OUT, X, Y};
+    use margins::{A, AGAIN, AUTO, B, LB, RB, SWITCH, TIME_OUT, X, Y};
 
     pub struct Controller {
         g: Option<Gilrs>,
@@ -230,14 +228,13 @@ mod real {
         knock: Option<Effect>,
     }
 
-    const BUTTONS: [(Button, u32); 10] = [
+    const BUTTONS: [(Button, u32); 9] = [
         (Button::South, A),
         (Button::East, B),
         (Button::West, X),
         (Button::North, Y),
-        (Button::LeftTrigger, LB | SIDES | SWITCH),
+        (Button::LeftTrigger, LB | SWITCH),
         (Button::RightTrigger, RB),
-        (Button::Select, DRILL),
         (Button::DPadUp, AGAIN),
         (Button::DPadRight, AUTO),
         (Button::DPadLeft, TIME_OUT),

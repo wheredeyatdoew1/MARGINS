@@ -11,6 +11,7 @@ use crate::menu::{Act, Menu, Screen};
 use crate::settings::{self, Is, Settings};
 use crate::night::Night;
 use crate::office::{Do, Event, Office};
+use crate::pause::{self, Pause};
 use crate::pilot::Sitter;
 use crate::replay::Replay;
 use crate::bay::{Bay, Shot, Told, Visit};
@@ -122,6 +123,11 @@ struct Game {
     rate: settings::Rate,
     focused: bool,
     paused: bool,
+    /// What there is to press meanwhile, and what time of day it is in this match.
+    pause: Pause,
+    hour: Option<Hour>,
+    /// The person holds down what shows the play art.
+    reads: bool,
     last: Instant,
     player: Player,
     sounds: Sounds,
@@ -155,6 +161,8 @@ struct Game {
     seated: Option<bool>,
     /// What was pressed a frame ago.
     held: u32,
+    /// ENTER is down ([`Game::forward`]).
+    enter: bool,
     /// How hard the person's player was hit, a frame ago.
     jolt: f32,
     error: Option<String>,
@@ -220,6 +228,8 @@ fn chance() -> u64 {
 pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<(), String> {
     margins::plug_in();
     settings::load();
+    // (Whoever plays without a league gets clubs nobody has seen before.)
+    margins::brand::deals(chance());
     let fell = logbook::open();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -273,6 +283,9 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         rate: settings::Rate::default(),
         focused: true,
         paused: false,
+        pause: Pause::default(),
+        hour: None,
+        reads: false,
         last: Instant::now(),
         player: Player::start(Out::Headphones, settings::part(Is::Loud)),
         sounds: Sounds::new(),
@@ -297,6 +310,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         cams: [Is::Plays, Is::Watches].map(|i| Cam::ALL[settings::of(i) as usize & 3]),
         seated: None,
         held: 0,
+        enter: false,
         jolt: 0.0,
         error: None,
         log: Teller::default(),
@@ -360,7 +374,7 @@ impl Game {
             Ask::Set => {
                 if self.then.is_none() && self.load.as_ref().is_none_or(|l| l.over()) && (self.menu.at == Screen::Hub || self.menu.at == Screen::Field && self.paused && !self.bench.open) {
                     let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
-                    self.settings.show(self.menu.at == Screen::Field, hands);
+                    self.sets(hands);
                 }
             }
             // (Escape is the way back from the versus screen; the menu has nothing behind it.)
@@ -398,6 +412,7 @@ impl Game {
                 // (What was pressed meanwhile was not meant for the game.)
                 self.keys.seen();
                 self.pad.seen();
+                self.pause = Pause::shows(if self.ui.keys { self.keys.hands() } else { self.pad.hands() });
             }
             Ask::Hints if self.replay.theater.is_some() => self.replay.theater.iter_mut().for_each(|t| t.bare = !t.bare),
             Ask::Hints => settings::choose(Is::Hints, 1 - settings::of(Is::Hints)),
@@ -412,15 +427,8 @@ impl Game {
                 if self.replay.on() {
                     self.replay.swap();
                 } else {
-                    let cam = self.eye.cam.next();
-                    self.eye.swap(cam);
-                    if let Some(auto) = self.seated {
-                        self.cams[auto as usize] = cam;
-                        // (It is the one the next game begins from, too.)
-                        settings::choose(if auto { Is::Watches } else { Is::Plays }, cam as i32);
-                    }
-                    logbook::note(format!("camera: {}", cam.name()));
-                    self.ui.say(cam.name());
+                    self.looks_on();
+                    self.ui.say(self.eye.cam.name());
                 }
             }
             Ask::Theater if self.replay.on() && self.replay.theater.is_none() => self.curtain(),
@@ -434,6 +442,58 @@ impl Game {
             Ask::Quit if self.paused => self.home(),
             Ask::Quit => {}
         }
+    }
+
+    /// The settings, over whatever is there: about the time of day it is, if it is a match.
+    fn sets(&mut self, hands: Hands) {
+        let over = self.menu.at == Screen::Field;
+        if let Some(h) = self.hour.filter(|_| over) {
+            settings::at_hour(h as usize);
+        }
+        self.settings.show(over, hands);
+    }
+
+    /// Something chosen while it waits.
+    fn paused(&mut self, el: &ActiveEventLoop, d: pause::Does) {
+        crate::sounds::click();
+        if !self.pause.takes(d) {
+            return;
+        }
+        let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+        match d {
+            pause::Does::Row(_) => {}
+            pause::Does::Resume => self.ask(el, Ask::Pause),
+            pause::Does::Players => self.bench.show(),
+            pause::Does::Camera(by) => (0..if by < 0 { Cam::ALL.len() - 1 } else { 1 }).for_each(|_| self.looks_on()),
+            pause::Does::Auto => {
+                if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+                    self.orders(Play { auto: 1 - p.auto.min(1), button: 0, held: 0.0, ..p });
+                }
+            }
+            pause::Does::TimeOut => {
+                self.ask(el, Ask::Pause);
+                self.clicked |= margins::TIME_OUT;
+            }
+            pause::Does::Settings => self.sets(hands),
+            pause::Does::Keys => {
+                self.sets(hands);
+                self.settings.keys();
+            }
+            pause::Does::Report => self.report(),
+            pause::Does::Leave => self.home(),
+        }
+    }
+
+    /// Another camera, for whoever sits here now, and for the next game.
+    fn looks_on(&mut self) {
+        let cam = self.eye.cam.next();
+        self.eye.swap(cam);
+        if let Some(auto) = self.seated {
+            self.cams[auto as usize] = cam;
+            // (It is the one the next game begins from, too.)
+            settings::choose(if auto { Is::Watches } else { Is::Plays }, cam as i32);
+        }
+        logbook::note(format!("camera: {}", cam.name()));
     }
 
     /// The log as one file to send: of the evening before if that one ended badly and this is still the menu, else of
@@ -530,8 +590,10 @@ impl Game {
                 self.eye.swap(cams[auto as usize]);
             }
         }
-        if let Some(h) = self.app.world.try_resource::<Hour>().copied() {
-            crate::light::falls(&mut self.app.world, h);
+        // (While the settings are about another time of day, that is what there is to see.)
+        if let Some(h) = self.hour {
+            let sees = if self.settings.open && self.settings.over { Hour::ALL[settings::hour()] } else { h };
+            crate::light::falls(&mut self.app.world, sees);
         }
     }
 
@@ -635,7 +697,7 @@ impl Game {
         });
         self.next = Some(coming);
         self.menu.show(Screen::Field);
-        self.wait(Some(clubs), 0.9);
+        self.wait(Some(clubs), 1.2);
     }
 
     /// A frame of the franchise; behind somebody's own page stands the garage.
@@ -815,6 +877,25 @@ impl Game {
         self.orders(p);
     }
 
+    /// One play forward, in a moment: what it came to is said, and they line up for the one after it.
+    fn forward(&mut self) {
+        let looks = self.calls.looks();
+        let Some((p, snap)) = margins::ahead::plays(&self.app.world, self.written().1, looks) else { return };
+        self.calls.shut();
+        self.orders(p);
+        self.replay.skip();
+        let Some(s) = snap else { return };
+        let who = self.written().1.clone();
+        let of = |u: Uid| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).and_then(|k| self.named(&p, c, k))).map(|x| x.1);
+        let line = crate::show::told(&s, of);
+        logbook::note(format!("one play forward: {line}"));
+        self.ui.say(line);
+        match &mut self.night {
+            Some(n) => n.adds(s, &p, self.office.l.as_ref()),
+            None => self.book.adds(s),
+        }
+    }
+
     /// The picture is covered: what was asked for is behind it.
     fn turns(&mut self, next: Next) {
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
@@ -941,7 +1022,7 @@ impl Game {
         }));
         self.menu.scene = self.seed.unwrap_or_else(chance);
         self.ui.crew.bring(clubs);
-        self.wait(Some(clubs), 0.9);
+        self.wait(Some(clubs), 1.2);
     }
 
     fn wait(&mut self, clubs: Option<[u32; 2]>, least: f32) {
@@ -1080,6 +1161,7 @@ impl Game {
         // (The camera stays the one that was chosen: one for whoever plays, one for whoever watches.)
         // (What is set may have changed since this match was put on the field.)
         self.fits = None;
+        self.hour = self.app.world.try_resource::<Hour>().copied();
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
         (self.show, self.cuts, self.opened, self.closed, self.quarter, self.kept) = (None, None, false, false, 1, 0);
         (self.sting, self.book) = (Sting::default(), Book::new());
@@ -1196,6 +1278,10 @@ impl Game {
             (aim, buttons) = ([0.0; 2], buttons | if h.right[1] > 0.0 { BOOM } else { LOW });
         } else if !self.ui.keys && self.eye.cam.free() && !h.skill {
             aim = [0.0; 2];
+        }
+        if h.skill && buttons & Y != 0 {
+            // (Alone it throws to somebody.)
+            buttons = buttons & !Y | margins::JUMP;
         }
         let pad = Pad { go: to(h.left), aim: to(aim), look: self.eye.looks(), run: h.run, buttons };
         if pad != self.sent {
@@ -1559,17 +1645,33 @@ impl Game {
         if self.menu.at != Screen::Field {
             return self.front(gone);
         }
-        if self.bench.open {
-            return self.show_bench(dt);
+        if self.bench.open || self.settings.open {
+            // (What is held down there is nothing new when the pause has the hands again.)
+            self.pause.holds(if self.ui.keys { self.keys.hands() } else { self.pad.hands() });
+            return if self.bench.open { self.show_bench(dt) } else { self.show_settings(dt) };
         }
-        if self.settings.open {
-            return self.show_settings(dt);
+        if self.paused {
+            let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+            for d in self.pause.asks(hands) {
+                self.paused(el, d);
+            }
+            self.keys.seen();
+            self.pad.seen();
+            if self.settings.open || self.bench.open {
+                return;
+            }
         }
         logbook::at(At::Replay);
+        // (Held down it is one play, and whatever a replay or a show makes of it isn't another.)
+        let enter = (if self.ui.keys { self.keys.hands() } else { self.pad.hands() }).buttons & AGAIN != 0;
+        let forward = enter && !std::mem::replace(&mut self.enter, enter);
         if !self.paused && self.again(dt) {
             return;
         }
         logbook::at(At::Input);
+        if forward && !self.paused && self.cuts.is_none() {
+            self.forward();
+        }
         if !self.paused {
             let mut hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
             hands.buttons |= self.clicked;
@@ -1599,6 +1701,7 @@ impl Game {
             if let Some(p) = self.app.world.get::<Play>(self.seat).copied().filter(|p| (p.picks != 0) != self.calls.open) {
                 self.orders(Play { picks: self.calls.open as u32, ..p });
             }
+            self.reads = hands.run > 0.4 && !self.calls.open;
             self.mute &= hands.buttons;
             hands.buttons &= !self.mute;
             self.play_on(hands);
@@ -1623,6 +1726,7 @@ impl Game {
         self.sits();
         let still = if self.paused { 0.0 } else { dt };
         self.eye.quiet = !self.replay.due(&p) && self.cuts.is_none();
+        self.eye.reads = self.reads && !self.paused && p.phase == margins::play::SET && p.drill == MATCH;
         self.eye.follow(&self.app.world, &p, still);
         if !self.paused {
             self.replay.watch(&self.app.world, &p);
@@ -1647,7 +1751,11 @@ impl Game {
         let size = (size.width as f32, size.height as f32);
         logbook::at(At::Signs);
         let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, dt, self.paused);
-        if !self.paused {
+        if self.paused {
+            let g = pause::Game { p: &p, camera: self.eye.cam.name(), watches: self.ui.watches, league: self.night.is_some() };
+            let hot = self.pause.under(self.ui.mouse);
+            self.pause.draw(&mut shapes, &g, size, hot, self.ui.keys, dt);
+        } else {
             self.phones(&mut shapes, size, dt);
             let hot = self.calls.under(self.ui.mouse);
             self.calls.draw(&mut shapes, &p, size, hot, self.ui.keys);
@@ -1700,7 +1808,7 @@ impl ApplicationHandler for Game {
                 self.ui.mouse = Some([position.x as f32, position.y as f32]);
                 self.settings.drags(self.ui.mouse);
                 if let Some(w) = &self.window {
-                    let on = if self.settings.open { self.settings.under(self.ui.mouse).is_some() } else if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.calls.open { self.calls.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
+                    let on = if self.settings.open { self.settings.under(self.ui.mouse).is_some() } else if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.paused && self.menu.at == Screen::Field { self.pause.under(self.ui.mouse).is_some() } else if self.calls.open { self.calls.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
                     w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
                 }
             }
@@ -1799,6 +1907,12 @@ impl ApplicationHandler for Game {
                     }
                     Some(d) => self.benched(d),
                     None => {}
+                }
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.paused && self.menu.at == Screen::Field => {
+                self.ui.keys = true;
+                if let Some(d) = self.pause.under(self.ui.mouse) {
+                    self.paused(el, d);
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.ui.over() => self.clicked |= AUTO,

@@ -13,7 +13,7 @@ pub fn asks() -> Option<Receiver<Option<PathBuf>>> {
     let owner = unsafe { GetForegroundWindow() } as usize;
     std::thread::spawn(move || {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (filter, title) = (wide("PNG pictures\0*.png\0"), wide("Choose a logo (a square PNG with a transparent background)"));
+        let (filter, title) = (wide("Pictures (PNG, JPEG)\0*.png;*.jpg;*.jpeg\0"), wide("Choose a logo"));
         let mut file = [0u16; 4096];
         let mut o: OPENFILENAMEW = unsafe { std::mem::zeroed() };
         o.lStructSize = size_of::<OPENFILENAMEW>() as u32;

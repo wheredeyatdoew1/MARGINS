@@ -2,9 +2,10 @@
 //! is drawn from the league as it is; whatever can be chosen on it is a [`Do`].
 
 mod about;
-mod bay;
+pub(crate) mod bay;
 mod before;
 mod bracket;
+mod coach;
 mod home;
 mod mixer;
 mod pages;
@@ -56,6 +57,8 @@ pub enum Page {
     Before(u32),
     Team(u8),
     Person(Uid),
+    /// Somebody of a club's staff: which club, and which of them.
+    Coach(u8, u8),
     /// What a club wears.
     Kit(u8),
     /// Who a club is, what it has done, and what can be changed about it.
@@ -179,6 +182,8 @@ pub enum Do {
     /// Another shield, or how it is divided.
     Shield(u8, i8),
     Import,
+    /// A picture as shapes: 0 it is that, 1 it stays a picture, 2 and 3 fewer or more colours, 4 show it.
+    Vector(u8),
     Folder,
     Restore,
 }
@@ -276,6 +281,8 @@ pub struct Office {
     saving: Option<std::thread::JoinHandle<()>>,
     /// The garage.
     bay: Bay,
+    /// Somebody of a staff at their desk.
+    desk: crate::desk::Desk,
     wardrobe: Wardrobe,
     mixer: mixer::Mixer,
     shelf: crate::shelf::Shelf,
@@ -289,6 +296,8 @@ pub struct Office {
     /// What there is to tell about the club that is looked at, the pictures it could show, and somebody choosing a file.
     told: about::Known,
     pictures: Vec<String>,
+    /// A picture that could become shapes: which, how many colours, and what they are kept as.
+    vector: Option<(String, u8, String)>,
     asks: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
 }
 
@@ -298,7 +307,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), wardrobe: Wardrobe::default(), mixer: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), mixer: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
         }
     }
 
@@ -352,9 +361,15 @@ impl Office {
         self.air.shut &= !matches!(self.at, CLASS | Page::Night);
         (self.at, self.since, self.on, self.sure, self.story, self.placing, self.typing) = (to, 0.0, None, None, None, None, None);
         self.mixer.shuts();
+        self.untraced();
         self.hire = setup::Hire { speed: self.hire.speed, ..Default::default() };
         if !matches!(to, Page::Person(_)) {
             self.bay.leaves();
+        }
+        if !matches!(to, Page::Coach(..)) {
+            self.desk.forgets();
+        } else {
+            (self.old, self.bay.shapes) = (0, false);
         }
         if !matches!(to, Page::Kit(_)) {
             self.wardrobe.leaves();
@@ -448,6 +463,8 @@ impl Office {
     fn kind(&self) -> Page {
         match self.at {
             Page::Person(_) => Page::Person(0),
+            // (What is changed about them has tabs of its own.)
+            Page::Coach(..) => Page::Coach(0, self.bay.shapes as u8),
             Page::Team(_) => Page::Team(0),
             Page::Game(_) => Page::Game(0),
             Page::Kit(_) => Page::Kit(0),
@@ -628,7 +645,12 @@ impl Office {
                 return Event::Nothing;
             }
             Do::Cut => {
-                self.night.cut();
+                if self.at == Page::Hirings { self.desk.cut() } else { self.night.cut() }
+                return Event::Nothing;
+            }
+            // (The next one signs.)
+            Do::After if self.at == Page::Hirings => {
+                self.desk.over = true;
                 return Event::Nothing;
             }
             Do::Room => {
@@ -680,7 +702,7 @@ impl Office {
                     None => self.typing = Some((k, now)),
                 }
             }
-            Do::Logo(_) | Do::Shield(..) | Do::Import | Do::Folder | Do::Restore => return self.brands(d),
+            Do::Logo(_) | Do::Shield(..) | Do::Vector(_) | Do::Import | Do::Folder | Do::Restore => return self.brands(d),
             Do::Shaped(k) => (self.plan.shape, self.plan.rules) = (Some(k), margins::league::shape::shaped(k as usize)),
             Do::Build(b) => self.plan.build = b,
             Do::Dial(k, by) if self.at == Page::Found => {
@@ -694,6 +716,7 @@ impl Office {
                 let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
                 let mut l = League::with(seed, self.plan.rules.clone(), self.plan.build);
                 l.name = self.plan.name.clone();
+                l.deals_clubs();
                 self.l = Some(l);
                 self.starts();
                 self.save();
@@ -718,6 +741,7 @@ impl Office {
                 return match self.at {
                     Page::Kit(c) => self.wears(c, d),
                     Page::About(_) => self.brands(d),
+                    Page::Coach(..) => self.recast(d),
                     _ => self.shapes(d),
                 };
             }
@@ -979,6 +1003,7 @@ impl Office {
                 return Event::Nothing;
             }
             Do::HandOut => {
+                self.hired();
                 if l.step_is(Step::Hirings) {
                     l.founds();
                     self.save_of(l);
@@ -1049,6 +1074,9 @@ impl Office {
         self.said.0 += dt;
         self.watch.step(dt);
         self.bay.step(dt);
+        if self.at != Page::Hirings {
+            self.desk.step(dt);
+        }
         self.wardrobe.step(dt);
         self.shelf.step(dt);
         self.mixing(dt);
@@ -1092,22 +1120,6 @@ impl Office {
         if let Some(l) = self.l.take() {
             self.knows(&l);
             self.l = Some(l);
-        }
-    }
-
-    /// The next job goes to somebody, once the last one has been seen.
-    fn hires(&mut self, dt: f32) {
-        self.hire.t += dt.min(0.1) * setup::SPEEDS[self.hire.speed as usize % 3];
-        let on = self.l.as_ref().is_some_and(|l| l.step_is(Step::Hirings));
-        if on && (self.hire.t > setup::LOOK || self.hire.given.is_empty() && self.hire.t > 0.6) {
-            if let Some((c, k)) = self.l.as_mut().and_then(|l| l.hires()) {
-                self.hire.given.push((c, k as u8));
-                self.hire.t = 0.0;
-                self.touched();
-            }
-            if self.l.as_ref().is_some_and(|l| l.step_is(Step::Draft)) {
-                self.save();
-            }
         }
     }
 
@@ -1199,7 +1211,7 @@ impl Office {
         let mut p = Pen { out: &mut out, k, w: size.0 / k, h: size.1 / k, places: &mut places, on: self.on, since: self.since };
         self.whole(&mut p, l.as_ref(), keys);
         // (What there is to choose from, all in one picture; and what lies over the page.)
-        if self.bay.loads.is_some() || self.wardrobe.loads.is_some() {
+        if self.bay.loads.is_some() || self.wardrobe.loads.is_some() || self.desk.loads.is_some() {
             self.shelf.clears();
         }
         if let Some(b) = self.shelf.all() {
@@ -1209,7 +1221,7 @@ impl Office {
         // (The pages of a club that has colours of its own for them, and all of them for whoever runs it. What is between two
         // clubs is neither's.)
         if let Some(two) = l.as_ref().filter(|_| !matches!(self.at, Page::Start | Page::Before(_))).and_then(|l| {
-            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
+            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) | Page::Coach(c, _) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
             l.club(c).brand.ui
         }) {
             kit::dyed(p.out, two);
@@ -1245,15 +1257,17 @@ impl Office {
         }
         match self.at {
             Page::Person(_) => self.bay.dragged(m[0]),
+            Page::Coach(..) => self.desk.dragged(m[0]),
             Page::Kit(_) => self.wardrobe.dragged(m[0]),
             _ => {}
         }
     }
     /// It takes hold of it there (None: lets go).
     pub fn holds(&mut self, m: Option<[f32; 2]>) {
-        (self.bay.drags, self.wardrobe.drags) = (None, None);
+        (self.bay.drags, self.wardrobe.drags, self.desk.drags) = (None, None, None);
         match (m, self.at) {
             (Some(m), Page::Person(_)) => self.bay.drags = Some(m[0]),
+            (Some(m), Page::Coach(..)) => self.desk.drags = Some(m[0]),
             (Some(m), Page::Kit(_)) => self.wardrobe.drags = Some(m[0]),
             _ => {}
         }
@@ -1273,6 +1287,11 @@ impl Office {
                 self.bay.take(r, all);
             }
             Page::Night => self.night.take(r, all, self.wide),
+            Page::Hirings => self.desk.take(r, all, self.wide),
+            Page::Coach(..) => {
+                self.seats();
+                self.desk.take(r, all, self.wide);
+            }
             Page::Kit(c) => {
                 if let Some(l) = &self.l {
                     self.wardrobe.shows(l, c);
@@ -1345,6 +1364,8 @@ impl Office {
         let behind = match self.at {
             Page::Person(_) if self.bay.card() < 1.0 => self.bay.picture(size),
             Page::Night => self.night.picture(size),
+            Page::Coach(..) if self.desk.card() < 1.0 => self.desk.picture(size),
+            Page::Hirings => self.desk.picture(size),
             _ => None,
         };
         if let Some(i) = behind {
@@ -1355,7 +1376,7 @@ impl Office {
 
     /// Whether this page has a live picture behind it.
     fn staged(&self) -> bool {
-        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night)
+        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night | Page::Coach(..)) || self.at == Page::Hirings && self.desk.started()
     }
 }
 
@@ -1594,7 +1615,7 @@ mod tests {
         let _ = o.act(Do::Named(about::WRITES + 5));
         o.typed(" And then, at last: \"nothing\".");
         // (Going on to something else ends it, too.)
-        let _ = o.act(Do::Logo(1));
+        let _ = o.act(Do::Logo(0));
         let _ = o.act(Do::Shield(1, 1));
         see(&mut o);
         let club = |o: &Office| o.l.as_ref().unwrap().club(5).clone();

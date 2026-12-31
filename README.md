@@ -8,8 +8,8 @@ The players are robots, seven or eleven to a side, each of parts that hit, weigh
 pilot.
 
 What there is so far: seven against seven and eleven against eleven between any two of 32 clubs, by the rules (four downs, four quarters of five
-minutes, two time outs each, kickoffs, punts, field goals, extra points and tries for two), and two drills: a runner against a tackler, and a passer with two receivers
-against cover. Nothing is pulled into a hand. A hand that touches takes hold with the strength it has, and whatever pulls harder gets away.
+minutes, two time outs each, kickoffs, punts, field goals, extra points and tries for two).
+Nothing is pulled into a hand. A hand that touches takes hold with the strength it has, and whatever pulls harder gets away.
 
 ## Build
 
@@ -89,9 +89,10 @@ the score and the clock, and three large screens, each with a camera of its own 
 | Another player, on defence or while the ball is in the air | LB | Tab |
 | Time out, while the clock runs after a play | D-pad left | O |
 | Wear and tear, and who plays: choose two to change places (from the next play on) | left stick, pressed | B |
-| Practice drills and back, the other side of a drill | View, LB | P, G |
 | The AI plays your player, on or off | D-pad right | I, or the switch in the upper right corner |
-| Again, help line, pause | D-pad up, D-pad down, Menu | Enter, H, Esc |
+| Play art and everybody's names, for as long as you hold it, before the snap | right trigger | Shift |
+| One play forward, worked out in a moment with its clock time, between two plays | D-pad up | Enter |
+| Help line, pause | D-pad down, Menu | H, Esc |
 | Sound, full screen, back to the menu (paused) | | M, F11, Backspace |
 | Settings: graphics, performance, sound, controls, the game (paused, or from the menu) | Y | O |
 
@@ -114,7 +115,8 @@ worse, and what is worn right through is broken until the match is over: an arm 
 without a head nobody plays on. Eleven attack, eleven others defend, and each position has somebody behind it. (It
 all starts over with the next match; in a franchise it stays, shows on the unit wherever it stands, and mends by the day.)
 
-Whoever scores a touchdown celebrates it: twenty two ways, picked by which of twelve personalities they have. Teammates come over,
+Whoever scores a touchdown celebrates it: thirty four ways, picked by which of twelve personalities they have. Twelve of them go somewhere (a lap,
+a belly flop, a bull's charge), and teammates run after them. Teammates come over,
 a camera goes in close, and nothing goes on before they are done. After every other play people make of it what it was: those it went
 well for are glad and the others are not, in thirty two ways, by who they are and what they had to do with it.
 
@@ -126,7 +128,15 @@ New people have names of up to six parts, and hair, clothes and beards that most
 Before each snap all the plays come up as cards along the bottom, with the coach's pick marked, on defence the covers. The clocks
 wait for you, unless the match is played with the FULL clock; SETTINGS says whether they come up by themselves.
 
-Below everybody hangs a small tag with their name; SETTINGS, NAME TAGS, leaves it to the few that count, or takes them away.
+Names show with the play art and at no other time: hold Shift before the snap, and the view goes back a little while the routes,
+zones and blitzes are on the grass.
+
+ESC is a menu of buttons: resume, the players and their wear, camera, who plays yours, time out, settings, controls, a report, leave.
+SETTINGS keeps LIGHTING apart for day, dusk and night, or the same for all three, and lists every key under KEYS.
+
+Every new league makes up its own clubs: town, name, colors, uniforms that go together, and a crest. A PNG or JPEG brought in as a
+logo can be turned into a vector, shown beside the picture first. Coaches and general managers have looks, offices, poses and a page of
+their own (THE STAFF, ABOUT), and sign one after the other at their desks when a league begins.
 
 Every play is shown again from the snap to the whistle: SPACE goes on, C changes the camera, and V (or Y) opens it as a
 theater, where the camera flies wherever you want it. Up close to a robot or the ball it hooks on and goes along.
@@ -312,6 +322,8 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
+- `src/ahead.rs` a play worked out without being played; `src/pause.rs` the menu behind ESC; `src/trace.rs` pictures into shapes;
+  `src/desk.rs` and `src/offices.rs` staff and where they sit; `src/league/teams.rs` clubs nobody has seen before, `src/league/coaches.rs` what there is to say about staff.
 - `src/snap.rs` the ball from the center to the quarterback; `src/idle.rs` what everybody does while nothing happens, and how they stand at the line.
 - `src/dash.rs` the one cockpit there is, `src/seat.rs` the pilot in it with both hands on the sticks, `src/cockpit.rs` the view out of it.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `sounds.rs` (two recordings that lie with the engine, in `sounds/margins`; without them it is quiet), `steps.rs` what a person sees, hears and holds.

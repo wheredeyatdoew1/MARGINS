@@ -41,8 +41,15 @@ pub struct Step {
 
 /// How loud a knock at that speed is (0 to 1).
 fn loud(made: Made, speed: f32) -> f32 {
-    let (least, most) = if made == Made::Hit { (KNOCKS, 9.0) } else { (DROPS, 6.5) };
+    let (least, most) = if made == Made::Hit { (KNOCKS, 11.0) } else { (DROPS, 6.5) };
     0.08 + 0.92 * ((speed - least) / (most - least)).clamp(0.0, 1.0)
+}
+
+/// How much of somebody is behind that part of them (0 to 1): a chest is all of them, a hand that slaps is next to nothing.
+fn behind(limb: u32) -> f32 {
+    let l = limb as usize;
+    let is = |f: fn(usize) -> usize| l == f(0) || l == f(1);
+    if is(body::hand) { 0.30 } else if is(body::fore) || is(body::foot) { 0.50 } else if is(body::shin) { 0.65 } else if is(body::arm) { 0.75 } else { 1.0 }
 }
 
 pub struct Steps {
@@ -52,7 +59,7 @@ pub struct Steps {
     rng: Rng,
     /// Up to which step of the game knocks have been heard; who made one last, with whom (or with the ground), and when.
     heard: u64,
-    last: HashMap<(Id, Id), u64>,
+    last: HashMap<(Id, Id), (u64, f32)>,
     /// Who is sliding, and whether the ball was in the air.
     slid: HashMap<Id, bool>,
     flew: bool,
@@ -142,25 +149,27 @@ impl Steps {
                 if is(e.a) || is(e.b) {
                     continue;
                 }
-                let (made, a, b) = match (limb(e.a), limb(e.b)) {
-                    (Some(a), Some(b)) if a.of != b.of && e.speed > KNOCKS => (Made::Hit, a, b.of),
+                let (made, a, b, full) = match (limb(e.a), limb(e.b)) {
+                    (Some(a), Some(b)) if a.of != b.of && e.speed > KNOCKS => (Made::Hit, a, b.of, (behind(a.limb) * behind(b.limb)).sqrt()),
                     // (Feet are heard as steps.)
-                    (Some(a), None) | (None, Some(a)) if a.limb != body::foot(0) as u32 && a.limb != body::foot(1) as u32 && e.point.y < 0.25 => (Made::Fall, a, NOBODY),
+                    (Some(a), None) | (None, Some(a)) if a.limb != body::foot(0) as u32 && a.limb != body::foot(1) as u32 && e.point.y < 0.25 => (Made::Fall, a, NOBODY, 1.0),
                     _ => continue,
                 };
                 let Some(m) = man(a.of) else { continue };
                 // (A body is many parts, and they don't all come one after the other.)
                 let who = if a.of < b { (a.of, b) } else { (b, a.of) };
-                if self.last.get(&who).is_some_and(|t| e.tick < t + if made == Made::Hit { 26 } else { 16 }) {
+                let hard = loud(made, e.speed) * full;
+                // (An arm comes first and the shoulder after it: one much harder than the last is heard for itself.)
+                if self.last.get(&who).is_some_and(|t| e.tick < t.0 + if made == Made::Hit { 26 } else { 16 } && hard < t.1 + 0.25) {
                     // (The hardest of those that come together is the one that counts.)
                     if let Some(x) = out.iter_mut().rev().find(|x: &&mut (Step, (Id, Id))| x.1 == who) {
-                        x.0.hard = x.0.hard.max(loud(made, e.speed));
+                        x.0.hard = x.0.hard.max(hard);
                     }
                     continue;
                 }
-                self.last.insert(who, e.tick);
+                self.last.insert(who, (e.tick, hard));
                 let heavy = if made == Made::Hit { 0.5 * (m.mass + man(b).map_or(m.mass, |x| x.mass)) } else { m.mass };
-                out.push((Step { made, at: e.point, hard: loud(made, e.speed), heavy }, who));
+                out.push((Step { made, at: e.point, hard, heavy }, who));
             }
             self.heard = ev.tick;
         }
@@ -205,5 +214,27 @@ impl Steps {
             self.seen.insert((l.of, l.limb), (t.pos, least, down || jumps));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How hard the hits of a match are to the ear.
+    #[test]
+    fn measures() {
+        let mut app = crate::alone(5, margins::play::MATCH, [0; 2], margins::stage::FIRST).unwrap();
+        let mut s = Steps::new();
+        let mut all: Vec<(f32, u32)> = Vec::new();
+        for _ in 0..60 * 100 {
+            app.frame(app.cfg.frame_ns);
+            for k in s.knocks(&app.world).iter().filter(|k| k.made == Made::Hit) {
+                all.push((k.hard, 0));
+            }
+        }
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let n = all.len();
+        eprintln!("{n} hits; {:?}", [0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99].map(|q| (all[(n as f32 * q) as usize].0 * 100.0).round()));
     }
 }

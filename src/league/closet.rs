@@ -43,13 +43,13 @@ fn stands_out(from: Rgb, list: &[Rgb]) -> Rgb {
 }
 
 /// One of the four as it comes, made out of what they wear at home.
-fn made(club: u8, set: u8, home: &Paint) -> Paint {
+pub(crate) fn made(club: u8, set: u8, home: &Paint) -> Paint {
     let first = Kit::first(club).paint;
     // (What is written on each part and its pattern stay. Colours of its own were chosen for what they wear at home.)
     let home = &Paint { parts: home.parts.map(|c| Coat { pattern: c.pattern, text: c.text, ..Coat::NONE }), ..*home };
     let mut p = match set {
         // (What was drawn for them, as long as nobody has given them other colours.)
-        1 if *home == first => Paint::club(club as usize, true),
+        1 if *home == first => Paint::filed(club as usize, true),
         1 => Paint { base: WHITE, second: home.base, third: home.second, edge: home.second, ..*home },
         2 => {
             // The second colour first; whoever has two that are nearly the same turns to the third.
@@ -121,7 +121,7 @@ impl League {
     }
     /// How it comes, before anybody has changed anything about it.
     pub fn plain(&self, club: u8, set: u8) -> Kit {
-        if set == HOME { Kit::first(club) } else { Kit { paint: made(club, set, &self.kit(Some(club)).paint), suit: None } }
+        if set == HOME { self.first_kit(club) } else { Kit { paint: made(club, set, &self.kit(Some(club)).paint), suit: None } }
     }
     /// From now on it looks like this.
     pub fn sews(&mut self, club: u8, set: u8, kit: Kit) {
@@ -155,7 +155,15 @@ mod tests {
 
     #[test]
     fn nobody_is_mistaken_for_the_others() {
-        let mut l = League::found(3);
+        for (seed, own) in [(3, false), (3, true), (11, true), (12, true)] {
+            told_apart(seed, own);
+        }
+    }
+    fn told_apart(seed: u64, own: bool) {
+        let mut l = League::found(seed);
+        if own {
+            l.deals_clubs();
+        }
         let mut least = (9.0f32, 0, 0);
         for a in 0..l.clubs.len() as u8 {
             for s in 0..4 {
@@ -183,7 +191,7 @@ mod tests {
         let mut own = was;
         own.paint.base = [1, 2, 3];
         l.sews(2, 1, own);
-        assert_eq!((l.wears(2, 1), l.wears(2, 0)), (own, Kit::first(2)));
+        assert_eq!((l.wears(2, 1), l.wears(2, 0)), (own, l.first_kit(2)));
         l.sews(2, 1, was);
         assert!(l.club(2).more.iter().all(|k| k.is_none()));
         // Other colours at home lead to others away.

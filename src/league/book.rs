@@ -225,6 +225,12 @@ impl Book {
         true
     }
 
+    /// A play that nobody saw ([`crate::ahead`]).
+    pub fn adds(&mut self, s: Snap) {
+        self.start = None;
+        self.snaps.push(s);
+    }
+
     /// Nobody on the field is anybody ([`NOBODY`]): for whoever only wants the numbers.
     pub fn strangers() -> [Vec<Uid>; 2] {
         let _ = NOBODY;

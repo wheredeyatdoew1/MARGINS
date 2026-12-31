@@ -3,9 +3,12 @@
 
 use crate::canvas::Canvas;
 use crate::forge::Rgb;
-use crate::league::{Kit, League};
+use crate::forge::Paint;
+use crate::league::teams::{self, Came};
+use crate::league::{Kit, League, closet};
 use crate::logos::{self, Logo};
 use crate::stage::{self, CLUBS};
+use crate::trace::Drawn;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -22,6 +25,8 @@ pub enum Sign {
     Crest(u8),
     /// A picture in [`folder`].
     Picture(String),
+    /// One of the drawn ones that came with the game ([`stage::FILED`]).
+    Own(u8),
 }
 
 /// What is different about a club (empty: nothing).
@@ -42,7 +47,7 @@ pub const SHAPES: u8 = 42;
 /// How long a name may be: the town, the club, the letters.
 pub const LONG: [usize; 3] = [16, 14, 4];
 /// A picture is kept so large (dots each way), and has to be this large at least.
-const DOTS: usize = 540;
+const DOTS: usize = 1080;
 const LEAST: u32 = 128;
 
 /// A picture that is a sign: its dots, and the same laid on in a few colours one after the other ([`Picture::flat`]).
@@ -58,6 +63,7 @@ enum Shown {
     First(usize),
     Crest(Logo),
     Picture(Picture),
+    Drawn(Drawn),
 }
 
 /// How a club is to be, and in which colours its shield is drawn (none: it has none, or the one it came with).
@@ -82,38 +88,119 @@ pub fn folder() -> Option<PathBuf> {
 /// The pictures there are, by name.
 pub fn pictures() -> Vec<String> {
     let mut all: Vec<String> = folder().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten()
-        .filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("png")))
+        .filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("svg")))
         .map(|f| f.file_name().to_string_lossy().into_owned())
         .collect();
     all.sort_by_key(|n| n.to_lowercase());
     all
 }
 
-/// A picture from anywhere becomes one of them: what it is called there.
-pub fn imports(from: &Path) -> Result<String, String> {
-    if !from.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
-        return Err("ONLY PNG PICTURES CAN BE A LOGO".into());
-    }
-    let (w, h, px) = russet_render::read_png(from).map_err(|_| "THAT PICTURE CAN'T BE READ".to_string())?;
-    if w != h {
-        return Err(format!("IT HAS TO BE SQUARE, LIKE 1080 BY 1080: THIS IS {w} BY {h}"));
-    }
-    if w < LEAST {
+/// A PNG or a JPEG as dots, in a square.
+fn dots(from: &Path) -> Result<(usize, Vec<u8>), String> {
+    let end = from.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let bad = || "THAT PICTURE CAN'T BE READ".to_string();
+    let (w, h, px) = match end.as_str() {
+        "png" => russet_render::read_png(from).map_err(|_| bad())?,
+        "jpg" | "jpeg" => {
+            use jpeg_decoder::PixelFormat::*;
+            let mut d = jpeg_decoder::Decoder::new(std::io::BufReader::new(std::fs::File::open(from).map_err(|_| bad())?));
+            let px = d.decode().map_err(|_| bad())?;
+            let i = d.info().ok_or_else(bad)?;
+            let px: Vec<u8> = match i.pixel_format {
+                RGB24 => px.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+                L8 => px.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+                CMYK32 => px.as_chunks::<4>().0.iter().flat_map(|c| { let k = c[3] as u32; [(c[0] as u32 * k / 255) as u8, (c[1] as u32 * k / 255) as u8, (c[2] as u32 * k / 255) as u8, 255] }).collect(),
+                L16 => return Err(bad()),
+            };
+            (i.width as u32, i.height as u32, px)
+        }
+        _ => return Err("ONLY PNG AND JPEG PICTURES CAN BE A LOGO".into()),
+    };
+    if w.max(h) < LEAST {
         return Err(format!("TOO SMALL: {w} BY {h}. 1080 BY 1080 IS BEST"));
     }
+    if w.max(h) > 8192 {
+        return Err(format!("TOO LARGE: {w} BY {h}. 1080 BY 1080 IS BEST"));
+    }
+    let (w, h) = (w as usize, h as usize);
+    let px = uncovered(w, h, px);
+    // (Only as much of it as there is something on, in the middle of a square.)
+    let there = |i: usize| px[i * 4 + 3] > 12;
+    let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
+    for i in (0..w * h).filter(|i| there(*i)) {
+        (x0, x1, y0, y1) = (x0.min(i % w), x1.max(i % w + 1), y0.min(i / w), y1.max(i / w + 1));
+    }
+    if x1 <= x0 {
+        return Err("THERE IS NOTHING ON IT".into());
+    }
+    let (cw, ch) = (x1 - x0, y1 - y0);
+    let n = cw.max(ch) + cw.max(ch) / 40 * 2;
+    let mut out = vec![0u8; n * n * 4];
+    let (x, y) = ((n - cw) / 2, (n - ch) / 2);
+    for r in 0..ch {
+        out[((y + r) * n + x) * 4..][..cw * 4].copy_from_slice(&px[((y0 + r) * w + x0) * 4..][..cw * 4]);
+    }
+    Ok((n, out))
+}
+
+/// Without its plain background, if it has one instead of a transparent one: whatever is like its corners and hangs
+/// together with its rim.
+fn uncovered(w: usize, h: usize, mut px: Vec<u8>) -> Vec<u8> {
+    let dot = |px: &[u8], i: usize| -> [i32; 3] { [0, 1, 2].map(|k| px[i * 4 + k] as i32) };
+    let far = |a: [i32; 3], b: [i32; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).max().unwrap_or(0);
+    if px.as_chunks::<4>().0.iter().any(|p| p[3] < 128) {
+        return px;
+    }
+    let corners = [0, w - 1, (h - 1) * w, h * w - 1].map(|i| dot(&px, i));
+    let back = corners[0];
+    if corners.iter().any(|c| far(*c, back) > 24) {
+        return px;
+    }
+    let mut off = vec![false; w * h];
+    let mut all: Vec<usize> = (0..w).flat_map(|x| [x, (h - 1) * w + x]).chain((0..h).flat_map(|y| [y * w, y * w + w - 1])).collect();
+    while let Some(i) = all.pop() {
+        if off[i] || far(dot(&px, i), back) > 30 {
+            continue;
+        }
+        off[i] = true;
+        let (x, y) = (i % w, i / w);
+        all.extend([(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)].into_iter().flatten());
+    }
+    // The dots beside it are part background, part whatever is on the picture there: only that is left of them.
+    let was = px.clone();
+    for i in 0..w * h {
+        if off[i] {
+            px[i * 4 + 3] = 0;
+            continue;
+        }
+        let (x, y) = (i % w, i / w);
+        let near = || (y.saturating_sub(2)..(y + 3).min(h)).flat_map(|v| (x.saturating_sub(2)..(x + 3).min(w)).map(move |u| v * w + u));
+        if near().any(|j| off[j]) {
+            let c = near().map(|j| dot(&was, j)).max_by_key(|c| far(*c, back)).unwrap_or(back);
+            let much = far(dot(&was, i), back) as f32 / far(c, back).max(1) as f32;
+            (0..3).for_each(|k| px[i * 4 + k] = c[k] as u8);
+            px[i * 4 + 3] = (((much - 0.10) / 0.80).clamp(0.0, 1.0) * 255.0) as u8;
+        }
+    }
+    px
+}
+
+/// A picture from anywhere becomes one of them: what it is called there.
+pub fn imports(from: &Path) -> Result<String, String> {
+    let (n, px) = dots(from)?;
     let clear = px.as_chunks::<4>().0.iter().filter(|p| p[3] < 128).count();
     if clear < px.len() / 4 / 50 {
-        return Err("IT HAS NO TRANSPARENT BACKGROUND: IT WOULD BE A PLAIN SQUARE".into());
+        return Err("IT HAS NO TRANSPARENT OR PLAIN BACKGROUND: IT WOULD BE A FULL SQUARE".into());
     }
     if clear + 200 > px.len() / 4 {
         return Err("THERE IS NOTHING ON IT".into());
     }
     let dir = folder().ok_or("NO FOLDER TO KEEP IT IN")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let stem: String = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).take(28).collect();
+    let stem: String = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).take(24).collect();
     let stem = stem.trim_matches('-');
     let stem = if stem.is_empty() { "logo" } else { stem };
-    let small = shrunk(w as usize, &px);
+    let small = shrunk(n, &px);
     let png = dir.join("new.tmp");
     russet_render::write_png(&png, DOTS as u32, DOTS as u32, &small).map_err(|e| e.to_string())?;
     let made = std::fs::read(&png).map_err(|e| e.to_string())?;
@@ -131,6 +218,27 @@ pub fn imports(from: &Path) -> Result<String, String> {
         }
     }
     Err("TOO MANY OF THAT NAME".into())
+}
+
+/// One of the pictures as shapes of so many colours, beside it in the folder: what that is called.
+pub fn vector(name: &str, colors: u8) -> Result<String, String> {
+    let dir = folder().ok_or("NO FOLDER TO KEEP IT IN")?;
+    let (n, px) = dots(&dir.join(name))?;
+    let drawn = crate::trace::traces(n, &px, colors);
+    if drawn.layers.is_empty() {
+        return Err("THERE IS NOTHING ON IT".into());
+    }
+    let to = format!("{}-{colors}.svg", name.trim_end_matches(".png"));
+    // (One that is there already may be somebody's logo: another beside it.)
+    let to = (1..).map(|n| if n == 1 { to.clone() } else { format!("{}-{n}.svg", to.trim_end_matches(".svg")) }).find(|t| !dir.join(t).exists()).unwrap_or(to);
+    std::fs::write(dir.join(&to), drawn.svg()).map_err(|e| e.to_string())?;
+    Ok(to)
+}
+/// Such shapes aren't wanted after all.
+pub fn forgets(name: &str) {
+    if let Some(d) = folder().filter(|_| name.ends_with(".svg") && !name.contains(['/', '\\'])) {
+        let _ = std::fs::remove_file(d.join(name));
+    }
 }
 
 /// The mean of whatever lies under each dot, with as much weight as there is of it.
@@ -272,28 +380,58 @@ fn dyes(all: impl Iterator<Item = Option<[Rgb; 2]>>) {
 /// From now on the clubs are called and look as they do in this league.
 pub fn wears(l: &League) {
     dyes((0..CLUBS.len()).map(|c| l.clubs.get(c).and_then(|k| k.brand.ui.or_else(|| {
+        // (Pages know the colours of those that are always the same.)
         let (now, first) = (l.kit(Some(c as u8)).paint, Kit::first(c as u8).paint);
         ([now.base, now.second] != [first.base, first.second]).then_some([now.base, now.second])
     }))));
     puts((0..CLUBS.len()).map(|c| match l.clubs.get(c) {
-        Some(k) => {
+        Some(_) => {
+            let brand = l.shows(c as u8);
             // (What is drawn from its colours changes with them.)
             let (kit, first) = (l.kit(Some(c as u8)).paint, Kit::first(c as u8).paint);
             let two = [kit.base, kit.second];
-            let drawn = match k.brand.sign {
+            let drawn = match brand.sign {
                 Sign::Crest(_) => true,
                 Sign::First => c >= stage::FILED as usize && two != [first.base, first.second],
-                Sign::Picture(_) => false,
+                Sign::Picture(_) | Sign::Own(_) => false,
             };
-            (k.brand.clone(), drawn.then_some(two))
+            (brand, drawn.then_some(two))
         }
         None => Default::default(),
     }).collect());
 }
 /// Everybody is who they always were.
 pub fn nobody() {
-    dyes(std::iter::empty());
-    puts(vec![Default::default(); CLUBS.len()]);
+    let Some(all) = DEALT.read().ok().and_then(|d| d.clone()) else {
+        dyes(std::iter::empty());
+        puts(vec![Default::default(); CLUBS.len()]);
+        return;
+    };
+    let two = |x: &Came| [x.paint.base, x.paint.second];
+    dyes(all.iter().map(|x| Some(two(x))));
+    puts(all.iter().map(|x| (Brand { town: x.town.clone(), name: x.name.clone(), short: x.short.clone(), sign: Sign::Crest(x.crest), ui: None }, Some(two(x)))).collect());
+}
+
+/// Those who play when there is no league: dealt when the game starts.
+static DEALT: RwLock<Option<Arc<Vec<Came>>>> = RwLock::new(None);
+pub fn deals(seed: u64) {
+    if let Ok(mut d) = DEALT.write() {
+        *d = Some(Arc::new(teams::deal(seed, CLUBS.len())));
+    }
+    nobody();
+}
+/// What one of them wears (none: nobody was dealt).
+pub(crate) fn worn(club: usize, away: bool) -> Option<Paint> {
+    let d = DEALT.read().ok()?;
+    let x = d.as_ref()?.get(club % CLUBS.len())?;
+    Some(if away { closet::made(club as u8, 1, &x.paint) } else { x.paint })
+}
+/// Whether a club's sign is a shield (a drawn one fills its place less).
+pub fn shield(club: usize) -> bool {
+    match shown(club).as_deref() {
+        Some(s) => matches!(s, Shown::Crest(_)),
+        None => club >= stage::FILED as usize,
+    }
 }
 
 fn puts(want: Vec<Want>) {
@@ -322,9 +460,12 @@ fn puts(want: Vec<Want>) {
 
 /// A sign as it would look on a club in these two colours. None: there is no such picture (any longer).
 fn shows(club: usize, sign: &Sign, two: [Rgb; 2], short: &str) -> Option<Shown> {
-    let (light, dark) = logos::edges(club);
+    // (Letters and edge are of the club's own shades, or of these colours'.)
+    let (light, dark) = if two == [stage::first(club).color, stage::first(club).second] { logos::edges(club) } else { ([0xfb, 0xfa, 0xf5], two[0].map(|x| (x as f32 * 0.20 + 9.0) as u8)) };
     let k = match sign {
+        Sign::Picture(f) if f.ends_with(".svg") => return Drawn::reads(&std::fs::read_to_string(folder()?.join(f)).ok()?).map(Shown::Drawn),
         Sign::Picture(f) => return Picture::read(&folder()?.join(f)).map(Shown::Picture),
+        Sign::Own(k) => return Some(Shown::First(*k as usize % stage::FILED as usize)),
         Sign::Crest(k) => *k as usize,
         Sign::First if club < stage::FILED as usize => return Some(Shown::First(club)),
         Sign::First => logos::shape(&CLUBS[club].id),
@@ -340,6 +481,7 @@ fn layers(s: &Shown, n: usize) -> Vec<(Rgb, Vec<u8>)> {
         Shown::First(c) => logos::flat_of(logos::came_with(*c), n),
         Shown::Crest(l) => logos::flat_of(l, n),
         Shown::Picture(p) => p.flat(n),
+        Shown::Drawn(d) => d.flat(n),
     }
 }
 
@@ -358,6 +500,7 @@ pub fn draw(c: &mut Canvas, club: usize, at: Vec2, size: f32) -> bool {
         Some(Shown::First(k)) => logos::paints(c, logos::came_with(*k), at, size),
         Some(Shown::Crest(l)) => logos::paints(c, l, at, size),
         Some(Shown::Picture(p)) => p.paints(c, at, size),
+        Some(Shown::Drawn(d)) => d.paints(c, at, size),
         None => return false,
     }
     true
@@ -367,7 +510,7 @@ pub fn flat(club: usize, n: usize) -> Option<Vec<(Rgb, Vec<u8>)>> {
 }
 /// Whether a club shows a picture of one's own.
 pub fn pictured(club: usize) -> bool {
-    matches!(shown(club).as_deref(), Some(Shown::Picture(_)))
+    matches!(shown(club).as_deref(), Some(Shown::Picture(_) | Shown::Drawn(_)))
 }
 
 /// Where a robot finds the sign and the letters of a club that has its own: the image, and which of its cells.
@@ -496,10 +639,17 @@ mod tests {
             russet_render::write_png(&dir.join(name), w, h, &px).unwrap();
             dir.join(name)
         };
-        assert!(imports(&made("wide.png", 400, 300, true)).unwrap_err().contains("SQUARE, LIKE 1080"));
+        // (What isn't square stands in the middle of a square.)
+        let (n, wide) = dots(&made("wide.png", 400, 300, true)).unwrap();
+        assert!(n < 320 && wide[(n / 2 * n + n / 2) * 4 + 3] == 255 && wide[(2 * n + n / 2) * 4 + 3] == 0, "{n}");
         assert!(imports(&made("tiny.png", 60, 60, true)).unwrap_err().contains("TOO SMALL"));
-        assert!(imports(&made("solid.png", 300, 300, false)).unwrap_err().contains("NO TRANSPARENT"));
-        assert!(imports(&dir.join("not there.png")).is_err() && imports(Path::new("a.jpg")).unwrap_err().contains("ONLY PNG"));
+        assert!(imports(&made("solid.png", 300, 300, false)).unwrap_err().contains("THERE IS NOTHING ON IT"));
+        assert!(imports(&dir.join("not there.png")).is_err() && imports(Path::new("a.bmp")).unwrap_err().contains("ONLY PNG"));
+        // A plain background goes, and what is of its colour inside the sign stays.
+        let on: Vec<u8> = (0..300 * 300).flat_map(|i| { let r = (((i % 300) as f32 - 150.0).powi(2) + ((i / 300) as f32 - 150.0).powi(2)).sqrt(); if r > 100.0 || r < 30.0 { [250, 251, 250, 255] } else { [30, 60, 160, 255] } }).collect();
+        let free = uncovered(300, 300, on);
+        let a = |x: usize, y: usize| free[(y * 300 + x) * 4 + 3];
+        assert!(a(5, 5) == 0 && a(150, 150) == 255 && a(150, 80) == 255 && a(150, 20) == 0);
         let small = shrunk(300, &russet_render::read_png(&made("fine.png", 300, 300, true)).unwrap().2);
         assert!(small.len() == DOTS * DOTS * 4 && small[3] == 0 && small[DOTS * 4 - 4..DOTS * 4] == [200, 30, 60, 255]);
         std::fs::remove_dir_all(&dir).unwrap();

@@ -10,6 +10,7 @@
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 
 pub mod actor;
+pub mod ahead;
 pub mod body;
 pub mod cast;
 pub mod brand;
@@ -48,6 +49,7 @@ pub mod rise;
 pub mod runner;
 pub mod seats;
 pub mod seven;
+pub mod offices;
 pub mod sets;
 pub mod snap;
 pub mod stage;
@@ -57,6 +59,7 @@ pub mod party;
 pub mod react;
 pub mod talk;
 pub mod temper;
+pub mod trace;
 pub mod traits;
 pub mod wear;
 

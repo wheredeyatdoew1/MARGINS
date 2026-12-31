@@ -337,15 +337,12 @@ pub fn step(w: &mut World, f: &mut Field) {
     if fresh & AUTO != 0 {
         (p.auto, p.button, p.held) = (1 - p.auto.min(1), 0, 0.0);
     }
-    if fresh & AGAIN != 0 && p.drill == MATCH {
-        crate::pace::skips(&mut p);
-    }
     let flies = p.phase == OVER && w.get::<Ball>(entity(p.ball)).is_some_and(|b| b.state == THROWN && b.clock < 2.0);
     let busy = |a: &Athlete| flies || crate::party::goes_on(a) || a.throws >= 0.0 || a.carries != 0 || a.mode != UP || a.shook > 0.0 || a.shove != 0.0 || p.result == TACKLED && a.shoves == 0 && a.heat > temper::ENOUGH && a.foe != NOBODY;
     // (Nobody waits for one who won't get up again.)
     let busy = |a: &Athlete| a.fits < 0.0 && busy(a);
-    // (Whoever stands there already with a clock that runs isn't sent off again.)
-    let anew = fresh & AGAIN != 0 && !(crate::pace::on(&p) && (p.phase == SET || p.left <= 0.0 && p.runs != 0));
+    // (Only what is no match begins again: there it is one play forward, [`crate::ahead`].)
+    let anew = fresh & AGAIN != 0 && p.drill != MATCH;
     if anew || p.phase == OVER && p.clock > after(&p) && (p.clock > after(&p) + LONGER || !w.query_ref::<&Athlete>().any(busy)) {
         p.phase = FRESH;
     }
@@ -740,7 +737,7 @@ fn join(w: &mut World, parts: &[Part], rng: &mut Rng, team: u32, slot: u32, job:
 }
 
 /// What somebody of a club has now, about.
-fn has_now(p: &Play, shop: &wear::Shop, cast: Option<&cast::Cast>, club: usize, k: usize, size: wear::Size) -> traits::Row {
+pub(crate) fn has_now(p: &Play, shop: &wear::Shop, cast: Option<&cast::Cast>, club: usize, k: usize, size: wear::Size) -> traits::Row {
     let (_, top, gap) = seven::drawn(p, cast, club as u32, k, size.full);
     let mut r: traits::Row = std::array::from_fn(|t| top[t] - 0.35 * gap[t]);
     (0..wear::ZONES).for_each(|z| wear::costs(&shop.worn[club][k], z).for_each(|(t, x)| r[t] -= x));
@@ -1225,10 +1222,13 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         true
     });
     // Throws.
+    // (A person's passer can jump and throw.)
+    let (human, auto) = (p.human, p.auto);
+    let own = |m: &Man| auto == 0 && m.is(human);
     let downs: Vec<Id> = men.iter().filter(|m| m.a.mode == DOWN || m.a.mode == FALL).map(|m| id(m.e)).collect();
     for i in 0..men.len() {
         let m = &mut men[i];
-        if let (Some((to, zip, lead)), true) = (m.o.throw, m.a.carries != 0 && m.a.throws < 0.0 && m.feet()) {
+        if let (Some((to, zip, lead)), true) = (m.o.throw, m.a.carries != 0 && m.a.throws < 0.0 && (m.feet() || own(m) && m.a.mode == LEAP && m.a.dove == 0)) {
             (m.a.throws, m.a.target, m.a.zip, m.a.lead) = (0.0, to, zip, lead);
             (m.a.wild, m.a.shoved, m.a.whip) = (flight::draw(rng), [0.0; 3], 0.0);
         }
@@ -1242,7 +1242,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
         shoved *= 1.0 - ((1.2 + 11.0 * cool * cool) * dt).min(1.0);
         m.a.shoved = shoved.to_array();
         let back = m.a.whip == 0.0 && m.a.carries != 0;
-        if back && !matches!(m.a.mode, UP) {
+        if back && !matches!(m.a.mode, UP) && !(own(m) && m.a.mode == LEAP && m.a.dove == 0) {
             // (On his way down with the arm still back: he keeps it.)
             m.a.throws = -1.0;
             continue;

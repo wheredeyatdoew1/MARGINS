@@ -2,7 +2,7 @@
 //! with it presses is what happens. And what only comes up in whole matches: covers under a ball that comes down short.
 
 use margins::play::{self, HANDED, MATCH, Play, THROWS};
-use margins::{A, Athlete, B, Id, JUKE_RIGHT, JUMP, LB, NOBODY, Pad, SNAP, UP, body, eleven, stage};
+use margins::{A, Athlete, B, Id, JUKE_RIGHT, JUMP, LB, NOBODY, Pad, SNAP, UP, ahead, body, eleven, pace, seven, stage};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
 use russet_core::doll::Limb;
@@ -364,4 +364,44 @@ fn everybody_makes_of_a_play_what_it_was() {
     println!("{plays} plays, {shown} reactions: {seen:?}; {rises} getups, both hands in the air: {high:?}");
     assert!(plays > 12 && seen.len() >= 16 && (2..=12).contains(&(shown / plays)), "{plays} plays, {shown} shown, {} kinds", seen.len());
     assert!(rises > 60 && high.len() * 100 <= rises as usize * 2, "{rises} getups, {} with both arms up", high.len());
+}
+
+/// A whole match, one play forward at a time: it ends, the clock and the score only go one way, and it has about as many
+/// plays in it as one that is played.
+#[test]
+fn a_match_goes_by_one_play_at_a_time() {
+    for (seed, clock) in [(3, pace::FAST), (4, pace::BROADCAST), (5, pace::FULL)] {
+        let mut app = field(seed, 1);
+        let (e, mut p) = seat(&app);
+        p.long = pace::fits(clock, 5) as f32 * 60.0;
+        p.winds(clock, 0.0);
+        app.world.insert(e, p);
+        let who = ahead::strangers();
+        let (mut plays, mut was, mut ended) = (0, ([0; 2], 1, f32::MAX), Vec::new());
+        for _ in 0..600 {
+            for _ in 0..6 {
+                frames(&mut app, 1);
+                if seat(&app).1.phase == play::SET {
+                    break;
+                }
+            }
+            let Some((p, snap)) = ahead::plays(&app.world, &who, None) else { break };
+            assert!(p.quarter > was.1 || p.left <= was.2 || p.over != 0, "{} s left after {}", p.left, was.2);
+            assert!((0..2).all(|c| p.score[c] >= was.0[c]) && p.then_spot.abs() < seven::GOAL && (1..=4).contains(&p.then_down) && p.then_first > p.then_spot - 0.01);
+            was = (p.score, p.quarter, p.left);
+            if let Some(s) = snap {
+                assert_eq!(s.score, p.score);
+                plays += 1;
+                ended.push(s);
+            }
+            app.world.insert(e, p);
+            if p.over != 0 {
+                break;
+            }
+        }
+        let p = seat(&app).1;
+        let kicks = ended.iter().filter(|s| s.kicked()).count();
+        println!("{}: {plays} plays, {kicks} kicks, {:?}", pace::NAMES[clock as usize], p.score);
+        assert!(p.over != 0 && (95..195).contains(&plays) && kicks > 6, "{plays} plays, {kicks} kicks, quarter {}, {} s left", p.quarter, p.left);
+    }
 }

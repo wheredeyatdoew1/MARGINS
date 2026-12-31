@@ -134,6 +134,12 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
             head.len() as u32 - 1
         })));
     }
+    // The skin under the hair has the hair's colour: from afar both are a few triangles, and it would come through.
+    let hair: Vec<(Vec3, Rgb)> = f.locks.iter().flat_map(|l| of(*l)).flatten().collect::<std::collections::HashSet<u32>>().into_iter().map(|i| { let p = corner(i); (p.0, p.3) }).collect();
+    let under = |p: Vec3, n: Vec3| {
+        let near = |q: &Vec3| { let d = *q - p; (d.length(), d.dot(n)) };
+        hair.iter().filter(|h| { let (l, up) = near(&h.0); l < 0.055 && up > 0.3 * l }).min_by(|a, b| near(&a.0).0.total_cmp(&near(&b.0).0).then(a.1.cmp(&b.1))).map(|h| h.1)
+    };
     // Its face: a picture on the skin, wherever that looks ahead; the rest of it is plain.
     let mut skin: Rgb = [200; 3];
     for t in of(f.face) {
@@ -144,7 +150,7 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
             let p = &c[k];
             head.push((p.0, p.1));
             // (A sheet of four by five of them, of which this is the first.)
-            hues.push(if ahead { on_face(p.2.x * 4.0, p.2.y * 5.0) } else { dyed(p.3) });
+            hues.push(if ahead { on_face(p.2.x * 4.0, p.2.y * 5.0) } else { dyed(under(p.0, p.1).unwrap_or(p.3)) });
             head.len() as u32 - 1
         })));
     }
@@ -187,10 +193,17 @@ pub fn person(look: &Look, suit: &Suit, face: &str, acts: &[(Act, f32)], picks: 
     let tris = seen(&[&poses[picks[0]], &poses[picks[1]]], &tris);
     let rest = &poses[picks[2]];
     let mut levels: [Vec<[u32; 3]>; LEVELS] = Default::default();
-    let mut from = tris;
+    // (A head is what one looks at, and it has a share of its own.)
+    let (mut top, mut from): (Vec<_>, Vec<_>) = tris.into_iter().partition(|t| (far as u32..(far + heads) as u32).contains(&t[0]));
     for (k, most) in MOST.into_iter().enumerate() {
-        from = fewer(rest, &paint, &from, most);
-        levels[k] = from.clone();
+        if from.len() + top.len() > most {
+            top = fewer(rest, &paint, &top, (most * 5 / 8).max(most.saturating_sub(from.len())));
+            from = fewer(rest, &paint, &from, most - top.len());
+        }
+        levels[k] = from.iter().chain(&top).copied().collect();
+        if std::env::var_os("SAY").is_some() {
+            println!("{k}: {} of {}", top.len(), levels[k].len());
+        }
     }
     let mut to = vec![u32::MAX; paint.len()];
     let mut keep = Vec::new();

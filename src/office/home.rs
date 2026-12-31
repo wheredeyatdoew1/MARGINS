@@ -8,7 +8,7 @@ use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, ROW, mix, on};
 use margins::league::record::Snap;
 use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, OPENING, QUARTERS, SEMIS, week_name};
 use margins::league::founding::Step;
-use margins::stage::{CLUBS, FILED};
+use margins::stage::CLUBS;
 
 /// How wide the list on the left is, and where the pages beside it begin.
 const LIST: f32 = 264.0;
@@ -197,7 +197,7 @@ impl Office {
             let cx = if i == 0 { bx } else { bx + bw - block };
             p.rect(cx, by, block, bh, color(c), 1.0);
             let from = p.out.len();
-            crate::kit::logo(p.out, c, (cx + block * 0.5) * k, (by + bh * 0.5) * k, (if c < FILED as u8 { (bh * 1.36).min(block * 1.25) } else { bh.min(block * 0.94) }) * k, 1.0);
+            crate::kit::logo(p.out, c, (cx + block * 0.5) * k, (by + bh * 0.5) * k, (if !margins::brand::shield(c as usize) { (bh * 1.36).min(block * 1.25) } else { bh.min(block * 0.94) }) * k, 1.0);
             crate::kit::clip(p.out, from, [cx * k, by * k, (cx + block) * k, (by + bh) * k]);
             let tx = edge + sign * (block + 24.0);
             let room = bw * 0.5 - block - 100.0;

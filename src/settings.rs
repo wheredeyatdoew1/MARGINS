@@ -20,6 +20,8 @@ pub enum Is {
     Shadows,
     Corners,
     Clouds,
+    Hours,
+    Same,
     Fog,
     Bloom,
     Glare,
@@ -81,6 +83,15 @@ enum Kind {
 }
 use Kind::{Pick, Slide};
 
+impl Kind {
+    fn within(&self, v: i32) -> i32 {
+        match self {
+            Pick(l) => v.clamp(0, l.len() as i32 - 1),
+            Slide(a, b, ..) => v.clamp(*a, *b),
+        }
+    }
+}
+
 struct Row {
     is: Is,
     tab: usize,
@@ -90,7 +101,9 @@ struct Row {
     usual: i32,
 }
 
-pub const TABS: [&str; 5] = ["GRAPHICS", "PERFORMANCE", "SOUND", "CONTROLS", "GAME"];
+pub const TABS: [&str; 7] = ["GRAPHICS", "LIGHTING", "PERFORMANCE", "SOUND", "CONTROLS", "KEYS", "GAME"];
+/// The page that only says which key does what ([`KEYS`]).
+pub const KEYS_: usize = 5;
 const SWITCH: Kind = Pick(&["OFF", "ON"]);
 pub const CAPS: [u32; 11] = [0, 30, 60, 75, 90, 100, 120, 144, 165, 200, 240];
 
@@ -105,56 +118,58 @@ const ROWS: [Row; N] = [
     row(Is::Shadows, 0, "SHADOWS", Pick(&["OFF", "LOW", "HIGH"]), 2, "The shadows that sun and floodlights throw. LOW has rougher edges."),
     row(Is::Corners, 0, "AMBIENT OCCLUSION", SWITCH, 1, "Soft darkness where things meet: under helmets, between plates, at feet."),
     row(Is::Clouds, 0, "CLOUDS", SWITCH, 1, "Clouds over the stadium, and their shadows on the grass."),
-    row(Is::Fog, 0, "HAZE", Slide(0, 200, 10, "%"), 100, "How thick the air is, and the beams of light in it."),
-    row(Is::Bloom, 0, "BLOOM", Slide(0, 200, 10, "%"), 100, "How much bright things glow."),
-    row(Is::Glare, 0, "GLARE", Slide(0, 200, 10, "%"), 100, "The rays round lamps and the sun."),
+    row(Is::Hours, 1, "TIME OF DAY", Pick(&["DAY", "DUSK", "NIGHT"]), 0, "Which light the rest of this page is about. A game that waits shows it at once."),
+    row(Is::Same, 1, "SAME AT ANY TIME", SWITCH, 0, "ON gives day, dusk and night what this time of day has now, and keeps them together."),
+    row(Is::Fog, 1, "HAZE", Slide(0, 200, 10, "%"), 100, "How thick the air is, and the beams of light in it."),
+    row(Is::Bloom, 1, "BLOOM", Slide(0, 200, 10, "%"), 100, "How much bright things glow."),
+    row(Is::Glare, 1, "GLARE", Slide(0, 200, 10, "%"), 100, "The rays round lamps and the sun."),
     row(Is::Smears, 0, "MOTION BLUR", Slide(0, 150, 10, "%"), 100, "Fast things smear. Whoever you follow stays sharp. 0 turns it off."),
     row(Is::Focus, 0, "DEPTH OF FIELD", Slide(0, 150, 10, "%"), 100, "Softens the stands far behind, and more in replays. 0 turns it off."),
-    row(Is::Bright, 0, "BRIGHTNESS", Slide(-10, 10, 1, ""), 0, "How bright the field is."),
-    row(Is::Contrast, 0, "CONTRAST", Slide(-10, 10, 1, ""), 0, "How far light and dark are apart."),
-    row(Is::Color, 0, "COLOR", Slide(0, 160, 10, "%"), 100, "How strong the colors are. 0 is black and white."),
-    row(Is::Edges, 0, "VIGNETTE", Slide(0, 200, 10, "%"), 100, "How much darker the picture gets towards its edges."),
-    row(Is::Full, 1, "FULL SCREEN", SWITCH, 0, "The whole screen or a window. F11 does it too."),
-    row(Is::Vsync, 1, "V-SYNC", Pick(&["OFF", "FAST", "ADAPTIVE", "ON"]), 3, "ON never tears. ADAPTIVE shows a late picture at once. FAST draws freely without tearing. OFF is quickest and tears."),
-    row(Is::Cap, 1, "FRAME LIMIT", Pick(&["NONE", "30", "60", "75", "90", "100", "120", "144", "165", "200", "240"]), 0, "The most pictures a second. Keeps a graphics card cool and quiet."),
-    row(Is::Quick, 1, "LOW LATENCY", SWITCH, 1, "Starts each picture as late as it can, so that it shows what your hands do right now."),
-    row(Is::Dlss, 1, "NVIDIA DLSS", Pick(&["OFF", "PERFORMANCE", "BALANCED", "QUALITY", "DLAA"]), 0, "A sharp picture for less work, on NVIDIA RTX cards."),
-    row(Is::Scale, 1, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "Draws the field smaller and makes it as large as the screen. Faster, and softer. What is written stays sharp."),
-    row(Is::Samples, 1, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "How closely the edges of things are looked at. More is smoother, and slower."),
-    row(Is::Sharp, 1, "SHARPNESS", Slide(0, 100, 10, "%"), 30, "How much the finished picture is sharpened."),
-    row(Is::Detail, 1, "DISTANT DETAIL", Pick(&["LOW", "MEDIUM", "HIGH"]), 2, "How closely things far away are made."),
-    row(Is::Cameras, 1, "STADIUM SCREENS", Pick(&["SCORE ONLY", "LIVE CAMERAS"]), 1, "Live cameras draw the field again for the screens over the stands."),
-    row(Is::Rate, 1, "SHOW FRAME RATE", SWITCH, 0, "Pictures a second, and how long one takes, at the upper edge."),
-    row(Is::Sound, 2, "SOUND", SWITCH, 1, "All of it, on or off. M does it too."),
-    row(Is::Loud, 2, "VOLUME", Slide(0, 100, 5, "%"), 80, "How loud all of it is."),
-    row(Is::Air, 2, "STADIUM", Slide(0, 200, 10, "%"), 100, "The sound of being outdoors."),
-    row(Is::Steps, 2, "FOOTSTEPS", Slide(0, 200, 10, "%"), 100, "The steps, each from the foot that lands."),
-    row(Is::Hits, 2, "HITS", Slide(0, 200, 10, "%"), 100, "Metal on metal, falls, slides and catches."),
-    row(Is::Rooms, 2, "INDOORS", Slide(0, 200, 10, "%"), 100, "The hum of garages and other rooms."),
-    row(Is::Clicks, 2, "BUTTONS", Slide(0, 200, 10, "%"), 100, "The click of everything you press on a page."),
-    row(Is::Ears, 2, "LISTENING ON", Pick(&["SPEAKERS", "HEADPHONES"]), 1, "Headphones hear above, below and behind."),
-    row(Is::Behind, 2, "BEHIND OTHER WINDOWS", Pick(&["QUIET", "GOES ON"]), 1, "What you hear while another window is in front."),
-    row(Is::Mouse, 3, "MOUSE SPEED", Slide(-9, 9, 1, ""), 0, "How quickly the mouse turns the view. [ and ] do it too."),
-    row(Is::Stick, 3, "RIGHT STICK SPEED", Slide(30, 200, 10, "%"), 100, "How quickly the right stick turns the view."),
-    row(Is::Loose, 3, "DEAD ZONE", Slide(4, 40, 2, "%"), 16, "How far a stick has to go before it counts. More, if yours drifts."),
-    row(Is::Upside, 3, "INVERT LOOK", SWITCH, 0, "Turns up and down round, for mouse and stick."),
-    row(Is::Rumble, 3, "RUMBLE", Slide(0, 100, 10, "%"), 100, "How hard a hit shakes the controller."),
-    row(Is::Hints, 3, "HELP LINE", SWITCH, 1, "Which key does what, along the lower edge. H does it too."),
-    row(Is::Plays, 4, "CAMERA WHEN YOU PLAY", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 0, "Where a game begins from. C changes it at any time."),
-    row(Is::Watches, 4, "CAMERA WHEN YOU WATCH", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 1, "The same, while the computer plays."),
-    row(Is::Cockpit, 4, "COCKPIT VIEW", Slide(80, 130, 5, ""), 120, "How wide you see out of the cockpit, across the screen, in degrees."),
-    row(Is::Sways, 4, "COCKPIT ROLL", Slide(0, 100, 10, "%"), 100, "How far your view leans and falls over with the unit's head."),
-    row(Is::Shakes, 4, "CAMERA SHAKE", Slide(0, 150, 10, "%"), 100, "How much a hit shakes the picture."),
-    row(Is::Back, 4, "CAMERA DISTANCE", Slide(70, 160, 5, "%"), 100, "How far behind your player the camera is."),
-    row(Is::Wide, 4, "FIELD OF VIEW", Slide(80, 140, 5, "%"), 100, "How wide you see from behind your player."),
-    row(Is::Size, 4, "INTERFACE SIZE", Slide(80, 130, 5, "%"), 100, "How large scores, cards and keys are in a game."),
-    row(Is::Cards, 4, "PLAYER CARDS", SWITCH, 1, "The cards in the lower right corner, and their lines."),
-    row(Is::Pilots, 4, "PILOTS IN THE CARDS", SWITCH, 1, "The live picture out of the cockpit in each card."),
-    row(Is::Named, 4, "NAME TAGS", Pick(&["OFF", "KEY PLAYERS", "EVERYBODY"]), 2, "The names below the players. Key players are yours, whoever has the ball and the nearest of the others."),
-    row(Is::Worn, 4, "WEAR AND TEAR FIGURE", SWITCH, 1, "The figure in the lower left corner."),
-    row(Is::Routes, 4, "PLAY ART", SWITCH, 1, "The routes drawn on the grass before the snap."),
-    row(Is::Calls, 4, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When all the plays come up to choose from. X opens and closes them at any time before the snap."),
-    row(Is::Posts, 4, "LIVE POSTS", SWITCH, 1, "The posts that come in while a league's game goes on."),
+    row(Is::Bright, 1, "BRIGHTNESS", Slide(-10, 10, 1, ""), 0, "How bright the field is."),
+    row(Is::Contrast, 1, "CONTRAST", Slide(-10, 10, 1, ""), 0, "How far light and dark are apart."),
+    row(Is::Color, 1, "COLOR", Slide(0, 160, 10, "%"), 100, "How strong the colors are. 0 is black and white."),
+    row(Is::Edges, 1, "VIGNETTE", Slide(0, 200, 10, "%"), 100, "How much darker the picture gets towards its edges."),
+    row(Is::Full, 2, "FULL SCREEN", SWITCH, 0, "The whole screen or a window. F11 does it too."),
+    row(Is::Vsync, 2, "V-SYNC", Pick(&["OFF", "FAST", "ADAPTIVE", "ON"]), 3, "ON never tears. ADAPTIVE shows a late picture at once. FAST draws freely without tearing. OFF is quickest and tears."),
+    row(Is::Cap, 2, "FRAME LIMIT", Pick(&["NONE", "30", "60", "75", "90", "100", "120", "144", "165", "200", "240"]), 0, "The most pictures a second. Keeps a graphics card cool and quiet."),
+    row(Is::Quick, 2, "LOW LATENCY", SWITCH, 1, "Starts each picture as late as it can, so that it shows what your hands do right now."),
+    row(Is::Dlss, 2, "NVIDIA DLSS", Pick(&["OFF", "PERFORMANCE", "BALANCED", "QUALITY", "DLAA"]), 0, "A sharp picture for less work, on NVIDIA RTX cards."),
+    row(Is::Scale, 2, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "Draws the field smaller and makes it as large as the screen. Faster, and softer. What is written stays sharp."),
+    row(Is::Samples, 2, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "How closely the edges of things are looked at. More is smoother, and slower."),
+    row(Is::Sharp, 2, "SHARPNESS", Slide(0, 100, 10, "%"), 30, "How much the finished picture is sharpened."),
+    row(Is::Detail, 2, "DISTANT DETAIL", Pick(&["LOW", "MEDIUM", "HIGH"]), 2, "How closely things far away are made."),
+    row(Is::Cameras, 2, "STADIUM SCREENS", Pick(&["SCORE ONLY", "LIVE CAMERAS"]), 1, "Live cameras draw the field again for the screens over the stands."),
+    row(Is::Rate, 2, "SHOW FRAME RATE", SWITCH, 0, "Pictures a second, and how long one takes, at the upper edge."),
+    row(Is::Sound, 3, "SOUND", SWITCH, 1, "All of it, on or off. M does it too."),
+    row(Is::Loud, 3, "VOLUME", Slide(0, 100, 5, "%"), 80, "How loud all of it is."),
+    row(Is::Air, 3, "STADIUM", Slide(0, 200, 10, "%"), 100, "The sound of being outdoors."),
+    row(Is::Steps, 3, "FOOTSTEPS", Slide(0, 200, 10, "%"), 100, "The steps, each from the foot that lands."),
+    row(Is::Hits, 3, "HITS", Slide(0, 200, 10, "%"), 100, "Metal on metal, falls, slides and catches."),
+    row(Is::Rooms, 3, "INDOORS", Slide(0, 200, 10, "%"), 100, "The hum of garages and other rooms."),
+    row(Is::Clicks, 3, "BUTTONS", Slide(0, 200, 10, "%"), 100, "The click of everything you press on a page."),
+    row(Is::Ears, 3, "LISTENING ON", Pick(&["SPEAKERS", "HEADPHONES"]), 1, "Headphones hear above, below and behind."),
+    row(Is::Behind, 3, "BEHIND OTHER WINDOWS", Pick(&["QUIET", "GOES ON"]), 1, "What you hear while another window is in front."),
+    row(Is::Mouse, 4, "MOUSE SPEED", Slide(-9, 9, 1, ""), 0, "How quickly the mouse turns the view. [ and ] do it too."),
+    row(Is::Stick, 4, "RIGHT STICK SPEED", Slide(30, 200, 10, "%"), 100, "How quickly the right stick turns the view."),
+    row(Is::Loose, 4, "DEAD ZONE", Slide(4, 40, 2, "%"), 16, "How far a stick has to go before it counts. More, if yours drifts."),
+    row(Is::Upside, 4, "INVERT LOOK", SWITCH, 0, "Turns up and down round, for mouse and stick."),
+    row(Is::Rumble, 4, "RUMBLE", Slide(0, 100, 10, "%"), 100, "How hard a hit shakes the controller."),
+    row(Is::Hints, 4, "HELP LINE", SWITCH, 1, "Which key does what, along the lower edge. H does it too."),
+    row(Is::Plays, 6, "CAMERA WHEN YOU PLAY", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 0, "Where a game begins from. C changes it at any time."),
+    row(Is::Watches, 6, "CAMERA WHEN YOU WATCH", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 1, "The same, while the computer plays."),
+    row(Is::Cockpit, 6, "COCKPIT VIEW", Slide(80, 130, 5, ""), 120, "How wide you see out of the cockpit, across the screen, in degrees."),
+    row(Is::Sways, 6, "COCKPIT ROLL", Slide(0, 100, 10, "%"), 100, "How far your view leans and falls over with the unit's head."),
+    row(Is::Shakes, 6, "CAMERA SHAKE", Slide(0, 150, 10, "%"), 100, "How much a hit shakes the picture."),
+    row(Is::Back, 6, "CAMERA DISTANCE", Slide(70, 160, 5, "%"), 100, "How far behind your player the camera is."),
+    row(Is::Wide, 6, "FIELD OF VIEW", Slide(80, 140, 5, "%"), 100, "How wide you see from behind your player."),
+    row(Is::Size, 6, "INTERFACE SIZE", Slide(80, 130, 5, "%"), 100, "How large scores, cards and keys are in a game."),
+    row(Is::Cards, 6, "PLAYER CARDS", SWITCH, 1, "The cards in the lower right corner, and their lines."),
+    row(Is::Pilots, 6, "PILOTS IN THE CARDS", SWITCH, 1, "The live picture out of the cockpit in each card."),
+    row(Is::Named, 6, "NAMES WITH THE ART", SWITCH, 1, "Everybody's name, while SHIFT (RT) is held before the snap."),
+    row(Is::Worn, 6, "WEAR AND TEAR FIGURE", SWITCH, 1, "The figure in the lower left corner."),
+    row(Is::Routes, 6, "PLAY ART", SWITCH, 1, "What your side is about to do, drawn on the grass while SHIFT (RT) is held before the snap."),
+    row(Is::Calls, 6, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When all the plays come up to choose from. X opens and closes them at any time before the snap."),
+    row(Is::Posts, 6, "LIVE POSTS", SWITCH, 1, "The posts that come in while a league's game goes on."),
 ];
 
 #[cfg(not(test))]
@@ -172,12 +187,55 @@ fn now(is: Is) -> &'static AtomicI32 {
 /// Goes up with every change.
 static TURN: AtomicU32 = AtomicU32::new(0);
 
+// ---- What day, dusk and night have by themselves ----
+/// Those that go by the time of day.
+const LIGHTS: [Is; 7] = [Is::Fog, Is::Bloom, Is::Glare, Is::Bright, Is::Contrast, Is::Color, Is::Edges];
+const HOURS: [&str; 3] = ["DAY", "DUSK", "NIGHT"];
+/// By day everything is bright already; at night little is.
+const GLOWS: [i32; 3] = [60, 100, 130];
+
+type Apart = [[AtomicI32; LIGHTS.len()]; 3];
+#[cfg(not(test))]
+fn apart() -> &'static Apart {
+    static ALL: Apart = [const { [const { AtomicI32::new(i32::MIN) }; LIGHTS.len()] }; 3];
+    &ALL
+}
+#[cfg(test)]
+fn apart() -> &'static Apart {
+    thread_local!(static OWN: &'static Apart = Box::leak(Box::new([const { [const { AtomicI32::new(i32::MIN) }; LIGHTS.len()] }; 3])));
+    OWN.with(|o| *o)
+}
+fn lights(is: Is) -> Option<usize> {
+    LIGHTS.iter().position(|l| *l == is)
+}
+fn usual_at(is: Is, hour: usize) -> i32 {
+    if is == Is::Bloom { GLOWS[hour] } else { row_of(is).usual }
+}
+fn usual(is: Is) -> i32 {
+    if lights(is).is_some() { usual_at(is, hour()) } else { row_of(is).usual }
+}
+fn at(is: Is, k: usize, hour: usize) -> i32 {
+    let v = apart()[hour][k].load(Relaxed);
+    if v == i32::MIN { usual_at(is, hour) } else { v }
+}
+/// Which time of day it is about.
+pub fn hour() -> usize {
+    of(Is::Hours).clamp(0, 2) as usize
+}
+/// It is this one from now on (nothing has been changed by that).
+pub fn at_hour(h: usize) {
+    now(Is::Hours).store(h.min(2) as i32, Relaxed);
+}
+
 fn row_of(is: Is) -> &'static Row {
     ROWS.iter().find(|r| r.is == is).unwrap_or(&ROWS[0])
 }
 
 /// What it is set to: which one of the list, or how much.
 pub fn of(is: Is) -> i32 {
+    if let Some(k) = lights(is) {
+        return at(is, k, hour());
+    }
     let v = now(is).load(Relaxed);
     if v == i32::MIN { row_of(is).usual } else { v }
 }
@@ -193,15 +251,27 @@ pub fn turn() -> u32 {
 }
 
 pub fn put(is: Is, v: i32) {
-    let r = row_of(is);
-    let v = match r.kind {
-        Pick(l) => v.clamp(0, l.len() as i32 - 1),
-        Slide(a, b, ..) => v.clamp(a, b),
-    };
-    if v != of(is) {
+    let v = row_of(is).kind.within(v);
+    if let Some(k) = lights(is) {
+        for h in (0..3).filter(|h| on(Is::Same) || *h == hour()) {
+            if at(is, k, h) != v {
+                apart()[h][k].store(v, Relaxed);
+                TURN.fetch_add(1, Relaxed);
+            }
+        }
+    } else if v != of(is) {
         now(is).store(v, Relaxed);
         TURN.fetch_add(1, Relaxed);
     }
+}
+
+/// The same at any time of day (`v`: what each has).
+fn put_all(is: Is, v: impl Fn(usize) -> i32) {
+    let Some(k) = lights(is) else { return put(is, v(0)) };
+    for h in 0..3 {
+        apart()[h][k].store(v(h), Relaxed);
+    }
+    TURN.fetch_add(1, Relaxed);
 }
 
 /// The settings each quality stands for: low, medium, high, ultra.
@@ -224,9 +294,12 @@ fn change(is: Is, v: i32) {
     put(is, v);
     if is == Is::Quality {
         let q = of(is) as usize;
-        SETS.iter().filter(|_| q < 4).for_each(|(i, v)| put(*i, v[q]));
+        SETS.iter().filter(|_| q < 4).for_each(|(i, v)| put_all(*i, |_| v[q]));
     } else if SETS.iter().any(|s| s.0 == is) {
-        put(Is::Quality, (0..4).find(|q| SETS.iter().all(|(i, v)| of(*i) == v[*q])).unwrap_or(4) as i32);
+        put(Is::Quality, (0..4).find(|q| SETS.iter().all(|(i, v)| lights(*i).map_or(of(*i) == v[*q], |k| (0..3).all(|h| at(*i, k, h) == v[*q])))).unwrap_or(4) as i32);
+    }
+    if is == Is::Same && on(is) {
+        LIGHTS.iter().for_each(|l| { let v = of(*l); put_all(*l, |_| v) });
     }
 }
 
@@ -306,23 +379,31 @@ fn file() -> Option<PathBuf> {
 
 /// A line for each that isn't as usual.
 fn written() -> String {
-    ROWS.iter().filter(|r| of(r.is) != r.usual).map(|r| match r.kind {
+    let each = LIGHTS.iter().enumerate().flat_map(|(k, is)| (0..3).filter(move |h| at(*is, k, *h) != usual_at(*is, *h)).map(move |h| format!("{is:?} {} = {}\n", HOURS[h], at(*is, k, h))));
+    ROWS.iter().filter(|r| r.is != Is::Hours && lights(r.is).is_none() && of(r.is) != r.usual).map(|r| match r.kind {
         // (By its word: the list may grow.)
         Pick(_) => format!("{:?} = {}\n", r.is, named(r.is, of(r.is))),
         Slide(..) => format!("{:?} = {}\n", r.is, of(r.is)),
-    }).collect()
+    }).chain(each).collect()
 }
 
 fn read(text: &str, does: fn(Is, i32)) {
     for (name, v) in text.lines().filter_map(|l| l.split_once('=')) {
-        let Some(r) = ROWS.iter().find(|r| format!("{:?}", r.is).eq_ignore_ascii_case(name.trim())) else { continue };
+        // (With a time of day behind it, or for all of them.)
+        let (name, when) = name.trim().split_once(' ').map_or((name.trim(), None), |(n, h)| (n, HOURS.iter().position(|x| x.eq_ignore_ascii_case(h.trim()))));
+        let Some(r) = ROWS.iter().find(|r| format!("{:?}", r.is).eq_ignore_ascii_case(name)) else { continue };
         let v = v.trim();
         let v = match r.kind {
             Pick(l) => l.iter().position(|w| w.eq_ignore_ascii_case(v)).map(|k| k as i32),
             Slide(..) => v.parse().ok(),
         };
-        if let Some(v) = v {
-            does(r.is, v);
+        let Some(v) = v else { continue };
+        match (lights(r.is), r.kind.within(v)) {
+            (None, _) => does(r.is, v),
+            (Some(k), v) => {
+                (0..3).filter(|h| when.is_none_or(|w| w == *h)).for_each(|h| apart()[h][k].store(v, Relaxed));
+                TURN.fetch_add(1, Relaxed);
+            }
         }
     }
 }
@@ -391,9 +472,16 @@ impl Settings {
         *self = Settings { open: true, over, tab: self.tab, was: hands, ..Default::default() };
     }
 
+    /// The page about the keys.
+    pub fn keys(&mut self) {
+        self.act(Does::Tab(KEYS_));
+    }
+
     pub fn shut(&mut self) {
         (self.open, self.held) = (false, None);
         self.places.clear();
+        // (The light goes back to the time of day it really is.)
+        TURN.fetch_add(1, Relaxed);
         save();
     }
 
@@ -470,7 +558,9 @@ impl Settings {
             }
             Does::Usual => {
                 self.row = n;
-                rows(self.tab).for_each(|r| change(r.is, r.usual));
+                for r in rows(self.tab).filter(|r| r.is != Is::Hours) {
+                    if lights(r.is).is_some() { put_all(r.is, |h| usual_at(r.is, h)) } else { change(r.is, r.usual) }
+                }
             }
             Does::Tab(_) => {}
             Does::Leave => self.shut(),
@@ -495,9 +585,22 @@ impl Settings {
             let (tx, act) = (x + one * i as f32, Does::Tab(i));
             let (own, over) = (i == self.tab, hot == Some(act));
             rect(out, tx, ty, one - 6.0 * k, th, see(if own { LIT } else if over { ROW } else { PANEL }, 1.0));
-            center(out, Face::Bold.at(14.0 * k), name, tx + (one - 6.0 * k) * 0.5, ty + th * 0.5, see(if own { INK } else { BONE }, 1.0));
+            center(out, crate::kit::fit(Face::Bold.at(13.0 * k), name, one - 16.0 * k), name, tx + (one - 6.0 * k) * 0.5, ty + th * 0.5, see(if own { INK } else { BONE }, 1.0));
             self.places.push(([tx, ty, one - 6.0 * k, th], act));
         }
+        if self.tab == KEYS_ {
+            let from = out.len();
+            keys_page(out, [x, 108.0 * k, w, size.1 - 178.0 * k], k, keys);
+            comes(out, from, [x, 108.0 * k, w, size.1 - 178.0 * k], since - 0.05, 9.0, k, LIT);
+        } else {
+            self.rows(out, size, hot, k, x, w);
+        }
+        self.below(out, size, hot, keys, k, x);
+    }
+
+    /// The rows of a page, and what the chosen one does.
+    fn rows(&mut self, out: &mut Out, size: (f32, f32), hot: Option<Does>, k: f32, x: f32, w: f32) {
+        let since = self.since;
         // A row each: what it is called, and what it is at.
         let list: Vec<&Row> = rows(self.tab).collect();
         let n = list.len();
@@ -525,7 +628,7 @@ impl Settings {
                 self.places.push(([x, y, w, h], Does::Row(i)));
                 let (a, b) = ink(own);
                 mid(out, Face::Bold.at(14.0 * k), r.name, x + 24.0 * k, cy, see(a, 1.0));
-                if of(r.is) != r.usual {
+                if of(r.is) != usual(r.is) && r.is != Is::Hours {
                     // (Not as usual: a dot before it.)
                     rect(out, x + 9.0 * k, cy - 3.0 * k, 6.0 * k, 6.0 * k, see(a, 1.0));
                 }
@@ -560,7 +663,7 @@ impl Settings {
                         let u = (of(r.is) - least) as f32 / (most - least) as f32;
                         rect(out, lx, cy - 3.0 * k, lw, 6.0 * k, see(if own { DIM } else { LINE }, 1.0));
                         rect(out, lx, cy - 3.0 * k, lw * u, 6.0 * k, see(a, 1.0));
-                        let was = lx + lw * (r.usual - least) as f32 / (most - least) as f32;
+                        let was = lx + lw * (usual(r.is) - least) as f32 / (most - least) as f32;
                         rect(out, was - k, cy - 8.0 * k, 2.0 * k, 16.0 * k, see(b, 0.8));
                         rect(out, lx + lw * u - 5.0 * k, cy - 11.0 * k, 10.0 * k, 22.0 * k, see(a, 1.0));
                         right(out, Face::Bold.at(15.0 * k), &word, cx + cw - arrow - 12.0 * k, cy, see(a, 1.0));
@@ -585,7 +688,10 @@ impl Settings {
         for (j, l) in lines.iter().enumerate() {
             mid(out, s, l, x + 28.0 * k, y + 39.0 * k + 22.0 * k * (j as f32 - (lines.len() - 1) as f32 * 0.5), see(BONE, 1.0));
         }
-        // The keys.
+    }
+
+    /// The keys of the page itself.
+    fn below(&mut self, out: &mut Out, size: (f32, f32), hot: Option<Does>, keys: bool, k: f32, x: f32) {
         let list = if keys { [("W S", "CHOOSE"), ("A D", "CHANGE"), ("Q E", "PAGE"), ("ESC", "DONE")] } else { [("LS", "CHOOSE"), ("LS", "CHANGE"), ("LB RB", "PAGE"), ("B", "DONE")] };
         let mut at = x;
         let (cy, high) = (size.1 - 38.0 * k, 28.0 * k);
@@ -600,6 +706,91 @@ impl Settings {
             }
             crate::kit::does(out, key, does, at, cy, high, 1.0);
             at += l + 28.0 * k;
+        }
+    }
+}
+
+/// Which key does what, by when it is asked for: on the keyboard (and the mouse), on a controller, and what that is.
+type Keys = (&'static str, &'static [(&'static str, &'static str, &'static str)]);
+const KEYS: [Keys; 7] = [
+    ("ANY TIME", &[
+        ("ESC", "MENU", "PAUSE"),
+        ("ENTER", "PAD UP", "ONE PLAY FORWARD"),
+        ("C", "RS CLICK", "CAMERA"),
+        ("WHEEL", "", "ZOOM"),
+        ("B", "LS CLICK", "WEAR, SUBSTITUTES"),
+        ("I", "PAD RIGHT", "AI PLAYS YOUR PLAYER"),
+        ("O", "PAD LEFT", "TIME OUT"),
+        ("H", "PAD DOWN", "HELP LINE"),
+        ("[ ]", "", "MOUSE SPEED"),
+        ("M", "", "SOUND"),
+        ("F11", "", "FULL SCREEN"),
+        ("F8", "", "SAVE A REPORT"),
+    ]),
+    ("BEFORE THE SNAP", &[
+        ("SHIFT", "RT", "HOLD: PLAY ART, NAMES"),
+        ("X", "", "ALL PLAYS"),
+        ("Q E", "LB RB", "ANOTHER PLAY"),
+        ("SPACE", "A", "SNAP"),
+    ]),
+    ("REPLAYS", &[
+        ("C", "RS CLICK", "CAMERA"),
+        ("V", "Y", "THEATER"),
+        ("SPACE", "A", "GO ON"),
+    ]),
+    ("QUARTERBACK", &[
+        ("1 TO 5", "A X Y B RB", "TAP BULLET, HOLD LOB"),
+        ("SHIFT", "RT", "SCRAMBLE"),
+        ("Q E", "LT RS", "JUKE"),
+        ("SPACE", "LT Y", "JUMP"),
+    ]),
+    ("WITH THE BALL", &[
+        ("SHIFT", "RT", "SPRINT"),
+        ("Q E", "LT RS", "JUKE"),
+        ("CLICK", "LT RS UP", "TRUCK"),
+        ("RIGHT CLICK", "X", "STIFF ARM"),
+        ("SPACE", "Y", "HURDLE"),
+        ("F", "RB", "TUCK"),
+        ("T", "A", "DIVE"),
+    ]),
+    ("WITHOUT THE BALL", &[
+        ("TAB", "LB", "SWITCH PLAYER"),
+        ("CLICK", "LT RS UP", "HIT, HANDS UP"),
+        ("RIGHT CLICK", "LT RS DOWN", "HIT LOW"),
+        ("F", "RB", "WRAP UP, SWAT"),
+        ("T", "X", "DIVE"),
+        ("SPACE", "Y", "JUMP"),
+    ]),
+    ("KICKS", &[
+        ("SPACE", "A", "HOLD TO LOAD, LET GO"),
+        ("MOUSE", "RS", "AIM"),
+        ("F", "RB", "FAIR CATCH"),
+    ]),
+];
+
+/// All of them, in two columns.
+fn keys_page(out: &mut Out, [x, y, w, h]: [f32; 4], k: f32, typed: bool) {
+    // (Three groups on the left, four on the right: about as many rows.)
+    let half = (w - 24.0 * k) * 0.5;
+    let sides = [&KEYS[..3], &KEYS[3..]];
+    let most = sides.iter().map(|s| s.iter().map(|g| g.1.len() as f32 + 1.5).sum::<f32>()).fold(0.0, f32::max);
+    let high = (h / most).min(38.0 * k);
+    for (i, groups) in sides.into_iter().enumerate() {
+        let (x, mut y) = (x + i as f32 * (half + 24.0 * k), y);
+        for (name, list) in groups {
+            mid(out, Face::Mono.at(12.0 * k), name, x, y + high * 0.62, see(LIT, 1.0));
+            rect(out, x, y + high * 1.02, half, fine(k), see(BONE, 0.30));
+            y += high * 1.12;
+            // (Those of whatever is in the hands just now.)
+            for (j, (key, what)) in list.iter().map(|l| (if typed { l.0 } else { l.1 }, l.2)).filter(|l| !l.0.is_empty()).enumerate() {
+                rect(out, x, y, half, high - 2.0 * k, see(if j % 2 == 0 { PANEL } else { ROW }, 1.0));
+                let c = y + high * 0.5 - k;
+                let t = Face::Bold.at(high.min(32.0 * k) * 0.42);
+                mid(out, t, key, x + 12.0 * k, c, see(LIT, 1.0));
+                right(out, t, what, x + half - 12.0 * k, c, see(BONE, 1.0));
+                y += high;
+            }
+            y += high * 0.38;
         }
     }
 }
@@ -633,6 +824,30 @@ impl Rate {
 mod tests {
     use super::*;
 
+    /// Day, dusk and night keep what each has, in the file too, until they are to be the same.
+    #[test]
+    fn every_time_of_day_has_its_own_light() {
+        at_hour(0);
+        let day = of(Is::Bloom);
+        change(Is::Bloom, 30);
+        at_hour(2);
+        assert!(of(Is::Bloom) > day && of(Is::Bloom) == GLOWS[2]);
+        change(Is::Fog, 50);
+        let text = written();
+        assert!(text.contains("Bloom DAY = 30") && text.contains("Fog NIGHT = 50") && text.lines().count() == 2, "{text}");
+        change(Is::Same, 1);
+        at_hour(0);
+        assert_eq!((of(Is::Bloom), of(Is::Fog)), (GLOWS[2], 50));
+        change(Is::Same, 0);
+        LIGHTS.iter().for_each(|l| put_all(*l, |h| usual_at(*l, h)));
+        read(&text, put);
+        assert_eq!((of(Is::Bloom), of(Is::Fog)), (30, 100));
+        // (From before they were apart.)
+        read("Bloom = 80", put);
+        assert!([0, 1, 2].into_iter().all(|h| { at_hour(h); of(Is::Bloom) == 80 }));
+        at_hour(0);
+    }
+
     #[test]
     fn dlss_says_who_draws_and_the_file_keeps_what_was_set() {
         assert_eq!((says(Is::Dlss), says(Is::Samples), dlss()), ("OFF".into(), "4X".into(), false));
@@ -660,7 +875,7 @@ mod tests {
         for tab in 0..TABS.len() {
             s.act(Does::Tab(tab));
             let n = rows(tab).count();
-            assert!((4..=16).contains(&n));
+            assert!((4..=16).contains(&n) || tab == KEYS_ && n == 0);
             for k in 0..n {
                 let r = rows(tab).nth(k).unwrap();
                 let was = of(r.is);
@@ -674,6 +889,7 @@ mod tests {
             }
         }
         // What the file says brings all of it back.
+        at_hour(1);
         let (text, all) = (written(), ROWS.iter().map(|r| of(r.is)).collect::<Vec<_>>());
         for tab in 0..TABS.len() {
             s.act(Does::Tab(tab));
@@ -692,7 +908,7 @@ mod tests {
         change(Is::Grass, 4);
         assert_eq!(of(Is::Quality), 3);
         // Along a line with the mouse; nonsense in the file does nothing.
-        s.act(Does::Tab(2));
+        s.act(Does::Tab(3));
         s.act(Does::To(1, 47));
         assert_eq!(of(Is::Loud), 45);
         read("Loud = loud\nNobody = 3\nGrass = PLASTIC\nLoud = 999\n", put);

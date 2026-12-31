@@ -37,7 +37,100 @@ fn two(l: &League, c: u8) -> [C; 2] {
     [p.base, p.second]
 }
 
+/// The sign a club has by now, whichever way it came to it.
+fn sign_of(l: &League, c: u8) -> Sign {
+    match l.shows(c).sign {
+        Sign::First if (c as u32) < stage::FILED => Sign::Own(c),
+        Sign::First => Sign::Crest(shape(c)),
+        s => s,
+    }
+}
+
 impl Office {
+    /// What a club can have as its logo: a crest, those that came with the game, and one's own pictures.
+    fn signs(&self, l: &League, c: u8) -> Vec<Sign> {
+        let crest = match sign_of(l, c) {
+            Sign::Crest(k) => k,
+            _ => l.club(c).came.as_ref().map_or(shape(c), |x| x.crest),
+        };
+        let own = (0..stage::FILED as u8).map(Sign::Own);
+        [Sign::Crest(crest)].into_iter().chain(own).chain(self.pictures.iter().map(|n| Sign::Picture(n.clone()))).collect()
+    }
+
+    /// A picture as shapes of so many colours, to be looked at beside it.
+    fn traced(&mut self, name: String, colors: u8) {
+        self.untraced();
+        match brand::vector(&name, colors) {
+            Ok(to) => self.vector = Some((name, colors, to)),
+            Err(e) => self.say(e),
+        }
+    }
+
+    /// Whatever was only looked at goes.
+    pub(super) fn untraced(&mut self) {
+        if let Some((_, _, old)) = self.vector.take() {
+            brand::forgets(&old);
+        }
+    }
+
+    /// What is done about it ([`Do::Vector`]).
+    fn vectors(&mut self, k: u8) -> Event {
+        let Page::About(c) = self.at else { return Event::Nothing };
+        if k == 4 {
+            if let Some(Sign::Picture(n)) = self.l.as_ref().map(|l| sign_of(l, c)) {
+                self.traced(n, 8);
+            }
+            return Event::Nothing;
+        }
+        let Some((name, colors, to)) = self.vector.clone() else { return Event::Nothing };
+        match k {
+            0 => {
+                self.vector = None;
+                self.pictures = brand::pictures();
+                if let Some(l) = &mut self.l {
+                    l.clubs[c as usize].brand.sign = Sign::Picture(to);
+                }
+                self.branded();
+                self.say("SHARP AT ANY SIZE FROM NOW ON");
+            }
+            1 => self.untraced(),
+            _ => {
+                let [lo, hi] = margins::trace::COLORS;
+                let next = if k == 2 { colors.saturating_sub(if colors > 8 { 2 } else { 1 }) } else { colors + if colors >= 8 { 2 } else { 1 } };
+                self.traced(name, next.clamp(lo, hi));
+            }
+        }
+        Event::Nothing
+    }
+
+    /// The picture and its shapes side by side, and which of them it is to be.
+    fn both_ways(&mut self, p: &mut P, c: u8, x: f32, y: f32, w: f32, h: f32) {
+        let Some((name, colors, to)) = &self.vector else { return };
+        p.head("TURN IT INTO A VECTOR?", x, y + 8.0, w);
+        let gap = 24.0;
+        let one = ((w - gap) * 0.5).min(h - 230.0);
+        let (y0, z) = (y + 32.0, p.k);
+        for (i, (word, n)) in [("THE PICTURE", name), ("THE VECTOR", to)].into_iter().enumerate() {
+            let cx = x + i as f32 * (one + gap);
+            p.rect(cx, y0, one, one, color(c), 1.0);
+            crate::kit::sign(p.out, &Sign::Picture(n.clone()), c, [color(c), second(c)], "", (cx + one * 0.5) * z, (y0 + one * 0.5) * z, (one - 30.0) * z);
+            p.rect(cx, y0 + one, one, 34.0, if i == 1 { LIT } else { PANEL }, 1.0);
+            p.t(Face::Bold, 13.0, word, cx + 14.0, y0 + one + 17.0, if i == 1 { INK } else { BONE });
+        }
+        let ty = y0 + one + 54.0;
+        let half = (one * 2.0 + gap - 12.0) * 0.5;
+        p.rect(x, ty, half, 44.0, PANEL, 1.0);
+        p.center(Face::Bold, 13.0, &format!("AT MOST {colors} COLORS"), x + half * 0.5, ty + 22.0, BONE);
+        for (k, bx) in [(2u8, x), (3, x + half - 48.0)] {
+            let lit = p.place(Do::Vector(k), bx, ty, 48.0, 44.0);
+            p.rect(bx, ty, 48.0, 44.0, if lit { LIT } else { ROW }, 1.0);
+            p.center(Face::Big, 18.0, if k == 2 { "<" } else { ">" }, bx + 24.0, ty + 22.0, if lit { INK } else { BONE });
+        }
+        p.para(Face::Mono, 11.0, "Shapes instead of dots: sharp at any size, on the units and on the big screens. Soft shading turns into flat colors.", x + half + 12.0, ty + 12.0, half, 3, DIM);
+        p.button(Do::Vector(0), "USE THE VECTOR", x, ty + 60.0, half, 48.0, true);
+        p.button(Do::Vector(1), "KEEP THE PICTURE", x + half + 12.0, ty + 60.0, half, 48.0, false);
+    }
+
     fn looks_up(&mut self, l: &League, c: u8) {
         if self.told.stamp != (self.changed, c) || self.told.feats.is_empty() {
             self.told = Known { stamp: (self.changed, c), times: l.times(c), games: l.every_game(c), feats: l.feats(c), marks: l.marks(c) };
@@ -149,22 +242,25 @@ impl Office {
         }
         // Its logo.
         let (rx, rw) = (x + lw + 36.0, w - lw - 36.0);
+        if self.vector.is_some() {
+            return self.both_ways(p, c, rx, y, rw, h);
+        }
         p.head("LOGO", rx, y + 8.0, rw);
         let two = two(l, c);
-        let k = match brand.sign {
+        let sign = sign_of(l, c);
+        let k = match sign {
             Sign::Crest(k) => k,
             _ => 0,
         };
-        let mut list = vec![Sign::First];
-        // (Those with a shield from the start have just that one shield.)
-        list.push(Sign::Crest(if matches!(brand.sign, Sign::Crest(_)) { k } else { shape(c) }));
-        list.extend(self.pictures.iter().map(|n| Sign::Picture(n.clone())));
-        let cols = ((rw / 150.0) as usize).max(3);
-        let cell = (rw + 10.0) / cols as f32 - 10.0;
+        let list = self.signs(l, c);
         let foot = 26.0;
         let y0 = y + 32.0;
         let tools = 112.0;
         let dyes = 216.0;
+        // (Two rows of them, if they aren't too small for that.)
+        let want = ((h - 32.0 - tools - dyes) * 0.5 - foot - 10.0).clamp(92.0, 150.0);
+        let cols = (((rw + 10.0) / (want + 10.0)).ceil() as usize).max(3);
+        let cell = (rw + 10.0) / cols as f32 - 10.0;
         let rows = (((h - 32.0 - tools - dyes) / (cell + foot + 10.0)) as usize).max(1);
         let shown = rows * cols;
         let first = self.from(list.len().div_ceil(cols), rows) * cols;
@@ -173,15 +269,16 @@ impl Office {
             let j = i - first;
             let (cx, cy) = (rx + (j % cols) as f32 * (cell + 10.0), y0 + (j / cols) as f32 * (cell + foot + 10.0));
             let lit = p.place(Do::Logo(i as u16), cx, cy, cell, cell + foot);
-            let own = *s == brand.sign;
+            let own = *s == sign;
             p.rect(cx, cy, cell, cell, color(c), 1.0);
             let z = p.k;
             crate::kit::sign(p.out, s, c, two, &CLUBS[c as usize].short, (cx + cell * 0.5) * z, (cy + cell * 0.5) * z, (cell - 26.0) * z);
             p.rect(cx, cy + cell, cell, foot, if own { LIT } else if lit { BONE } else { PANEL }, 1.0);
             let word = match s {
-                Sign::First => "FIRST LOGO".to_string(),
+                Sign::First => String::new(),
+                Sign::Own(k) => stage::first(*k as usize).name.clone(),
                 Sign::Crest(_) => "CREST".into(),
-                Sign::Picture(n) => n.trim_end_matches(".png").to_uppercase(),
+                Sign::Picture(n) => n.trim_end_matches(".png").trim_end_matches(".svg").to_uppercase(),
             };
             p.fit(Face::Bold, 11.0, &word, cx + 10.0, cy + cell + foot * 0.5, cell - 20.0, if own || lit { INK } else { BONE });
             if lit || own {
@@ -196,7 +293,7 @@ impl Office {
         p.button(Do::Folder, "OPEN THE FOLDER", rx + bw + 10.0, ty, bw, 42.0, false);
         let d = Do::Restore;
         p.button(d, if self.sure == Some(d) { "SURE? ALL OF IT" } else { "AS IT WAS FROM THE START" }, rx + 2.0 * (bw + 10.0), ty, bw, 42.0, false);
-        if matches!(brand.sign, Sign::Crest(_)) {
+        if matches!(sign, Sign::Crest(_)) {
             for (i, (word, own, n)) in [("SHIELD", k % 6, 6), ("PATTERN", k / 6, SHAPES / 6)].into_iter().enumerate() {
                 let (bx, half) = (rx + i as f32 * (rw * 0.5 + 5.0), rw * 0.5 - 5.0);
                 p.rect(bx, ty + 54.0, half, 40.0, PANEL, 1.0);
@@ -207,8 +304,11 @@ impl Office {
                     p.center(Face::Big, 18.0, if by < 0 { "<" } else { ">" }, bx + 22.0, ty + 74.0, if lit { INK } else { BONE });
                 }
             }
+        } else if matches!(&sign, Sign::Picture(n) if n.ends_with(".png")) {
+            p.button(Do::Vector(4), "TURN INTO A VECTOR", rx, ty + 54.0, bw, 40.0, false);
+            p.para(Face::Mono, 11.0, "SHAPES INSTEAD OF DOTS: SHARP AT ANY SIZE. YOU SEE BOTH BEFORE YOU DECIDE.", rx + bw + 24.0, ty + 64.0, rw - bw - 24.0, 2, DIM);
         } else {
-            p.para(Face::Mono, 11.0, "A SQUARE PNG WITH A TRANSPARENT BACKGROUND, BEST 1080 BY 1080. DROPPING ONE ON THE WINDOW WORKS TOO. IT GOES ON THE UNITS, THE MENUS AND THE BOARDS.", rx, ty + 64.0, rw, 2, DIM);
+            p.para(Face::Mono, 11.0, "A PNG OR JPEG, BEST 1080 BY 1080 WITH A TRANSPARENT OR PLAIN BACKGROUND. DROPPING ONE ON THE WINDOW WORKS TOO. IT GOES ON THE UNITS, THE MENUS AND THE BOARDS.", rx, ty + 64.0, rw, 2, DIM);
         }
         // The two colours it has on pages and boards.
         let y = y + h - dyes + 14.0;
@@ -267,13 +367,15 @@ impl Office {
         let (Page::About(c), Some(l)) = (self.at, &mut self.l) else { return };
         let first = stage::first(c as usize);
         let club = &mut l.clubs[c as usize];
+        let came = club.came.clone();
+        let [town, name_, short, bio] = came.as_ref().map_or([&first.town, &first.name, &first.short, &first.about], |x| [&x.town, &x.name, &x.short, &x.bio]);
         let (at, was) = match k - WRITES {
-            0 => (&mut club.brand.town, Some(&first.town)),
-            1 => (&mut club.brand.name, Some(&first.name)),
-            2 => (&mut club.brand.short, Some(&first.short)),
-            3 => (&mut club.about.founded, None),
-            4 => (&mut club.about.bio, Some(&first.about)),
-            _ => (&mut club.about.lore, None),
+            0 => (&mut club.brand.town, Some(town)),
+            1 => (&mut club.brand.name, Some(name_)),
+            2 => (&mut club.brand.short, Some(short)),
+            3 => (&mut club.about.founded, came.as_ref().map(|x| &x.founded)),
+            4 => (&mut club.about.bio, Some(bio)),
+            _ => (&mut club.about.lore, came.as_ref().map(|x| &x.lore)),
         };
         *at = if was == Some(&t) { String::new() } else { t };
         self.branded();
@@ -305,7 +407,7 @@ impl Office {
             Do::Import => {
                 self.asks = crate::finder::asks();
                 if self.asks.is_none() {
-                    self.say("DROP A PNG ON THE WINDOW");
+                    self.say("DROP A PNG OR JPEG ON THE WINDOW");
                 }
                 return Event::Nothing;
             }
@@ -317,8 +419,11 @@ impl Office {
                 }
                 return Event::Nothing;
             }
+            Do::Vector(k) => return self.vectors(k),
             _ => {}
         }
+        let list = self.l.as_ref().map_or(Vec::new(), |l| self.signs(l, c));
+        let now = self.l.as_ref().map(|l| sign_of(l, c));
         let again = matches!(d, Do::Restore | Do::Reset) && self.asked(d);
         let Some(l) = &mut self.l else { return Event::Nothing };
         let club = &mut l.clubs[c as usize];
@@ -329,16 +434,15 @@ impl Office {
             }
             Do::Reset if again => club.brand.ui = None,
             Do::Reset => return Event::Nothing,
-            Do::Logo(0) => club.brand.sign = Sign::First,
-            Do::Logo(1) => club.brand.sign = if let Sign::Crest(k) = club.brand.sign { Sign::Crest(k) } else { Sign::Crest(shape(c)) },
-            Do::Logo(i) => match self.pictures.get(i as usize - 2) {
-                Some(n) => club.brand.sign = Sign::Picture(n.clone()),
+            Do::Logo(i) => match list.get(i as usize) {
+                Some(n) => club.brand.sign = n.clone(),
                 None => return Event::Nothing,
             },
             Do::Shield(which, by) => {
-                if let Sign::Crest(k) = &mut club.brand.sign {
+                if let Some(Sign::Crest(mut k)) = now {
                     let turns = |v: u8, n: u8| (v as i8 + by).rem_euclid(n as i8) as u8;
-                    *k = if which == 0 { *k / 6 * 6 + turns(*k % 6, 6) } else { turns(*k / 6, SHAPES / 6) * 6 + *k % 6 };
+                    k = if which == 0 { k / 6 * 6 + turns(k % 6, 6) } else { turns(k / 6, SHAPES / 6) * 6 + k % 6 };
+                    club.brand.sign = Sign::Crest(k);
                 }
             }
             Do::Restore if again => (club.brand, club.about) = Default::default(),
@@ -355,10 +459,12 @@ impl Office {
             Ok(n) => {
                 self.pictures = brand::pictures();
                 if let Some(l) = &mut self.l {
-                    l.clubs[c as usize].brand.sign = Sign::Picture(n);
+                    l.clubs[c as usize].brand.sign = Sign::Picture(n.clone());
                 }
                 self.branded();
                 self.say(format!("THE LOGO OF THE {} NOW", name(c)));
+                // (And would it rather be shapes?)
+                self.traced(n, 8);
             }
             Err(e) => self.say(e),
         }
