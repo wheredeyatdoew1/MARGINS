@@ -1087,7 +1087,7 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
     let mut written = Vec::new();
     for n in ns {
         let c = crate::catches::case(*n);
-        let mut left: Vec<f32> = vec![0.42, 0.25, 0.12, 0.02, -0.08, -0.35];
+        let mut left: Vec<f32> = if std::env::var_os("MARGINS_ON").is_some() { vec![0.10, -0.08, -0.20, -0.34, -0.50, -0.70] } else { vec![0.42, 0.25, 0.12, 0.02, -0.08, -0.35] };
         let mut bad = None;
         let v = crate::catches::one(&c, |app, me, t| {
             if left.first().is_none_or(|x| t > *x) || bad.is_some() {

@@ -464,7 +464,14 @@ pub fn step(w: &mut World, f: &mut Field) {
             o = crate::traffic::behind(men, i, &p, mind::makes_way(men, i, &pig, &p, o));
         }
         if p.phase == LIVE {
-            o.go = lines::holds_back(&men[i], o.go, comes(&men[i], &pig));
+            let soon = comes(&men[i], &pig);
+            o.go = lines::holds_back(&men[i], o.go, soon);
+            let near = lines::over(men[i].com, true) > -1.6;
+            men[i].a.rooted = if near && lines::roots(&men[i], soon, p.drill) { men[i].a.rooted + dt } else { 0.0 };
+            if men[i].a.rooted > 0.0 {
+                o = lines::rooted(&men[i], o, p.drill);
+                lines::goes_over(&mut men[i], p.drill);
+            }
             low::down_to_it(&men[i], &pig, &mut o);
             if men[i].a.carries != 0 && catch::fresh(&men[i].a, nearest(men, i).map_or(99.0, Vec3::length)) {
                 o.protect = true;

@@ -5,6 +5,7 @@
 
 use crate::body::{foot, hand};
 use crate::play::{MATCH, Man, WIDE};
+use crate::UP;
 use crate::seven::END;
 use crate::traits::AWARENESS;
 use crate::Athlete;
@@ -177,8 +178,10 @@ pub fn minds(m: &Man, d: &DollShape, soles: &Soles, comes: Option<f32>, has: boo
     // Both down at once when there is no time for another stride: the body goes over the line, the toes don't.
     let goes = m.vel.dot(way);
     let left = (line - m.com.dot(way)) / goes.max(0.5);
-    let drags = (unsure || comes.is_some_and(|t| t < 0.10 + 0.34 * k)) && goes > 0.5 && left < 0.45;
-    Some(Edge { way, at: line - INSIDE + astray, reach, drags })
+    let drags = m.a.rooted > 0.0 && m.a.carries != 0 || (unsure || comes.is_some_and(|t| t < 0.10 + 0.34 * k)) && goes > 0.5 && left < 0.45;
+    // (While the ball isn't theirs yet a step has to hold for longer.)
+    let more = if m.a.tread & HAS != 0 && m.a.carries == 0 { 0.10 } else { 0.0 };
+    Some(Edge { way, at: line - INSIDE - more + astray, reach, drags })
 }
 
 /// With the ball in its hands next to a line and not both feet down yet, or about to have it (`comes`, s): it gives up
@@ -195,6 +198,50 @@ pub fn holds_back(m: &Man, go: Vec3, comes: Option<f32>) -> Vec3 {
     let room = line - ROOM - m.com.dot(way);
     let may = if fresh { most(room - 0.25) } else { most(room + 0.25).max((room + 0.25) / t.max(0.08)) };
     if out <= may { go } else { go - way * (out - may) * k }
+}
+
+/// Whether it is no use to stay on its feet: it goes too fast for the line to be stopped before it, with the ball in its hands
+/// and not in yet, or as good as there (`comes`, s). Then the feet stay where they are, and the rest goes on over them. (Most
+/// know that; some only think of stopping.)
+pub fn roots(m: &Man, comes: Option<f32>, drill: u32) -> bool {
+    let has = m.a.tread & HAS != 0 || m.a.carries != 0;
+    let k = knows(&m.a);
+    if drill == crate::play::OPEN_FIELD || m.a.tread & OUT != 0 || !matches!(m.a.mode, UP) || if has { complete(m.a.tread) && m.a.rooted == 0.0 } else { comes.is_none_or(|t| t > 0.03 + 0.09 * k) } {
+        return false;
+    }
+    if m.a.rooted > 0.0 {
+        return m.a.rooted < 1.2;
+    }
+    let (way, line) = nearest(m.com, drill == MATCH);
+    let (room, out) = (line - m.com.dot(way), m.vel.dot(way));
+    room < 1.5 && room > -0.5 && out > 0.7 && room - 0.34 < out * out / (2.0 * STOPS) + 0.16 * out && m.a.plan < 0.60 + 0.9 * (k - 0.5)
+}
+
+/// What it does then: it turns to nobody and runs nowhere, and only takes off what would carry its hips far beyond its feet.
+pub fn rooted(m: &Man, mut o: crate::mind::Order, drill: u32) -> crate::mind::Order {
+    if m.a.tread & HAS == 0 && m.a.carries == 0 {
+        // (Until hands are on it, it still has to get there.)
+        return o;
+    }
+    let (way, line) = nearest(m.com, drill == MATCH);
+    let v = Vec3::new(m.vel.x, 0.0, m.vel.z);
+    let out = v.dot(way).max(0.0);
+    let along = v - way * v.dot(way);
+    // (It isn't theirs yet: until then nothing counts, and every step has to stay in. They brake, but turn to nobody for it.)
+    o.go = if m.a.carries == 0 { along * 0.4 - way * 4.5 } else { along * 0.55 + way * out.min(most(line - ROOM - m.com.dot(way)) + 0.5) };
+    o.face = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
+    (o.sprint, o.churn, o.cut, o.stiff, o.leap, o.hurdles, o.boom) = (false, false, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, false, None);
+    o.protect |= m.a.carries != 0;
+    o
+}
+
+/// Both feet were down with it: nothing keeps it up any more, and it goes over the line with the ball.
+pub fn goes_over(m: &mut Man, drill: u32) {
+    let (way, line) = nearest(m.com, drill == MATCH);
+    let (room, out) = (line - m.com.dot(way), m.vel.dot(way));
+    if m.a.rooted > 0.0 && m.a.mode == UP && m.a.carries != 0 && complete(m.a.tread) && room < 0.36 && out > 0.45 {
+        (m.a.footing, m.a.plant) = (0.0, 0.0);
+    }
 }
 
 /// Where the body can be for a ball that comes by near a line, its feet still in: `at` as it would be without one, `runs`

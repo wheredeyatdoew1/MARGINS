@@ -290,6 +290,8 @@ pub struct Athlete {
     pub punch_side: u32,
     /// How far a passer leans over the line with a throw (0 to 1; [`brink`]).
     pub brink: f32,
+    /// How long ago it gave up staying on its feet next to a line, to get them down in bounds (s; 0: it has not; [`lines`]).
+    pub rooted: f32,
 }
 
 impl Default for Athlete {
