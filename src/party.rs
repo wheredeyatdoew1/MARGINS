@@ -385,7 +385,7 @@ fn near(men: &[Man], i: usize) -> Option<usize> {
     (0..men.len()).filter(|k| (JOINS..MOPES).contains(&men[*k].a.party) && matches!(men[*k].a.mode, UP | LEAP)).min_by(|a, b| d(*a).total_cmp(&d(*b)))
 }
 
-/// Not into the stands, and round whoever is in the way.
+/// Not into the stands, and round whoever is in the way (but for whoever spins: the others see to that themselves).
 fn clear(men: &[Man], i: usize, go: Vec3) -> Vec3 {
     let pace = go.length();
     if pace < 0.5 {
@@ -393,7 +393,7 @@ fn clear(men: &[Man], i: usize, go: Vec3) -> Vec3 {
     }
     let com = men[i].com;
     let mut way = go / pace;
-    for m in men.iter().enumerate().filter(|x| x.0 != i).map(|x| x.1) {
+    for m in men.iter().enumerate().filter(|x| x.0 != i && men[i].a.party != TWIRL).map(|x| x.1) {
         let d = level(m.com - com);
         let (far, ahead) = (d.length(), d.dot(way));
         if far < 3.4 && ahead > 0.0 {

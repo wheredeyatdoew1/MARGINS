@@ -230,7 +230,7 @@ fn covers_go_where_the_ball_goes() {
     use margins::flight::throw;
     let flat = |v: glam::Vec3| v.with_y(0.0);
     let all: Vec<f32> = std::thread::scope(|s| {
-        let runs: Vec<_> = (0..6u64)
+        let runs: Vec<_> = (0..9u64)
             .map(|k| {
                 s.spawn(move || {
                     margins::plug_in();
@@ -279,8 +279,8 @@ fn covers_go_where_the_ball_goes() {
     d.sort_by(f32::total_cmp);
     println!("{} throws, the nearest cover {d:.1?} m away", d.len());
     // (Before they did, one in twelve was within a metre, and half of them more than three away. Now it is about 42 of 100
-    // within two metres, over 450 throws; so many as here can be a few off that.)
-    assert!(d.len() >= 40 && d.iter().filter(|x| **x < 2.0).count() * 3 >= d.len(), "{d:?}");
+    // within two metres, over 450 throws; with half as many as here one in four can come out.)
+    assert!(d.len() >= 60 && d.iter().filter(|x| **x < 2.0).count() * 3 >= d.len(), "{d:?}");
 }
 
 /// So many go down between two plays, and how long it takes until the ball is snapped (s); `n` times to the line with this clock.

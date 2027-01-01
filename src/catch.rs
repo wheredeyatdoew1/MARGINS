@@ -83,11 +83,6 @@ const SURE: f32 = 0.16;
 /// Hands are out all the way for it (s).
 const OUT: f32 = 0.36;
 
-/// By how much this one is out about where a ball will be that takes `t` seconds yet (m).
-pub fn astray(a: &Athlete, t: f32) -> Vec3 {
-    Vec3::from_array(a.reads_it) * (0.03 + 1.25 * (1.0 - a.live[HANDS] / 99.0)) * (t / 0.5).min(1.3)
-}
-
 /// Which catch is right for a ball that comes by there (as the chest sees it: ahead, up, to the right), for somebody
 /// with such hands and others so near; `now`: what they have in mind already. And the hand, if it is one.
 /// `size`: how far they get, each with their own arms and past their own chest; `t`: how soon it is there.
@@ -397,12 +392,5 @@ mod tests {
         assert!(fresh(&one(crate::LEAP, 0.2, 50.0), 9.0) && fresh(&one(crate::UP, 0.2, 50.0), 1.0));
         assert!(!covers(&one(crate::UP, 0.2, 90.0), 9.0) && !covers(&one(crate::FALL, 4.0, 50.0), 1.0));
         assert!(covers(&one(crate::FALL, 4.0, 90.0), 1.0) && !fresh(&one(crate::FALL, 4.0, 90.0), 1.0));
-    }
-
-    #[test]
-    fn good_hands_judge_it_better() {
-        let one = |x: f32| Athlete { live: [x; crate::traits::COUNT], reads_it: [1.0, 0.0, 0.0], ..Default::default() };
-        assert!(astray(&one(95.0), 0.5).length() < 0.1 && astray(&one(55.0), 0.5).length() > 0.35);
-        assert!(astray(&one(55.0), 0.05).length() < 0.1);
     }
 }
