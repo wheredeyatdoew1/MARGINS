@@ -171,7 +171,7 @@ impl Book {
             SAFETY => End::Safety,
             play::OUT => End::Out,
             _ => {
-                let behind = !s.pass && s.yards < 0 && had.is_some_and(|h| h.1 == 0 && w.query_ref::<&Athlete>().any(|a| a.team == 0 && a.slot == 0 && (wear::club(p, a), a.which as usize) == h.0));
+                let behind = !s.pass && s.yards < 0 && !crate::eleven::only_runs(p) && had.is_some_and(|h| h.1 == 0 && w.query_ref::<&Athlete>().any(|a| a.team == 0 && a.slot == 0 && (wear::club(p, a), a.which as usize) == h.0));
                 if behind {
                     (s.pass, s.passer) = (true, s.ball);
                     End::Sack

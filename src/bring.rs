@@ -51,10 +51,44 @@ pub fn choose(p: &mut Play) {
     let over = (p.quarter == 2 || p.quarter == 4) && p.left < 0.07 * seven::long(p);
     let bold = p.likes(1 - p.club.min(1))[crate::cast::HEAD_BOLD];
     p.unit = match p.kick {
-        OFF => [if over { SQUIB } else { pick(u, &[(DEEP, 0.46), (TO_LEFT, 0.20), (TO_RIGHT, 0.20), (SKY, 0.10), (SQUIB, 0.04)]) }, pick(v, &[(LEFT, 0.28), (RIGHT, 0.28), (REVERSE, 0.04 + 0.16 * bold), (MIDDLE, 1.0)])],
-        PUNT => [DEEP, pick(v, &[(LEFT, 0.28), (RIGHT, 0.28), (BLOCK, 0.06 + 0.16 * bold), (MIDDLE, 1.0)])],
+        OFF => [if over { SQUIB } else { pick(u, &[(DEEP, 0.46), (TO_LEFT, 0.20), (TO_RIGHT, 0.20), (SKY, 0.10), (SQUIB, 0.04)]) }, pick(v, &[(LEFT, 0.24), (RIGHT, 0.24), (REVERSE, 0.03 + 0.14 * bold), (MIDDLE, 1.0)])],
+        PUNT => [DEEP, pick(v, &[(LEFT, 0.16), (RIGHT, 0.16), (BLOCK, 0.06 + 0.16 * bold), (MIDDLE, 1.0)])],
         _ => [0; 2],
     };
+    if p.auto == 0 && p.side == 0 {
+        // (Where a person kicks it is up to where they look.)
+        p.unit[0] = DEEP;
+    }
+}
+
+/// What a person can choose from for a kick, in this order: how it goes away, or how it comes back.
+pub const KICKED: [u32; 4] = [DEEP, u32::MAX, SQUIB, SKY];
+
+/// Somebody has chosen it ([`Play::asks`]).
+pub fn picked(men: &mut [Man], p: &mut Play, k: u32, defends: bool) {
+    if defends {
+        if !backs(p.kick).contains(&k) {
+            return;
+        }
+        p.unit[1] = k;
+        // (Those behind the line go up to it if everybody is to come, and back if not.)
+        for m in men.iter_mut().filter(|m| p.kick == PUNT && p.eleven != 0 && m.a.team == 1 && (m.a.slot == COVERS[2] || m.a.slot == eleven::STRONG)) {
+            let s = if m.a.slot == COVERS[2] { -1.0 } else { 1.0 };
+            m.a.post = if k == BLOCK { [p.line + 1.0, s * 4.6] } else { [p.line + 5.0, s * 1.7] };
+        }
+        return;
+    }
+    let short = p.kick == crate::kicks::ONSIDE;
+    match KICKED.get(k as usize) {
+        Some(&u32::MAX) if !short => p.wants = 2,
+        Some(&u32::MAX) | None => {}
+        Some(u) => {
+            p.unit[0] = *u;
+            if short {
+                p.wants = 1;
+            }
+        }
+    }
 }
 
 /// Which side it goes along (the sign of z; 0: the middle).
@@ -73,7 +107,7 @@ const LANE: f32 = 0.50 * WIDE;
 /// Who is in the wall, from the back to the front.
 fn place(p: &Play, slot: u32) -> Option<f32> {
     let [c1, c2, c3] = COVERS;
-    let list: &[u32] = if p.kick == PUNT { &[c3, eleven::STRONG, BACKER, eleven::WILL] } else { &[c3, c1, c2, eleven::WILL, eleven::STRONG] };
+    let list: &[u32] = if p.kick == PUNT { &[BACKER, eleven::WILL] } else { &[c3, c1, c2, eleven::WILL, eleven::STRONG] };
     // (After a reverse that one has the ball.)
     list.iter().filter(|s| p.unit[1] != REVERSE || **s != c3).position(|s| *s == slot).map(|n| n as f32)
 }
@@ -104,6 +138,20 @@ pub fn sets(men: &[Man], i: usize, c: usize, p: &Play, at: Vec3, has: bool) -> O
     }
     let s = side(p);
     let him = level(men[c].com);
+    if p.kick == PUNT && p.unit[1] != BLOCK && let Some(n) = [COVERS[0], COVERS[1], COVERS[2], eleven::STRONG].iter().position(|k| *k == m.a.slot) {
+        // The two who were outside are there first: two of ours for each, all the way down.
+        let k = men.iter().position(|x| x.a.team == 0 && x.a.slot == 1 + n as u32 % 2 && x.a.mode != DOWN)?;
+        let f = &men[k];
+        if has && level(f.com - him).length() > 9.0 && f.com.x > him.x {
+            return None;
+        }
+        // (One on each side of him, so that he doesn't get round.)
+        let to = if has { him } else { at };
+        let d = (to - level(f.com)).normalize_or(Vec3::X);
+        let aside = Vec3::new(-d.z, 0.0, d.x) * if n < 2 { -0.45 } else { 0.45 };
+        let o = seven::wall(men, i, k, to + aside, 0.84);
+        return Some(Order { go: o.go + aside * 2.0, ..o });
+    }
     if p.unit[1] == REVERSE && m.a.slot == COVERS[2] && p.ran == 0 {
         // Across behind him, the other way, for the ball.
         if !has {
@@ -183,7 +231,7 @@ pub fn runs(men: &[Man], i: usize, p: &Play) -> Option<Order> {
     if near < if out > 5.0 { 3.4 } else { 2.6 } || m.com.x < p.fielded_at - 30.0 {
         return None;
     }
-    to(if out > 1.0 { Vec3::new(-0.62 - 1.6 / out.max(1.6), 0.0, s) } else { Vec3::new(-1.0, 0.0, 0.25 * s * out) })
+    to(if out > 1.0 { Vec3::new(-0.95 - 1.6 / out.max(1.6), 0.0, s) } else { Vec3::new(-1.0, 0.0, 0.25 * s * out) })
 }
 
 /// Down under it, once somebody has it: everybody in a lane of their own until they are near, those outside so that it

@@ -1101,13 +1101,13 @@ impl Ui {
         } else if pocket && a.carries != 0 && seven {
             &[("A X Y B", "1 2 3 4", "TAP BULLET, HOLD LOB"), ("RT", "SHIFT", "RUN")]
         } else if a.team == 1 && seven && a.carries == 0 {
-            &[("LB", "TAB", "SWITCH"), ("RT", "SHIFT", "SPRINT"), ("LT RS", "CLICK", "HIT, RIGHT LOW"), ("B", "CLICK", "HANDS UP"), ("RB", "F", "WRAP, SWAT"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP")]
+            &[("LB", "TAB", "SWITCH"), ("RT", "SHIFT", "SPRINT"), ("LT RS", "CLICK", "HIT, RIGHT LOW"), ("B", "CLICK", "HANDS UP"), ("RB", "F", "WRAP, SWAT"), ("B", "X", "PUNCH"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP")]
         } else if pocket && p.phase == play::SET {
             &[("A", "SPACE", "SNAP")]
         } else if pocket && a.carries != 0 {
             &[("A X", "1 2", "TAP BULLET, HOLD LOB"), ("RT", "SHIFT", "RUN")]
         } else if a.carries != 0 {
-            &[("RT", "SHIFT", "SPRINT"), ("LT RS", "Q E", "JUKE"), ("LT RS UP", "CLICK", "TRUCK"), ("X", "RIGHT CLICK", "STIFF ARM"), ("Y", "SPACE", "HURDLE"), ("RB", "F", "TUCK"), ("A", "T", "DIVE")]
+            &[("RT", "SHIFT", "SPRINT"), ("LT RS", "Q E", "JUKE"), ("LT RS UP", "CLICK", "TRUCK"), ("X", "RIGHT CLICK", "STIFF ARM"), ("Y", "SPACE", "HURDLE"), ("RB", "F", "TUCK"), ("LB", "X", "TOSS IT"), ("A", "T", "DIVE")]
         } else if a.team == 1 && p.drill == OPEN_FIELD || a.team == 1 && p.phase == play::LIVE {
             &[("RT", "SHIFT", "SPRINT"), ("LT RS", "CLICK", "HIT, RIGHT LOW"), ("RB", "F", "WRAP UP"), ("X", "T", "DIVE"), ("Y", "SPACE", "JUMP FOR IT")]
         } else {

@@ -74,8 +74,8 @@ the score and the clock, and three large screens, each with a camera of its own 
 | Hit low, on defence | left trigger and right stick down | right click |
 | Snap | A | Space |
 | Another play, before the snap | LB, RB | Q, E |
-| All plays, to pick from, before the snap | | X; wheel or A D, W S for the formation, F to flip, Space or a click |
-| Closer, further away (any view but first person) | | mouse wheel |
+| All plays, to pick from, before the snap | | X; wheel or A D, W S for the formation, Tab for groups by player, F to flip, Space or a click |
+| Closer, further away; in first person how wide you see | | mouse wheel |
 | Throw (tap: a bullet, hold: a lob) | A, X, Y, B; RB to the fifth, eleven a side | 1, 2, 3, 4; 5 |
 | Kick: hold to load the leg, let go to kick (a tap alone snaps a punt) | A | Space |
 | Aim a kick | right stick | mouse |
@@ -83,7 +83,9 @@ the score and the clock, and three large screens, each with a camera of its own 
 | Keep the ball instead of handing it over, on a run | LB | Space |
 | Stiff arm (at the nearest tackler, with the free hand) | X | right click, R |
 | Tuck the ball with both hands; wrap up, or a hand on a pass | RB | F |
-| Dive, the way you run or look | A with the ball, X without | T |
+| Toss the ball underarm to the nearest ally who isn't ahead of you | LB | X |
+| Punch at the ball, next to whoever has it | B | X |
+| Dive, where you look | A with the ball, X without | T |
 | Hurdle, with the ball | Y | Space |
 | Jump for the ball | Y | Space |
 | Another player, on defence or while the ball is in the air | LB | Tab |
@@ -96,8 +98,9 @@ the score and the clock, and three large screens, each with a camera of its own 
 | Sound, full screen, back to the menu (paused) | | M, F11, Backspace |
 | Settings: graphics, performance, sound, controls, the game (paused, or from the menu) | Y | O |
 
-Eleven a side adds the ground game: five formations (the I with a fullback is one) and twenty three plays, runs, passes, fakes and those where it is decided on
-the way (RPO, ZONE READ). On a run the passer hands the ball over by himself and you go with the runner; before that
+Eleven a side adds the ground game: runs, passes, fakes and those where it is decided on the way (RPO, ZONE READ). There are 112
+plays out of 20 formations, in nine playbooks: sweeps, reverses, options, direct snaps, trick passes. In a franchise a club plays out of
+the book its coaches like, until somebody chooses another one (PLAYBOOK on a club's page); in QUICK PLAY you choose yours. On a run the passer hands the ball over by himself and you go with the runner; before that
 you can keep it, and on an RPO throw it. The line on the grass is the way the runner is meant to go; where the gap really
 is, is up to those who block and those who get off their blocks.
 
@@ -107,6 +110,15 @@ aim sways. A mishit wobbles, a post is a post, and a hand in the way blocks it. 
 posts: Q and E call something else (punt and field goal come after the last play). After a touchdown you kick for one, or call a
 play and go for two from the two yard line. On a kickoff Q and E change between deep and onside, which has to go ten yards. Stand
 still in your own end zone with a kick for a touchback.
+
+PLAYBOOKS (in the menu under CREATION CENTER) is where books are put together and plays are drawn. Press somebody on the field from
+above and pull: that is the way they run. MOVE PLAYERS changes where they stand, MOTION where they go before the snap, a right click takes
+a route away. Under the field stands whose ball it is: who snaps it to whom, and for everybody who has it after that whether they
+run, throw, fake, or hand or toss it on to somebody else. Whoever RUNS A ROUTE may be thrown to, linemen too; whoever BLOCKS never is.
+TRY IT plays it out with everybody in it and shows it from above. What you save lies in `margins-playbooks.json` in the game's own folder.
+
+Those who defend have nineteen calls, man, zone and blitzes. Kicks are called too (X): deep, squib, sky or onside, and on the other side a
+wedge, a wall on the left or on the right, a reverse, a rush at a punt or a fair catch.
 
 Everybody gets tired. How much somebody has to run on is rolled at the start of each play, and how much an arm has for
 throwing once a half. Every hard knock wears at the part of the body it lands on, by their toughness: scratches, then
@@ -291,6 +303,8 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- trials --plays 60 --drill 4 --tell 1   # a match by itself, every play in a line
     cargo run --profile quick -- trials --plays 20 --drill 9 --tell 1   # the same with eleven a side
     cargo run --profile quick -- kicks --side 2 --at 65 --plays 24 --tell 1   # kicks and nothing else (1 punts, 2 posts, 3 off, 4 onside) from this yard line
+    cargo run --profile quick -- tries --drill 9 --plays 3 --name "REVERSE"   # plays by name, each so many times: whether they go as they are drawn
+    cargo run --profile quick -- studio --size 1920x1080         # pictures of the playbooks and of the board
     cargo run --profile quick -- pile                            # fourteen in one heap: milliseconds a frame
     cargo run --profile quick -- lane                            # one robot alone: how fast it starts, stops and cuts, what its feet do
     cargo run --profile quick -- turns                           # what agility makes of turns and jukes
@@ -324,6 +338,8 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
 - `src/ahead.rs` a play worked out without being played; `src/pause.rs` the menu behind ESC; `src/trace.rs` pictures into shapes;
   `src/desk.rs` and `src/offices.rs` staff and where they sit; `src/league/teams.rs` clubs nobody has seen before, `src/league/coaches.rs` what there is to say about staff.
+- `plays/plays.txt` the plays and the playbooks that come with the game, a line each; `src/design.rs` what a drawn play is, how it is read and how it is played; `src/books.rs` which plays there are and who plays out of which book; `src/studio.rs` where plays are drawn, `src/chalk.rs` how they look on paper, `src/trying.rs` plays them out; `src/calls.rs` the cards before a snap.
+- `src/cover.rs` what those who defend play; `src/bring.rs` how kicks go away and come back; `src/toss.rs` laterals, `src/punch.rs` a fist at the ball.
 - `src/snap.rs` the ball from the center to the quarterback; `src/idle.rs` what everybody does while nothing happens, and how they stand at the line.
 - `src/dash.rs` the one cockpit there is, `src/seat.rs` the pilot in it with both hands on the sticks, `src/cockpit.rs` the view out of it.
 - `src/window.rs`, `menu.rs`, `load.rs`, `replay.rs`, `theater.rs`, `pads.rs`, `eye.rs`, `lens.rs`, `ui.rs`, `kit.rs` (typefaces, blocks, bands and the change from one screen to the next: everything is drawn with it), `figure.rs` (a robot as a small picture of its own parts), `sounds.rs` (two recordings that lie with the engine, in `sounds/margins`; without them it is quiet), `steps.rs` what a person sees, hears and holds.

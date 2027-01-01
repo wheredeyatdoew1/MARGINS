@@ -1097,7 +1097,10 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
             p.tally[TOES] += (lines::over(m.com, p.drill == MATCH) > -0.5) as u32;
         }
         if p.drill == MATCH {
-            let stopped = seven::stood_up(m, &mut p.stuck, dt).then_some(if m.a.team == 0 { TACKLED } else { INTERCEPTED });
+            let mut stopped = seven::stood_up(m, &mut p.stuck, dt).then_some(if m.a.team == 0 { TACKLED } else { INTERCEPTED });
+            if stopped.is_some() && p.lost != 0 {
+                (p.got, stopped) = (m.a.team, Some(FUMBLE));
+            }
             if let Some(how) = seven::ends(m, p).or(stopped) {
                 if m.a.mode == DOWN {
                     m.a.heat = (m.a.heat + (0.04 * m.a.slam).clamp(0.0, 0.35)).min(1.0);

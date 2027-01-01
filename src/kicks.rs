@@ -150,7 +150,7 @@ fn loft(kick: u32) -> f32 {
 
 /// The same for what was called: a low one that bounces, or one that is a long time up there.
 fn rises(p: &Play) -> f32 {
-    match (p.kick, p.unit[0]) { (OFF, bring::SQUIB) => 0.17, (OFF, bring::SKY) => 0.99, (k, _) => loft(k) }
+    match (p.kick, p.unit[0]) { (OFF, bring::SQUIB) => 0.40, (OFF, bring::SKY) => 0.99, (k, _) => loft(k) }
 }
 
 /// How high one that leaves the ground with `v` at `up` is after `far`, level.

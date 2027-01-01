@@ -4,7 +4,7 @@
 use crate::kit::{BONE, DIM, Face, INK, LINE, LIT, Out, PANEL, PLATE, ROW, Watch, center, clip, comes, fine, fit, frame, keys, mid, mix, rect, right, see, wide};
 use crate::chalk::{self, Art, art, line};
 use crate::settings::{self, Is};
-use margins::books;
+use margins::{books, bring};
 use margins::cover;
 use margins::design;
 use margins::eleven::{self, Kind};
@@ -83,7 +83,22 @@ fn place(slot: u32) -> &'static str {
     design::who(slot).map_or("", |k| design::SHORT[k])
 }
 
+/// What they would do by themselves.
+fn coach(p: &Play, defends: bool) -> u32 {
+    if defends && p.kick != 0 { p.unit[1] } else if defends { p.cover } else if p.then_kick != 0 && p.kick != kicks::ONSIDE { bring::KICKED.iter().position(|k| *k == p.unit[0]).unwrap_or(0) as u32 } else { kicks::call(p) }
+}
+
 fn items(p: &Play, flip: bool, defends: bool) -> Vec<Item> {
+    if p.then_kick != 0 || defends && p.kick != 0 {
+        let item = |k: u32, name, small, kind, art| Item { k, name, small, kind, tab: "", who: design::NONE, art };
+        if defends {
+            return bring::backs(p.kick).iter().map(|k| { let (name, small) = bring::BACK[*k as usize]; item(*k, name, small, "", chalk::back(*k)) }).collect();
+        }
+        return bring::KICKED.iter().enumerate().map(|(k, u)| {
+            let (name, small) = if *u == u32::MAX { ("ONSIDE KICK", "TEN YARDS, AND GET IT BACK") } else { bring::AWAY[*u as usize] };
+            item(k as u32, name, small, "", chalk::away(*u))
+        }).collect();
+    }
     if defends {
         return cover::CALLS.iter().zip(cover::ABOUT).enumerate().map(|(k, (name, (small, kind)))| Item { k: k as u32, name, small, kind, tab: kind, who: design::NONE, art: art(p, k as u32, false, true) }).collect();
     }
@@ -110,8 +125,8 @@ fn items(p: &Play, flip: bool, defends: bool) -> Vec<Item> {
 impl Calls {
     /// Whether whoever plays has something to choose just now, and for which side of the ball.
     fn can(p: &Play) -> Option<bool> {
-        let set = p.drill == MATCH && p.phase == SET && p.auto == 0 && p.over == 0 && !matches!(p.kick, kicks::OFF | kicks::ONSIDE);
-        (set && (p.side == 0 || p.eleven != 0 && p.kick == 0)).then_some(p.side != 0)
+        let set = p.drill == MATCH && p.phase == SET && p.auto == 0 && p.over == 0;
+        (set && (p.side == 0 || p.eleven != 0 && p.kick != kicks::GOAL && p.kick != kicks::ONSIDE)).then_some(p.side != 0)
     }
 
     pub fn shut(&mut self) {
@@ -136,7 +151,7 @@ impl Calls {
             return self.shut();
         }
         let Some(defends) = Calls::can(p) else { return };
-        let coach = if defends { p.cover } else { kicks::call(p) };
+        let coach = coach(p, defends);
         *self = Calls { open: true, count: p.count, coach: if p.count == self.count { self.coach } else { coach }, defends, was: h, people: self.people, names: std::mem::take(&mut self.names), ..Default::default() };
         self.makes(p);
         self.row = self.list().iter().position(|k| self.items[*k].k == coach).unwrap_or(0);
@@ -154,9 +169,9 @@ impl Calls {
         }
         if let Some(defends) = can.filter(|_| p.count != self.count) {
             self.count = p.count;
-            self.coach = if defends { p.cover } else { kicks::call(p) };
+            self.coach = coach(p, defends);
             let when = settings::of(Is::Calls);
-            if !self.open && (when == 2 || when == 1 && !defends) {
+            if !self.open && (when == 2 || when == 1 && !defends && p.then_kick == 0) {
                 self.turn(p, h);
             }
         }
@@ -299,8 +314,8 @@ impl Calls {
         // ---- What it is for, and the groups.
         let (edge, top) = (28.0 * k, y + 32.0 * k);
         let small = Face::Mono.at(12.0 * k);
-        let mut x = edge + mid(out, Face::Big.at(24.0 * k), if self.defends { "CHOOSE A DEFENSE" } else { "CHOOSE A PLAY" }, edge, top, see(LIT, 1.0)) + 26.0 * k;
-        if !self.defends {
+        let mut x = edge + mid(out, Face::Big.at(24.0 * k), if p.then_kick != 0 && !self.defends { "CHOOSE A KICK" } else if self.defends && p.kick != 0 { "CHOOSE A RETURN" } else if self.defends { "CHOOSE A DEFENSE" } else { "CHOOSE A PLAY" }, edge, top, see(LIT, 1.0)) + 26.0 * k;
+        if !self.defends && p.then_kick == 0 {
             for (word, on) in [("FORMATIONS", !self.people), ("PLAYERS", self.people)] {
                 let long = wide(small, word) + 26.0 * k;
                 let b = [x, top - 14.0 * k, long, 28.0 * k];
@@ -365,12 +380,12 @@ impl Calls {
         }
         let mut list: Vec<(&str, &str)> = if typed { vec![("WHEEL", "SCROLL"), ("CLICK", "PICK"), ("X", "CLOSE")] } else { vec![("LS", "SCROLL"), ("A", "PICK"), ("B", "CLOSE")] };
         if self.tabs.len() > 1 {
-            list.insert(1, (if typed { "W S" } else { "LB" }, if self.people { "PLAYER" } else { "FORMATION" }));
+            list.insert(1, (if typed { "W S" } else { "LB" }, if self.defends { "KIND" } else if self.people { "PLAYER" } else { "FORMATION" }));
         }
-        if !self.defends {
+        if !self.defends && p.then_kick == 0 {
             list.insert(list.len() - 1, (if typed { "TAB" } else { "Y" }, if self.people { "FORMATIONS" } else { "PLAYERS" }));
         }
-        if !self.defends && p.eleven != 0 {
+        if !self.defends && p.eleven != 0 && p.then_kick == 0 {
             list.insert(list.len() - 1, (if typed { "F" } else { "RB" }, "FLIP"));
         }
         for (b, l) in keys(out, &list, size.0 * 0.5, bar + 24.0 * k, 24.0 * k, k, 1.0).into_iter().zip(&list) {
@@ -417,7 +432,8 @@ fn card(out: &mut Out, it: &Item, [x, y, w, h]: [f32; 4], k: f32, on: bool, over
     rect(out, x, fy, w, foot, see(back, 1.0));
     let name = fit(Face::Big.at(20.0 * k), it.name, w - 24.0 * k);
     mid(out, name, it.name, x + 12.0 * k, fy + 21.0 * k, see(ink, 1.0));
-    mid(out, Face::Mono.at(11.0 * k), it.small, x + 12.0 * k, fy + 43.0 * k, see(faint, 1.0));
+    let small = fit(Face::Mono.at(11.0 * k), it.small, w - 34.0 * k - wide(Face::Mono.at(11.0 * k), it.kind));
+    mid(out, small, it.small, x + 12.0 * k, fy + 43.0 * k, see(faint, 1.0));
     right(out, Face::Mono.at(11.0 * k), it.kind, x + w - 12.0 * k, fy + 43.0 * k, see(faint, 1.0));
     if coach {
         let t = Face::Mono.at(11.0 * k);
@@ -490,6 +506,17 @@ mod tests {
         (p.side, p.count) = (1, 8);
         c.step(&p, Default::default(), 0.1);
         assert!(c.open && c.defends && c.items.len() == cover::CALLS.len() && c.items.iter().all(|i| i.art.men.len() == 22));
+        // A kick comes: how it is to be brought back. And one's own: where it goes.
+        for (side, kick, then, n, asks) in [(1, kicks::OFF, kicks::OFF, 5, bring::REVERSE), (1, kicks::PUNT, 0, 5, bring::BLOCK), (0, kicks::OFF, kicks::OFF, 4, 2)] {
+            let p = Play { side, kick, then_kick: then, count: 9 + side + kick, phase: SET, ..p };
+            let mut c = Calls::default();
+            c.step(&p, Default::default(), 0.1);
+            if !c.open {
+                c.turn(&p, Default::default());
+            }
+            assert!(c.open && c.items.len() == n && c.items.iter().all(|i| !i.art.men.is_empty()), "{side} {kick}");
+            assert_eq!(c.act(Does::Row(c.items.iter().position(|i| i.k == asks).unwrap()), &p), Some(seven::asks(asks, false, side == 1)));
+        }
         p.phase = margins::play::LIVE;
         c.step(&p, Default::default(), 0.1);
         assert!(!c.open, "the ball is snapped");

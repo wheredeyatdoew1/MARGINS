@@ -66,7 +66,7 @@ fn of(mut q: Play, flip: bool, defends: bool) -> Art {
                 continue;
             }
             if l.job == Job::Rusher {
-                a.ways.push((vec![me, [me[0] * 0.55, -3.6]], l.slot == seven::BACKER || l.slot == eleven::WILL));
+                a.ways.push((vec![me, [me[0] * 0.55, -3.6]], !seven::RUSHERS.contains(&l.slot) && !eleven::ENDS.contains(&l.slot)));
             } else if l.duty == MAN {
                 if let Some(m) = l.marks.and_then(|m| all.iter().find(|x| x.slot == m)) {
                     a.ways.push((vec![me, at(m.at.x + 0.8, m.at.z)], false));
@@ -117,6 +117,52 @@ pub fn drawn(d: &Design, flip: bool) -> Art {
             a.gives.push((x, y, w[0].tosses));
         }
     }
+    a
+}
+
+/// How a kick is brought back, as whoever has it sees it: he runs up the picture.
+pub fn back(k: u32) -> Art {
+    use margins::bring::{BLOCK, LEFT, MIDDLE, REVERSE, RIGHT, SAFE};
+    let mut a = Art::default();
+    let mut dot = |x: f32, y: f32, has: bool| a.men.push(([x, y], false, has));
+    dot(0.0, -7.0, true);
+    let s = if k == LEFT { -1.0 } else { 1.0 };
+    match k {
+        LEFT | RIGHT => (0..5).for_each(|n| dot(s * (7.6 - 0.3 * n as f32), -2.0 + 3.6 * n as f32, false)),
+        REVERSE => { (1..5).for_each(|n| dot(8.0, -2.0 + 3.6 * n as f32, false)); dot(8.0, -3.0, false) }
+        BLOCK => (0..8).for_each(|n| dot(-7.0 + 2.0 * n as f32, 12.0, false)),
+        _ => [[0.0, -3.4], [-2.4, -2.0], [2.4, -2.0], [-1.1, 0.0], [1.1, 0.0]].iter().for_each(|q| dot(q[0], q[1], false)),
+    }
+    let way: &[[f32; 2]] = match k {
+        MIDDLE => &[[0.0, -7.0], [0.0, 3.0], [1.5, 15.0]],
+        LEFT => &[[0.0, -7.0], [-9.5, -2.0], [-12.0, 2.0], [-12.0, 16.0]],
+        RIGHT => &[[0.0, -7.0], [9.5, -2.0], [12.0, 2.0], [12.0, 16.0]],
+        REVERSE => &[[0.0, -7.0], [-5.0, -4.6]],
+        _ => &[],
+    };
+    if !way.is_empty() {
+        a.ways.push((way.to_vec(), true));
+    }
+    match k {
+        REVERSE => a.ways.push((vec![[8.0, -3.0], [-5.0, -6.6], [-8.0, -5.0], [3.0, 0.0], [12.0, 4.0], [12.0, 16.0]], false)),
+        BLOCK => (0..8).for_each(|n| a.ways.push((vec![[-7.0 + 2.0 * n as f32, 12.0], [(-7.0 + 2.0 * n as f32) * 0.35, 17.0]], false))),
+        SAFE => a.zones.push(([0.0, -7.0], 4.0, false)),
+        _ => {}
+    }
+    a
+}
+/// Where a kick goes, as whoever kicks it sees it. (`u32::MAX`: a short one.)
+pub fn away(k: u32) -> Art {
+    use margins::bring::{SKY, SQUIB};
+    let mut a = Art { men: (0..10).map(|n| ([-13.5 + 3.0 * n as f32, -4.0], false, false)).collect(), ..Default::default() };
+    a.men.push(([0.0, -7.0], false, true));
+    let way: &[[f32; 2]] = match k {
+        u32::MAX => &[[0.0, -3.0], [6.0, 3.0]],
+        SQUIB => &[[0.0, -3.0], [1.0, 6.0], [-1.0, 9.0], [1.5, 12.0]],
+        SKY => &[[0.0, -3.0], [0.0, 11.0]],
+        _ => &[[0.0, -3.0], [0.0, 18.0]],
+    };
+    a.ways.push((way.to_vec(), true));
     a
 }
 

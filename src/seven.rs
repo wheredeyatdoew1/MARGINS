@@ -241,8 +241,11 @@ pub fn asks(k: u32, flip: bool, defends: bool) -> u32 {
 pub fn picked(men: &mut [Man], p: &mut Play) {
     let a = std::mem::take(&mut p.asks);
     let (k, flip, defends) = ((a & 255).saturating_sub(1), a >> 8 & 1, a >> 9 & 1 != 0);
-    if p.phase != crate::play::SET || p.drill != crate::play::MATCH || p.then_kick != 0 {
+    if p.phase != crate::play::SET || p.drill != crate::play::MATCH || a == 0 {
         return;
+    }
+    if p.then_kick != 0 || defends && p.kick == kicks::PUNT {
+        return crate::bring::picked(men, p, k, defends);
     }
     if defends {
         if p.eleven != 0 && p.kick == 0 && k < cover::CALLS.len() as u32 {

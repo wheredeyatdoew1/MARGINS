@@ -81,6 +81,8 @@ margins stick [--plays N]                  twenty seconds of a stick thrown abou
 margins turns [--plays N]                  what agility makes of a juke and of turns by 45, 90 and 170 degrees
 margins hurdles [--plays N]                and of a hurdle: how high, how long, and whether it comes down on its feet
 margins monkey [--plays N] [--seed S]      N times four minutes of a match with somebody who presses anything: what took long
+margins tries [--name TEXT] [--plays N]     drawn plays, each so many times: whether they go as they are drawn (@: the usual ones)
+margins studio [--size W,H]                pictures of the playbooks, a play drawn by hand, and how it goes
 margins again TAPE                         plays a match again from what the log kept of it, and says where it was slow
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins teams [--seed S] [--size W,H]       the clubs of a new league, twelve to a picture: a unit, a crest, a name
