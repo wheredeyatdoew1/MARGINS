@@ -103,6 +103,10 @@ pub fn another(p: &mut Play, by: i32) -> bool {
     if p.then_kick == 0 && now < plays && next < plays {
         return false;
     }
+    if next == now {
+        // (They stand there for it already.)
+        return true;
+    }
     p.wants = next + 1;
     true
 }

@@ -58,6 +58,8 @@ pub struct Calls {
     /// Which one is looked at (of those the group has), and how far the row has moved.
     row: usize,
     slid: f32,
+    /// Which play of the match they last were there for ([`stands`]): others on the field for it make no other play of it.
+    at: Option<[u32; 5]>,
     was: crate::pads::Hands,
     places: Vec<([f32; 4], Does)>,
     since: f32,
@@ -81,6 +83,11 @@ fn whose(p: &Play, k: u32, flip: bool) -> u32 {
 /// What somebody in a slot is called, if nobody knows their name.
 fn place(slot: u32) -> &'static str {
     design::who(slot).map_or("", |k| design::SHORT[k])
+}
+
+/// Where a match stands: the same for all there is to call for one play.
+fn stands(p: &Play) -> Option<[u32; 5]> {
+    Some([p.then_club << 8 | p.then_kick << 4 | p.then_try, p.then_spot.to_bits(), p.then_down, p.quarter, p.score[0] << 16 | p.score[1]])
 }
 
 /// What they would do by themselves.
@@ -152,7 +159,7 @@ impl Calls {
         }
         let Some(defends) = Calls::can(p) else { return };
         let coach = coach(p, defends);
-        *self = Calls { open: true, count: p.count, coach: if p.count == self.count { self.coach } else { coach }, defends, was: h, people: self.people, names: std::mem::take(&mut self.names), ..Default::default() };
+        *self = Calls { open: true, count: p.count, at: stands(p), coach: if p.count == self.count { self.coach } else { coach }, defends, was: h, people: self.people, names: std::mem::take(&mut self.names), ..Default::default() };
         self.makes(p);
         self.row = self.list().iter().position(|k| self.items[*k].k == coach).unwrap_or(0);
         self.slid = self.row as f32;
@@ -164,11 +171,18 @@ impl Calls {
         self.watch.step(dt);
         self.slid += (self.row as f32 - self.slid) * (1.0 - (-13.0 * dt).exp());
         let can = Calls::can(p);
+        if p.phase == margins::play::LIVE {
+            self.at = None;
+        }
         if self.open && (can.is_none() || p.count != self.count) {
             self.shut();
         }
         if let Some(defends) = can.filter(|_| p.count != self.count) {
             self.count = p.count;
+            // (A kick, or none after all: they line up anew, but nobody is asked a second time.)
+            if std::mem::replace(&mut self.at, stands(p)) == stands(p) {
+                return;
+            }
             self.coach = coach(p, defends);
             let when = settings::of(Is::Calls);
             if !self.open && (when == 2 || when == 1 && !defends && p.then_kick == 0) {
@@ -475,6 +489,16 @@ mod tests {
                 assert!(r[0] >= 0.0 && r[0] + r[2] <= size.0 + 1.0 && r[1] + r[3] <= size.1, "{n} at {size:?}: {r:?}");
             }
         }
+        // A kick is taken: others come on the field for it, and the cards stay away until there has been a play.
+        let (k, was) = (c.items.iter().position(|i| i.name == "FIELD GOAL").unwrap(), c.count);
+        c.act(Does::Tab(0), &p);
+        assert!(c.act(Does::Row(k), &p).is_some() && !c.open);
+        for (phase, comes) in [(SET, false), (margins::play::LIVE, false), (SET, true)] {
+            (p.phase, p.count) = (phase, p.count + 1);
+            c.step(&p, Default::default(), 0.1);
+            assert_eq!(c.open, comes);
+        }
+        (p.count, c.count) = (was, was);
         // By player: whoever has plays of their own has a group, and every play in it is for them.
         c.act(Does::Tab(0), &p);
         c.act(Does::Who, &p);
@@ -503,7 +527,7 @@ mod tests {
         assert_eq!(c.act(Does::Row(4), &p), Some(seven::asks(4, true, false)));
         assert!(!c.open);
         // The next play is somebody else's ball.
-        (p.side, p.count) = (1, 8);
+        (p.side, p.count, p.then_club) = (1, 8, 1 - p.then_club.min(1));
         c.step(&p, Default::default(), 0.1);
         assert!(c.open && c.defends && c.items.len() == cover::CALLS.len() && c.items.iter().all(|i| i.art.men.len() == 22));
         // A kick comes: how it is to be brought back. And one's own: where it goes.

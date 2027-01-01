@@ -528,3 +528,22 @@ fn a_passer_knows_where_the_line_is() {
     let (thrown, _, _, flag) = run(0.8);
     assert!(!thrown || flag == margins::craft::FORWARD);
 }
+
+/// A kick is picked from the cards: others come on the field for it, once; whoever picks it again changes nothing.
+#[test]
+fn a_kick_picked_twice_stays_the_same() {
+    let mut app = snapped("SLANTS");
+    let (e, mut p) = seat(&app);
+    (p.then_down, p.then_spot, p.then_kick, p.phase) = (1, 18.0 * margins::seven::YARD, 0, play::FRESH);
+    app.world.insert(e, p);
+    frames(&mut app, 20);
+    let n = margins::kicks::calls(&seat(&app).1);
+    let count = seat(&app).1.count;
+    for k in 0..3 {
+        let p = Play { asks: seven::asks(n - 1, false, false), ..seat(&app).1 };
+        app.world.insert(e, p);
+        frames(&mut app, 10);
+        let p = seat(&app).1;
+        assert_eq!((p.phase, p.kick, p.count), (play::SET, margins::kicks::GOAL, count + 1), "{k}");
+    }
+}
