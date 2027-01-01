@@ -141,9 +141,8 @@ pub fn half(s: Side, size: [f32; 2], color: C, wall: Option<u32>, bot: Option<(u
         (r.mid, r.reach) = (Vec3::new(0.3, 1.0, 0.0), 1.9);
         r.key = [1.30, 1.24, 1.16];
         // (Brighter than the colour it stands before, so that it can be told from it.)
-        r.rim = c.map(|c| 3.2 + c * 13.0);
-        r.sky = std::array::from_fn(|k| 0.16 + 0.16 * c[k]);
-        r.ground = c.map(|c| 0.10 * c);
+        r.rim = c.map(|c| 6.0 + c * 9.0);
+        (r.sky, r.ground) = ([0.21, 0.22, 0.25], [0.05, 0.05, 0.055]);
     }
     (i, spot)
 }

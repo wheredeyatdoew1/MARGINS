@@ -721,18 +721,18 @@ impl Draft {
                 ..stand::real(v(0.0, 0.9, 0.0), 2.8)
             });
         } else {
-            // (The lamps of the stage from above, the screen behind them, and their colour from the sides.)
+            // (The lamps of the stage from above, the screen behind them, and white beams from the sides.)
             i.key = v(0.55, 0.74, 0.40).normalize();
             i.rim = v(-0.72, 0.40, -0.56).normalize();
-            let back = own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.9);
+            let (back, beam) = (stand::tinted(own, 0.45).map(|c| (c as f32 / 255.0).powf(2.2) * 0.6), stand::tinted(own, 0.18));
             let at = view.target;
             i.real = Some(Real {
                 key: [1.75, 1.64, 1.52],
                 sky: [0.18, 0.21, 0.38],
                 ground: [0.11, 0.10, 0.15],
                 rim: back,
-                lamps: [spot(v(at.x - 1.9, 3.4, at.z - 2.2), v(at.x + 0.3, 0.6, at.z), 21.0, 7.5, own, 11.0), spot(v(at.x - 1.9, 3.4, at.z + 2.2), v(at.x + 0.3, 0.6, at.z), 21.0, 7.5, own, 11.0), Lamp::default(), Lamp::default()],
-                haze: own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.035 + 0.012),
+                lamps: [spot(v(at.x - 1.9, 3.4, at.z - 2.2), v(at.x + 0.3, 0.6, at.z), 21.0, 7.5, beam, 7.0), spot(v(at.x - 1.9, 3.4, at.z + 2.2), v(at.x + 0.3, 0.6, at.z), 21.0, 7.5, beam, 7.0), Lamp::default(), Lamp::default()],
+                haze: [0.024, 0.026, 0.040],
                 thick: 0.055,
                 beams: 0.42,
                 soft: 0.05,

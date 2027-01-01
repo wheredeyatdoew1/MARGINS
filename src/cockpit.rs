@@ -320,16 +320,15 @@ impl Cockpit {
         let mut i = stand::lit([size.0, size.1], View { eye, target: eye + to, fov_y_deg: crate::lens::high(crate::lens::widest()), near: 0.05, far: 8.0 }, [8, 9, 12], self.pieces.clone());
         i.through = true;
         i.fine = i.fine.min(1.5);
-        let own = mix(self.color, [255; 3], 0.12);
+        let own = stand::tinted(self.color, 0.5);
         let day = [1.0f32, 0.62, 0.34][self.hour as usize];
         // (From the dome all round and above; from the screens, in the club's colour; a lamp overhead.)
         i.key = v(0.25, 0.92, 0.22).normalize();
         i.rim = v(0.86, 0.45, -0.22).normalize();
-        let dim = |c: Rgb, by: f32| c.map(|c| (c as f32 / 255.0).powf(2.2) * by);
         i.real = Some(Real {
             key: [0.62 * day - 0.06, 0.63 * day - 0.06, 0.65 * day - 0.05],
             sky: [0.045 + 0.20 * day, 0.050 + 0.21 * day, 0.065 + 0.25 * day],
-            ground: dim(own, 0.16).map(|x| x + 0.015),
+            ground: [0.055, 0.056, 0.062],
             rim: [0.32 * day, 0.34 * day, 0.38 * day],
             lamps: [lamp(v(0.42, -0.14, -0.20), 1.5, own, 0.22), lamp(v(0.42, -0.14, 0.20), 1.5, own, 0.22), Lamp::default(), Lamp::default()],
             soft: 0.012,

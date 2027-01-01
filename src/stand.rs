@@ -371,6 +371,13 @@ pub fn spot(at: Vec3, to: Vec3, wide: f32, reach: f32, c: [u8; 3], by: f32) -> L
     Lamp { to: (to - at).normalize_or(Vec3::NEG_Y), cone: wide.to_radians().cos(), ..lamp(at, reach, c, by) }
 }
 
+/// What lights a scene, whoever's it is: plain light, a touch of white. A club's own colour is only ever an accent in it.
+pub const PLAIN: [u8; 3] = [244, 246, 250];
+/// That light with so much (0 to 1) of somebody's colour in it.
+pub fn tinted(c: [u8; 3], by: f32) -> [u8; 3] {
+    margins::clay::mix(PLAIN, c, by)
+}
+
 /// A lamp of this colour, so strong.
 pub fn lamp(at: Vec3, reach: f32, c: [u8; 3], by: f32) -> Lamp {
     Lamp { at, reach, color: c.map(|c| (c as f32 / 255.0).powf(2.2) * by), ..Default::default() }

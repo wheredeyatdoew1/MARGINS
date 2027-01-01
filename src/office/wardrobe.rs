@@ -358,9 +358,10 @@ impl Wardrobe {
         // The lamp is up in the left corner, on their side of the glass.
         i.key = Vec3::new(0.62, 0.74, 0.62);
         i.rim = Vec3::new(-0.75, 0.55, -0.10);
-        let c = decor::shines(self.color).map(|v| v as u8);
+        let c = stand::tinted(decor::shines(self.color).map(|v| v as u8), 0.16);
         let near = 1.0 - 0.72 * smooth(self.near);
-        // The club's own light along their edges, from both sides and a little behind them.
+        // White light along their edges, from both sides and a little behind them: what they wear shows in its own colours,
+        // and the club's is behind them.
         let edge = |z: f32, up: f32, by: f32| stand::lamp(Vec3::new(-1.5, up, z), 9.0, c, by * near);
         i.real = Some(Real {
             key: [2.05, 1.98, 1.86],
@@ -368,7 +369,7 @@ impl Wardrobe {
             sky: [0.16, 0.165, 0.18],
             ground: [0.07, 0.07, 0.075],
             rim: [0.10, 0.10, 0.12],
-            lamps: [edge(3.6, 1.5, 34.0), edge(-3.6, 1.5, 34.0), edge(1.0, 3.2, 9.0), edge(-1.0, 3.2, 9.0)],
+            lamps: [edge(3.6, 1.5, 22.0), edge(-3.6, 1.5, 22.0), edge(1.0, 3.2, 6.0), edge(-1.0, 3.2, 6.0)],
             thick: 0.0,
             deep: [0.0; 3],
             ..stand::real(Vec3::new(0.2, 0.9, 0.0), 2.7)

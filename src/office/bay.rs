@@ -162,9 +162,10 @@ impl Bay {
             pieces.extend(p.pieces(m, PILOT, -0.10 + self.turn[0], 0, self.clock));
         }
         let mut i = stand::lit([size.0, size.1], self.view(size.0 / size.1), [16, 17, 26], pieces);
-        // (A lamp over the stand and one over whoever stands before it; their colour comes in long beams from the wall.
+        // (A lamp over the stand and one over whoever stands before it, and long beams from the wall.
         // There is smoke in the air, so all of it shows on its way.)
-        let own = g.color;
+        // White, all of it: the club's colour is in what stands about, and a touch of it in the beams.
+        let own = stand::tinted(g.color, 0.14);
         i.real = Some(Real {
             key: [0.98, 0.94, 0.90],
             sky: [0.15, 0.19, 0.36],
@@ -172,10 +173,10 @@ impl Bay {
             lamps: [
                 spot(decor::SPOTS[0], UNIT + Vec3::Y * 0.6, 24.0, 7.0, [255, 240, 218], 17.0),
                 spot(decor::SPOTS[1], PILOT + Vec3::Y * 0.8, 15.0, 7.0, [255, 240, 218], 8.0),
-                spot(decor::SPOTS[2], Vec3::new(2.4, 0.3, -1.2), 17.0, 9.0, own, 30.0),
-                spot(decor::SPOTS[3], Vec3::new(2.4, 0.3, 1.6), 17.0, 9.0, own, 30.0),
+                spot(decor::SPOTS[2], Vec3::new(2.4, 0.3, -1.2), 17.0, 9.0, own, 15.0),
+                spot(decor::SPOTS[3], Vec3::new(2.4, 0.3, 1.6), 17.0, 9.0, own, 15.0),
             ],
-            haze: own.map(|c| (c as f32 / 255.0).powf(2.2) * 0.030).into_iter().zip([0.010, 0.017, 0.042]).map(|(a, b)| a + b).collect::<Vec<_>>().try_into().unwrap_or([0.03; 3]),
+            haze: [0.022, 0.027, 0.046],
             thick: 0.080,
             beams: 0.33,
             ..stand::real(Vec3::new(0.5, 1.2, 0.3), 3.4)
