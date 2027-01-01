@@ -1452,16 +1452,17 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
                 continue;
             }
             let m = &men[i];
+            let comes = (pig.v.lin - m.b[body::hand(side)].v.lin) * dt;
             // (Those who defend look at a man first and at the ball last: what comes in hard often only bounces off them.)
-            let slips = m.a.team == 1 && !m.o.swats && pig.b.state == THROWN && pig.b.touched == 0 && pig.b.dead == 0 && !m.is(pig.b.to) && (pig.v.lin - m.vel).length() > 7.0 && grip::meets_ball(shape(m), &m.b, side, &pig.t).is_some() && {
+            let slips = m.a.team == 1 && !m.o.swats && pig.b.state == THROWN && pig.b.touched == 0 && pig.b.dead == 0 && !m.is(pig.b.to) && (pig.v.lin - m.vel).length() > 7.0 && grip::meets_ball(shape(m), &m.b, side, &pig.t, comes).is_some() && {
                 let u = rng.f32();
-                u > 0.18 + 1.0 * (m.a.live[traits::HANDS] / 99.0 - 0.60).max(0.0)
+                u > 0.10 + 0.9 * (m.a.live[traits::HANDS] / 99.0 - 0.60).max(0.0)
             };
             // (Knocked off its way it tumbles: hard to get hold of, for anybody.)
-            let slips = slips || !on_it && !m.o.swats && pig.b.state == THROWN && pig.b.touched > 0 && pig.b.dead == 0 && (pig.v.lin - m.vel).length() > 2.5 && grip::meets_ball(shape(m), &m.b, side, &pig.t).is_some() && rng.f32() > 0.10 + 0.75 * ((m.a.live[traits::HANDS] - 50.0) / 49.0).clamp(0.0, 1.0);
+            let slips = slips || !on_it && !m.o.swats && pig.b.state == THROWN && pig.b.touched > 0 && pig.b.dead == 0 && (pig.v.lin - m.vel).length() > 2.5 && grip::meets_ball(shape(m), &m.b, side, &pig.t, comes).is_some() && rng.f32() > 0.10 + 0.75 * ((m.a.live[traits::HANDS] - 50.0) / 49.0).clamp(0.0, 1.0);
             if (m.o.swats || slips) && pig.b.state == THROWN && pig.b.dead == 0 {
                 // A hand through it, not round it.
-                if let Some(n) = grip::meets_ball(shape(m), &m.b, side, &pig.t) {
+                if let Some(n) = grip::meets_ball(shape(m), &m.b, side, &pig.t, comes) {
                     let mut v = pig.v.lin * 0.30 + m.b[body::hand(side)].v.lin * 0.45 + n * 1.6 + Vec3::new(rng.f32() - 0.5, 0.6 * rng.f32(), rng.f32() - 0.5) * 2.0;
                     // Down, as they are taught; now and then it goes up all the same, and is anybody's.
                     if rng.f32() > 0.42 - 0.30 * m.a.live[traits::COVERAGE] / 99.0 {
@@ -1488,7 +1489,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             if m.o.leaves && pig.b.state == THROWN {
                 continue;
             }
-            if (matches!(pig.b.state, THROWN | LOOSE) || given) && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), m.hands[side].as_ref(), side, (pig.e, &pig.t), if given { Vec3::ZERO } else { (pig.v.lin - m.b[body::hand(side)].v.lin) * dt }) {
+            if (matches!(pig.b.state, THROWN | LOOSE) || given) && pig.b.dead == 0 && m.a.throws < 0.0 && grip::take_ball(w, (m.e, &m.a, shape(m), &m.b), m.hands[side].as_ref(), side, (pig.e, &pig.t), if given { Vec3::ZERO } else { comes }) {
                 p.tally[TOUCHES] += 1;
                 pig.b.touched += 1;
                 on_it = true;

@@ -200,10 +200,14 @@ pub fn take_ball(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), ope
     true
 }
 
-/// Whether hand `side` meets the ball, and which way it would knock it.
-pub fn meets_ball(s: &DollShape, b: &[Body], side: usize, ball: &Transform) -> Option<Vec3> {
-    let (p, q, gap) = between(line(&s.limbs[hand(side)], &b[hand(side)]), ball_line(ball));
-    (gap < 0.05).then(|| (q - p).normalize_or(Vec3::Y))
+/// Whether hand `side` meets the ball somewhere on its way in this step (`comes`), and which way it would knock it.
+pub fn meets_ball(s: &DollShape, b: &[Body], side: usize, ball: &Transform, comes: Vec3) -> Option<Vec3> {
+    let mine = line(&s.limbs[hand(side)], &b[hand(side)]);
+    let looks = ((comes.length() / 0.03) as u32).min(8);
+    (0..=looks).find_map(|k| {
+        let (p, q, gap) = between(mine, ball_line(&Transform { pos: ball.pos + comes * (k as f32 / looks.max(1) as f32), ..*ball }));
+        (gap < 0.05).then(|| (q - p).normalize_or(Vec3::Y))
+    })
 }
 
 /// How far the front of a limb is from its middle.

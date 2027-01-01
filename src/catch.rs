@@ -94,7 +94,9 @@ pub fn astray(a: &Athlete, t: f32) -> Vec3 {
 pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool; 2], now: u32) -> (u32, usize) {
     let side = if there.z >= 0.0 { 0 } else { 1 };
     // (Nobody goes to and fro between two that are as good.)
-    let keep = |k: u32| if now == k { 0.09 } else { 0.0 };
+    let keep = |k: u32| if now == k { 0.09 } else if now != 0 { -0.03 } else { 0.0 };
+    // (Over the shoulder, or in front with thumbs together, they stay with too.)
+    let stays = if matches!(now, BASKET | TRIANGLE) { 0.09 } else { 0.0 };
     match free {
         [true, false] => return (ONE_HAND, 0),
         [false, true] => return (ONE_HAND, 1),
@@ -107,7 +109,7 @@ pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool
     if there.x < 0.10 + thick + 2.0 * keep(BACK) && (0.22 + broad - keep(BACK)..0.62 * far + keep(BACK)).contains(&there.z.abs()) && (-0.40..0.62).contains(&there.y) {
         return (BACK, side);
     }
-    if (0.46 - keep(HIGH)..size.up + 1.40 * size.arm + keep(HIGH)).contains(&there.y) && there.z.abs() < 0.34 * far + keep(HIGH) && there.x < 0.62 * far {
+    if (0.46 + stays - keep(HIGH)..size.up + 1.40 * size.arm + keep(HIGH)).contains(&there.y) && there.z.abs() < 0.34 * far + keep(HIGH) && there.x < 0.62 * far {
         return (HIGH, side);
     }
     if there.y < -0.46 + keep(SHOE) && there.z.abs() < 0.40 + keep(SHOE) {
@@ -118,7 +120,7 @@ pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool
     if there.z.abs() > both - keep(ONE_HAND) || there.y > size.up + 1.20 * size.arm - keep(ONE_HAND) {
         return (ONE_HAND, side);
     }
-    if there.z.abs() > 0.34 - keep(SIDE) {
+    if there.z.abs() > 0.34 + stays - keep(SIDE) {
         return (SIDE, side);
     }
     // No time to get both hands out in front of it: what is nearest to them closes on it from above and below.
@@ -191,7 +193,7 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         let how = match how {
             // (On its way down it can't choose any more.)
             TRIANGLE | BODY | HIGH | SHOE | BACK | SIDE | CLAP if m.a.dove == crate::low::DIVE && m.a.mode != crate::UP => LAYOUT,
-            BACK | TRIANGLE | CLAP if over => BASKET,
+            BACK | TRIANGLE | CLAP | SHOE if over => BASKET,
             _ => how,
         };
         (m.a.catch, m.a.catch_side) = (how, side as u32);

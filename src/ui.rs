@@ -365,7 +365,7 @@ impl Ui {
         let (x, y) = (size.0 - 34.0 * k - ww, size.1 - 18.0 * k - wh);
         rect(&mut out, x, y, ww, wh, see(INK, 1.0));
         let b = 5.0 * k;
-        if let Some(i) = self.caught.1.picture(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
+        if let Some(i) = self.caught.1.alive(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
             self.insets.push(i);
             out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 0.0, see(BONE, 1.0)) });
         }
@@ -1013,7 +1013,7 @@ impl Ui {
         let end = size.0 - 52.0 * k - wide_;
         let mut room = size.0 - 52.0 * k - x;
         self.proud.feel(&self.crew, &s.robot, crate::pilot::GOOD, dt);
-        if large.is_some() && settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.picture(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
+        if large.is_some() && settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.alive(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
             room = end - 40.0 * k - x;
             rect(out, end, y + 16.0 * k, wide_, high, see(INK, 1.0));
             self.insets.push(i);

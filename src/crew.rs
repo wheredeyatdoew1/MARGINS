@@ -1280,9 +1280,10 @@ pub fn pose(s: Stance) -> Pose {
         },
         Stance::Sits => Pose {
             hip: v(0.0, 0.795, 0.0), pelvis: [0.0; 3], chest: [0.0, 0.0, 0.0], head: [0.0; 3],
-            feet: [(v(0.0, 0.085, 0.12), 0.0), (v(0.0, 0.085, -0.12), 0.0)],
+            // (On the seat: thighs along it, feet on the pedals ahead, as in `seat.rs`.)
+            feet: [(v(0.415, 0.395, 0.105), 8.0), (v(0.415, 0.395, -0.105), 8.0)],
             knees: [0.25; 2],
-hands: [1.0f32, -1.0].map(|s| {
+            hands: [1.0f32, -1.0].map(|s| {
                 // (Where the sticks of a cockpit are for whoever's neck is here.)
                 let g = crate::dash::grip((s > 0.0) as usize, [0.0; 2]).0 - crate::dash::NECK + v(0.004, 1.145, 0.0);
                 let h = crate::dash::held(g, Quat::IDENTITY, s, 0.0);
@@ -1414,7 +1415,7 @@ fn shoe(to: &mut Clay, at: Vec3, out: f32, side: f32, sole: f32, k: f32, c: [Rgb
 
 /// Everything about somebody, as one figure.
 pub fn build(look: &Look, suit: &Suit, stance: Stance) -> Figure {
-    let mut f = body(look, suit, &pose(stance), stance == Stance::Sits, true, &[]);
+    let mut f = body(look, suit, &pose(stance), true, &[]);
     head_of(look, suit, &mut f);
     f
 }
@@ -1462,16 +1463,14 @@ fn set(look: &Look, p: &Pose) -> (Trunk, Spot, Joints) {
     (trunk, pelvis, j)
 }
 
-/// Everything below the head in some pose: that is quick enough to be done over for every picture. `sits`: in the cockpit,
-/// where nobody sees their feet; `sign`: their club's is on their back; `grips`: their hands closed in
+/// Everything below the head in some pose: that is quick enough to be done over for every picture. `sign`: their club's is on their back; `grips`: their hands closed in
 /// each of these ways, for whoever chooses later.
-pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &[Grip]) -> Figure {
+pub fn body(look: &Look, suit: &Suit, p: &Pose, sign: bool, grips: &[Grip]) -> Figure {
     let mut out = Figure::default();
     let [a, b, c] = suit.0;
     let skin_c = SKIN[look.skin as usize % SKIN.len()];
     let g = [0.90f32, 1.0, 1.20][look.build as usize % 3];
     let w = look.woman;
-    let sit = sits;
     let to = &mut out.clay;
     let (trunk, pelvis, j) = set(look, p);
     let legs: [(Way, f32); 2] = std::array::from_fn(|i| {
@@ -1811,7 +1810,7 @@ pub fn body(look: &Look, suit: &Suit, p: &Pose, sits: bool, sign: bool, grips: &
         if !look.bare {
             arm(to, i, 0.93, 1.0, &|_| ra * 1.26, [End::Flat; 2], true, &|_| glove);
         }
-        if !sit {
+        {
             let from = mark(to);
             shoe(to, legs[i].0.at(1.0), legs[i].1, if i == 0 { 1.0 } else { -1.0 }, sole, (if w { 0.98 } else { 1.12 }) * g.powf(0.3), boots, heel);
             notes(to, Of::Shoe(i as u8), 0, from);
