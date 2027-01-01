@@ -110,6 +110,7 @@ impl Office {
                     Page::Game(id) => o.game(p, l, id),
                     Page::Team(c) => o.team(p, l, c),
                     Page::About(c) => o.about(p, l, c),
+                    Page::Maker(c) => o.maker(p, l, c),
                     _ => {}
                 }
             }),

@@ -640,6 +640,11 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let on = |k: i8| Do::Part(36, k);
             all = vec![vec![Do::Open(Page::Kit(1)), Do::Who(true), Do::Sub(3)], vec![on(1), on(4), on(7), on(8)], vec![on(1), on(2), on(3), on(6)], vec![Do::Limb(1)], vec![on(1), Do::Part(37, 5), Do::Part(37, 1)], vec![Do::Back, Do::Limb(3)], vec![on(2), Do::Part(37, 0), Do::Part(37, 2)], vec![Do::Back, Do::Limb(0)], vec![on(3)]];
         }
+        "maker" => {
+            use crate::office::Make;
+            let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
+            all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo])];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }

@@ -377,6 +377,35 @@ fn known(sign: &Sign, club: u8, two: [C; 2], short: &str) -> usize {
     }
     h.finish() as usize | 1 << 40
 }
+/// Something flat that is drawn once in this size and stays ([`margins::logos::flat`] says in which form), its middle
+/// there; `key`: what it is.
+pub fn drawn(out: &mut Out, key: u64, x: f32, y: f32, size: f32, make: impl FnOnce(usize) -> Vec<(C, Vec<u8>)>) {
+    for (c, at, l) in stays(key, x, y, size, make) {
+        out.push(UiShape { letter: l, ..UiShape::panel(at[0], at[1], at[2], at[3], 0.0, see(not_ours(c), 1.0)) });
+    }
+}
+/// The same in this colour, whatever it was drawn in.
+pub fn drawn_in(out: &mut Out, key: u64, x: f32, y: f32, size: f32, c: C, make: impl FnOnce(usize) -> Vec<(C, Vec<u8>)>) {
+    for (_, at, l) in stays(key, x, y, size, make) {
+        out.push(UiShape { letter: l, ..UiShape::panel(at[0], at[1], at[2], at[3], 0.0, see(c, 1.0)) });
+    }
+}
+fn stays(key: u64, x: f32, y: f32, size: f32, make: impl FnOnce(usize) -> Vec<(C, Vec<u8>)>) -> Vec<(C, [f32; 4], [u16; 4])> {
+    // (On a very large screen it is drawn a little smaller than it is shown: the sheet has other things on it as well.)
+    let n = (size.round() as u32).clamp(8, 900);
+    let k = size.round() / n as f32;
+    let key = key as usize | 1 << 41;
+    let all = SHEET.with_borrow_mut(|s| match s.logos.get(&(key, n)) {
+        Some(l) => l.clone(),
+        None => s.keeps(key, n, cuts(make(n as usize), n as usize)),
+    });
+    all.into_iter().map(|(c, l)| (c, [(x - size * 0.5).round() + l.off[0] * k, (y - size * 0.5).round() + l.off[1] * k, l.cut[2] as f32 * k, l.cut[3] as f32 * k], l.cut)).collect()
+}
+/// A colour that is somebody's own and stays what it is on pages that are painted ([`dyed`]).
+pub fn not_ours(c: C) -> C {
+    if c == LIT || c == BONE { [c[0], c[1], c[2] - 1] } else { c }
+}
+
 /// Draws all of these at the same time, for a page that is about to show them.
 pub fn signs_ahead(list: &[Sign], club: u8, two: [C; 2], short: &str, size: f32) {
     use rayon::prelude::*;

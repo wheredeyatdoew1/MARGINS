@@ -16,7 +16,7 @@ pub struct Came {
     pub short: String,
     pub paint: Paint,
     /// Which crest ([`crate::brand::SHAPES`]).
-    pub crest: u8,
+    pub crest: u16,
     pub bio: String,
     pub founded: String,
     pub lore: String,
@@ -293,7 +293,7 @@ pub fn deal(seed: u64, clubs: usize) -> Vec<Came> {
     super::shuffle(&mut bios, &mut rng);
     super::shuffle(&mut lores, &mut rng);
     let mut out: Vec<Came> = Vec::new();
-    let mut crests: Vec<u8> = (0..crate::brand::SHAPES).collect();
+    let mut crests: Vec<u16> = (0..crate::brand::SHAPES).collect();
     super::shuffle(&mut crests, &mut rng);
     let mut kinds: Vec<Kind> = Vec::new();
     for c in 0..clubs {

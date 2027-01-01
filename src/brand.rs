@@ -22,7 +22,7 @@ pub enum Sign {
     #[default]
     First,
     /// A shield in the colours of its uniform with its letters on it: which of [`SHAPES`].
-    Crest(u8),
+    Crest(u16),
     /// A picture in [`folder`].
     Picture(String),
     /// One of the drawn ones that came with the game ([`stage::FILED`]).
@@ -42,8 +42,8 @@ pub struct Brand {
     pub ui: Option<[Rgb; 2]>,
 }
 
-/// How many shields there are, by how they are divided.
-pub const SHAPES: u8 = 42;
+/// How many crests there are ([`crate::marks::split`]).
+pub const SHAPES: u16 = crate::marks::CRESTS;
 /// How long a name may be: the town, the club, the letters.
 pub const LONG: [usize; 3] = [16, 14, 4];
 /// A picture is kept so large (dots each way), and has to be this large at least.
@@ -479,10 +479,26 @@ fn puts(want: Vec<Want>) {
     *now = Some(n);
 }
 
+/// The colours of a club's signs when these two are its own: with the light and the dark one for letters and edges, which are
+/// of the club's own shades, or of these colours'.
+pub fn inks(club: usize, two: [Rgb; 2]) -> crate::marks::Inks {
+    let (light, dark) = if two == [stage::first(club).color, stage::first(club).second] { logos::edges(club) } else { ([0xfb, 0xfa, 0xf5], two[0].map(|x| (x as f32 * 0.20 + 9.0) as u8)) };
+    [two[0], two[1], light, dark]
+}
+
+/// Keeps what somebody has made beside the other pictures, under a name nobody has yet: which one.
+pub fn makes(short: &str, svg: &str) -> Result<String, String> {
+    let dir = folder().ok_or("THERE IS NO FOLDER FOR LOGOS")?;
+    std::fs::create_dir_all(&dir).map_err(|_| "THE FOLDER FOR LOGOS CAN'T BE MADE")?;
+    let short: String = short.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+    let name = (1..10_000).map(|n| format!("own {short} {n}.svg")).find(|n| !dir.join(n).exists()).ok_or("THERE ARE TOO MANY LOGOS")?;
+    std::fs::write(dir.join(&name), svg).map_err(|_| "THE LOGO CAN'T BE KEPT")?;
+    Ok(name)
+}
+
 /// A sign as it would look on a club in these two colours. None: there is no such picture (any longer).
 fn shows(club: usize, sign: &Sign, two: [Rgb; 2], short: &str) -> Option<Shown> {
-    // (Letters and edge are of the club's own shades, or of these colours'.)
-    let (light, dark) = if two == [stage::first(club).color, stage::first(club).second] { logos::edges(club) } else { ([0xfb, 0xfa, 0xf5], two[0].map(|x| (x as f32 * 0.20 + 9.0) as u8)) };
+    let [_, _, light, dark] = inks(club, two);
     let k = match sign {
         Sign::Picture(f) if f.ends_with(".svg") => return Drawn::reads(&std::fs::read_to_string(folder()?.join(f)).ok()?).map(Shown::Drawn),
         Sign::Picture(f) => return Picture::read(&folder()?.join(f)).map(Shown::Picture),
@@ -702,7 +718,7 @@ mod tests {
         let name = format!("busy-{}.svg", std::process::id());
         std::fs::write(dir.join(&name), crate::trace::traces(n, &px, 16).svg()).unwrap();
         for (k, c) in l.clubs.iter_mut().enumerate() {
-            c.brand = Brand { short: format!("Q{k}"), sign: if k % 8 == 0 { Sign::Picture(name.clone()) } else { Sign::Crest(k as u8 % 9) }, ..Default::default() };
+            c.brand = Brand { short: format!("Q{k}"), sign: if k % 8 == 0 { Sign::Picture(name.clone()) } else { Sign::Crest(k as u16 * 37 % SHAPES) }, ..Default::default() };
         }
         wears(&l);
         let _ = std::fs::remove_file(dir.join(&name));

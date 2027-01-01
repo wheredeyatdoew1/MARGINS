@@ -85,6 +85,8 @@ struct Game {
     studio: crate::studio::Studio,
     /// For which club the playbooks are open, if it is one of the franchise's.
     books_of: Option<u8>,
+    /// CTRL is held.
+    ctrl: bool,
     /// The game of a league that is on the field.
     night: Option<Night>,
     /// What is behind the menu.
@@ -269,6 +271,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         office: Office::new(),
         studio: Default::default(),
         books_of: None,
+        ctrl: false,
         night: None,
         aura: Aura::new(chance() as usize % 100_003),
         pane: None,
@@ -2080,6 +2083,12 @@ impl ApplicationHandler for Game {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     let down = event.state == ElementState::Pressed;
+                    if matches!(k, KeyCode::ControlLeft | KeyCode::ControlRight) {
+                        self.ctrl = down;
+                    }
+                    if down && self.menu.at == Screen::Office && self.office.key_of_it(k, self.ctrl) {
+                        return;
+                    }
                     self.ui.keys |= down;
                     if let Some(a) = self.keys.key(k, down, event.repeat) {
                         self.ask(el, a);

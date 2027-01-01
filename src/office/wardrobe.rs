@@ -678,6 +678,7 @@ impl Office {
                 };
                 [p.base, p.second, p.third, p.number, p.edge][slot]
             }
+            (Page::Maker(c), _) => self.dyed_it(c),
             (Page::About(c), _) => margins::brand::hues(c as usize)[(self.wardrobe.slot as usize).min(1)],
             _ => LIT,
         }
