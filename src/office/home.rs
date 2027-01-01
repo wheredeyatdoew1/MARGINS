@@ -3,7 +3,7 @@
 //! worked out, as it goes by in a few seconds.
 
 use super::pages::{EDGE, P, color, name, short};
-use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, TABS};
+use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, SCHEDULE, TABS};
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, ROW, mix, on};
 use margins::league::record::Snap;
 use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, OPENING, QUARTERS, SEMIS, week_name};
@@ -135,14 +135,15 @@ impl Office {
         }
     }
 
-    /// Whose game is looked at: the one that was chosen if it is still this week's, else one's own or the largest of today,
-    /// else the week's.
+    /// Whose game is looked at, of today's: the one that was chosen, else one that is on, one's own, or the first to begin.
+    /// None on a day without any, so that nobody goes on to another day by mistake.
     fn watched(&self, l: &League) -> Option<u32> {
-        let today = l.today();
-        let own = |id: &&u32| l.you.is_some_and(|c| l.game(**id).is_some_and(|g| g.has(c)));
-        self.look.filter(|id| l.game(*id).is_some_and(|g| g.week == l.week)).filter(|id| today.is_empty() || today.contains(id) || l.game(*id).is_some_and(|g| g.day == l.day))
-            .or_else(|| { let on = |id: &&u32| l.on_air(**id).is_some(); today.iter().find(|id| own(id) && on(id)).or(today.iter().find(on)).copied() })
-            .or_else(|| today.iter().find(own).or(today.iter().min_by_key(|id| (l.kicks_at(**id) as u32, **id))).copied()).or(self.known.big)
+        let today: Vec<&Game> = l.games.iter().filter(|g| g.week == l.week && g.day == l.day).collect();
+        let first = |g: &&&Game| {
+            let own = l.you.is_some_and(|c| g.has(c));
+            (g.played.is_some(), l.on_air(g.id).is_none(), !own, l.kicks_at(g.id) as u32, g.id)
+        };
+        self.look.filter(|id| today.iter().any(|g| g.id == *id)).or_else(|| today.iter().min_by_key(first).map(|g| g.id))
     }
 
     // ---- Home ----
@@ -181,9 +182,37 @@ impl Office {
         p.comes(from, rx, y, right, bottom - y, 0.12, LIT);
     }
 
+    /// A day without games: nothing is chosen, and when the next ones are.
+    fn none_today(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
+        p.panel(x, y, w, h);
+        let mid = x + w * 0.5;
+        p.center(Face::Big, (64.0 * (w - 80.0) / p.wide(Face::Big, 64.0, "NO GAME SELECTED").max(1.0)).min(64.0), "NO GAME SELECTED", mid, y + 92.0, BONE);
+        p.center(Face::Mono, 14.0, &format!("THERE ARE NO GAMES ON {}.", DAYS[l.day as usize % 7]), mid, y + 146.0, DIM);
+        let on = |g: &Game| if g.week == l.week { DAYS[g.day as usize % 7].to_string() } else { format!("{}, {}", week_name(g.week), DAYS[g.day as usize % 7]) };
+        let left = || l.games.iter().filter(|g| g.played.is_none() && (g.week, g.day) > (l.week, l.day));
+        let mut lines = Vec::new();
+        if let Some(g) = left().min_by_key(|g| (g.week, g.day)) {
+            let n = left().filter(|o| (o.week, o.day) == (g.week, g.day)).count();
+            lines.push(("NEXT GAMES", format!("{} ({n} {})", on(g), if n == 1 { "GAME" } else { "GAMES" })));
+        }
+        if let Some((c, g)) = l.you.and_then(|c| l.next_of(c).map(|g| (c, g))) {
+            lines.push(("YOUR NEXT GAME", format!("{} {} {}", on(g), if g.home == c { "VS" } else { "AT" }, name(if g.home == c { g.away } else { g.home }))));
+        }
+        for (i, (what, t)) in lines.iter().enumerate() {
+            let yy = y + 196.0 + 30.0 * i as f32;
+            let all = p.wide(Face::Mono, 12.0, what) + 14.0 + p.wide(Face::Bold, 15.0, t);
+            let n = p.t(Face::Mono, 12.0, what, mid - all * 0.5, yy, DIM);
+            p.t(Face::Bold, 15.0, t, mid - all * 0.5 + n + 14.0, yy, BONE);
+        }
+        p.button(Do::Open(SCHEDULE), "SEE THE SCHEDULE", mid - 150.0, y + h - 62.0, 300.0, 44.0, false);
+    }
+
     /// The game that is looked at.
     fn watch_(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
-        let Some(g) = self.watched(l).and_then(|id| l.game(id)).filter(|_| l.week <= FINAL) else { return self.quiet(p, l, x, y, w, h) };
+        if l.week > FINAL {
+            return self.quiet(p, l, x, y, w, h);
+        }
+        let Some(g) = self.watched(l).and_then(|id| l.game(id)) else { return self.none_today(p, l, x, y, w, h) };
         p.panel(x, y, w, h);
         let yours = l.you.is_some_and(|c| g.has(c));
         let o = l.odds(g.home, g.away).home;

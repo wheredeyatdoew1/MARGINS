@@ -237,8 +237,6 @@ struct Known {
     news: Vec<Story>,
     loud: Vec<Story>,
     said: Vec<Session>,
-    /// The game everybody looks at.
-    big: Option<u32>,
 }
 
 pub struct Office {
@@ -657,6 +655,14 @@ impl Office {
             self.mixer.shuts();
         }
         let asked = self.asking.take();
+        // (A game on another day: whoever goes there leaves all that is before it behind, and says so first.)
+        if let Do::Play(id) | Do::Watch(id) | Do::Sim(id) = d
+            && asked.is_none() && !matches!(self.at, Page::Before(_))
+            && self.l.as_ref().is_some_and(|l| !l.is_live() && l.game(id).is_some_and(|g| g.played.is_none() && (g.week, g.day) > (l.week, l.day)))
+        {
+            self.asking = Some(bracket::Asks::Game(id));
+            return Event::Nothing;
+        }
         match d {
             // (What was made there would be gone.)
             Do::Back | Do::Open(_) if self.unkept() && !self.mixer.over() && !self.asked(d) => {
@@ -1223,10 +1229,6 @@ impl Office {
         let fits = |g: &&margins::league::Game| g.week <= FINAL && (g.week == l.week || g.week == l.week_before() && g.played.is_some());
         let mut games: Vec<_> = l.games.iter().filter(fits).collect();
         games.sort_by_key(|g| std::cmp::Reverse((g.played.is_some(), g.week, g.day)));
-        k.big = l.games.iter().filter(|g| g.week == l.week).max_by_key(|g| {
-            let r = |c: u8| (l.record(c).rate() * 20.0) as i32 + 8 - k.ranks.iter().position(|x| x.0 == c).unwrap_or(7) as i32;
-            (l.you.is_some_and(|c| g.has(c)), r(g.home) + r(g.away))
-        }).map(|g| g.id);
         let each: Vec<Vec<Story>> = games.iter().map(|g| press::about(l, g, g.played.is_some())).collect();
         let (mut news, mut loud) = (Vec::new(), Vec::new());
         // (Taken in turns, so that no game has the page to itself.)
@@ -1682,6 +1684,41 @@ mod tests {
         let Some(Event::Match { game, plays: None, from: Some((f, snaps)) }) = o.switches(other) else { panic!("nobody gets in") };
         assert!(game == other && snaps.len() >= 30 && f.quarter >= 1);
         assert!(o.l.as_ref().unwrap().on_air(other).unwrap().held);
+    }
+
+    /// On a day without games none is chosen, and nobody gets to another day's game without being told what they skip.
+    #[test]
+    fn no_day_is_skipped_by_mistake() {
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = SLOTS;
+        let mut l = League::found(7);
+        l.you = Some(1);
+        while l.games.iter().any(|g| g.week == l.week && g.day == l.day) {
+            l.advance();
+        }
+        assert!(l.week <= FINAL);
+        let (when, next) = ((l.week, l.day), l.next_of(1).unwrap().id);
+        o.l = Some(l);
+        o.go(HOME);
+        let sees = |o: &mut Office, d: Do| { o.step(0.5); o.draw((1920.0, 1080.0), true); o.places.iter().any(|p| p.1 == d) };
+        let at = |o: &Office| o.l.as_ref().map(|l| (l.week, l.day)).unwrap();
+        o.draw((1920.0, 1080.0), true);
+        assert!(!o.places.iter().any(|p| matches!(p.1, Do::Play(_) | Do::Watch(_) | Do::Sim(_) | Do::Look(_))), "a game nobody chose");
+        for d in [Do::Play(next), Do::Watch(next), Do::Sim(next)] {
+            assert!(matches!(o.act(d), Event::Nothing) && at(&o) == when && o.at == HOME, "{d:?}");
+            assert!(sees(&mut o, d) && sees(&mut o, Do::NotYet), "{d:?}: nobody was asked");
+            let _ = o.act(Do::NotYet);
+            assert!(at(&o) == when && !sees(&mut o, Do::NotYet));
+        }
+        // A day on at a time, and there the game is.
+        while !o.l.as_ref().unwrap().today().contains(&next) {
+            let was = at(&o);
+            let _ = o.act(Do::Ask(false));
+            let _ = o.act(Do::Ask(false));
+            assert!(at(&o) == if was.1 == 6 { (was.0 + 1, 0) } else { (was.0, was.1 + 1) });
+        }
+        assert!(sees(&mut o, Do::Play(next)));
     }
 
     /// Everything about who somebody is can be written anew, and left empty; which hand they throw with stays.
