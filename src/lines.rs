@@ -122,9 +122,24 @@ pub fn tread(m: &mut Man, d: &DollShape, soles: &Soles, hands: bool, drill: u32)
     }
 }
 
-/// How well somebody knows where the line is (0 to 1).
+/// How well somebody knows where the line is (0 to 1): nobody has no idea at all.
 pub fn knows(a: &Athlete) -> f32 {
-    ((a.live[AWARENESS] - 48.0) / 42.0).clamp(0.0, 1.0)
+    0.50 + 0.50 * ((a.live[AWARENESS] - 48.0) / 42.0).clamp(0.0, 1.0)
+}
+
+/// How far inside of it feet are put (m), and the hips of whoever is about to have the ball: room for a step that comes late.
+const INSIDE: f32 = 0.20;
+const ROOM: f32 = 0.62;
+/// And so far outside of their hips they still get a ball (m).
+const GETS: f32 = 0.62;
+/// How hard they stop on the way out (m/s^2).
+const STOPS: f32 = 7.0;
+/// From how long before the ball comes their feet go by the line (s).
+pub const EARLY: f32 = 1.0;
+
+/// The most they go towards a line that is so far away (m/s).
+fn most(room: f32) -> f32 {
+    libm::sqrtf(2.0 * STOPS * room.max(0.0))
 }
 
 /// A line its feet are to stay inside of: which way that is, how far along it, how much further out each shoe reaches
@@ -141,7 +156,9 @@ pub struct Edge {
 pub fn minds(m: &Man, d: &DollShape, soles: &Soles, comes: Option<f32>, has: bool, unsure: bool, drill: u32) -> Option<Edge> {
     let ends = drill == MATCH;
     let k = knows(&m.a);
-    if k < 0.12 || over(m.com, ends) < -1.6 || over(m.com, ends) > 0.9 || !(has || unsure || comes.is_some()) {
+    // (The sooner the faster it goes there.)
+    let near = 1.6 + 0.30 * m.vel.dot(nearest(m.com, ends).0).clamp(0.0, 7.0);
+    if over(m.com, ends) < -near || over(m.com, ends) > 0.9 || !(has || unsure || comes.is_some()) {
         return None;
     }
     // (Whoever runs along it can't go on a rope beyond it.)
@@ -150,7 +167,7 @@ pub fn minds(m: &Man, d: &DollShape, soles: &Soles, comes: Option<f32>, has: boo
     }
     let (way, line) = nearest(m.com, ends);
     // (Whoever is less sure of it misjudges it, always about as much.)
-    let astray = (1.0 - k) * 0.42 * (m.a.plan - 0.35);
+    let astray = ((1.0 - k) * 0.42 * (m.a.plan - 0.35)).min(0.05);
     let reach = [0, 1].map(|f| {
         let g = &d.legs[if d.legs[0].hip.z > 0.0 { f } else { 1 - f }];
         let b = &m.b[foot(f)];
@@ -160,18 +177,24 @@ pub fn minds(m: &Man, d: &DollShape, soles: &Soles, comes: Option<f32>, has: boo
     // Both down at once when there is no time for another stride: the body goes over the line, the toes don't.
     let goes = m.vel.dot(way);
     let left = (line - m.com.dot(way)) / goes.max(0.5);
-    let drags = (unsure || comes.is_some_and(|t| t < 0.02 + 0.38 * k)) && goes > 0.5 && left < 0.45;
-    Some(Edge { way, at: line - 0.045 + astray, reach, drags })
+    let drags = (unsure || comes.is_some_and(|t| t < 0.10 + 0.34 * k)) && goes > 0.5 && left < 0.45;
+    Some(Edge { way, at: line - INSIDE + astray, reach, drags })
 }
 
-/// With the ball in its hands next to a line, and not both feet down yet: it gives up what takes it out.
-pub fn holds_back(m: &Man, go: Vec3) -> Vec3 {
-    let k = knows(&m.a);
-    if m.a.tread == 0 || complete(m.a.tread) || k < 0.12 || over(m.com, true) < -1.2 {
+/// With the ball in its hands next to a line and not both feet down yet, or about to have it (`comes`, s): it gives up
+/// what takes it out.
+pub fn holds_back(m: &Man, go: Vec3, comes: Option<f32>) -> Vec3 {
+    let fresh = m.a.tread != 0 && !complete(m.a.tread);
+    if !fresh && comes.is_none_or(|t| t > EARLY) || over(m.com, true) > 0.9 {
         return go;
     }
-    let (way, _) = nearest(m.com, true);
-    go - way * go.dot(way).max(0.0) * k
+    let (k, (way, line)) = (knows(&m.a), nearest(m.com, true));
+    let out = go.dot(way);
+    // (Where it is when the ball is there is what counts, not how fast it goes until then.)
+    let t = if fresh { 0.0 } else { comes.unwrap_or(0.0) };
+    let room = line - ROOM - m.com.dot(way);
+    let may = if fresh { most(room - 0.25) } else { most(room + 0.25).max((room + 0.25) / t.max(0.08)) };
+    if out <= may { go } else { go - way * (out - may) * k }
 }
 
 /// Where the body can be for a ball that comes by near a line, its feet still in: `at` as it would be without one, `runs`
@@ -181,9 +204,11 @@ pub fn keeps_in(a: &Athlete, at: Vec3, ball: Vec3, runs: Vec3, ends: bool) -> Ve
     let (way, line) = nearest(at, ends);
     // (Hands get to a ball so far outside.)
     // (And it isn't a catch before the ball is theirs: until then they are still on their way out.)
-    let most = line - 0.30 + 1.2 * (1.0 - k) - k * (runs.dot(way) * crate::grip::takes(a, 0.0)).clamp(0.0, 1.6);
+    let most = line - ROOM + 0.5 * (1.0 - k) - k * (runs.dot(way) * (0.10 + crate::grip::takes(a, 0.0))).clamp(0.0, 1.2);
+    // (But always as near as arms reach: better both feet down at the last moment than no hand on it.)
+    let most = most.max((ball.dot(way) - GETS).min(line - 0.16));
     let far = at.dot(way) - most;
-    if far <= 0.0 || ball.dot(way) - most > 0.95 { at } else { at - way * far }
+    if far <= 0.0 || ball.dot(way) - most > 1.25 { at } else { at - way * far }
 }
 
 

@@ -259,7 +259,7 @@ impl Office {
                 list.push((Do::Longer(u, 3), format!("3 YEARS AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
             }
             let on = q.club.is_some_and(|c| l.club(c).staff[2 + q.pos.unit()].projects.iter().any(|g| g.uid == u));
-            list.push((Do::Project(u), if on { "NO LONGER A PROJECT" } else { "MAKE A PROJECT OF THEM" }.into()));
+            list.push((Do::Project(u), if on { "MAKE NOT A PROJECT" } else { "MAKE THEM A PROJECT" }.into()));
             list.push((Do::Trains(u), "TO THE PRACTICE SQUAD".into()));
             list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
         } else if yours {

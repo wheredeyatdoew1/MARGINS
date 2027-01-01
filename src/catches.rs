@@ -32,7 +32,12 @@ pub struct Case {
     pub fast: f32,
     pub far: f32,
     pub hands: f32,
+    /// Next to a line: how far inside of it the ball comes by (m), and how well they know where it is ([`traits::AWARENESS`]).
+    pub line: Option<[f32; 2]>,
 }
+
+/// The first of those next to a line.
+pub const LINE: u64 = 200_000;
 
 /// The `n`th of them; from [`FAR`] on those nobody gets to on their feet.
 pub fn case(n: u64) -> Case {
@@ -40,12 +45,19 @@ pub fn case(n: u64) -> Case {
     let mut u = |a: f32, b: f32| a + (b - a) * r.f32();
     let pace = [0.0, 0.0, 0.6, 1.0, 1.0][u(0.0, 4.999) as usize];
     let way = WAYS[u(0.0, 4.999) as usize] * if u(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+    if n >= LINE {
+        // (Along it, towards it at an angle, straight at it, or standing by it.)
+        let pace = [0.0, 0.6, 1.0, 1.0, 1.0][u(0.0, 4.999) as usize];
+        let way = [0.0, 25.0, 45.0, 90.0, 90.0, 135.0][u(0.0, 5.999) as usize] * if n % 2 == 0 { -1.0 } else { 1.0 };
+        let line = Some([u(-0.7, 1.9), [55.0, 65.0, 75.0, 88.0][u(0.0, 3.999) as usize]]);
+        return Case { seed: n, pace, way, at: [u(0.0, 0.5), u(-0.35, 0.55), u(-0.4, 0.4)], fast: u(13.0, 22.0), far: u(8.0, 24.0), hands: [74.0, 88.0][u(0.0, 1.999) as usize], line };
+    }
     if n >= FAR {
         let (pace, out) = ([0.0, 0.6, 1.0, 1.0][u(0.0, 3.999) as usize], u(0.95, 1.75));
         let turn = if pace > 0.0 { u(-0.7, 0.7) } else { u(-3.1, 3.1) };
-        return Case { seed: n, pace, way, at: [out * turn.cos(), u(-0.95, 0.15), out * turn.sin()], fast: u(12.0, 23.0), far: u(6.0, 24.0), hands: [60.0, 74.0, 88.0][u(0.0, 2.999) as usize] };
+        return Case { seed: n, pace, way, at: [out * turn.cos(), u(-0.95, 0.15), out * turn.sin()], fast: u(12.0, 23.0), far: u(6.0, 24.0), hands: [60.0, 74.0, 88.0][u(0.0, 2.999) as usize], line: None };
     }
-    Case { seed: n, pace, way, at: [u(-0.15, 0.75), u(-1.0, 1.05), u(-0.85, 0.85)], fast: u(12.0, 23.0), far: u(6.0, 24.0), hands: [60.0, 74.0, 88.0][u(0.0, 2.999) as usize] }
+    Case { seed: n, pace, way, at: [u(-0.15, 0.75), u(-1.0, 1.05), u(-0.85, 0.85)], fast: u(12.0, 23.0), far: u(6.0, 24.0), hands: [60.0, 74.0, 88.0][u(0.0, 2.999) as usize], line: None }
 }
 
 fn all(app: &App, who: Id) -> Vec<(usize, Vec3)> {
@@ -86,6 +98,7 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
         if a.slot == 1 {
             (a.places, a.next, a.path[0]) = ((c.pace > 0.0) as u32, 0, [here.x + 70.0 * way.x, here.z + 70.0 * way.z]);
             a.pace *= if c.pace > 0.0 { c.pace } else { 1.0 };
+            if let Some(l) = c.line { let k = traits::AWARENESS; (a.top[k], a.gap[k], a.live[k]) = (l[1], 0.0, l[1]) }
             for (k, v) in [(traits::HANDS, c.hands), (traits::SPEED, 82.0)] { (a.top[k], a.gap[k], a.live[k]) = (v, 0.0, v) }
         } else {
             (a.pace, a.places, a.carries, a.throws) = (0.01, 0, 0, -1.0);
@@ -124,7 +137,23 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
         q = chest + v * t + off;
         t = ((q - hand).with_y(0.0).length() / c.fast).max(0.34 + 0.022 * c.far);
     }
-    let q = q.with_y(q.y.max(0.25));
+    let mut q = q.with_y(q.y.max(0.25));
+    let mut hand = hand;
+    if let Some([off, _]) = c.line {
+        // Everything is as it is, only so much further over. (From somewhere between the middle and the other hash.)
+        let side = if c.way < 0.0 { -1.0 } else { 1.0 };
+        let by = side * (play::WIDE - off) - q.z;
+        for (l, t) in app.world.query::<(&Limb, &mut Transform)>() {
+            if l.of == me { t.pos.z += by }
+        }
+        if let Some(a) = app.world.get_mut::<Athlete>(e) {
+            a.spot.iter_mut().for_each(|s| s[1] += by);
+            a.path.iter_mut().for_each(|s| s[1] += by);
+        }
+        q.z += by;
+        let back = (q - hand.with_z(now.z)).with_y(0.0).length();
+        hand = q.with_y(0.0) + Vec3::new(-0.86, 0.0, -0.51 * side) * back + Vec3::Y * 2.0;
+    }
     fly(&mut app, hand, throw(hand, q, t, DT), Ball { state: THROWN, from, to: me, aim: q.to_array(), after: t, tight: 0.8, ..Default::default() });
     // As much out about it as they would be.
     let mut r = russet_core::components::Rng::stream(c.seed * 31 + 7, "luck");
@@ -135,6 +164,7 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
     let (mut how, mut kinds, mut near, mut gap, mut held, mut end, mut at, mut there) = (0, Vec::new(), 99.0f32, 99.0f32, 0.0f32, "past", 0.0, [0.0f32; 3]);
     let mut last: Option<[Vec3; 4]> = None;
     let (mut flew, mut bounced) = (None::<Vec3>, 0.0f32);
+    let (mut before, mut went) = (hips(&app).z, Value::Null);
     let (start, mut behind) = (hips(&app), 0.0f32);
     for n in 0..((t + 1.1) * 60.0) as u32 {
         app.frame(app.cfg.frame_ns);
@@ -168,6 +198,27 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
         }
         last = Some(now);
         held += (mine > 0) as u32 as f32 / 60.0;
+        let was_z = std::mem::replace(&mut before, hips(&app).z);
+        if c.line.is_some() {
+            // (Only with both feet down in bounds, or a knee.)
+            if a.tread & margins::lines::OUT != 0 {
+                end = "out";
+                let way = if c.way < 0.0 { -1.0 } else { 1.0 };
+                let z = |k| way * limb(&app, me, k).z - play::WIDE;
+                let v = (hips(&app).z - was_z) * way * 60.0;
+                let feet = [0, 1].map(|k| (z(body::foot(k)) as f64 * 100.0).round() / 100.0);
+                went = json!({ "hips": (z(body::PELVIS) as f64 * 100.0).round() / 100.0, "feet": feet, "v": (v as f64 * 10.0).round() / 10.0, "tread": a.tread, "mode": a.mode, "has": a.carries });
+                break;
+            }
+            if a.carries != 0 && margins::lines::complete(a.tread) {
+                end = "caught";
+                break;
+            }
+            if a.carries != 0 || held > 0.0 && b.dead == 0 {
+                end = "never down";
+                continue;
+            }
+        }
         if a.carries != 0 && b.state == HELD {
             end = "caught";
             if a.secure > 0.30 { break }
@@ -182,7 +233,7 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
         }
     }
     let r = |x: f32| (x as f64 * 100.0).round() / 100.0;
-    Ok(json!({ "n": c.seed, "end": end, "how": how, "kinds": kinds, "pace": c.pace, "way": c.way.abs(), "up": r(c.at[1]), "ahead": r(c.at[0]), "aside": r(c.at[2]), "fast": r(c.fast), "far": r(c.far), "air": r(t), "hands": c.hands,
+    Ok(json!({ "n": c.seed, "end": end, "how": how, "kinds": kinds, "pace": c.pace, "way": c.way.abs(), "up": r(c.at[1]), "ahead": r(c.at[0]), "aside": r(c.at[2]), "fast": r(c.fast), "far": r(c.far), "line": c.line, "went": went, "air": r(t), "hands": c.hands,
         "near": r(near), "gap": r(gap), "left": r(at), "there": there.map(r), "held": r(held), "behind": r(behind), "bounced": r(bounced), "run": r(v.length()), "mode": of(&app, e).mode, "dove": of(&app, e).dove }))
 }
 
@@ -202,6 +253,21 @@ pub fn many(from: u64, n: u64, tell: bool) -> Result<Value, String> {
         }
         out.into_iter().map(|(k, (n, c))| (k, json!([(c as f64 * 100.0 / n as f64).round(), n]))).collect::<serde_json::Map<_, _>>()
     };
-    Ok(json!({ "caught_percent_and_how_many": share(&|_| "all".into()), "by_end": share(&|v| v["end"].as_str().unwrap_or("").into()), "by_kind": share(&|v| NAMES[v["how"].as_u64().unwrap_or(0) as usize].into()), "by_hands": share(&|v| v["hands"].to_string()),
+    Ok(json!({ "caught_percent_and_how_many": share(&|_| "all".into()), "by_end": share(&|v| v["end"].as_str().unwrap_or("").into()), "by_kind": share(&|v| NAMES[v["how"].as_u64().unwrap_or(0) as usize].into()), "by_line": share(&|v| v["line"].as_array().map_or("".into(), |l| format!("{:.1} m in", (l[0].as_f64().unwrap() * 2.0).floor() / 2.0))), "by_aware": share(&|v| v["line"].as_array().map_or("".into(), |l| l[1].to_string())), "by_hands": share(&|v| v["hands"].to_string()),
         "by_way": share(&|v| if v["pace"] == 0.0 { "stands".into() } else { format!("{:>3}", v["way"]) }) }))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Next to a line, half a metre outside of it to two inside: they look for it in time, and most of what can be had is
+    /// had with both feet in.
+    #[test]
+    fn feet_stay_in_by_the_sideline() {
+        let v = super::many(super::LINE, 240, false).unwrap();
+        let share = |k: &str, e: &str| v[k][e][0].as_f64().unwrap_or(0.0);
+        let n = |e: &str| v["by_end"][e][1].as_f64().unwrap_or(0.0) / 2.4;
+        println!("caught {:.0} of 100, out {:.0}; {}", n("caught"), n("out"), v["by_line"]);
+        assert!(n("caught") > 58.0 && n("out") < 20.0, "caught {:.0} of 100, out {:.0}", n("caught"), n("out"));
+        assert!(share("by_line", "1.5 m in") > 75.0 && share("by_line", "1.0 m in") > 70.0, "{}", v["by_line"]);
+    }
 }
