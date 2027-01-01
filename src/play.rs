@@ -1136,7 +1136,10 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
                 pig.b.dead = 1;
                 end(p, INCOMPLETE, p.start);
             } else {
+                // (Thrown back and on the ground: a loose one like any.)
                 (pig.b.state, pig.b.clock) = (LOOSE, 0.0);
+                p.tally[FUMBLES] += (p.lost == 0) as u32;
+                p.lost = 1;
             }
         }
         if p.phase == LIVE && pig.b.state == LOOSE {
@@ -1529,6 +1532,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             p.stuck = 0.0;
         }
     }
+    let teams: [(Id, u32); 2] = [men.iter().find(|m| m.is(pig.b.from)).map_or((NOBODY, 0), |m| (pig.b.from, m.a.team)), (NOBODY, 9)];
     for m in men.iter_mut() {
         let me = id(m.e);
         let n = grip::has_ball(grips, me);
@@ -1570,13 +1574,16 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             p.stuck = 0.0;
             grip::cradle(w, (m.e, &m.a, shape(m), &m.b), side as usize, (pig.e, &pig.t));
             let handed = p.given != 0 && p.lost == 0 && m.a.slot == seven::RUNNER;
+            // (Thrown back, it is no pass: whoever of the others picks it out of the air has a loose ball.)
+            let back = pig.b.state == THROWN && pig.b.live != 0;
+            p.lost |= (back && teams.iter().any(|x| x.0 == pig.b.from && x.1 != m.a.team)) as u32;
             p.tally[HANDED] += handed as u32;
             p.tally[SCOOPS] += (pig.b.state == LOOSE && m.a.mode == UP && !handed) as u32;
             // (A fumble is anybody's who gets hold of it; a pass has to be caught with both feet in.)
             p.unsure = if pig.b.state == THROWN && pig.b.live == 0 && !handed && !lines::complete(m.a.tread) { me } else { NOBODY };
             pig.b.state = HELD;
             pig.b.clock = 0.0;
-            p.tally[CATCHES] += !handed as u32;
+            p.tally[CATCHES] += !(handed || back) as u32;
             if m.a.catch != 0 {
                 let k = m.a.catch as usize;
                 p.tally[if k <= 7 { MANNERS + k - 1 } else { LATER + (k - 8).min(2) }] += 1;

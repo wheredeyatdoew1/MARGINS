@@ -1,12 +1,13 @@
 //! The ball from one to another underarm: a lateral in the open, a pitch to whoever runs outside, or put right into the
-//! arms of somebody who comes by. Like a snap it flies to where the hands are, however they move ([`crate::snap`]); but
-//! whoever drops it, or isn't on their feet for it, has left it to anybody.
+//! arms of somebody who comes by. One that is drawn that way flies to where the hands are, like a snap ([`crate::snap`]),
+//! and whoever drops it, or isn't on their feet for it, has left it to anybody. Any other is a throw like any: it goes to
+//! where whoever gets it should be by then, as well as whoever throws it can, and nobody has it before it is in their hands.
 
 use crate::fingers::Shape;
-use crate::flight::{Ball, HELD, LOOSE};
+use crate::flight::{self, Ball, HELD, LOOSE, THROWN};
 use crate::grip::{self, Held, ON_PLAYER, id};
 use crate::play::{FUMBLES, LATERALS, LIVE, MATCH, Man, Pig, Play};
-use crate::traits::HANDS;
+use crate::traits::{ACCURACY, HANDS, TUP};
 use crate::{FALL, LEAP, NOBODY, UP, body, eleven};
 use glam::{Quat, Vec3};
 use russet_core::components::{Rng, Velocity};
@@ -53,8 +54,8 @@ pub fn to_whom(men: &[Man], i: usize, p: &Play) -> Option<usize> {
         // (Level with him is good enough: it is the ball that may not go forward.)
         let back = there.x * goes < 0.35 && d.x * goes < 0.9;
         let flip = flips && m.com.x + there.x < p.line - 0.2 && d.length() < 9.0;
-        // (Those from the line only if there is nobody else.)
-        let own = if eleven::lineman(x.a.slot) && x.a.team == 0 && p.kick == 0 { 12.0 } else { 0.0 };
+        // (Those from the line only if nobody else is about as near.)
+        let own = if eleven::lineman(x.a.slot) && x.a.team == 0 && p.kick == 0 { 1.5 } else { 0.0 };
         (d.length() < FAR && (back || flip)).then_some((k, d.length() + own + if back { 0.0 } else { 2.0 }))
     }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
 }
@@ -98,6 +99,41 @@ pub fn arm(p: &Play, m: &Man, to: Vec3) -> Option<Vec3> {
     let u = if p.toss < 0.0 { 1.0 + p.toss / SWING } else { 1.0 + p.tossed_for / AFTER };
     let way = level(to - m.com).normalize_or(Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]));
     Some(way * (0.50 * u - 0.14).min(0.46) - Vec3::Y * (0.46 - 0.22 * (u - 0.6).max(0.0)))
+}
+
+/// From how near it is laid into the hands, and nothing can go wrong but what always can (m).
+const LAID: f32 = 1.15;
+
+/// Thrown underarm, and then it is up to everybody who is there: at the chest of `to`, who runs on meanwhile, less well
+/// the further it is, and by somebody who is held, hit or falling.
+fn flung(w: &mut World, men: &mut [Man], pig: &mut Pig, p: &mut Play, a: usize, b: usize, rng: u64) {
+    let (m, r) = (&men[a], &men[b]);
+    let ball = pig.t.pos;
+    // (It gets there when they do.)
+    let mut t = 0.25;
+    let mut at = r.chest();
+    for _ in 0..4 {
+        at = r.chest() + level(r.vel) * t - Vec3::Y * 0.10;
+        t = (level(at - ball).length() / FAST).max(0.24);
+    }
+    let mut own = Rng::stream(rng, "lateral");
+    let good = 0.5 * (m.a.live[ACCURACY] + m.a.live[HANDS]) / 99.0;
+    let calm = (1.0 - 0.9 * m.a.live[TUP] / 99.0) * (0.55 * m.n.held.min(2.0) + 0.40 * (m.a.jolt / 2.0).min(1.5) + 0.5 * !m.feet() as u32 as f32);
+    let off = (0.05 + 0.030 * level(at - ball).length()) * (1.55 - good) * (1.0 + calm);
+    let mut one = || (own.f32() + own.f32() - 1.0) * 2.0 * off;
+    let at = at + Vec3::new(one(), 0.7 * one(), one());
+    let v = flight::throw(ball, at, t, 1.0 / 120.0);
+    let nose = level(v).normalize_or(Vec3::X);
+    (pig.v, pig.b) = (Velocity { lin: v, ang: nose * 9.0 }, Ball { state: THROWN, from: p.toss_by, to: p.toss_to, aim: at.to_array(), after: t, live: 1, tight: 0.8, ..Default::default() });
+    w.insert(pig.e, pig.v);
+    if let Some(c) = w.get_mut::<Collider>(pig.e) {
+        c.mask = grip::ball_mask(Some(men[a].a.slot));
+    }
+    for m in men.iter_mut() {
+        let much = (0.035 + 0.16 * (1.0 - m.a.live[HANDS] / 99.0)) * 1.1;
+        (m.a.miss, m.a.catch, m.a.reads) = ([0; 3].map(|_| (own.f32() + own.f32() - 1.0) * much), 0, 0);
+    }
+    p.toss = 0.0;
 }
 
 /// It is anybody's now.
@@ -154,18 +190,23 @@ pub fn step(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig
             !his
         });
         (men[a].a.carries, men[a].a.secure, men[a].a.swaps, men[a].a.sore) = (0, 0.0, -1.0, [0.6; 2]);
-        let r = &mut men[b].a;
-        (r.carries, r.secure, r.side, r.swaps, r.throws) = (1, 0.0, r.left.min(1) ^ 1, -1.0, -1.0);
-        pig.b = Ball { state: HELD, from: me, live: 1, ..Default::default() };
         let far = level(men[b].com - ball).length();
-        (p.toss, p.tossed_for, p.stuck, p.unsure) = ((far / FAST).max(LEAST), 0.0, 0.0, NOBODY);
         p.tally[LATERALS] += (far > NEAR) as u32;
         p.laterals += 1;
         p.ran = 1;
+        (p.tossed_for, p.stuck, p.unsure) = (0.0, 0.0, NOBODY);
+        let drawn = men[a].a.team == 0 && crate::design::next(men, p) == Some(b);
         eleven::gone(men, p, a, b);
         if p.human == me {
             p.human = p.toss_to;
         }
+        if !drawn && far > LAID {
+            return flung(w, men, pig, p, a, b, rng);
+        }
+        let r = &mut men[b].a;
+        (r.carries, r.secure, r.side, r.swaps, r.throws) = (1, 0.0, r.left.min(1) ^ 1, -1.0, -1.0);
+        pig.b = Ball { state: HELD, from: me, live: 1, ..Default::default() };
+        p.toss = (far / FAST).max(LEAST);
     }
     p.toss -= dt;
     let left = p.toss.max(0.0);

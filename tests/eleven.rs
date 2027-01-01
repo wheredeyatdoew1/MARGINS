@@ -1,6 +1,7 @@
 //! Eleven against eleven: everybody has a place, the ball goes from one pair of hands into another, and what the person
 //! with it presses is what happens. And what only comes up in whole matches: covers under a ball that comes down short.
 
+use margins::flight::{Ball, LOOSE, THROWN};
 use margins::play::{self, HANDED, MATCH, Play, THROWS};
 use margins::{A, AIMS, Athlete, B, Id, JUKE_RIGHT, JUMP, LATERAL, LB, NOBODY, Pad, SNAP, UP, ahead, body, eleven, pace, seven, stage};
 use russet_core::App;
@@ -200,7 +201,7 @@ fn a_match_of_eleven_plays_on() {
 /// A pass comes down four metres short of where it was meant to: whoever covers goes to where it really comes down.
 #[test]
 fn covers_go_where_the_ball_goes() {
-    use margins::flight::{Ball, THROWN, throw};
+    use margins::flight::throw;
     let flat = |v: glam::Vec3| v.with_y(0.0);
     let all: Vec<f32> = std::thread::scope(|s| {
         let runs: Vec<_> = (0..6u64)
@@ -451,35 +452,45 @@ fn has(app: &App) -> Option<(Id, Athlete)> {
     men(app).into_iter().find(|m| m.1.carries != 0)
 }
 
-/// Pressed with the ball, it goes to the nearest of theirs at once, underarm, and the person goes with it.
+/// Pressed with the ball, it goes to the nearest of theirs at once, underarm, and the person goes with it. It is a ball
+/// in the air like any: mostly it is caught, and nobody has it before it is in their hands.
 #[test]
 fn a_lateral_goes_to_the_nearest() {
-    let (mut went, mut there) = (0, 0);
-    for (name, wait) in [("INSIDE ZONE", 95), ("OUTSIDE ZONE", 80), ("FOUR VERTS", 60), ("SLANTS", 45), ("LEAD TOSS", 110), ("DIVE", 90), ("CURLS", 70)] {
+    let (mut went, mut got, mut free) = (0, 0, 0);
+    for (name, wait) in [("INSIDE ZONE", 95), ("OUTSIDE ZONE", 80), ("FOUR VERTS", 60), ("SLANTS", 45), ("LEAD TOSS", 110), ("DIVE", 90), ("CURLS", 70), ("FOUR VERTS", 95), ("SLANTS", 70), ("OUTSIDE ZONE", 100)] {
         let mut app = snapped(name);
         frames(&mut app, wait);
         let p = seat(&app).1;
         let Some((by, a)) = has(&app).filter(|_| p.phase == play::LIVE) else { println!("{name}: {:?} {} {} {}", has(&app).map(|x| x.1.slot), p.phase, p.clock, p.result); continue };
-        println!("{name}: {} has it, phase {}, clock {}", a.slot, p.phase, p.clock);
         press(&mut app, LATERAL, 3);
-        for n in 0..90 {
+        let mut to = None;
+        for n in 0..180 {
             frames(&mut app, 1);
             let p = seat(&app).1;
-            if p.laterals > 0 && p.toss <= 0.0 {
-                let to = has(&app);
-                println!("{name}: from {} to {:?} after {n} frames, lost {}", a.slot, to.map(|t| t.1.slot), p.lost);
+            let ball = app.world.query_ref::<&Ball>().next().copied().unwrap();
+            if p.laterals == 0 {
+                continue;
+            }
+            if to.is_none() {
+                to = Some((p.human, n));
                 went += 1;
-                if let Some((to, _)) = to.filter(|_| p.lost == 0) {
-                    assert!(to != by);
-                    assert_eq!(seat(&app).1.human, to, "the person goes with it");
-                    there += 1;
-                }
+                free += (ball.state == THROWN && ball.live == 1 && has(&app).is_none()) as u32;
+                assert!(p.human != by, "the person goes with it");
+                // (Nobody of theirs who could have had it was much nearer.)
+                let at = |who: Id| hips(&app).iter().find(|h| h.0 == who).unwrap().1;
+                println!("{name}: from {} to {:?}, {:.1} m", a.slot, men(&app).iter().find(|m| m.0 == p.human).map(|m| m.1.slot), at(by).distance(at(p.human)));
+            }
+            let has = has(&app).filter(|_| p.toss <= 0.0);
+            if has.is_some() || ball.state == LOOSE || p.phase != play::LIVE {
+                let mine = has.is_some_and(|h| Some(h.0) == to.map(|t| t.0));
+                println!("   after {n} frames: {} lost {}", if mine { "caught" } else { "not caught" }, p.lost);
+                got += mine as u32;
                 break;
             }
         }
     }
-    println!("{went} went, {there} got there");
-    assert!(went >= 5 && there + 1 >= went, "{went} went, {there} got there");
+    println!("{went} went, {free} of them free in the air, {got} caught");
+    assert!(went >= 7 && free + 3 >= went && got * 3 >= went * 2, "{went} went, {free} free, {got} caught");
 }
 
 /// Right up at the line his feet stay behind it, and he goes down after the throw; past it there is a flag.
