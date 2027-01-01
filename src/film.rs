@@ -240,10 +240,10 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             b.draw(&mut shapes, &app.world, &p, size, None, true, 2.0);
             ui.insets.clear();
         }
-        if f.sets == Some(7) || f.sets == Some(8) {
+        if f.sets == Some(17) || f.sets == Some(18) {
             // (MARGINS_BOOK=N: out of this book; MARGINS_TAB=N: by player, and which of them.)
             let at = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
-            let p = Play { side: (f.sets == Some(8)) as u32, phase: margins::play::SET, kick: at("MARGINS_KICK").unwrap_or(0), then_kick: at("MARGINS_KICK").unwrap_or(0) / 3 * 3, books: [at("MARGINS_BOOK").unwrap_or(0); 2], ..p };
+            let p = Play { side: (f.sets == Some(18)) as u32, phase: margins::play::SET, kick: at("MARGINS_KICK").unwrap_or(0), then_kick: at("MARGINS_KICK").unwrap_or(0) / 3 * 3, books: [at("MARGINS_BOOK").unwrap_or(0); 2], ..p };
             let mut c = crate::calls::Calls::default();
             c.names = ui.called(&app.world);
             c.turn(&p, Default::default());

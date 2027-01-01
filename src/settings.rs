@@ -103,7 +103,7 @@ struct Row {
     usual: i32,
 }
 
-pub const TABS: [&str; 7] = ["GRAPHICS", "LIGHTING", "PERFORMANCE", "SOUND", "CONTROLS", "KEYS", "GAME"];
+pub const TABS: [&str; 8] = ["GRAPHICS", "LIGHTING", "PERFORMANCE", "SOUND", "CONTROLS", "KEYS", "CAMERA", "GAME"];
 /// The page that only says which key does what ([`KEYS`]).
 pub const KEYS_: usize = 5;
 const SWITCH: Kind = Pick(&["OFF", "ON"]);
@@ -164,16 +164,16 @@ const ROWS: [Row; N] = [
     row(Is::Shakes, 6, "CAMERA SHAKE", Slide(0, 150, 10, "%"), 100, "How much hits shake the camera."),
     row(Is::Back, 6, "CAMERA DISTANCE", Slide(70, 160, 5, "%"), 100, "How far the camera is behind your player."),
     row(Is::Wide, 6, "FIELD OF VIEW", Slide(80, 140, 5, "%"), 100, "Field of view in third person, in degrees."),
-    row(Is::Size, 6, "INTERFACE SIZE", Slide(80, 130, 5, "%"), 100, "Size of the score, cards and hints during a game."),
-    row(Is::Cards, 6, "PLAYER CARDS", SWITCH, 1, "Shows the player cards at the bottom right."),
-    row(Is::Pilots, 6, "PILOTS IN THE CARDS", SWITCH, 1, "Shows the pilot live in each player card."),
-    row(Is::Named, 6, "NAMES WITH PLAY ART", SWITCH, 1, "Shows player names while you hold SHIFT (RT) before the snap."),
-    row(Is::Worn, 6, "DAMAGE INDICATOR", SWITCH, 1, "Shows the ball carrier's wear and tear at the bottom left."),
-    row(Is::Routes, 6, "PLAY ART", SWITCH, 1, "Shows your play on the field while you hold SHIFT (RT) before the snap."),
-    row(Is::Calls, 6, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When the play menu opens by itself. X opens and closes it before the snap."),
-    row(Is::Posts, 6, "SOCIAL MEDIA POSTS", SWITCH, 1, "Shows fan posts at the top right during league games."),
-    row(Is::Ticker, 6, "SCORE TICKER", SWITCH, 1, "Shows scores of other live games at the bottom of the screen."),
-    row(Is::Cutaways, 6, "HIGHLIGHT CUTAWAYS", SWITCH, 1, "Shows big plays from other live games between two plays."),
+    row(Is::Size, 7, "INTERFACE SIZE", Slide(80, 130, 5, "%"), 100, "Size of the score, cards and hints during a game."),
+    row(Is::Cards, 7, "PLAYER CARDS", SWITCH, 1, "Shows the player cards at the bottom right."),
+    row(Is::Pilots, 7, "PILOTS IN THE CARDS", SWITCH, 1, "Shows the pilot live in each player card."),
+    row(Is::Named, 7, "NAMES WITH PLAY ART", SWITCH, 1, "Shows player names while you hold SHIFT (RT) before the snap."),
+    row(Is::Worn, 7, "DAMAGE INDICATOR", SWITCH, 1, "Shows the ball carrier's wear and tear at the bottom left."),
+    row(Is::Routes, 7, "PLAY ART", SWITCH, 1, "Shows your play on the field while you hold SHIFT (RT) before the snap."),
+    row(Is::Calls, 7, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When the play menu opens by itself. X opens and closes it before the snap."),
+    row(Is::Posts, 7, "SOCIAL MEDIA POSTS", SWITCH, 1, "Shows fan posts at the top right during league games."),
+    row(Is::Ticker, 7, "SCORE TICKER", SWITCH, 1, "Shows scores of other live games at the bottom of the screen."),
+    row(Is::Cutaways, 7, "HIGHLIGHT CUTAWAYS", SWITCH, 1, "Shows big plays from other live games between two plays."),
 ];
 
 #[cfg(not(test))]
@@ -582,16 +582,21 @@ impl Settings {
         let (x, w) = (band + 56.0 * k, 860.0 * k);
         // (Beside it the game can be seen, or whoever stands in the dark.)
         rect(out, 0.0, 0.0, x + w + 56.0 * k, size.1, see(INK, if self.over { 0.90 } else { 0.96 }));
-        banner(out, band, "SETTINGS", if self.over { "MARGINS / THE GAME WAITS" } else { "MARGINS / AS YOU LIKE IT" }, size, k, since);
+        banner(out, band, "SETTINGS", if self.over { "MARGINS / GAME PAUSED" } else { "MARGINS" }, size, k, since);
         // The pages.
-        let one = (w + 6.0 * k) / TABS.len() as f32;
+        // (Each as wide as its word, and the same air for all of them.)
+        let face = Face::Bold.at(13.0 * k);
+        let words = TABS.map(|t| crate::kit::wide(face, t));
+        let air = ((w - 6.0 * k * (TABS.len() - 1) as f32 - words.iter().sum::<f32>()) / TABS.len() as f32).max(0.0);
+        let mut tx = x;
         let (ty, th) = (38.0 * k, 42.0 * k);
         for (i, name) in TABS.into_iter().enumerate() {
-            let (tx, act) = (x + one * i as f32, Does::Tab(i));
+            let (one, act) = (words[i] + air, Does::Tab(i));
             let (own, over) = (i == self.tab, hot == Some(act));
-            rect(out, tx, ty, one - 6.0 * k, th, see(if own { LIT } else if over { ROW } else { PANEL }, 1.0));
-            center(out, crate::kit::fit(Face::Bold.at(13.0 * k), name, one - 16.0 * k), name, tx + (one - 6.0 * k) * 0.5, ty + th * 0.5, see(if own { INK } else { BONE }, 1.0));
-            self.places.push(([tx, ty, one - 6.0 * k, th], act));
+            rect(out, tx, ty, one, th, see(if own { LIT } else if over { ROW } else { PANEL }, 1.0));
+            center(out, face, name, tx + one * 0.5, ty + th * 0.5, see(if own { INK } else { BONE }, 1.0));
+            self.places.push(([tx, ty, one, th], act));
+            tx += one + 6.0 * k;
         }
         if self.tab == KEYS_ {
             let from = out.len();
