@@ -199,15 +199,7 @@ fn one(w: &World, mut p: Play, who: &[Vec<Uid>; 2], looks: Option<u32>) -> (Play
     let s = sim::next(now, &mut f, wants, &mut rng);
     // ---- And how it goes on from there.
     p.left = (p.left - takes(&s, &mut rng)).max(0.0);
-    let spot = (f.at - 50) as f32 * YARD;
-    seven::series(&mut p, f.side as u32, spot);
-    (p.then_down, p.then_first) = (f.down, (spot + f.togo as f32 * YARD).min(seven::GOAL));
-    match f.next {
-        Kick::Off => kicks::next(&mut p, f.side as u32, spot),
-        Kick::Two => kicks::tries(&mut p, f.side as u32),
-        _ => {}
-    }
-    p.score = f.score;
+    then(&mut p, &f);
     let stays = matches!(s.end, End::Tackled | End::Sack | End::Kept) || s.end == End::Out && p.pace() != pace::FAST && !pace::late(&p);
     p.runs = (stays && s.kick == Kick::No && f.side as u32 == club) as u32;
     if !ready {
@@ -229,6 +221,36 @@ fn one(w: &World, mut p: Play, who: &[Vec<Uid>; 2], looks: Option<u32>) -> (Play
     }
     goes(&mut p);
     (p, Some(s))
+}
+
+/// What comes next, as the other way of working games out has it.
+fn then(p: &mut Play, f: &From) {
+    let spot = (f.at - 50) as f32 * YARD;
+    seven::series(p, f.side as u32, spot);
+    (p.then_down, p.then_first) = (f.down, (spot + f.togo as f32 * YARD).min(seven::GOAL));
+    match f.next {
+        Kick::Off => kicks::next(p, f.side as u32, spot),
+        Kick::Two => kicks::tries(p, f.side as u32),
+        _ => {}
+    }
+    p.score = f.score;
+}
+
+/// A match that hasn't begun begins in the middle of one: as it stands in `f`, after so many plays. `seed`: what everybody
+/// is drawn from.
+pub fn stands(p: &mut Play, f: &From, plays: u32, seed: u32) {
+    then(p, f);
+    (p.quarter, p.left, p.opened, p.seed) = (f.quarter.clamp(1, 4), f.left.max(0.0), f.opened as u32, seed);
+    (p.outs, p.runs, p.over) = ([seven::OUTS; 2], 0, 0);
+    (p.matches, p.count, p.phase) = (1, plays.max(1), FRESH);
+}
+
+/// How a match stands, between two plays or at the line, for that other way; nothing, if it is over.
+pub fn from(p: &Play) -> Option<From> {
+    let yards = |x: f32| (x / YARD).round() as i32;
+    let next = p.phase == OVER;
+    let (club, line, down, first) = if next { (p.then_club, p.then_spot, p.then_down, p.then_first) } else { (p.club, p.line, p.down, p.first) };
+    (p.over == 0).then(|| From { score: p.score, quarter: p.quarter.clamp(1, 4), left: p.left.max(0.0), side: club.min(1) as usize, at: (yards(line) + 50).clamp(1, 99), down: down.clamp(1, 4), togo: yards(first - line).clamp(1, 30), opened: p.opened.min(1) as usize, next: if (next, p.then_kick, p.then_try) == (true, 0, 0) || !next && !kicks::off(p) && p.tries == 0 { Kick::No } else if next && p.then_kick != 0 || !next && kicks::off(p) { Kick::Off } else { Kick::Two } })
 }
 
 /// They line up for the next one at once; or it is over.

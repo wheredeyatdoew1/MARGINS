@@ -284,7 +284,8 @@ impl Office {
             }
         }
         p.button(Do::Watch(id), "", x, top, cw, 76.0, true);
-        p.center(Face::Big, 46.0, "KICK OFF", mid, top + 38.0, INK);
+        let word = if !l.is_live() { "KICK OFF".into() } else if l.on_air(id).is_some() { "WATCH LIVE".into() } else { format!("KICKOFF IN {}", super::live::until(l.begins_in(id).unwrap_or(0.0))) };
+        p.center(Face::Big, (46.0 * (cw - 40.0) / p.wide(Face::Big, 46.0, &word)).min(46.0), &word, mid, top + 38.0, INK);
         for (i, word) in ["UNIFORMS", "GAME RULES", "LINEUPS"].into_iter().enumerate() {
             let own = sub as usize == i + 1;
             let y = top + 84.0 + i as f32 * 50.0;
@@ -293,8 +294,12 @@ impl Office {
                 p.frame(x, y, cw, 44.0, 2.0, LIT);
             }
         }
-        p.button(Do::Sim(id), "QUICK SIM", x, y - 46.0, half, 46.0, false);
-        p.button(Do::Back, "BACK", x + half + 8.0, y - 46.0, half, 46.0, false);
+        if l.is_live() {
+            p.button(Do::Back, "BACK", x, y - 46.0, cw, 46.0, false);
+        } else {
+            p.button(Do::Sim(id), "QUICK SIM", x, y - 46.0, half, 46.0, false);
+            p.button(Do::Back, "BACK", x + half + 8.0, y - 46.0, half, 46.0, false);
+        }
         self.foot(p, keys, &[]);
     }
 
@@ -415,8 +420,10 @@ impl Office {
         let mx = x + cw + 28.0;
         self.compares(p, l, two, mx, y, side, bottom - 74.0);
         let one = (side - 24.0) / 4.0;
-        p.button(Do::Watch(id), "KICK OFF", mx, bottom - 54.0, 2.0 * one, 54.0, true);
-        p.button(Do::Sim(id), "QUICK SIM", mx + 2.0 * one + 12.0, bottom - 54.0, one, 54.0, false);
+        p.button(Do::Watch(id), if l.is_live() { "WATCH LIVE" } else { "KICK OFF" }, mx, bottom - 54.0, 2.0 * one, 54.0, true);
+        if !l.is_live() {
+            p.button(Do::Sim(id), "QUICK SIM", mx + 2.0 * one + 12.0, bottom - 54.0, one, 54.0, false);
+        }
         p.button(Do::Sub(0), "BACK", mx + 3.0 * one + 24.0, bottom - 54.0, one, 54.0, false);
         self.foot(p, keys, &[]);
         self.small_window(p, l);

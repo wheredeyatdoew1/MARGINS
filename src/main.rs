@@ -52,6 +52,7 @@ mod catches;
 mod throws;
 mod studio;
 mod trying;
+mod ticker;
 mod ui;
 mod versus;
 mod window;

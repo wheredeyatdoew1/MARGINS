@@ -214,12 +214,6 @@ fn slant(o: &[[f64; 2]], z0: f64, z1: f64, thin: f64, dx: f64, dy: f64) -> Vec<P
     side(o, z0, z1, thin).into_iter().enumerate().map(|(i, p)| if i >= o.len() { [p[0] + dx, p[1] + dy, p[2]] } else { p }).collect()
 }
 
-/// A shape seen from above [(x, z)], from y0 to y1; its upper end larger by `grow` and moved ahead by `dx`.
-fn tower(o: &[[f64; 2]], y0: f64, y1: f64, grow: f64, dx: f64) -> Vec<P> {
-    let [cx, cz] = middle(o);
-    o.iter().map(|p| [p[0], y0, p[1]]).chain(o.iter().map(|p| [cx + (p[0] - cx) * grow + dx, y1, cz + (p[1] - cz) * grow])).collect()
-}
-
 /// A drum: joints, lenses.
 fn disc(c: P, r: f64, half: f64, axis: u8, n: usize) -> Vec<P> {
     let mut out = Vec::with_capacity(2 * n);

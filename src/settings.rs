@@ -72,8 +72,9 @@ pub enum Is {
     Calls,
     Posts,
     Hints,
+    Ticker,
 }
-const N: usize = Is::Hints as usize + 1;
+const N: usize = Is::Ticker as usize + 1;
 
 enum Kind {
     /// One of these.
@@ -170,6 +171,7 @@ const ROWS: [Row; N] = [
     row(Is::Routes, 6, "PLAY ART", SWITCH, 1, "What your side is about to do, drawn on the grass while SHIFT (RT) is held before the snap."),
     row(Is::Calls, 6, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When all the plays come up to choose from. X opens and closes them at any time before the snap."),
     row(Is::Posts, 6, "LIVE POSTS", SWITCH, 1, "The posts that come in while a league's game goes on."),
+    row(Is::Ticker, 6, "SCORE TICKER", SWITCH, 1, "Scores of the other games along the lower edge, in leagues with a live clock."),
 ];
 
 #[cfg(not(test))]

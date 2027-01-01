@@ -6,12 +6,9 @@ use margins::league::League;
 use margins::league::book::Book;
 use margins::league::crowd::{self, APART, Post};
 use margins::league::fixture::Fixture;
-use margins::kicks;
 use margins::league::people::Uid;
-use margins::league::record::Kick;
 use margins::league::sim;
 use margins::play::Play;
-use margins::seven::YARD;
 use russet_ecs::World;
 use std::collections::{HashMap, VecDeque};
 
@@ -96,6 +93,12 @@ impl Night {
         Night { who: f.uids(), f, book: Book::new(), phones: Phones::default(), rest: None, paused: 0 }
     }
 
+    /// Somebody comes in the middle of it: this has been.
+    pub fn joins(&mut self, snaps: Vec<margins::league::record::Snap>, quarter: u32) {
+        self.paused = (quarter >= 3) as u32;
+        self.book.snaps = snaps;
+    }
+
     pub fn who(&self) -> &[Vec<Uid>; 2] {
         &self.who
     }
@@ -138,10 +141,7 @@ impl Night {
 
     /// Nobody looks at it any longer: where it stands, for whoever has to work out the rest.
     pub fn ends(&mut self, p: &Play) {
-        let yards = |x: f32| (x / YARD).round() as i32;
-        let next = p.phase == margins::play::OVER;
-        let (club, line, down, first) = if next { (p.then_club, p.then_spot, p.then_down, p.then_first) } else { (p.club, p.line, p.down, p.first) };
-        self.rest = (p.over == 0).then(|| sim::From { score: p.score, quarter: p.quarter.clamp(1, 4), left: p.left.max(0.0), side: club.min(1) as usize, at: (yards(line) + 50).clamp(1, 99), down: down.clamp(1, 4), togo: yards(first - line).clamp(1, 30), opened: p.opened.min(1) as usize, next: if (next, p.then_kick, p.then_try) == (true, 0, 0) || !next && !kicks::off(p) && p.tries == 0 { Kick::No } else if next && p.then_kick != 0 || !next && kicks::off(p) { Kick::Off } else { Kick::Two } });
+        self.rest = margins::ahead::from(p);
     }
 }
 
@@ -195,5 +195,68 @@ mod tests {
             assert!([s.passer, s.ball, s.stop, s.other].into_iter().all(|u| u == 0 || n.who.iter().flatten().any(|w| *w == u)));
         }
         let _ = posts;
+    }
+
+    /// Somebody tunes in to a game that is on: on the field it stands as it was told, and after a few plays and without them
+    /// it goes on from there.
+    #[test]
+    fn who_tunes_in_takes_over_where_it_stands() {
+        use margins::league::{live, shape};
+        margins::plug_in();
+        let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+        let mut l = League::with(9, shape::Rules { live: 60, ..shape::shaped(0) }, false);
+        let (mut now, long) = (1_000_000u64, std::time::Duration::from_secs(1000));
+        l.goes_on(now, long);
+        // (Until one of them is in its second half, on an ordinary down.)
+        let ready = |l: &League| l.live.air.iter().find(|a| { let s = a.stands(); s.quarter >= 3 && s.next == margins::league::record::Kick::No && s.down > 1 }).map(|a| a.game);
+        let id = loop {
+            now += 5000;
+            l.goes_on(now, long);
+            if let Some(id) = ready(&l) { break id }
+            assert!(now < 100_000_000, "nobody plays");
+        };
+        let told = l.on_air(id).unwrap().stands();
+        let (from, snaps) = l.tunes_in(id).unwrap();
+        assert!((from.score, from.quarter, from.down, from.at) == (told.score, told.quarter, told.down, told.at));
+        let mut n = Night::new(Fixture::new(&l, id).unwrap());
+        let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), &n.f.text(&scenes).unwrap()).unwrap();
+        scene.seed = 3;
+        let mut app = App::from_scene(scene).unwrap();
+        let (e, p) = app.world.query_ref::<(Entity, &Play)>().next().map(|(e, p)| (e, *p)).unwrap();
+        let mut p = Play { auto: 1, drill: MATCH, clubs: n.f.clubs, eleven: 1, long: l.rules.minutes as f32 * 60.0, ..p };
+        margins::ahead::stands(&mut p, &from, snaps.len() as u32, 5);
+        app.world.insert(e, p);
+        app.world.insert(e, n.f.cast);
+        n.joins(snaps.clone(), from.quarter);
+        let look = |app: &App| *app.world.get::<Play>(e).unwrap();
+        for _ in 0..60 * 30 {
+            app.frame(app.cfg.frame_ns);
+            if look(&app).phase == margins::play::SET { break }
+        }
+        let p = look(&app);
+        assert_eq!((p.score, p.quarter, p.down, p.club as usize), (told.score, told.quarter, told.down, told.side), "{told:?}");
+        assert!((p.left - told.left).abs() < 2.0, "{} {}", p.left, told.left);
+        for _ in 0..60 * 200 {
+            app.frame(app.cfg.frame_ns);
+            n.look(&app.world, &look(&app), Some(&l));
+            if n.book.snaps.len() >= snaps.len() + 3 { break }
+        }
+        assert!(n.book.snaps.len() >= snaps.len() + 3, "{} after {}", n.book.snaps.len(), snaps.len());
+        let p = look(&app);
+        l.reports(id, &n.book.snaps, margins::ahead::from(&p).unwrap());
+        assert_eq!(l.on_air(id).unwrap().stands().score, p.score);
+        n.ends(&p);
+        let seen = n.book.snaps.clone();
+        l.tunes_out(id, seen.clone(), &[[[0.0; margins::wear::ZONES]; margins::wear::MOST]; 2], n.rest.take());
+        let a = l.on_air(id).unwrap();
+        assert!(!a.held && a.done() == seen.len() && a.stands().score == p.score);
+        while l.on_air(id).is_some() {
+            now += 60_000;
+            l.goes_on(now, long);
+            assert!(now < 1_000_000_000);
+        }
+        let r = l.game(id).unwrap().played.as_ref().unwrap();
+        assert!(r.snaps.len() > seen.len() && r.snaps[..seen.len()] == seen[..] && r.real);
+        let _ = live::DAY;
     }
 }

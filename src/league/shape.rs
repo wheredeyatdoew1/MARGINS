@@ -2,7 +2,7 @@
 //! spend. Some of it is settled once and for all when it is founded.
 
 use super::people::Uid;
-use super::{CAMP, FINAL, HALVES, League, MONDAY, OPENING, QUARTERS, SEMIS, SIDES, SUNDAY, Stage, THURSDAY, shuffle};
+use super::{CAMP, FINAL, HALVES, League, MONDAY, OPENING, QUARTERS, SEMIS, SIDES, SUNDAY, Stage, THURSDAY, live, shuffle};
 use crate::stage::CLUBS;
 use russet_core::components::Rng;
 use serde::{Deserialize, Serialize};
@@ -38,11 +38,13 @@ pub struct Rules {
     pub money: bool,
     /// The most years on a contract.
     pub longest: u32,
+    /// How fast its days go by on their own, if they do ([`live::RATES`]).
+    pub live: u32,
 }
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { cap: 200.0, least: 0.7, roster: 42, practice: 6, deadline: 7, rounds: 3, games: 10, byes: 0, halves: 2, places: 4, minutes: 5, ties: false, money: true, longest: 4, clubs: 8, divisions: 1 }
+        Rules { cap: 200.0, least: 0.7, roster: 42, practice: 6, deadline: 7, rounds: 3, games: 10, byes: 0, halves: 2, places: 4, minutes: 5, ties: false, money: true, longest: 4, clubs: 8, divisions: 1, live: 0 }
     }
 }
 
@@ -80,12 +82,13 @@ fn yes(b: bool) -> String {
     if b { "YES" } else { "NO" }.into()
 }
 
-pub const DIALS: [Dial; 17] = [
+pub const DIALS: [Dial; 18] = [
     Dial { name: "CLUBS", about: "How many clubs play. The rest is set to fit when it changes.", when: When::Never, head: Some(("THE LEAGUE", "How many clubs, and how they are divided.")), get: |r| r.clubs.to_string(), turn: |r, by| r.grows(by), yes: false },
     Dial { name: "HALVES", about: "Two halves with a table each, or one table for everybody.", when: When::Never, head: None, get: |r| r.halves.to_string(), turn: |r, by| r.halves = step(r.halves, by, 1, 2), yes: false },
     Dial { name: "DIVISIONS", about: "In each half. Whoever wins one is sure to play on.", when: When::Never, head: None, get: |r| if r.divisions < 2 { "NONE".into() } else { r.divisions.to_string() }, turn: |r, by| r.divides(by), yes: false },
     Dial { name: "GAMES EACH", about: "How often a club plays before it counts for everything.", when: When::Never, head: Some(("THE SEASON", "How long it runs, and how the games fall.")), get: |r| r.games.to_string(), turn: |r, by| r.games = step(r.games, by, 3, 21), yes: false },
     Dial { name: "BYE WEEKS", about: "Weeks off for each club, spread through the middle of the year.", when: When::Never, head: None, get: |r| r.byes.to_string(), turn: |r, by| r.byes = step(r.byes, by, 0, 3.min(r.games / 2)), yes: false },
+    Dial { name: "LIVE CLOCK", about: "Days go by on their own, also while MARGINS is closed. Games keep their pace.", when: When::Never, head: None, get: |r| live::called(r.live), turn: |r, by| { let k = live::RATES.iter().position(|x| *x == r.live).unwrap_or(0); r.live = live::RATES[step(k as u32, by, 0, live::RATES.len() as u32 - 1) as usize] }, yes: false },
     Dial { name: "QUARTER LENGTH", about: "Longer means more plays and points, on the field and in a quick sim.", when: When::Always, head: Some(("A GAME", "The clock, and whether a tie can stand.")), get: |r| format!("{}:00", r.minutes), turn: |r, by| r.minutes = step(r.minutes, by, 1, 15), yes: false },
     Dial { name: "TIES CAN STAND", about: "Regular season only. After it, somebody always wins.", when: When::Always, head: None, get: |r| yes(r.ties), turn: |r, _| r.ties = !r.ties, yes: true },
     Dial { name: "CLUBS THAT PLAY ON", about: "As many from each half. The best wait a round if there is no foe for them.", when: When::Between, head: Some(("AFTER THE SEASON", "Who goes on when the season is over.")), get: |r| r.places.to_string(), turn: |r, by| r.places = step(r.places, by * 2, 2, 16), yes: false },
@@ -102,7 +105,10 @@ pub const DIALS: [Dial; 17] = [
 /// The fewest and the most a squad may be limited to.
 pub const SQUADS: [u32; 2] = [39, 53];
 /// How many of them there are.
-pub const SET: usize = 16;
+pub const SET: usize = 17;
+/// The one of them that is about the clock, and how many are about the field and not about money.
+pub const CLOCK: usize = 5;
+pub const PLAYS: usize = 8;
 
 /// Leagues to start from.
 pub const SHAPES: [(&str, &str); 4] = [
@@ -199,7 +205,7 @@ impl Rules {
             (_, 1) => "one table".into(),
             (_, d) => format!("{d} divisions"),
         };
-        format!("{} clubs in {how}, {} weeks, {} games each, quarters of {quarter}. {} play on.", self.clubs, self.weeks(), self.games, self.places)
+        format!("{} clubs in {how}, {} weeks, {} games each, quarters of {quarter}. {} play on.{}", self.clubs, self.weeks(), self.games, self.places, match self.live { 0 => String::new(), 1 => " Live, in real time.".into(), r => format!(" Live, {r}X.") })
     }
     /// Everything in its bounds.
     pub fn sane(&self) -> Rules {
@@ -218,6 +224,7 @@ impl Rules {
         self.minutes = self.minutes.clamp(1, 15);
         (self.roster, self.rounds, self.longest) = (self.roster.clamp(SQUADS[0], SQUADS[1]), self.rounds.clamp(1, 7), self.longest.clamp(1, 6));
         self.practice = self.practice.min(10);
+        self.live = live::RATES.into_iter().rfind(|r| *r <= self.live).unwrap_or(0);
         self.deadline = self.deadline.clamp(1, self.weeks());
     }
 }
@@ -333,9 +340,10 @@ impl League {
             // (One on Thursday, one on Monday, and everybody else on Sunday.)
             let n = list.len();
             let day = |k: usize| if n > 2 { if k == 0 { THURSDAY } else if k + 1 == n { MONDAY } else { SUNDAY } } else if k == 0 { SUNDAY } else { MONDAY };
+            let slots = if self.is_live() { live::slots(n) } else { Vec::new() };
             for (k, g) in list.into_iter().enumerate() {
                 let day = day(k);
-                self.new_game(w as u32 + 1, day, Stage::Regular, g);
+                self.new_game(w as u32 + 1, slots.get(k).copied().unwrap_or((day, 0)), Stage::Regular, g);
             }
         }
     }

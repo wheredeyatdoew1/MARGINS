@@ -90,6 +90,7 @@ impl Office {
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
+            _ if self.behind() => return self.catches_up(p, l),
             Page::Before(id) => return self.before_it(p, l, id, keys),
             HOME => self.home(p, l),
             _ => self.beside(p, |o, p| {
@@ -550,7 +551,12 @@ impl Office {
         let tx = x + w - 16.0;
         let m = y + h * 0.5;
         p.right(Face::Bold, 12.0, DAYS[g.day as usize % 7], tx, m - 10.0, if yours { LIT } else { BONE });
+        let soon = self.says_when(l, g);
+        if let Some(a) = l.on_air(g.id) {
+            (0..2).for_each(|i| { p.right(Face::Big, (h * 0.32).min(28.0), &a.stands().score[i].to_string(), x + w * 0.76, y + h * (0.27 + 0.46 * i as f32), BONE); });
+        }
         let what = match &g.played {
+            None if soon.is_some() => soon.map_or(String::new(), |s| s.0),
             Some(q) if q.real => "ON THE FIELD".to_string(),
             Some(_) => "FINAL".into(),
             None => {
@@ -584,7 +590,11 @@ impl Office {
             }
         }
         let tx = x + 600.0;
-        p.t(Face::Bold, 13.0, DAYS[g.day as usize % 7], tx, y + 26.0, BONE);
+        let soon = self.says_when(l, g);
+        p.t(Face::Bold, 13.0, &soon.as_ref().map_or(DAYS[g.day as usize % 7].to_string(), |s| format!("{} / {}", DAYS[g.day as usize % 7], s.0)), tx, y + 26.0, if soon.is_some_and(|s| s.1) { LIT } else { BONE });
+        if let Some(a) = l.on_air(g.id) {
+            (0..2).for_each(|i| { p.right(Face::Big, 36.0, &a.stands().score[i].to_string(), x + 560.0, y + h * (0.27 + 0.46 * i as f32), BONE); });
+        }
         let room = w - 236.0 - 620.0;
         match &g.played {
             Some(q) if room > 120.0 => {
@@ -605,7 +615,8 @@ impl Office {
             p.button(Do::Open(Page::Game(g.id)), "HOW IT WENT", bx, y + h * 0.5 - 22.0, 210.0, 44.0, false);
         } else {
             let yours = l.you.is_some_and(|c| g.has(c));
-            let list: Vec<(Do, &str)> = [(Do::Play(g.id), "PLAY IT")].into_iter().filter(|_| yours).chain([(Do::Watch(g.id), "SPECTATE"), (Do::Sim(g.id), "QUICK SIM")]).collect();
+            let live = l.is_live().then(|| vec![if l.on_air(g.id).is_some() { (if yours { Do::Play(g.id) } else { Do::Watch(g.id) }, "WATCH LIVE") } else { (Do::Watch(g.id), "UNIFORMS & RULES") }]);
+            let list: Vec<(Do, &str)> = live.unwrap_or_else(|| [(Do::Play(g.id), "PLAY IT")].into_iter().filter(|_| yours).chain([(Do::Watch(g.id), "SPECTATE"), (Do::Sim(g.id), "QUICK SIM")]).collect());
             let one = ((h - 12.0) / list.len() as f32 - 6.0).min(48.0);
             for (i, (d, word)) in list.iter().enumerate() {
                 p.button(*d, word, bx, y + 9.0 + i as f32 * (one + 6.0), 210.0, one, i == 0);
@@ -1526,6 +1537,7 @@ impl Office {
         let bottom = p.h - 72.0;
         let h = 190.0;
         let mid = x + w * 0.5;
+        let air = l.on_air(id);
         for (i, c) in g.clubs().into_iter().enumerate() {
             let cx = if i == 0 { x } else { mid };
             p.rect(cx, TOP, w * 0.5, h, color(c), 1.0);
@@ -1534,7 +1546,7 @@ impl Office {
             let lx = if i == 0 { x + 110.0 } else { x + w - 110.0 };
             p.logo(c, lx, TOP + h * 0.5, 160.0);
             let r = self.known.table.iter().find(|r| r.club == c).copied().unwrap_or_default();
-            let big = g.played.as_ref().map_or(String::new(), |q| q.score[i].to_string());
+            let big = g.played.as_ref().map(|q| q.score[i]).or(air.map(|a| a.stands().score[i])).map_or(String::new(), |s| s.to_string());
             if i == 0 {
                 p.t(Face::Mono, 13.0, &CLUBS[c as usize].town, x + 214.0, TOP + 54.0, ink);
                 p.t(Face::Big, 44.0, name(c), x + 214.0, TOP + 96.0, ink);
@@ -1548,19 +1560,39 @@ impl Office {
             }
         }
         p.rect(mid - 56.0, TOP + 40.0, 112.0, h - 80.0, INK, 1.0);
-        p.center(Face::Big, 34.0, if g.played.is_some() { "FINAL" } else { "VS" }, mid, TOP + h * 0.5 - 10.0, LIT);
+        match air.map(|a| super::live::when(&a.stands())) {
+            Some(t) => {
+                let (a, b) = t.split_once(' ').unwrap_or((&t, ""));
+                p.center(Face::Big, 30.0, a, mid, TOP + h * 0.5 - 22.0, LIT);
+                p.center(Face::Bold, 18.0, b, mid, TOP + h * 0.5 + 6.0, BONE);
+                super::live::dot(p, mid, TOP + 52.0, self.clock);
+            }
+            None => p.center(Face::Big, 34.0, if g.played.is_some() { "FINAL" } else { "VS" }, mid, TOP + h * 0.5 - 10.0, LIT),
+        }
         p.center(Face::Mono, 10.0, &format!("{} / {}", margins::league::week_short(g.week), day_of(g)), mid, TOP + h * 0.5 + 28.0, BONE);
         let y = TOP + h + 14.0;
-        let Some(q) = &g.played else {
+        let so_far = air.map(|a| super::live::so_far(l, g, a));
+        let y = match air {
+            Some(a) => {
+                self.on_now(p, l, g, a, x, y, w);
+                y + 136.0
+            }
+            None => y,
+        };
+        let Some(q) = g.played.as_ref().or(so_far.as_ref()) else {
             // Before it: what there is to do, and what is written about it.
             let yours = l.you.is_some_and(|c| g.has(c));
             let mut bx = x;
-            if yours {
-                p.button(Do::Play(g.id), "PLAY IT", bx, y, 230.0, 48.0, true);
-                bx += 242.0;
+            if l.is_live() {
+                self.ways_in(p, l, g, x, y, 484.0, 48.0);
+            } else {
+                if yours {
+                    p.button(Do::Play(g.id), "PLAY IT", bx, y, 230.0, 48.0, true);
+                    bx += 242.0;
+                }
+                p.button(Do::Watch(g.id), "SPECTATE", bx, y, 230.0, 48.0, !yours);
+                p.button(Do::Sim(g.id), "QUICK SIM", bx + 242.0, y, 230.0, 48.0, false);
             }
-            p.button(Do::Watch(g.id), "SPECTATE", bx, y, 230.0, 48.0, !yours);
-            p.button(Do::Sim(g.id), "QUICK SIM", bx + 242.0, y, 230.0, 48.0, false);
             let o = l.odds(g.home, g.away);
             let (ox, ow) = (bx + 510.0, x + w - bx - 510.0);
             p.t(Face::Mono, 11.0, &format!("{} {}%", name(g.home), (o.home * 100.0).round()), ox, y + 12.0, BONE);
@@ -1596,9 +1628,14 @@ impl Office {
             }
             return;
         };
-        let sub = self.sub() as usize;
-        p.tabs(&[("BOX SCORE", Do::Sub(0)), ("PLAY BY PLAY", Do::Sub(1)), ("THE PAPERS", Do::Sub(2)), ("INTERVIEWS", Do::Sub(3))], sub, x, y, 38.0, 13.0);
-        p.right(Face::Mono, 11.0, if q.real { "PLAYED ON THE FIELD" } else { "QUICK SIM" }, x + w, y + 20.0, DIM);
+        let sub = (self.sub() as usize).min(if air.is_some() { 1 } else { 3 });
+        let tabs = [("BOX SCORE", Do::Sub(0)), ("PLAY BY PLAY", Do::Sub(1)), ("THE PAPERS", Do::Sub(2)), ("INTERVIEWS", Do::Sub(3))];
+        p.tabs(&tabs[..if air.is_some() { 2 } else { 4 }], sub, x, y, 38.0, 13.0);
+        if air.is_some() {
+            if self.others(p, l, id, x + 340.0, y - 6.0, w - 340.0) {}
+        } else {
+            p.right(Face::Mono, 11.0, if q.real { "PLAYED ON THE FIELD" } else if l.is_live() { "LIVE SIM" } else { "QUICK SIM" }, x + w, y + 20.0, DIM);
+        }
         p.rule(x, y + 38.0, w);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
@@ -1659,11 +1696,14 @@ impl Office {
                 let shown = (h / one) as usize;
                 let n = q.snaps.len();
                 let first = self.from(n, shown);
-                for (i, s) in q.snaps.iter().enumerate().skip(first).take(shown) {
-                    let yy = y + (i - first) as f32 * one;
+                for j in first..(first + shown).min(n) {
+                    // (While it is on the latest is the first to be seen.)
+                    let i = if air.is_some() { n - 1 - j } else { j };
+                    let s = &q.snaps[i];
+                    let yy = y + (j - first) as f32 * one;
                     let c = g.clubs()[s.side as usize & 1];
                     let weight = s.weight();
-                    if i % 2 == 0 {
+                    if j % 2 == 0 {
                         p.rect(x, yy, w - 14.0, one - 3.0, ROW, 0.45);
                     }
                     p.rect(x, yy, 6.0, one - 3.0, color(c), 1.0);

@@ -280,7 +280,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dials(&self, p: &mut P, r: &Rules, l: Option<&League>, x: f32, y: f32, w: f32, h: f32) {
         // (Two columns: what is played, and what it costs.)
-        let split = 7;
+        let split = margins::league::shape::PLAYS;
         let cw = (w - 28.0) * 0.5;
         let heads = |r: std::ops::Range<usize>| DIALS[r].iter().filter(|d| d.head.is_some()).count() as f32;
         let one = [(0..split), (split..SET)].into_iter().map(|c| (h - 40.0 * heads(c.clone())) / c.len() as f32).fold(92.0, f32::min);

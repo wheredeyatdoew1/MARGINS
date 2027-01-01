@@ -216,7 +216,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         }
         if f.menu {
             let mut s = crate::pause::Pause::default();
-            let g = crate::pause::Game { p: &p, camera: eye.cam.name(), watches: false, league: false };
+            let g = crate::pause::Game { p: &p, camera: eye.cam.name(), watches: false, league: false, live: false, others: &[] };
             // (MARGINS_SIMS: the list of where to go.)
             if std::env::var_os("MARGINS_SIMS").is_some() {
                 s.takes(crate::pause::Does::Sims);
