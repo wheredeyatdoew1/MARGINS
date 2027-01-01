@@ -287,7 +287,7 @@ fn nobody_hangs_in_the_air() {
 #[test]
 fn who_is_brought_down_gets_up_again() {
     let (mut fell, mut stood, mut shoves, mut waited) = (0, 0, 0, 0);
-    for seed in 1..=12 {
+    for seed in 1..=32 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
         let mut lay = std::collections::BTreeMap::new();
         let mut last = Vec::new();
@@ -316,9 +316,10 @@ fn who_is_brought_down_gets_up_again() {
             // (Longer under somebody, who gets up first: up to six seconds.)
             assert!(n as f32 / 60.0 < 6.2 || a.mode == margins::DOWN, "seed {seed}: {n} frames");
             waited += (n as f32 / 60.0 > 4.7) as u32;
+            println!("seed {seed} slot {slot}: lay {:.1} s, now {}, {} shoves, robot {}", n as f32 / 60.0, a.mode, a.shoves, a.which);
         }
     }
-    assert!(fell >= 8 && stood * 10 >= fell * 8, "{stood} of {fell} got up");
+    assert!(fell >= 20 && stood * 10 >= fell * 8, "{stood} of {fell} got up");
     assert!(waited * 4 <= fell, "{waited} of {fell} lay there for long");
     assert!(shoves > 0, "nobody minds");
 }
