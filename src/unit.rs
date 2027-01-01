@@ -290,7 +290,7 @@ pub fn shape(k: &Kit, fine: [f32; 2]) -> Shape {
 pub fn shape_in(k: &Kit, fine: [f32; 2], wide: u32) -> Shape {
     let spec = k.spec.unwrap_or(forge::Spec([0; 7]));
     let j = &k.j;
-    let marks = Marks { half: k.tall as f32 / 2.0, shoulder: j.shoulder as f32, shoulder_z: j.shoulder_z as f32, waist: j.waist as f32, neck: j.neck as f32, knee: j.knee as f32, ankle: j.ankle as f32, shin: j.shin as f32, core: spec.0[1] as usize % 4, shoulders: spec.0[2] as usize % 4, head: spec.0[0] as usize % 8 };
+    let marks = Marks { half: k.tall as f32 / 2.0, shoulder: j.shoulder as f32, shoulder_z: j.shoulder_z as f32, waist: j.waist as f32, neck: j.neck as f32, knee: j.knee as f32, ankle: j.ankle as f32, shin: j.shin as f32, core: spec.0[1] as usize % forge::MAKES.len(), shoulders: spec.0[2] as usize % forge::MAKES.len(), head: spec.0[0] as usize % forge::HEADS.len() };
     let mut unit = Unit { tall: k.tall as f32, leg: (j.hip - j.ankle) as f32, chest: Vec3::new(0.0, j.shoulder as f32 - 0.06, 0.0), ..Default::default() };
     for (i, n) in BONES.iter().enumerate() {
         unit.at[i] = k.bones.iter().find(|b| b.0 == *n).map_or(Vec3::ZERO, |b| Vec3::new(b.1[0] as f32, b.1[1] as f32, b.1[2] as f32));
@@ -722,11 +722,12 @@ impl Coat<'_> {
             return signed(c);
         }
         if !arm && n.x.abs() >= 0.45 && p.y >= m.waist + 0.05 && p.y <= m.neck + 0.02 {
-            let (big, down) = ([0.205, 0.250, 0.150, 0.150][m.core], [0.064, 0.060, 0.066, 0.060][m.core]);
-            c = digits(c, -p.z * n.x.signum(), p.y - (m.shoulder - down), big);
+            let (big, down) = coats::ON_CHESTS[m.core];
+            c = digits(c, -p.z * n.x.signum(), p.y - (m.shoulder - down as f32), big as f32);
         }
         if arm && self.p.pattern != 2 && w.z.abs() >= 0.6 && q.y >= m.shoulder - 0.24 {
-            let (ss, sy, sx) = [(0.128, -0.070, 0.0), (0.170, -0.105, 0.0), (0.084, -0.010, -0.030), (0.068, 0.006, 0.0)][m.shoulders];
+            let (ss, sy, sx) = coats::ON_SLEEVES[m.shoulders];
+            let (ss, sy, sx) = (ss as f32, sy as f32, sx as f32);
             c = digits(c, (q.x - sx) * sg, q.y - (m.shoulder + sy), ss);
         }
         if !arm && n.z.abs() >= 0.45 && p.y >= m.neck + 0.06 {

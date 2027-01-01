@@ -724,13 +724,15 @@ pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
         for (k, o) in odds.iter().enumerate() {
             u -= o;
             if u < 0.0 {
-                return k as u8;
+                return forge::kin(k as u8, rng.f32());
             }
         }
         0
     };
     let make = draw(rng);
-    let mut s = Spec::whole(make, (rng.next_u64() % forge::HEADS.len() as u64) as u8);
+    // (As often as not with the head that was made for it.)
+    let head = (rng.next_u64() % forge::HEADS.len() as u64) as u8;
+    let mut s = Spec::whole(make, if rng.f32() < 0.5 { forge::head_of(make).unwrap_or(head) } else { head });
     for k in 1..7 {
         // (Most are of one line, with something swapped in.)
         if rng.f32() < 0.20 {

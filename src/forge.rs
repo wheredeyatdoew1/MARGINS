@@ -3,7 +3,7 @@
 //!
 //! A robot is one part from each of [`SLOTS`], in any mix ([`Spec`]), and a coat of paint ([`Paint`]). Every part brings
 //! its own shape, so also its own width, reach and weight. +x is ahead, +y up, +z its right, metres. (The blocks of
-//! each part are in `forge_slots.rs`, taken over from the tool line by line; a test holds the two against each other.)
+//! each part are in `forge_slots.rs` and `forge_sets.rs`, taken over from the tool line by line; a test holds the two against each other.)
 
 use crate::coats::{self, Coats, Tag, Words};
 use crate::league::SHEET;
@@ -34,8 +34,18 @@ const DENSITY: [f64; 7] = [330.0, 560.0, 760.0, 300.0, 330.0, 520.0, 330.0];
 const R: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 pub const SLOTS: [&str; 7] = ["head", "core", "shoulders", "arms", "hips", "legs", "feet"];
-pub const HEADS: [&str; 8] = ["ram", "cage", "drum", "crest", "hare", "swept", "block", "visor"];
-pub const MAKES: [&str; 4] = ["stock", "slab", "blade", "curve"];
+pub const HEADS: [&str; 14] = ["ram", "cage", "drum", "crest", "hare", "swept", "block", "visor", "maul", "bastion", "fang", "fin", "pony", "bob"];
+pub const MAKES: [&str; 10] = ["stock", "slab", "blade", "curve", "brute", "guard", "raptor", "ace", "diva", "siren"];
+
+/// The makes that do the same as one of the first four, about as heavy and as large: `u`, from 0 to 1, says which of them.
+pub fn kin(make: u8, u: f32) -> u8 {
+    let list: &[u8] = [&[0, 0, 7, 5][..], &[1, 1, 4, 4, 5], &[2, 6], &[3, 8, 9]][make as usize % 4];
+    list[((u * list.len() as f32) as usize).min(list.len() - 1)]
+}
+/// The head that came with a make, if there is one.
+pub fn head_of(make: u8) -> Option<u8> {
+    (make >= 4).then(|| make + 4).filter(|h| (*h as usize) < HEADS.len())
+}
 
 /// Which part is in each of [`SLOTS`]: one of [`HEADS`], then of [`MAKES`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -156,7 +166,9 @@ fn given(club: usize) -> Vec<(u32, Spec)> {
         while out.iter().any(|x| x.0 == n) {
             n = if n == hi { lo } else { n + 1 };
         }
-        let mut s = Spec::whole(main, any(HEADS.len()) as u8);
+        let [main, other] = [main, other].map(|m| kin(m, any(1000) as f32 * 0.001));
+        let head = any(HEADS.len()) as u8;
+        let mut s = Spec::whole(main, if any(2) == 0 { head_of(main).unwrap_or(head) } else { head });
         match any(4) {
             0 => (s.0[5], s.0[6]) = (other, other),
             1 => (s.0[2], s.0[3]) = (other, other),
@@ -195,6 +207,17 @@ fn side(o: &[[f64; 2]], z0: f64, z1: f64, thin: f64) -> Vec<P> {
 fn front(o: &[[f64; 2]], x0: f64, x1: f64, thin: f64) -> Vec<P> {
     let [cz, cy] = middle(o);
     o.iter().map(|p| [x0, p[1], p[0]]).chain(o.iter().map(|p| [x1, p[1] + (cy - p[1]) * thin, p[0] + (cz - p[0]) * thin])).collect()
+}
+
+/// The same as [`side`], its outer face moved as well: every face of it stays flat.
+fn slant(o: &[[f64; 2]], z0: f64, z1: f64, thin: f64, dx: f64, dy: f64) -> Vec<P> {
+    side(o, z0, z1, thin).into_iter().enumerate().map(|(i, p)| if i >= o.len() { [p[0] + dx, p[1] + dy, p[2]] } else { p }).collect()
+}
+
+/// A shape seen from above [(x, z)], from y0 to y1; its upper end larger by `grow` and moved ahead by `dx`.
+fn tower(o: &[[f64; 2]], y0: f64, y1: f64, grow: f64, dx: f64) -> Vec<P> {
+    let [cx, cz] = middle(o);
+    o.iter().map(|p| [p[0], y0, p[1]]).chain(o.iter().map(|p| [cx + (p[0] - cx) * grow + dx, y1, cz + (p[1] - cz) * grow])).collect()
 }
 
 /// A drum: joints, lenses.
@@ -286,12 +309,12 @@ pub fn build(spec: Spec) -> Kit {
     let mut k = Kit { spec: Some(spec), ..Default::default() };
     let s = spec.0.map(|x| x as usize);
     let of = |x: usize| x % MAKES.len();
-    // What the blocks don't say by themselves: where the joints go. Stock, slab, blade, curve.
-    let ankle = [0.150, 0.182, 0.118, 0.146][of(s[6])];
-    let (shin, thigh) = [(0.410, 0.430), (0.370, 0.385), (0.470, 0.470), (0.430, 0.460)][of(s[5])];
-    let (hip_z, waist) = [(0.112, 0.100), (0.164, 0.110), (0.086, 0.090), (0.110, 0.105)][of(s[4])];
-    let (up, shoulder_z, neck) = [(0.350, 0.225, 0.100), (0.360, 0.300, 0.110), (0.360, 0.180, 0.110), (0.330, 0.168, 0.110)][of(s[1])];
-    let (upper, fore) = [(0.265, 0.245), (0.275, 0.260), (0.290, 0.280), (0.265, 0.250)][of(s[3])];
+    // What the blocks don't say by themselves: where the joints go, in the order of MAKES.
+    let ankle = [0.150, 0.182, 0.118, 0.146, 0.178, 0.160, 0.126, 0.152, 0.186, 0.208][of(s[6])];
+    let (shin, thigh) = [(0.410, 0.430), (0.370, 0.385), (0.470, 0.470), (0.430, 0.460), (0.352, 0.368), (0.395, 0.410), (0.455, 0.445), (0.425, 0.430), (0.455, 0.470), (0.450, 0.475)][of(s[5])];
+    let (hip_z, waist) = [(0.112, 0.100), (0.164, 0.110), (0.086, 0.090), (0.110, 0.105), (0.152, 0.108), (0.128, 0.105), (0.094, 0.092), (0.118, 0.104), (0.110, 0.110), (0.114, 0.114)][of(s[4])];
+    let (up, shoulder_z, neck) = [(0.350, 0.225, 0.100), (0.360, 0.300, 0.110), (0.360, 0.180, 0.110), (0.330, 0.168, 0.110), (0.370, 0.320, 0.094), (0.360, 0.258, 0.112), (0.345, 0.190, 0.114), (0.362, 0.238, 0.108), (0.338, 0.166, 0.124), (0.336, 0.176, 0.122)][of(s[1])];
+    let (upper, fore) = [(0.265, 0.245), (0.275, 0.260), (0.290, 0.280), (0.265, 0.250), (0.286, 0.284), (0.268, 0.250), (0.282, 0.272), (0.268, 0.254), (0.274, 0.262), (0.276, 0.266)][of(s[3])];
     let knee = ankle + shin;
     let hip = knee + thigh;
     let waist = hip + waist;
@@ -303,23 +326,23 @@ pub fn build(spec: Spec) -> Kit {
     k.bone("chest", [0.0, waist, 0.0], "pelvis");
     k.bone("head", [-0.010, nk + 0.012, 0.0], "chest");
     k.slot = 4;
-    [hips_stock, hips_slab, hips_blade, hips_curve][of(s[4])](&mut k, hip, waist, hip_z);
+    [hips_stock, hips_slab, hips_blade, hips_curve, hips_brute, hips_guard, hips_raptor, hips_ace, hips_diva, hips_siren][of(s[4])](&mut k, hip, waist, hip_z);
     k.slot = 1;
-    [core_stock, core_slab, core_blade, core_curve][of(s[1])](&mut k, waist, shoulder, shoulder_z);
+    [core_stock, core_slab, core_blade, core_curve, core_brute, core_guard, core_raptor, core_ace, core_diva, core_siren][of(s[1])](&mut k, waist, shoulder, shoulder_z);
     let y0 = shoulder + 0.03;
     k.add("chest", FRAME, disc([-0.005, 0.5 * (y0 + nk) + 0.012, 0.0], 0.040, 0.5 * (nk - y0) + 0.022, b'y', 8), 0.003, 0.0, false);
     k.slot = 0;
-    [head_ram, head_cage, head_drum, head_crest, head_hare, head_swept, head_block, head_visor][s[0] % HEADS.len()](&mut k, nk + 0.012);
+    [head_ram, head_cage, head_drum, head_crest, head_hare, head_swept, head_block, head_visor, head_maul, head_bastion, head_fang, head_fin, head_pony, head_bob][s[0] % HEADS.len()](&mut k, nk + 0.012);
     for (n, side) in [("r", 1.0), ("l", -1.0)] {
         let first = k.blocks.len();
         k.slot = 2;
-        [shoulder_stock, shoulder_slab, shoulder_blade, shoulder_curve][of(s[2])](&mut k, "arm_", side);
+        [shoulder_stock, shoulder_slab, shoulder_blade, shoulder_curve, shoulder_brute, shoulder_guard, shoulder_raptor, shoulder_ace, shoulder_diva, shoulder_siren][of(s[2])](&mut k, "arm_", side);
         k.slot = 3;
-        [arm_stock, arm_slab, arm_blade, arm_curve][of(s[3])](&mut k, side, upper, fore);
+        [arm_stock, arm_slab, arm_blade, arm_curve, arm_brute, arm_guard, arm_raptor, arm_ace, arm_diva, arm_siren][of(s[3])](&mut k, side, upper, fore);
         k.slot = 5;
-        [leg_stock, leg_slab, leg_blade, leg_curve][of(s[5])](&mut k, &j, hip_z, side);
+        [leg_stock, leg_slab, leg_blade, leg_curve, leg_brute, leg_guard, leg_raptor, leg_ace, leg_diva, leg_siren][of(s[5])](&mut k, &j, hip_z, side);
         k.slot = 6;
-        [foot_stock, foot_slab, foot_blade, foot_curve][of(s[6])](&mut k, "foot_", hip_z, side);
+        [foot_stock, foot_slab, foot_blade, foot_curve, foot_brute, foot_guard, foot_raptor, foot_ace, foot_diva, foot_siren][of(s[6])](&mut k, "foot_", hip_z, side);
         k.blocks[first..].iter_mut().for_each(|b| b.bone += n);
         let at = |t: f64| [0.0, shoulder - R * t, side * (shoulder_z + R * t)];
         k.bone(&format!("arm_{n}"), at(0.0), "chest");
@@ -348,6 +371,8 @@ fn hull(pts: &[P]) -> (Vec<(DVec3, f64)>, f64) {
     let q: Vec<DVec3> = pts.iter().map(|p| DVec3::from(*p)).collect();
     let mid = q.iter().sum::<DVec3>() / q.len() as f64;
     let mut planes: Vec<(DVec3, f64)> = Vec::new();
+    // (Which corners each of them goes through: two that are almost the same are still two.)
+    let mut through: Vec<u32> = Vec::new();
     let mut vol = 0.0;
     for a in 0..q.len() {
         for b in a + 1..q.len() {
@@ -361,7 +386,7 @@ fn hull(pts: &[P]) -> (Vec<(DVec3, f64)>, f64) {
                 if n.dot(mid) > d {
                     (n, d) = (-n, -d);
                 }
-                if q.iter().any(|p| n.dot(*p) > d + 1e-7) || planes.iter().any(|p| p.0.dot(n) > 1.0 - 1e-9) {
+                if q.iter().any(|p| n.dot(*p) > d + 1e-7) || through.iter().any(|t| [a, b, c].iter().all(|i| t & 1 << i != 0)) {
                     continue;
                 }
                 // (Its corners in order round their middle: that many triangles.)
@@ -370,9 +395,24 @@ fn hull(pts: &[P]) -> (Vec<(DVec3, f64)>, f64) {
                 let u = (on[0] - m).normalize_or(n.any_orthonormal_vector());
                 let v = n.cross(u);
                 on.sort_by(|x, y| (*x - m).dot(v).atan2((*x - m).dot(u)).total_cmp(&(*y - m).dot(v).atan2((*y - m).dot(u))));
+                // (One of them may lie inside the others: it is no corner of this side.)
+                let mut i = 0;
+                let mut since = 0;
+                while since < on.len() && on.len() > 3 {
+                    let l = on.len();
+                    let (o, p, q) = (on[(i + l - 1) % l], on[i % l], on[(i + 1) % l]);
+                    if (p - o).cross(q - p).dot(n) < 0.0 {
+                        on.remove(i % l);
+                        (i, since) = ((i % l + l - 2) % (l - 1), 0);
+                    } else {
+                        (i, since) = ((i + 1) % l, since + 1);
+                    }
+                }
+                let m = on.iter().sum::<DVec3>() / on.len() as f64;
                 let area: f64 = (0..on.len()).map(|i| 0.5 * (on[i] - m).cross(on[(i + 1) % on.len()] - m).length()).sum();
                 vol += area * (d - n.dot(mid)) / 3.0;
                 planes.push((n, d));
+                through.push((0..q.len()).filter(|i| (n.dot(q[*i]) - d).abs() < 1e-7).map(|i| 1 << i).sum());
             }
         }
     }
@@ -480,13 +520,12 @@ fn one(name: &str, k: &Kit, paint: &Paint, tag: &Tag, part: Option<usize>, words
     let two = number > 9;
     let figures = [paint.figures == 1 || paint.figures == 2, paint.figures == 1, paint.figures == 2].map(|x| x as u32 as f64);
     set(&[("m0", figures[0]), ("m1", figures[1]), ("m2", figures[2]), ("two", two as u32 as f64), ("d0", if two { number / 10 % 10 } else { number % 10 } as f64), ("d1", (number % 10) as f64), ("sign", sign as f64), ("letters", letters as f64)]);
-    // (Stock, slab, blade, curve.)
-    let core = spec.0[1] as usize % 4;
-    set(&[("chest_i", 1.0 / [0.205, 0.250, 0.150, 0.150][core]), ("chest_y", j.shoulder - [0.064, 0.060, 0.066, 0.060][core]), ("chest_from", j.waist + 0.05), ("chest_to", j.neck + 0.02)]);
-    let (ss, sy, sx) = [(0.128, -0.070, 0.0), (0.170, -0.105, 0.0), (0.084, -0.010, -0.030), (0.068, 0.006, 0.0)][spec.0[2] as usize % 4];
+    let (big, down) = coats::ON_CHESTS[spec.0[1] as usize % MAKES.len()];
+    set(&[("chest_i", 1.0 / big), ("chest_y", j.shoulder - down), ("chest_from", j.waist + 0.05), ("chest_to", j.neck + 0.02)]);
+    let (ss, sy, sx) = coats::ON_SLEEVES[spec.0[2] as usize % MAKES.len()];
     // (Eyespots have that place.)
     set(&[("sleeve_i", 1.0 / ss), ("sleeve_x", sx), ("sleeve_y", j.shoulder + sy), ("sleeve_from", if paint.pattern == 2 { 99.0 } else { j.shoulder - 0.24 })]);
-    let (hy, hx, hs) = coats::ON_HEADS[spec.0[0] as usize % 8];
+    let (hy, hx, hs) = coats::ON_HEADS[spec.0[0] as usize % HEADS.len()];
     set(&[("sign_i", 1.0 / hs), ("sign_x", hx), ("sign_y", j.neck + 0.012 + hy), ("sign_from", j.neck + 0.06)]);
     // (Written up the shin's outer side, as on the side of a car.)
     set(&[("name_y", j.ankle + 0.52 * j.shin), ("name_from", j.ankle), ("name_to", j.knee)]);
@@ -837,6 +876,7 @@ pub(crate) fn breath(bone: &str) -> P {
 }
 
 include!("forge_slots.rs");
+include!("forge_sets.rs");
 
 #[cfg(test)]
 mod tests {
