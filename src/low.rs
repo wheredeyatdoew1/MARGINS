@@ -85,23 +85,55 @@ pub fn down_to_it(m: &Man, pig: &Pig, o: &mut Order) {
     }
 }
 
-/// Which way to throw oneself at a pass that legs don't get to.
+/// How far ahead of the middle of a body its hands are `t` seconds after it threw itself forward (m).
+fn lays_out(m: &Man, t: f32) -> f32 {
+    (0.56 + 0.38 * (t / 0.40).min(1.0)) * m.size.far()
+}
+
+/// What it takes to have hands on a ball in the air by throwing oneself at it about `way`: just as hard as it needs and
+/// as high, so that one is neither short of it nor past it when it comes. (Speed to add, and how soon that is.)
+pub fn hurls(m: &Man, pig: &Pig, way: Vec3) -> Option<(Vec3, f32)> {
+    let most = (2.6 + 1.3 * m.a.live[crate::traits::AGILITY] / 99.0).min((top_speed(&m.a) + 2.6 - level(m.vel).dot(way)).max(0.8));
+    let mut best: Option<(f32, Vec3, f32)> = None;
+    for k in 5..=24 {
+        let t = 0.02 * k as f32;
+        let q = flight::at(pig.t.pos, pig.v.lin, t, 0.0);
+        let d = level(q - m.com);
+        let to = d.normalize_or(way);
+        if q.y < 0.15 || to.dot(way) < 0.80 {
+            continue;
+        }
+        let along = level(m.vel).dot(to);
+        let aside = level(m.vel) - to * along;
+        let push = (d.length() - lays_out(m, t)) / t - along;
+        // (Off the ground for good in any case: hands get a good way further down than hips, and a little further up.)
+        let base = q.y - m.com.y + 0.5 * crate::body::G * t * t;
+        let up = 1.5f32.clamp((base - 0.22) / t, (base + 0.52) / t);
+        if !(-0.9..most).contains(&push) || !(0.5..3.1).contains(&up) || aside.length() * 0.5 * t > 0.40 {
+            continue;
+        }
+        let cost = (push - 1.2).abs() + 0.6 * (up - 1.5).abs() + 0.5 * aside.length() + 2.0 * (0.20 - t).max(0.0) / 0.1;
+        if best.is_none_or(|b| cost < b.0) {
+            best = Some((cost, to * push.max(0.0) - aside * 0.5 + Vec3::Y * (up - m.vel.y), t));
+        }
+    }
+    best.map(|b| (b.1, b.2))
+}
+
+/// Which way to throw oneself at a pass that legs and arms don't get to.
 pub fn dives_for(m: &Man, pig: &Pig) -> Option<Vec3> {
     if !m.feet() || m.a.footing < 0.5 || m.n.held > 0.5 {
         return None;
     }
-    let far = 0.95 + 0.25 * moves::nimble(&m.a);
-    (12..=22).map(|k| 0.02 * k as f32).find_map(|t| {
-        let q = flight::at(pig.t.pos, pig.v.lin, t, 0.0);
-        let d = level(q - m.com);
-        let way = d.normalize_or(Vec3::X);
-        // Where a dive takes its hands by then, along the way and beside it.
-        let along = level(m.vel).dot(way);
-        let gets = along.min(top_speed(&m.a)) * t + (2.6 + 1.3 * m.a.live[crate::traits::AGILITY] / 99.0) * t + far;
-        let runs = along * t + 0.55;
-        let beside = (level(m.vel) - way * along).length() * 0.55 * t;
-        ((0.18..1.15).contains(&q.y) && d.length() < gets && d.length() > runs + 0.25 && beside < 0.45).then_some(way)
-    })
+    // (Where it is nearest to them if they just go on.)
+    let away = |t: f32| level(flight::at(pig.t.pos, pig.v.lin, t, 0.0) - m.com - level(m.vel) * t);
+    let (t, near) = (6..=24).map(|k| 0.02 * k as f32).map(|t| (t, away(t))).min_by(|a, b| a.1.length().total_cmp(&b.1.length()))?;
+    let q = flight::at(pig.t.pos, pig.v.lin, t, 0.0);
+    if t > 0.44 || near.length() < 0.88 * m.size.far() || !(0.18..1.45).contains(&q.y) {
+        return None;
+    }
+    let way = level(q - m.com).normalize_or(Vec3::X);
+    hurls(m, pig, way).filter(|x| x.1 > 0.16).map(|_| way)
 }
 
 /// To a loose ball: past it with a hand down if there is time, on top of it if somebody is as near.

@@ -915,7 +915,7 @@ def body(k):
         limb(bone, *(ends if s else ends[::-1]), min(half), block="Some((%s, %s))" % tuple(num(v) for v in half), **more)
 
     upright("pelvis")
-    upright("chest", swing=34, twist=32, rub=5)
+    upright("chest", swing=46, twist=62, rub=5)
     upright("head", swing=46, twist=78, rub=2)
     for n, s in (("r", 1), ("l", -1)):
         def along(bone, **more):
@@ -928,7 +928,7 @@ def body(k):
                 limb(bone + "_" + n, at(hi[1]), at(lo[1]), 0.5 * (hi[0] - lo[0]), **more)
             else:
                 limb(bone + "_" + n, at(hi[1]), at(lo[1]), min(half), block="Some((%s, %s))" % tuple(num(v) for v in half), **more)
-        along("arm", cone="Some((0.62, -0.30, %.2f))" % (0.72 * s), swing=108, twist=80, rub=1.2)
+        along("arm", cone="Some((0.62, -0.30, %.2f))" % (0.72 * s), swing=124, twist=80, rub=1.2)
         along("fore", hinge="Some((0, %.5f, %.5f))" % (R * s, R), least=-4, most=148, rub=0.6, apart="true")
         along("hand", swing=62, twist=100, rub=0.2, apart="true")
         upright("thigh_" + n, s=s, cone="Some((0.62, -0.77, %.2f))" % (0.12 * s), swing=74, twist=34, rub=3)

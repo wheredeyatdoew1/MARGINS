@@ -48,6 +48,7 @@ mod stand;
 mod sounds;
 mod steps;
 mod theater;
+mod catches;
 mod throws;
 mod studio;
 mod trying;
@@ -72,6 +73,7 @@ margins trials [--drill 0|1|4|9] [--plays N] [--seed S] [--threads T] [--runner 
                                            N plays by themselves: how they end, and whether bodies stay whole
                                            (--robots: which runs and which tackles, counted from 1 in its squad: 1 the
                                            heaviest, 2 the lightest, 0 whoever it falls to)
+margins catches [--plays N] [--seed S] [--tell 1]   every kind of ball there is to one receiver with nobody near: with what, and whether it is theirs
 margins throws [--drill 4|9] [--plays N] [--tap 8 [--side 1]] [--tell 1]
                                            N passes, one after the other: how many are caught, by how far they went, and why not
                                            (--tap 8: by a person who throws eight tenths of a second after the snap; --side 1: always to the nearest)
@@ -1026,6 +1028,8 @@ fn main() -> ExitCode {
             "kicks" => kicks(&a).map(|v| println!("{v:#}")),
             "tries" => trying::tries(&a).map(|v| println!("{v:#}")),
             "throws" => throws(&a).map(|v| println!("{v:#}")),
+            "catches" if a.beside => film::catches(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "catches" => catches::many(a.seed, a.plays as u64, a.tell).map(|v| println!("{v:#}")),
             "league" => years(&a).map(|v| println!("{v:#}")),
             "books" => books(&a).map(|v| println!("{v:#}")),
             "pile" => pile(&a).map(|v| println!("{v:#}")),
