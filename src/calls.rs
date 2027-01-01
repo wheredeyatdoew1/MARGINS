@@ -92,7 +92,7 @@ fn stands(p: &Play) -> Option<[u32; 5]> {
 
 /// What they would do by themselves.
 fn coach(p: &Play, defends: bool) -> u32 {
-    if defends && p.kick != 0 { p.unit[1] } else if defends { p.cover } else if p.then_kick != 0 && p.kick != kicks::ONSIDE { bring::KICKED.iter().position(|k| *k == p.unit[0]).unwrap_or(0) as u32 } else { kicks::call(p) }
+    if defends && p.kick != 0 { p.unit[1] } else if defends { p.cover } else if p.then_kick != 0 && p.kick != kicks::ONSIDE { bring::KICKED.iter().position(|k| *k == p.unit[0]).unwrap_or(0) as u32 } else { if p.hint != 0 { kicks::number(p, p.hint) } else { kicks::call(p) } }
 }
 
 fn items(p: &Play, flip: bool, defends: bool) -> Vec<Item> {

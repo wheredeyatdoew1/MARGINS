@@ -100,6 +100,20 @@ pub fn call(p: &Play) -> u32 {
     }
 }
 
+/// Which call this kick is, of those there are from the field.
+pub fn number(p: &Play, kick: u32) -> u32 {
+    crate::books::many(p) + (kick == GOAL && p.tries == 0) as u32
+}
+
+/// The kick that was decided on is only what the coach would do: they stand there as for any other play.
+pub fn hints(p: &mut Play) {
+    p.hint = std::mem::take(&mut p.kick);
+    if p.tries != 0 {
+        p.line = TWO_AT;
+    }
+    p.start = p.line;
+}
+
 /// Another call, while they stand there. True: it is a matter of who is on the field, so they line up anew.
 pub fn another(p: &mut Play, by: i32) -> bool {
     let (now, all) = (call(p), calls(p));

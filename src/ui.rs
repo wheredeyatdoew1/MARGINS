@@ -6,7 +6,7 @@
 use crate::settings::{self, Is};
 use crate::eye::{Eye, limb};
 use crate::figure;
-use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, chevron, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
 use crate::pilot::{Crew, Mood};
 use crate::replay::Replay;
 use glam::Vec3;
@@ -192,11 +192,16 @@ pub struct Ui {
     bearer: Id,
     /// Which play it is, what broke last and who came in: as it was a frame ago.
     known: (u32, [u32; 3], [[u32; 2]; 2]),
+    /// The play somebody has walked out with (which one of the match, and what it is), and for how long.
+    called: ([u32; 3], f32),
 }
+
+/// How long it says what kind of play that is (s).
+const TOLD: f32 = 2.3;
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, ticker: Default::default(), low: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
+        Ui { crew: Crew::new(), called: ([0; 3], 99.0), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, ticker: Default::default(), low: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -251,7 +256,7 @@ impl Ui {
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
         // What everybody is about to do, and who they are, for as long as the person asks.
         self.art += (eye.reads as u32 as f32 - self.art) * (1.0 - (-14.0 * dt).exp());
-        if p.drill == MATCH && !paused && self.art > 0.02 && p.phase == play::SET {
+        if p.drill == MATCH && !paused && self.art > 0.02 && p.phase == play::SET && p.talks == 0 {
             if settings::on(Is::Routes) {
                 if p.side == 0 || self.watches {
                     self.routes(&mut out, w, p, eye, size, k);
@@ -311,6 +316,7 @@ impl Ui {
         }
         self.scorer(w, p);
         if !paused {
+            self.tells(&mut out, p, size, k, dt);
             self.ending(&mut out, p, size, k, dt);
         }
         if settings::on(Is::Hints) && !paused && let Some(a) = &me {
@@ -852,7 +858,7 @@ impl Ui {
             Some(("FLAG".to_string(), RED, 1))
         } else if p.called != 0 && p.phase == play::OVER {
             Some((format!("TIME OUT {}", club_of(p, p.called - 1).0), BONE, 2))
-        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 && p.kick == 0 {
+        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 && p.kick == 0 && p.talks == 0 {
             Some((format!("SNAP IN {}", left.ceil().max(0.0)), if left < 4.0 { RED } else { BONE }, 3))
         } else {
             None
@@ -866,8 +872,9 @@ impl Ui {
             comes(out, from, [x, y, long, h], since, 9.0, k, LIT);
         }
         if p.phase == play::SET && p.side == 0 {
-            let call = seven::name(p);
+            let call = if p.talks != 0 { "CHOOSE A PLAY" } else { seven::name(p) };
             let from = match p.kick {
+                0 if p.talks != 0 => String::new(),
                 0 if p.eleven != 0 => eleven::formation(p).to_string(),
                 kicks::GOAL => format!("{} YD, LEG {}", kicks::yards(p), kicks::longest(p.legs[p.club as usize & 1][0])),
                 0 if p.tries != 0 => "FOR TWO".into(),
@@ -1006,6 +1013,56 @@ impl Ui {
         comes(out, from, [x, y, one + two, h], since, stays, k, LIT);
     }
 
+    /// What kind of play it is that the person has just called, for a moment: a block that slams in under the scoreboard, with
+    /// arrows that run through it, and what there is to do with it.
+    fn tells(&mut self, out: &mut Out, p: &Play, size: (f32, f32), k: f32, dt: f32) {
+        let now = if p.drill == MATCH && p.phase == play::SET && p.auto == 0 && p.side == 0 && p.talks == 0 && !kicks::off(p) { [p.count, p.kick, p.call] } else { [0; 3] };
+        self.called.1 += dt;
+        if now[0] == 0 || p.chooses == 0 {
+            self.called = ([0; 3], 99.0);
+            return;
+        }
+        if now != self.called.0 {
+            self.called = (now, 0.0);
+        }
+        let (since, stays) = (self.called.1, TOLD - self.called.1);
+        let (word, about) = match p.kick {
+            kicks::PUNT => ("PUNT", "KICK IT AWAY"),
+            kicks::GOAL => (if p.tries != 0 { "EXTRA POINT" } else { "FIELD GOAL" }, "KICK IT THROUGH THE POSTS"),
+            _ if p.eleven == 0 => return,
+            _ => match margins::books::play(p.call).kind {
+                eleven::Kind::Run => ("RUN", "HAND IT OFF"),
+                eleven::Kind::Read => ("OPTION", "HAND IT OFF, OR KEEP IT AND RUN"),
+                eleven::Kind::Rpo => ("RPO", "HAND IT OFF, OR KEEP IT AND THROW"),
+                eleven::Kind::Fake => ("PLAY ACTION", "FAKE THE RUN, THEN THROW"),
+                eleven::Kind::Pass => return,
+            },
+        };
+        if stays <= 0.0 {
+            return;
+        }
+        let (big, small) = (Face::Big.at(74.0 * k), Face::Bold.at(15.0 * k));
+        let (arrows, high, low) = (96.0 * k, 96.0 * k, 38.0 * k);
+        let long = (wide(big, word) + 2.0 * arrows + 40.0 * k).max(wide(small, about) + 48.0 * k);
+        let (x, y) = ((size.0 - long) * 0.5, size.1 * 0.15);
+        let from = out.len();
+        rect(out, x, y, long, high, see(LIT, 1.0));
+        center(out, big, word, size.0 * 0.5, y + high * 0.5, see(INK, 1.0));
+        // (They run outwards from the word, one after the other.)
+        for side in [-1.0f32, 1.0] {
+            for i in 0..3 {
+                let u = (since * 2.2 - 0.33 * i as f32).rem_euclid(1.0);
+                let at = size.0 * 0.5 + side * (long * 0.5 - arrows + (14.0 + 24.0 * i as f32) * k);
+                chevron(out, at, y + high * 0.5, 15.0 * k, side, see(INK, if u < 0.45 { 1.0 } else { 0.22 }));
+            }
+        }
+        comes(out, from, [x, y, long, high], since, stays, k, LIT);
+        let from = out.len();
+        plate(out, x, y + high, long, low, k, 1.0);
+        center(out, small, about, size.0 * 0.5, y + high + low * 0.5, see(BONE, 1.0));
+        comes(out, from, [x, y + high, long, low], since - 0.12, stays - 0.05, k, LIT);
+    }
+
     /// A strip in a club's colours: its sign, what happened, and something about it.
     #[allow(clippy::too_many_arguments)]
     fn strip(&self, out: &mut Out, p: &Play, club: u32, word: &str, about: &str, since: f32, stays: f32, size: (f32, f32), k: f32) {
@@ -1129,6 +1186,8 @@ impl Ui {
             &[]
         } else if p.phase == play::OVER {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY")] }
+        } else if p.talks != 0 {
+            &[("A", "SPACE", "CHOOSE A PLAY"), ("PAD UP", "ENTER", "SIMULATE IT")]
         } else if (pocket || p.eleven != 0 && a.team == 0 && p.kick == 0) && p.phase == play::SET && seven {
             &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY"), ("RT", "HOLD SHIFT", "PLAY ART"), ("PAD UP", "ENTER", "SIMULATE IT")]
         } else if !pocket && a.carries != 0 && a.team == 0 && margins::design::tosses(p) {

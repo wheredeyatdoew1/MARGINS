@@ -1984,6 +1984,10 @@ impl Game {
                     self.calls.names = self.ui.called(&self.app.world);
                 }
                 self.calls.step(&p, hands, if self.cuts.is_none() { dt } else { 0.0 });
+                // (Nothing is called yet: what would snap it brings the plays up.)
+                if p.talks != 0 && !self.calls.open && hands.buttons & !self.mute & (SNAP | A) != 0 {
+                    self.calls.turn(&p, hands);
+                }
             }
             if self.calls.open {
                 // (They have the hands, as long as they are there.)
@@ -1993,8 +1997,10 @@ impl Game {
                 self.mute = hands.buttons;
                 hands = Hands::default();
             }
-            if let Some(p) = self.app.world.get::<Play>(self.seat).copied().filter(|p| (p.picks != 0) != self.calls.open) {
-                self.orders(Play { picks: self.calls.open as u32, ..p });
+            // (Nobody calls a play for whoever plays; only what those without the ball do can be left to the coaches.)
+            let chooses = if self.ui.watches { 0 } else if settings::of(Is::Calls) == 2 { 3 } else { 1 };
+            if let Some(p) = self.app.world.get::<Play>(self.seat).copied().filter(|p| (p.picks != 0) != self.calls.open || p.chooses != chooses) {
+                self.orders(Play { picks: self.calls.open as u32, chooses, ..p });
             }
             self.reads = hands.run > 0.4 && !self.calls.open;
             self.mute &= hands.buttons;
