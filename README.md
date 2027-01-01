@@ -266,7 +266,7 @@ them, several at once with SHIFT or a box around them. LAYERS lists them: drag t
 evenly, flip, copy and paste, zoom with the wheel; CTRL+Z takes a step back. It is kept as an SVG that holds its layers, so it can be opened again and changed.
 
 A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are twenty
-six heads. What a part looks like is what it hits, weighs and reaches with.
+heads. What a part looks like is what it hits, weighs and reaches with.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
