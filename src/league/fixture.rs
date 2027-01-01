@@ -133,4 +133,23 @@ mod tests {
             assert_eq!((a.temper, a.woman, a.top[traits::SPEED]), (o.temper, o.woman, o.top[traits::SPEED]));
         }
     }
+
+    #[test]
+    fn every_match_is_painted_by_the_same_shader() {
+        // (Otherwise each new pair of clubs would have a card compile it anew, and every pixel would pay for the lot.)
+        use russet_core::material::{Materials, shared};
+        crate::plug_in();
+        let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+        crate::unit::reads(&scenes);
+        let l = League::found(3);
+        let mut all: Vec<String> = [[0, 1], [5, 12]].map(|c| stage::field(&scenes, c).unwrap()).into();
+        all.extend([1, 12].map(|id| Fixture::new(&l, id).unwrap().text(&scenes).unwrap()));
+        let codes: Vec<String> = all.iter().map(|t| {
+            let s = russet_core::scene::Scene::load_text(&scenes.join("field.ron").to_string_lossy(), t).unwrap();
+            let app = russet_core::App::from_scene(s).unwrap();
+            shared(&app.world.try_resource::<Materials>().unwrap().0, false).unwrap().0
+        }).collect();
+        assert!(codes.iter().all(|c| *c == codes[0]));
+        assert!(codes[0].len() < 60_000, "{}", codes[0].len());
+    }
 }

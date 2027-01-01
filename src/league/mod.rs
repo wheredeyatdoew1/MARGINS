@@ -393,7 +393,7 @@ pub struct Report {
     pub new_year: bool,
 }
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const MOVES: usize = 80;
 
 impl League {
@@ -1328,6 +1328,10 @@ impl League {
             }
             l.widens();
         }
+        if l.version < 4 {
+            l.people.iter_mut().for_each(|p| p.look.shaved());
+            l.clubs.iter_mut().flat_map(|c| c.staff.iter_mut()).chain(l.founding.iter_mut().flat_map(|f| f.room.iter_mut())).for_each(|c| c.look.shaved());
+        }
         // (Coaches who were kept before they had a temperament, positions they build around, or anybody to work with.)
         let mut rng = Rng::stream(l.seed, "temperaments");
         l.clubs.iter_mut().flat_map(|c| c.staff.iter_mut()).chain(l.founding.iter_mut().flat_map(|f| f.room.iter_mut())).for_each(|c| c.settles_in(&mut rng));
@@ -1477,6 +1481,31 @@ mod tests {
         full.sort();
         full.dedup();
         assert!(full.len() > 5950, "{}", full.len());
+    }
+
+    /// A first name is enough, for a whole season of papers, shirts and lists; and two beards are gone from what was kept.
+    #[test]
+    fn one_name_is_enough() {
+        let mut l = League::found(11);
+        let born: Vec<_> = l.people.iter().map(|p| p.born_on()).collect();
+        for (p, b) in l.people.iter_mut().zip(&born).filter(|p| p.0.uid > 0) {
+            p.own.born = *b;
+            (p.last, p.look.beard) = (String::new(), (p.uid % 8) as u8);
+        }
+        l.clubs.iter_mut().flat_map(|c| &mut c.staff).for_each(|c| c.last.clear());
+        for _ in 0..40 {
+            l.advance();
+        }
+        for p in l.people.iter().filter(|p| !p.first.is_empty() && p.last.is_empty()).take(300) {
+            for t in [p.name(), p.brief(), p.said(), p.full(), p.short().to_string()] {
+                assert!(!t.trim().is_empty() && t.trim() == t && !t.contains("  "), "{t:?}");
+            }
+        }
+        assert!(l.wire.iter().all(|w| !w.text.contains("  ")));
+        l.version = 3;
+        let kept = miniz_oxide::deflate::compress_to_vec_zlib(&serde_json::to_vec(&l).unwrap(), 1);
+        let l = League::read(&kept).unwrap();
+        assert!(l.version == VERSION && l.people.iter().all(|p| (p.look.beard as usize) < crate::crew::BEARDS.len()));
     }
 
     /// Whoever is missing is stood in for from the practice squad, for a game.

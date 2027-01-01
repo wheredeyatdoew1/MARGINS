@@ -498,7 +498,7 @@ impl Ui {
             for (i, (button, slot)) in margins::design::to(p).into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
                 let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
-                let name = if self.keys { ["1", "2", "3", "4", "5"][i] } else { ["A", "X", "Y", "B", "RB"][i] };
+                let name = self.key_of(i);
                 let lit = p.button == button && p.held > 0.0;
                 let d = 36.0 * k;
                 let (x, y) = (at[0] - d * 0.5, at[1] - d * 0.5);
@@ -533,6 +533,18 @@ impl Ui {
                 }
             }
         }
+    }
+
+    /// What is pressed to throw to number `i` of them.
+    fn key_of(&self, i: usize) -> &'static str {
+        if self.keys { ["1", "2", "3", "4", "5"][i] } else { ["A", "X", "Y", "B", "RB"][i] }
+    }
+    /// The same for whoever is in this slot, if this play may throw to them at all.
+    fn throws_to(&self, p: &Play, slot: u32) -> Option<&'static str> {
+        if p.kick != 0 || !play::passes(p) || eleven::only_runs(p) || slot == margins::design::NONE {
+            return None;
+        }
+        margins::design::to(p).iter().position(|t| t.1 == slot).map(|i| self.key_of(i))
     }
 
     /// Everybody's name below their feet, the person's own first; one that would cover another waits.
@@ -631,6 +643,18 @@ impl Ui {
     /// The routes of the play that is called, dotted on the grass until the ball is on its way: only for whose play it is.
     fn routes(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
         let show = self.art;
+        // Over everybody a pass may go to: the key that throws to them, as it stands there once the ball is snapped.
+        for (_, slot) in margins::design::to(p) {
+            let Some(name) = self.throws_to(p, slot) else { continue };
+            let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot && x.team == 0).map(|(e, _)| [e.index, e.generation]);
+            let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
+            let (d, first) = (34.0 * k, eleven::first(p, slot));
+            let (x, y) = (at[0] - d * 0.5, at[1] - d * 0.5);
+            rect(out, x, y, d, d, see(if first { RED } else { PANEL }, 0.94 * show));
+            frame(out, x, y, d, d, 2.0 * k, see(BONE, show));
+            rect(out, at[0] - k, y + d, 2.0 * k, 9.0 * k, see(BONE, show));
+            center(out, Face::Bold.at(17.0 * k), name, at[0], at[1], see(BONE, show));
+        }
         // (On a run only the way the runner goes; of a drawn play everybody who runs a route or gets the ball.)
         let ways: Vec<u32> = match margins::design::of(p) {
             Some(d) => (0..11).filter(|k| !d.men[*k].way.is_empty() && (d.catches(*k) || d.steps.iter().any(|s| s.who as usize == *k))).map(|k| margins::design::SLOTS[k]).collect(),
@@ -671,9 +695,14 @@ impl Ui {
                 out.push(UiShape { round: 0.0, ..UiShape::line(q[0].1, q[1].1, if run > 0.0 { 5.0 } else if first { 3.4 } else { 2.6 } * q[0].2, see(if run > 0.0 { mix(c, LIT, if first { 0.45 } else { 1.0 }) } else { c }, fade(q[0].0))) });
             }
             if let Some(q) = way.last() {
-                let d = 13.0 * q.2;
+                // (Its end says which key throws there.)
+                let key = self.throws_to(p, slot);
+                let d = if key.is_some() { 24.0 } else { 13.0 } * q.2;
                 rect(out, q.1[0] - d * 0.5 - 2.0, q.1[1] - d * 0.5 - 2.0, d + 4.0, d + 4.0, see(INK, 0.6 * fade(q.0)));
                 rect(out, q.1[0] - d * 0.5, q.1[1] - d * 0.5, d, d, see(if first { RED } else { LIT }, fade(q.0)));
+                if let Some(key) = key {
+                    center(out, Face::Bold.at(d * 0.55), key, q.1[0], q.1[1], see(if first { LIT } else { INK }, fade(q.0)));
+                }
             }
         }
     }
@@ -979,7 +1008,7 @@ impl Ui {
         let ink = see(on(c), 1.0);
         let from = out.len();
         band(out, y, size.0, h, c, two, k);
-        logo(out, p.clubs[club.min(1) as usize] as u8, 150.0 * k, y + h * 0.5, h * 0.86, 1.0);
+        logo(out, p.clubs[club.min(1) as usize] as u8, 150.0 * k, y + h * 0.5, crate::kit::CALL_SIGN * k, 1.0);
         let x = 280.0 * k + 60.0 * k * (1.0 - ease((since - 0.12) / 0.5));
         let long = mid(out, Face::Big.at(88.0 * k), word, x, y + h * 0.5, ink);
         if !about.is_empty() {
@@ -1003,9 +1032,9 @@ impl Ui {
         let from = out.len();
         band(out, y, size.0, h, c, two, k);
         // The sign: once large, half out of the picture, and once as it is.
-        logo(out, who as u8, size.0 * 0.70, y + h * 0.5, h * 1.75, 0.13);
+        logo(out, who as u8, size.0 * 0.70, y + h * 0.5, crate::kit::TD_LARGE * k, 0.13);
         let at = 212.0 * k;
-        logo(out, who as u8, at, y + h * 0.5, h * 0.94, 1.0);
+        logo(out, who as u8, at, y + h * 0.5, crate::kit::TD_SIGN * k, 1.0);
         let x = 2.0 * at + 30.0 * k + 80.0 * k * (1.0 - ease((since - 0.10) / 0.5));
         // Their pilot on the right.
         let s = &self.scored.1;

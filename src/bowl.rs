@@ -474,7 +474,8 @@ static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
     let mut grow = |x: f32, z: f32, spread: f32, line: bool| {
         let [yaw, h, c, phase, lean] = std::array::from_fn(|_| dice.roll());
         // (What is painted has to show from farther off.)
-        let phase = if line { 0.6 + 0.4 * phase } else { phase };
+        // (Which of them go first with the distance: spread evenly, so that they leave no bare patches.)
+        let phase = if line { 0.6 + 0.4 * phase } else { ((x / ROW).floor() * 0.754_877_7 + (z / ROW).floor() * 0.569_840_3).rem_euclid(1.0) };
         let (ax, az) = (x.abs(), z.abs());
         // (Not in the wall, which goes round the corners.)
         let round = glam::Vec2::new((ax - IN[0] + CORNER).max(0.0), (az - IN[1] + CORNER).max(0.0));

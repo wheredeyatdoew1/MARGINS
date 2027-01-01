@@ -23,63 +23,63 @@ HOME = CLUB[CLUBS["test_match"][0]]
 W = robots.whole
 SQUAD = {
     "kites": [
-        (72, W("slab", "block")), (11, W("blade", "crest")), (7, W("stock", "cage")), (24, W("curve", "swept")),
-        (66, W("slab", "ram", legs="stock", feet="stock")), (18, W("curve", "hare", legs="blade", feet="blade")), (55, W("stock", "drum", shoulders="slab", arms="slab")),
+        (72, W("slab", "block")), (11, W("blade", "crest")), (7, W("ace", "fin")), (24, W("curve", "swept")),
+        (66, W("brute", "maul", legs="stock", feet="stock")), (18, W("raptor", "fang")), (55, W("stock", "drum", shoulders="slab", arms="slab")),
     ],
     "herons": [
-        (77, W("slab", "drum")), (18, W("blade", "visor")), (5, W("curve", "visor", shoulders="stock")), (22, W("curve", "crest")),
-        (60, W("slab", "cage", arms="stock", legs="stock")), (83, W("blade", "swept", core="curve")), (44, W("stock", "visor", legs="curve", feet="curve")),
+        (77, W("slab", "drum")), (18, W("blade", "visor")), (5, W("curve", "visor", shoulders="stock")), (22, W("diva", "pony")),
+        (60, W("brute", "maul")), (83, W("blade", "fang", core="raptor", arms="raptor")), (44, W("stock", "visor", legs="curve", feet="curve")),
     ],
     "moths": [
-        (70, W("slab", "ram")), (13, W("blade", "swept")), (31, W("stock", "drum", arms="slab")), (20, W("curve", "drum")),
-        (63, W("slab", "drum", hips="stock", legs="stock")), (88, W("curve", "visor", arms="blade", legs="blade")), (52, W("stock", "swept", core="slab")),
+        (70, W("slab", "ram")), (13, W("blade", "swept")), (31, W("stock", "fin", arms="ace", shoulders="ace")), (20, W("siren", "bob")),
+        (63, W("slab", "maul", shoulders="brute", arms="brute")), (88, W("curve", "visor", arms="blade", legs="blade")), (52, W("guard", "swept", core="guard")),
     ],
     "hares": [
-        (75, W("slab", "cage")), (14, W("blade", "hare", hips="curve")), (10, W("stock", "hare")), (27, W("curve", "hare")),
-        (64, W("slab", "hare", shoulders="stock")), (81, W("blade", "hare", shoulders="curve")), (50, W("stock", "ram", legs="slab", feet="slab")),
+        (75, W("slab", "cage")), (14, W("blade", "hare", hips="curve")), (10, W("stock", "hare")), (27, W("siren", "hare")),
+        (64, W("slab", "hare", shoulders="brute", core="brute")), (81, W("raptor", "hare")), (50, W("guard", "bastion")),
     ],
     "mantas": [
-        (79, W("slab", "swept")), (15, W("blade", "crest")), (9, W("curve", "swept", shoulders="stock")), (28, W("curve", "visor")),
-        (67, W("slab", "block", legs="stock", feet="stock")), (84, W("blade", "swept")), (56, W("stock", "swept", shoulders="slab", arms="slab")),
+        (79, W("slab", "swept")), (15, W("blade", "crest")), (9, W("curve", "swept", shoulders="stock")), (28, W("siren", "bob", arms="diva")),
+        (67, W("brute", "maul", legs="stock", feet="stock")), (84, W("raptor", "fang")), (56, W("guard", "swept", legs="stock", feet="stock")),
     ],
     "lanterns": [
-        (71, W("slab", "block")), (17, W("blade", "drum")), (8, W("stock", "cage", legs="curve")), (33, W("curve", "cage")),
-        (55, W("slab", "cage", legs="stock", feet="stock", hips="stock")), (87, W("curve", "drum", legs="blade")), (48, W("stock", "block", core="slab")),
+        (71, W("slab", "block")), (17, W("blade", "drum")), (8, W("ace", "cage", legs="stock")), (33, W("curve", "pony", hips="diva", legs="diva", feet="diva")),
+        (55, W("slab", "cage", legs="stock", feet="stock", hips="stock")), (87, W("raptor", "drum", legs="blade")), (48, W("guard", "bastion", core="slab")),
     ],
     "salamanders": [
-        (74, W("slab", "block")), (80, W("blade", "hare")), (9, W("stock", "ram")), (3, W("curve", "visor")),
-        (90, W("stock", "cage", core="slab", shoulders="slab")), (21, W("blade", "crest", core="curve", hips="curve")), (34, W("stock", "drum", legs="blade", feet="curve")),
+        (74, W("slab", "block")), (80, W("blade", "hare")), (9, W("stock", "ram")), (3, W("raptor", "fang")),
+        (90, W("brute", "maul", legs="stock", feet="stock")), (21, W("siren", "crest")), (34, W("guard", "drum", feet="stock")),
     ],
     "yaks": [
-        (76, W("slab", "ram")), (19, W("blade", "crest")), (12, W("stock", "ram", shoulders="slab")), (30, W("curve", "cage")),
-        (68, W("slab", "ram", legs="stock")), (86, W("curve", "swept", feet="blade")), (54, W("stock", "block", legs="slab", feet="slab")),
+        (76, W("slab", "ram")), (19, W("blade", "crest")), (12, W("ace", "ram", shoulders="guard")), (30, W("diva", "cage")),
+        (68, W("brute", "ram", legs="stock")), (86, W("raptor", "swept")), (54, W("stock", "block", legs="slab", feet="slab")),
     ],
 }
 
 
 # Four more to a club for eleven on eleven: three for the line and one who blocks and catches.
 MORE = {
-    "kites": [(78, W("slab", "cage")), (64, W("slab", "drum", arms="stock")), (59, W("stock", "block", core="slab", shoulders="slab", hips="slab")), (85, W("stock", "swept", legs="curve", feet="curve"))],
-    "herons": [(71, W("slab", "block")), (65, W("slab", "visor", legs="stock", feet="stock")), (56, W("stock", "crest", core="slab", arms="slab")), (87, W("stock", "swept", shoulders="curve"))],
+    "kites": [(78, W("slab", "cage")), (64, W("slab", "bastion", arms="guard")), (59, W("stock", "block", core="slab", shoulders="slab", hips="slab")), (85, W("stock", "swept", legs="curve", feet="curve"))],
+    "herons": [(71, W("slab", "block")), (65, W("slab", "visor", legs="stock", feet="stock")), (56, W("stock", "crest", core="slab", arms="slab")), (87, W("guard", "bastion"))],
     "moths": [(76, W("slab", "swept", feet="stock")), (67, W("slab", "block", arms="stock")), (58, W("stock", "ram", shoulders="slab", hips="slab")), (82, W("stock", "visor", arms="curve"))],
     "hares": [(79, W("slab", "hare", legs="stock")), (68, W("slab", "hare", arms="stock", feet="stock")), (57, W("stock", "hare", core="slab", shoulders="slab")), (86, W("stock", "hare", legs="blade", feet="blade"))],
     "mantas": [(74, W("slab", "crest")), (62, W("slab", "ram", hips="stock")), (53, W("stock", "visor", core="slab", arms="slab")), (89, W("stock", "crest", legs="curve"))],
-    "lanterns": [(77, W("slab", "drum")), (63, W("slab", "swept", shoulders="stock")), (52, W("stock", "cage", core="slab", hips="slab")), (81, W("stock", "drum", shoulders="curve", arms="curve"))],
-    "salamanders": [(70, W("slab", "ram")), (66, W("slab", "visor", legs="stock")), (51, W("stock", "drum", shoulders="slab", arms="slab")), (88, W("stock", "swept", core="curve"))],
-    "yaks": [(73, W("slab", "block", shoulders="stock")), (61, W("slab", "cage", arms="stock")), (50, W("stock", "ram", core="slab", hips="slab")), (84, W("stock", "crest", arms="curve", legs="curve"))],
+    "lanterns": [(77, W("slab", "drum")), (63, W("brute", "maul", hips="slab")), (52, W("stock", "cage", core="slab", hips="slab")), (81, W("stock", "drum", shoulders="curve", arms="curve"))],
+    "salamanders": [(70, W("slab", "ram")), (66, W("slab", "visor", shoulders="guard", arms="guard")), (51, W("stock", "drum", shoulders="slab", arms="slab")), (88, W("stock", "swept", core="curve"))],
+    "yaks": [(73, W("slab", "block", shoulders="stock")), (61, W("brute", "maul", arms="slab")), (50, W("stock", "ram", core="slab", hips="slab")), (84, W("stock", "crest", arms="curve", legs="curve"))],
 }
 
 
 # And four who sit on the bench, for either: one for the line, one who runs, one who throws, one who catches.
 BENCH = {
-    "kites": [(71, W("slab", "swept", shoulders="stock", feet="stock")), (27, W("curve", "swept", shoulders="stock", arms="stock")), (9, W("stock", "crest", core="curve")), (84, W("curve", "cage", legs="blade", feet="blade", arms="blade"))],
-    "herons": [(64, W("slab", "drum", arms="stock")), (45, W("curve", "crest", legs="stock")), (1, W("curve", "ram", core="stock", arms="stock")), (84, W("blade", "visor", core="curve", shoulders="curve"))],
-    "moths": [(68, W("slab", "visor", shoulders="stock", feet="stock")), (35, W("curve", "swept", legs="stock")), (19, W("stock", "ram", shoulders="blade")), (81, W("curve", "block", legs="blade", feet="blade", arms="blade"))],
-    "hares": [(71, W("slab", "hare", arms="stock")), (35, W("curve", "hare", legs="stock")), (11, W("stock", "hare", shoulders="blade")), (87, W("blade", "hare", legs="curve"))],
-    "mantas": [(65, W("slab", "drum", arms="stock")), (34, W("curve", "visor", legs="stock")), (16, W("stock", "visor", shoulders="blade")), (81, W("blade", "swept", legs="curve"))],
-    "lanterns": [(67, W("stock", "block", core="slab", legs="slab", feet="slab")), (21, W("curve", "swept", shoulders="stock", arms="stock")), (11, W("curve", "drum", core="stock", arms="stock")), (83, W("blade", "cage", legs="curve"))],
-    "salamanders": [(77, W("slab", "crest", shoulders="stock", feet="stock")), (40, W("curve", "block", shoulders="stock", arms="stock")), (2, W("stock", "visor", core="curve")), (84, W("blade", "crest", legs="curve"))],
-    "yaks": [(67, W("slab", "ram", arms="stock")), (40, W("stock", "cage", legs="curve", feet="curve")), (2, W("stock", "swept", shoulders="blade")), (87, W("blade", "cage", legs="curve"))],
+    "kites": [(71, W("slab", "swept", shoulders="stock", feet="stock")), (27, W("siren", "bob", shoulders="stock")), (9, W("stock", "crest", core="curve")), (84, W("diva", "pony"))],
+    "herons": [(64, W("slab", "drum", arms="stock")), (45, W("curve", "crest", legs="siren", feet="siren")), (1, W("ace", "fin", core="stock")), (84, W("blade", "visor", core="curve", shoulders="curve"))],
+    "moths": [(68, W("slab", "visor", shoulders="stock", feet="stock")), (35, W("diva", "swept", core="curve")), (19, W("stock", "ram", shoulders="blade")), (81, W("raptor", "block"))],
+    "hares": [(71, W("slab", "hare", arms="stock")), (35, W("diva", "hare")), (11, W("ace", "hare")), (87, W("blade", "hare", legs="curve"))],
+    "mantas": [(65, W("slab", "drum", arms="stock")), (34, W("curve", "visor", legs="stock")), (16, W("ace", "visor")), (81, W("blade", "pony", legs="diva", feet="diva"))],
+    "lanterns": [(67, W("stock", "block", core="slab", legs="slab", feet="slab")), (21, W("curve", "swept", shoulders="stock", arms="stock")), (11, W("curve", "drum", core="stock", arms="stock")), (83, W("siren", "bob"))],
+    "salamanders": [(77, W("slab", "crest", shoulders="stock", feet="stock")), (40, W("curve", "block", shoulders="stock", arms="stock")), (2, W("stock", "visor", core="curve")), (84, W("diva", "pony", shoulders="raptor"))],
+    "yaks": [(67, W("slab", "ram", arms="stock")), (40, W("stock", "cage", legs="curve", feet="curve")), (2, W("stock", "swept", shoulders="blade")), (87, W("siren", "bob", shoulders="raptor"))],
 }
 
 
@@ -147,7 +147,7 @@ def scene():
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
     # (src/bowl.rs grows its blades in the same greens, and src/stage.rs changes the end zones.)
     # Between the blades: crumb and old thatch, dark. Farther off, where they are too small to see, what they look like from there.
-    turf = "mix(mix(#26331c, #3d3a27, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.80, 0.80), zone) * mix(mix(#437f2f, #356d28, %s), %s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)), max(1.0 - grown(w), 0.25))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
+    turf = "mix(mix(#26331c, #3d3a27, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.80, 0.80), zone) * mix(mix(#4b8b33, #3c782c, %s), @%s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)), max(1.0 - grown(w), 0.55))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
     zone = "step(%.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)" % (50 * YARD, WIDE, LONG)
     posts = []
     for s in (1, -1):
@@ -167,7 +167,7 @@ def scene():
     sound: Some((wild: Some(0.3), crowd: Some(0.25))),
     materials: [
         %s
-        (name: "turf", vars: [("zone", "%s")], color: "%s", spec: "0.12", gloss: "9", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
+        (name: "turf", vars: [("zone", "%s")], color: "%s", spec: "0.0", gloss: "-1", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
         (name: "chalk", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "mark", color: "base", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),

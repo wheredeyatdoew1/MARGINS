@@ -2,7 +2,7 @@
 //! this part, and something written on it. And the skeleton, which belongs to whoever the unit is.
 
 use crate::canvas;
-use crate::forge::{Block, FRAME, GLASS, Joints, Kit, LIGHT, METAL, Paint, Rgb, SOLE, TRIM};
+use crate::forge::{Block, FRAME, GLASS, HEADS, Joints, Kit, LIGHT, MAKES, METAL, Paint, Rgb, SOLE, TRIM};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -176,7 +176,11 @@ pub struct Crest {
 }
 
 /// Where the sign on each kind of a head is: up from the neck, ahead, and how large.
-pub const ON_HEADS: [(f64, f64, f64); 8] = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)];
+pub const ON_HEADS: [(f64, f64, f64); HEADS.len()] = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064), (0.138, -0.010, 0.070), (0.060, -0.024, 0.085), (0.132, -0.040, 0.060), (0.162, -0.016, 0.075), (0.152, -0.010, 0.070), (0.060, -0.024, 0.085)];
+/// How large the number is on the chest of each make, and how far under the shoulders.
+pub const ON_CHESTS: [(f64, f64); MAKES.len()] = [(0.205, 0.064), (0.250, 0.060), (0.150, 0.066), (0.150, 0.060), (0.225, 0.044), (0.190, 0.070), (0.135, 0.040), (0.190, 0.042), (0.125, 0.070), (0.130, 0.056)];
+/// The same on the plate of its shoulder: how large, how far up, how far ahead.
+pub const ON_SLEEVES: [(f64, f64, f64); MAKES.len()] = [(0.128, -0.070, 0.0), (0.170, -0.105, 0.0), (0.084, -0.010, -0.030), (0.068, 0.006, 0.0), (0.165, -0.012, 0.000), (0.150, -0.040, 0.000), (0.085, 0.004, -0.010), (0.130, -0.010, 0.000), (0.085, 0.016, 0.000), (0.075, 0.030, 0.000)];
 
 impl Kit {
     /// The crest of this part, if it isn't just what comes there. (Of two sides the first is the one in front, or the left.)
@@ -189,7 +193,7 @@ impl Kit {
         let (mut place, mut size) = (self.place(part, 1.0), 0.0);
         size += place.cap * [1.0, 0.92, 1.0, 1.15, 1.15, 1.15, 1.0, 1.05, 1.0, 1.15, 1.0][part];
         if part == HEAD {
-            let (hy, hx, hs) = ON_HEADS[self.spec.map_or(0, |s| s.0[0]) as usize % 8];
+            let (hy, hx, hs) = ON_HEADS[self.spec.map_or(0, |s| s.0[0]) as usize % HEADS.len()];
             (place.front, place.at, size) = (false, [hx, self.j.neck + 0.012 + hy, 0.0], hs.max(0.05));
         }
         place.at[if place.front { 2 } else { 0 }] += across * STEP;

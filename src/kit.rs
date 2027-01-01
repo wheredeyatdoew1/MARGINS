@@ -248,15 +248,33 @@ fn cuts(all: Vec<(C, Vec<u8>)>, n: usize) -> Vec<Inked> {
 
 /// Draws the logos of all these clubs in one size, all at the same time: for a page that is about to show them.
 pub fn ahead(clubs: std::ops::Range<u8>, size: f32) {
+    let list: Vec<(u8, f32)> = clubs.map(|c| (c, size)).collect();
+    early(&list, 4);
+}
+
+/// Draws the logos a match will show, as large as it shows them on a screen of this size ([`crate::ui::scale`]: `k`):
+/// while it is still being loaded, and not in the moment somebody has scored.
+pub fn before_a_match(clubs: [u32; 2], high: f32, k: f32) {
+    let sizes = [TD_LARGE * k, TD_SIGN * k, CALL_SIGN * k, STING_SIGN * high, 300.0 * k, 170.0 * k, 104.0 * k, 74.0 * k];
+    early(&clubs.into_iter().flat_map(|c| sizes.map(|s| (c as u8, s))).collect::<Vec<_>>(), 1);
+}
+/// How large the signs are across a touchdown's card, on it, on the card of any other call, and where one picture turns
+/// into the next (that one by how high the screen is).
+pub const TD_LARGE: f32 = 518.0;
+pub const TD_SIGN: f32 = 278.0;
+pub const CALL_SIGN: f32 = 113.5;
+pub const STING_SIGN: f32 = 0.46;
+
+/// Those that aren't there yet, if there are `least` of them.
+fn early(list: &[(u8, f32)], least: usize) {
     use rayon::prelude::*;
-    let n = (size.round() as u32).clamp(8, 512);
     SHEET.with_borrow_mut(|s| s.turns());
-    let gone: Vec<usize> = SHEET.with_borrow(|s| clubs.map(|c| c as usize).filter(|c| !s.logos.contains_key(&(*c, n))).collect());
-    if gone.len() < 4 {
+    let gone: Vec<(usize, u32)> = SHEET.with_borrow(|s| list.iter().map(|(c, size)| (*c as usize, (size.round() as u32).clamp(8, 512))).filter(|k| !s.logos.contains_key(k)).collect());
+    if gone.len() < least {
         return;
     }
-    let done: Vec<(usize, Vec<Inked>)> = gone.into_par_iter().map(|c| (c, inked(c, n))).collect();
-    SHEET.with_borrow_mut(|s| done.into_iter().for_each(|(c, all)| drop(s.keeps(c, n, all))));
+    let done: Vec<((usize, u32), Vec<Inked>)> = gone.into_par_iter().map(|(c, n)| ((c, n), inked(c, n))).collect();
+    SHEET.with_borrow_mut(|s| done.into_iter().for_each(|((c, n), all)| drop(s.keeps(c, n, all))));
 }
 
 /// What is left of a letter without its inside.
@@ -359,6 +377,35 @@ fn known(sign: &Sign, club: u8, two: [C; 2], short: &str) -> usize {
     }
     h.finish() as usize | 1 << 40
 }
+/// Something flat that is drawn once in this size and stays ([`margins::logos::flat`] says in which form), its middle
+/// there; `key`: what it is.
+pub fn drawn(out: &mut Out, key: u64, x: f32, y: f32, size: f32, make: impl FnOnce(usize) -> Vec<(C, Vec<u8>)>) {
+    for (c, at, l) in stays(key, x, y, size, make) {
+        out.push(UiShape { letter: l, ..UiShape::panel(at[0], at[1], at[2], at[3], 0.0, see(not_ours(c), 1.0)) });
+    }
+}
+/// The same in this colour, whatever it was drawn in.
+pub fn drawn_in(out: &mut Out, key: u64, x: f32, y: f32, size: f32, c: C, make: impl FnOnce(usize) -> Vec<(C, Vec<u8>)>) {
+    for (_, at, l) in stays(key, x, y, size, make) {
+        out.push(UiShape { letter: l, ..UiShape::panel(at[0], at[1], at[2], at[3], 0.0, see(c, 1.0)) });
+    }
+}
+fn stays(key: u64, x: f32, y: f32, size: f32, make: impl FnOnce(usize) -> Vec<(C, Vec<u8>)>) -> Vec<(C, [f32; 4], [u16; 4])> {
+    // (On a very large screen it is drawn a little smaller than it is shown: the sheet has other things on it as well.)
+    let n = (size.round() as u32).clamp(8, 900);
+    let k = size.round() / n as f32;
+    let key = key as usize | 1 << 41;
+    let all = SHEET.with_borrow_mut(|s| match s.logos.get(&(key, n)) {
+        Some(l) => l.clone(),
+        None => s.keeps(key, n, cuts(make(n as usize), n as usize)),
+    });
+    all.into_iter().map(|(c, l)| (c, [(x - size * 0.5).round() + l.off[0] * k, (y - size * 0.5).round() + l.off[1] * k, l.cut[2] as f32 * k, l.cut[3] as f32 * k], l.cut)).collect()
+}
+/// A colour that is somebody's own and stays what it is on pages that are painted ([`dyed`]).
+pub fn not_ours(c: C) -> C {
+    if c == LIT || c == BONE { [c[0], c[1], c[2] - 1] } else { c }
+}
+
 /// Draws all of these at the same time, for a page that is about to show them.
 pub fn signs_ahead(list: &[Sign], club: u8, two: [C; 2], short: &str, size: f32) {
     use rayon::prelude::*;

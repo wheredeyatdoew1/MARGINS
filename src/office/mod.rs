@@ -7,6 +7,7 @@ mod before;
 mod bracket;
 mod coach;
 mod home;
+mod maker;
 mod mixer;
 mod pages;
 mod person;
@@ -32,6 +33,7 @@ use russet_render::UiShape;
 use std::collections::HashMap;
 
 use bay::Bay;
+pub use maker::Make;
 use wardrobe::Wardrobe;
 
 /// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
@@ -63,6 +65,8 @@ pub enum Page {
     Kit(u8),
     /// Who a club is, what it has done, and what can be changed about it.
     About(u8),
+    /// Where somebody draws its logo.
+    Maker(u8),
     /// A new league, before it begins.
     Found,
     /// The jobs are handed out.
@@ -188,6 +192,8 @@ pub enum Do {
     Vector(u8),
     Folder,
     Restore,
+    /// In the logo maker.
+    Make(maker::Make),
 }
 
 /// What the window has to do about it.
@@ -289,6 +295,7 @@ pub struct Office {
     desk: crate::desk::Desk,
     wardrobe: Wardrobe,
     mixer: mixer::Mixer,
+    maker: maker::Maker,
     shelf: crate::shelf::Shelf,
     /// Pixels in one of a page's own units.
     scale: f32,
@@ -311,7 +318,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), mixer: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), mixer: Default::default(), maker: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
         }
     }
 
@@ -390,6 +397,9 @@ impl Office {
         }
         if let Page::About(_) = to {
             self.pictures = margins::brand::pictures();
+        }
+        if let Page::Maker(c) = to {
+            self.makes(c);
         }
         if to == SCHEDULE {
             self.week = self.l.as_ref().map_or(1, |l| l.week.min(FINAL));
@@ -474,6 +484,7 @@ impl Office {
             Page::Kit(_) => Page::Kit(0),
             Page::Before(_) => Page::Before(0),
             Page::About(_) => Page::About(0),
+            Page::Maker(_) => Page::Maker(0),
             p => p,
         }
     }
@@ -520,6 +531,9 @@ impl Office {
 
     /// A list goes on by `by` rows.
     pub fn rolls(&mut self, by: i32) -> bool {
+        if self.swells(by) {
+            return true;
+        }
         let key = (self.at, self.sub());
         let more = self.more as i32;
         let s = self.scroll.entry(key).or_insert(0);
@@ -622,6 +636,11 @@ impl Office {
         }
         let asked = self.asking.take();
         match d {
+            // (What was made there would be gone.)
+            Do::Back | Do::Open(_) if self.unkept() && !self.mixer.over() && !self.asked(d) => {
+                self.say("NOT KEPT YET: ONCE MORE TO LEAVE IT");
+                return Event::Nothing;
+            }
             Do::Open(p) => {
                 self.go(p);
                 return Event::Nothing;
@@ -640,6 +659,10 @@ impl Office {
                 self.side.insert(kind, k);
             }
             Do::Idle => return Event::Nothing,
+            Do::Make(m) => {
+                self.making(m);
+                return Event::Nothing;
+            }
             Do::Wheel | Do::Hue(_) | Do::Light(_) | Do::Add | Do::Afresh | Do::Drop(_) | Do::Tint(_) => {
                 self.mixed(d);
                 return Event::Nothing;
@@ -700,7 +723,7 @@ impl Office {
                 return Event::Nothing;
             }
             Do::Named(k) => {
-                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it(if let Page::Maker(c) = self.at { c } else { 0 }) } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
@@ -1079,6 +1102,7 @@ impl Office {
         self.said.0 += dt;
         self.watch.step(dt);
         self.bay.step(dt);
+        self.ages_it(dt);
         if self.at != Page::Hirings {
             self.desk.step(dt);
         }
@@ -1227,7 +1251,7 @@ impl Office {
         // (The pages of a club that has colours of its own for them, and all of them for whoever runs it. What is between two
         // clubs is neither's.)
         if let Some(two) = l.as_ref().filter(|_| !matches!(self.at, Page::Start | Page::Before(_))).and_then(|l| {
-            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) | Page::Coach(c, _) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
+            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Maker(c) | Page::Kit(c) | Page::Coach(c, _) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
             l.club(c).brand.ui
         }) {
             kit::dyed(p.out, two);
@@ -1258,7 +1282,7 @@ impl Office {
     /// The mouse moves on: it may hold what is behind the page.
     pub fn drags(&mut self, m: Option<[f32; 2]>) {
         let Some(m) = m else { return };
-        if self.pulled(m) || self.wheeled(m) {
+        if self.pulled(m) || self.wheeled(m) || self.along(m) {
             return;
         }
         match self.at {
@@ -1581,11 +1605,19 @@ mod tests {
         for (k, t) in [(0, "anna"), (1, "hart"), (2, "marie"), (3, "june"), (4, "Dr."), (5, "jr."), (6, "3/14"), (7, ""), (8, ""), (9, "ze/zir")] {
             write(k, t);
         }
-        // (A name can't be nothing, and there is no thirtieth of February.)
-        write(1, "");
+        // (A first name can't be nothing, and there is no thirtieth of February.)
+        write(0, "");
         write(6, "2/30");
         let q = o.l.as_ref().unwrap().p(u).clone();
         assert_eq!((q.full(), q.name(), q.brief()), ("Dr. Anna-Marie June Hart Jr.".into(), "ANNA-MARIE HART JR.".into(), "A. HART".into()));
+        // (Without a last name they go by the first one.)
+        let gone = "\u{8}".repeat(30);
+        for (t, full, name, brief) in [("", "Dr. Anna-Marie June Jr.", "ANNA-MARIE JR.", "ANNA"), ("hart", "Dr. Anna-Marie June Hart Jr.", "ANNA-MARIE HART JR.", "A. HART")] {
+            let _ = o.act(Do::Named(WHO + 1));
+            o.typed(&format!("{gone}{t}\r"));
+            let q = o.l.as_ref().unwrap().p(u);
+            assert_eq!((q.full(), q.name(), q.brief()), (full.into(), name.into(), brief.into()));
+        }
         assert_eq!((q.born_on(), q.town.as_str(), q.school.as_str(), q.lefty()), ([3, 14], "", "", true));
         assert!(q.bio().starts_with("Nobody knows much about where Anna is from."));
         let _ = o.act(Do::Part(who::HOW, 0));
@@ -1639,6 +1671,69 @@ mod tests {
         assert!(club(&o).brand == Default::default() && club(&o).about == Default::default() && shows(&o, "WHF"));
     }
 
+    /// In the logo maker everything can be pressed in any order, what was done can be undone, and the mouse moves, turns and
+    /// stretches what lies under it.
+    #[test]
+    fn a_logo_is_put_together() {
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        o.l = Some(League::found(5));
+        let size = (1920.0, 1080.0);
+        let see = |o: &mut Office, dt: f32| { o.step(dt); assert!(o.draw(size, true).len() > 60); inside(o, size) };
+        let _ = o.act(Do::Open(Page::Maker(5)));
+        see(&mut o, 1.0);
+        let first = o.maker.mark.clone();
+        assert!(first.pieces.len() > 2);
+        // With the mouse: something new, moved, made larger and turned.
+        let _ = o.act(Do::Make(Make::Shape(10)));
+        see(&mut o, 1.0);
+        let n = o.maker.mark.pieces.len();
+        assert_eq!(n, first.pieces.len() + 1);
+        let on = |o: &Office, x: f32, y: f32| { let f = o.maker.field; Some([f[0] + (x + 1.0) * 0.5 * f[2], f[1] + (y + 1.0) * 0.5 * f[3]]) };
+        let drag = |o: &mut Office, a: (f32, f32), b: (f32, f32)| {
+            assert!(o.grabs(on(o, a.0, a.1)));
+            for i in 1..=8 {
+                let t = i as f32 / 8.0;
+                o.drags(on(o, a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+                see(o, 0.02);
+            }
+            o.holds(None);
+            o.lets_go();
+        };
+        drag(&mut o, (0.0, 0.2), (0.3, 0.5));
+        let p = o.maker.mark.pieces[n - 1].clone();
+        assert!((p.at[0] - 0.3).abs() < 0.02 && (p.at[1] - 0.3).abs() < 0.02, "{:?}", p.at);
+        let side = (p.at[0] + 0.8 * p.size[0], p.at[1]);
+        drag(&mut o, side, (side.0 + 0.1, side.1));
+        let _ = o.act(Do::Make(Make::Undo));
+        let _ = o.act(Do::Make(Make::Undo));
+        assert!(o.maker.mark.pieces[n - 1].at == [0.0; 2]);
+        let _ = o.act(Do::Make(Make::Redo));
+        assert!(o.maker.mark.pieces[n - 1] == p);
+        // A word of one's own, and everything there is to press, as it comes.
+        let _ = o.act(Do::Make(Make::Pick(255)));
+        let _ = o.act(Do::Make(Make::Tab(1)));
+        let _ = o.act(Do::Named(maker::WORD));
+        o.typed("\u{8}\u{8}\u{8}\u{8}HEX 9\r");
+        assert!(matches!(&o.maker.mark.pieces.last().unwrap().what, margins::marks::What::Word(_, t) if t == "HEX 9"));
+        let mut rng = Rng::stream(7, "logo");
+        for i in 0..900 {
+            see(&mut o, if i % 7 == 0 { 0.5 } else { 0.02 });
+            assert!(o.at == Page::Maker(5) && o.maker.mark.pieces.len() <= margins::marks::MOST);
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| matches!(d, Do::Make(m) if *m != Make::Done) || matches!(d, Do::Tint(_) | Do::Hue(_) | Do::Light(_) | Do::Wheel)).collect();
+            let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
+        }
+        // (Whoever goes is asked first.)
+        let _ = o.act(Do::Make(Make::Shape(3)));
+        let _ = o.act(Do::Wheel);
+        let _ = o.act(Do::Wheel);
+        let _ = o.act(Do::Back);
+        assert!(o.at == Page::Maker(5));
+        let _ = o.act(Do::Back);
+        assert!(o.at != Page::Maker(5));
+    }
+
     fn presses(seed: u64, build: bool) {
         let mut rng = Rng::stream(seed, "presses");
         let mut o = Office::new();
@@ -1666,7 +1761,7 @@ mod tests {
             assert!(!out.is_empty());
             seen.insert(std::mem::discriminant(&o.at));
             inside(&o, size);
-            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_) | Do::Named(_) | Do::Folder)).collect();
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::New(_) | Do::Load(_) | Do::Erase(_) | Do::Named(_) | Do::Folder | Do::Make(Make::Done))).collect();
             // (Time goes by often enough to get through a year.)
             let drafts = o.l.as_ref().is_some_and(|l| l.week == DRAFT) && !matches!(o.at, CLASS | Page::Person(_));
             // (Nor does anybody leave it.)

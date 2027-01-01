@@ -28,17 +28,17 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if k == super::mixer::HEX { (7, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.
-fn two(l: &League, c: u8) -> [C; 2] {
+pub(super) fn two(l: &League, c: u8) -> [C; 2] {
     let p = l.kit(Some(c)).paint;
     [p.base, p.second]
 }
 
 /// The sign a club has by now, whichever way it came to it.
-fn sign_of(l: &League, c: u8) -> Sign {
+pub(super) fn sign_of(l: &League, c: u8) -> Sign {
     match l.shows(c).sign {
         Sign::First if (c as u32) < stage::FILED => Sign::Own(c),
         Sign::First => Sign::Crest(shape(c)),
@@ -288,14 +288,17 @@ impl Office {
         self.more_(p, list.len().div_ceil(cols), first / cols, rows, rx + rw + 12.0, y0, rows as f32 * (cell + foot + 10.0) - 10.0);
         // What there is to do about them.
         let ty = y + h - tools - dyes + 8.0;
-        let bw = (rw - 20.0) / 3.0;
-        p.button(Do::Import, "IMPORT A LOGO", rx, ty, bw, 42.0, true);
-        p.button(Do::Folder, "OPEN THE FOLDER", rx + bw + 10.0, ty, bw, 42.0, false);
+        let bw = (rw - 30.0) / 4.0;
+        p.button(Do::Open(Page::Maker(c)), if matches!(&sign, Sign::Picture(n) if n.ends_with(".svg")) { "LOGO MAKER: CHANGE IT" } else { "LOGO MAKER" }, rx, ty, bw, 42.0, true);
+        p.button(Do::Import, "IMPORT A LOGO", rx + bw + 10.0, ty, bw, 42.0, false);
+        p.button(Do::Folder, "OPEN THE FOLDER", rx + 2.0 * (bw + 10.0), ty, bw, 42.0, false);
         let d = Do::Restore;
-        p.button(d, if self.sure == Some(d) { "SURE? ALL OF IT" } else { "AS IT WAS FROM THE START" }, rx + 2.0 * (bw + 10.0), ty, bw, 42.0, false);
+        p.button(d, if self.sure == Some(d) { "SURE? ALL OF IT" } else { "AS FROM THE START" }, rx + 3.0 * (bw + 10.0), ty, bw, 42.0, false);
+        let bw = (rw - 20.0) / 3.0;
         if matches!(sign, Sign::Crest(_)) {
-            for (i, (word, own, n)) in [("SHIELD", k % 6, 6), ("PATTERN", k / 6, SHAPES / 6)].into_iter().enumerate() {
-                let (bx, half) = (rx + i as f32 * (rw * 0.5 + 5.0), rw * 0.5 - 5.0);
+            let has = margins::marks::split(k);
+            for (i, (word, own, n)) in [("PLATE", has[0], 10), ("PATTERN", has[1], 10), ("LETTERS", has[2], SHAPES / 100)].into_iter().enumerate() {
+                let (bx, half) = (rx + i as f32 * (bw + 10.0), bw);
                 p.rect(bx, ty + 54.0, half, 40.0, PANEL, 1.0);
                 p.center(Face::Bold, 12.0, &format!("{word} {} OF {n}", own + 1), bx + half * 0.5, ty + 74.0, BONE);
                 for (by, bx) in [(-1i8, bx), (1, bx + half - 44.0)] {
@@ -382,7 +385,7 @@ impl Office {
     }
 
     /// Something about a club has changed: everybody sees it from now on, and it is kept.
-    fn branded(&mut self) {
+    pub(super) fn branded(&mut self) {
         if let Some(l) = &self.l {
             brand::wears(l);
         }
@@ -440,8 +443,11 @@ impl Office {
             },
             Do::Shield(which, by) => {
                 if let Some(Sign::Crest(mut k)) = now {
-                    let turns = |v: u8, n: u8| (v as i8 + by).rem_euclid(n as i8) as u8;
-                    k = if which == 0 { k / 6 * 6 + turns(k % 6, 6) } else { turns(k / 6, SHAPES / 6) * 6 + k % 6 };
+                    let mut has = margins::marks::split(k);
+                    let n = [10, 10, SHAPES / 100][which as usize % 3];
+                    let v = &mut has[which as usize % 3];
+                    *v = (*v as i16 + by as i16).rem_euclid(n as i16) as u16;
+                    k = has[0] + has[1] * 10 + has[2] * 100;
                     club.brand.sign = Sign::Crest(k);
                 }
             }
@@ -672,8 +678,8 @@ impl Office {
 }
 
 /// The shield that goes with a club until somebody chooses another.
-fn shape(c: u8) -> u8 {
-    (margins::logos::shape(&CLUBS[c as usize].id) % SHAPES as usize) as u8
+pub(super) fn shape(c: u8) -> u16 {
+    (margins::logos::shape(&CLUBS[c as usize].id) % SHAPES as usize) as u16
 }
 
 struct Sum {

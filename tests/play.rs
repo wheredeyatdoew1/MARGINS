@@ -287,7 +287,7 @@ fn nobody_hangs_in_the_air() {
 #[test]
 fn who_is_brought_down_gets_up_again() {
     let (mut fell, mut stood, mut shoves, mut waited) = (0, 0, 0, 0);
-    for seed in 1..=12 {
+    for seed in 1..=32 {
         let mut app = field(seed, OPEN_FIELD, 0, 1);
         let mut lay = std::collections::BTreeMap::new();
         let mut last = Vec::new();
@@ -316,9 +316,10 @@ fn who_is_brought_down_gets_up_again() {
             // (Longer under somebody, who gets up first: up to six seconds.)
             assert!(n as f32 / 60.0 < 6.2 || a.mode == margins::DOWN, "seed {seed}: {n} frames");
             waited += (n as f32 / 60.0 > 4.7) as u32;
+            println!("seed {seed} slot {slot}: lay {:.1} s, now {}, {} shoves, robot {}", n as f32 / 60.0, a.mode, a.shoves, a.which);
         }
     }
-    assert!(fell >= 8 && stood * 10 >= fell * 8, "{stood} of {fell} got up");
+    assert!(fell >= 20 && stood * 10 >= fell * 8, "{stood} of {fell} got up");
     assert!(waited * 4 <= fell, "{waited} of {fell} lay there for long");
     assert!(shoves > 0, "nobody minds");
 }
@@ -1531,6 +1532,7 @@ fn a_touchdown_is_celebrated() {
                 let me = [who.index, who.generation];
                 let (mut fell, mut high, mut low, mut near, mut took, mut kept) = (0, 0.0f32, 9.0f32, 0, 0.0, 0);
                 let (mut way, mut last, mut out) = (0.0f32, None, 0.0f32);
+                let mut shin = 9.0f32;
                 for n in 0..720 {
                     frames(&mut app, 1);
                     let p = seat(&app).1;
@@ -1544,6 +1546,7 @@ fn a_touchdown_is_celebrated() {
                         let hand = app.world.query_ref::<(&Limb, &Transform)>().filter(|(l, _)| l.of == me && [body::hand(0), body::hand(1)].contains(&(l.limb as usize))).map(|(_, t)| t.pos.y).fold(0.0, f32::max);
                         high = high.max(hand);
                         low = low.min(hips(&app, me).0.y);
+                        shin = app.world.query_ref::<(&Limb, &Transform)>().filter(|(l, _)| l.of == me && [body::shin(0), body::shin(1)].contains(&(l.limb as usize))).map(|(_, t)| t.pos.y).fold(shin, f32::min);
                         kept += (a.carries != 0) as u32;
                         let at = hips(&app, me).0 * glam::Vec3::new(1.0, 0.0, 1.0);
                         way += last.map_or(0.0, |b: glam::Vec3| b.distance(at));
@@ -1553,13 +1556,13 @@ fn a_touchdown_is_celebrated() {
                     let at = hips(&app, me).0;
                     near = near.max(app.world.query_ref::<(Entity, &Athlete)>().filter(|(e, m)| *e != who && m.team == a.team && hips(&app, [e.index, e.generation]).0.distance(at) < 2.6).count());
                 }
-                println!("{:22} fell {fell:3} hand {high:.2} hips {low:.2} mates {near} took {took:.1} s, had it {kept}, went {way:.1} m, out {out:.1}", NAMES[kind as usize]);
+                println!("{:22} shin {shin:.2} fell {fell:3} hand {high:.2} hips {low:.2} mates {near} took {took:.1} s, had it {kept}, went {way:.1} m, out {out:.1}", NAMES[kind as usize]);
                 let up = high > if matches!(kind, SKY | HOPS | HOIST) { 1.9 } else { 0.7 };
-                // (Nobody is knocked over by those who come to join in; a knee goes down where it is meant to.)
+                // (Nobody is knocked over by those who come to join in; a knee goes down where it is meant to: a shin lies on the ground then.)
                 let knee = matches!(kind, KNEE | SLIDE | FLOP);
                 let goes = way > if party::roams(kind) { if matches!(kind, FLOP | party::TWIRL) { 2.5 } else { 5.0 } } else { 0.0 } && out <= 0.0;
-                if (fell > 0) != (kind == FLOP) || !goes || !up || took == 0.0 || took > 10.0 || knee != (low < 0.60) || (kept > 60) != matches!(kind, ROCK | HOIST) {
-                    bad.push(format!("{}: fell {fell}, hand {high:.2}, hips {low:.2}, {took:.1} s, had it {kept}, {way:.1} m, out {out:.1}", NAMES[kind as usize]));
+                if (fell > 0) != (kind == FLOP) || !goes || !up || took == 0.0 || took > 10.0 || knee != (shin < 0.20) || (kept > 60) != matches!(kind, ROCK | HOIST) {
+                    bad.push(format!("{}: fell {fell}, hand {high:.2}, hips {low:.2}, shins {shin:.2}, {took:.1} s, had it {kept}, {way:.1} m, out {out:.1}", NAMES[kind as usize]));
                 }
             }
             bad

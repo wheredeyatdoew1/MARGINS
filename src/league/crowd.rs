@@ -173,7 +173,7 @@ pub fn about(s: &Snap, c: &Cast, rng: &mut Rng) -> Vec<Post> {
 /// What everybody writes about play `k` of a game, the same whenever it is asked for.
 pub fn heard(l: &League, game: u32, clubs: [u8; 2], k: usize, s: &Snap) -> Vec<Post> {
     let mut rng = Rng::stream(((game as u64) << 12) | k as u64, "crowd");
-    let name = |u: Uid| if u == NONE || u as usize >= l.people.len() { "" } else { l.p(u).last.as_str() };
+    let name = |u: Uid| if u == NONE || u as usize >= l.people.len() { "" } else { l.p(u).short() };
     let own = s.side as usize & 1;
     let [us, them] = [clubs[own], clubs[1 - own]].map(|c| title(&CLUBS[c as usize].name));
     about(s, &Cast { ball: name(s.ball), passer: name(s.passer), other: name(if s.other != NONE { s.other } else { s.stop }), us: &us, them: &them }, &mut rng)

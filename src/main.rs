@@ -1059,6 +1059,7 @@ fn main() -> ExitCode {
             "crew" => lineup::film(a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "teams" => lineup::teams(a.size, &a.out, a.seed).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "parties" => lineup::parties(a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "sets" => lineup::sets(a.size, &a.out, a.clubs[0] as usize, a.cam as usize).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "heads" => lineup::heads(a.size, &a.out, a.clubs[0] as usize, a.on).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),

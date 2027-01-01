@@ -117,7 +117,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     }
     eprintln!("[margins] the stadium: {:?}", t.elapsed());
     if !bare {
-        crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+        // (MARGINS_HOUR: 1 day, 2 dusk, 3 night.)
+        crate::light::falls(&mut app.world, crate::light::Hour::by(std::env::var("MARGINS_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(0), 0));
     }
     let (mut eye, mut ui) = (Eye::new(), Ui::new());
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
@@ -187,6 +188,12 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         } else {
             // (MARGINS_READS=1: with the play art asked for before every snap; 2: both sides' of it.)
             let reads = std::env::var("MARGINS_READS").unwrap_or_default();
+            // (MARGINS_CALL=12: the offense goes to this one of its book.)
+            if let Some(k) = std::env::var("MARGINS_CALL").ok().and_then(|k| k.parse::<u32>().ok()).filter(|k| p.phase == margins::play::SET && p.call != margins::books::nth(&p, *k)) {
+                let (e, mut p) = crate::game(app);
+                p.asks = margins::seven::asks(k, false, false);
+                app.world.insert(e, p);
+            }
             eye.reads = !reads.is_empty() && p.phase == margins::play::SET;
             ui.watches |= reads == "2";
             eye.follow(&app.world, &p, dt);
@@ -450,7 +457,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
         if let Some(l) = &mut load {
             // (As if there were less and less to wait for.)
             l.got = n > 640;
-            l.look(700u64.saturating_sub(n) as usize, dt);
+            l.look(700u64.saturating_sub(n) as usize, false, dt);
             l.goes(dt);
             l.draw(&mut shapes, on);
         }
@@ -607,6 +614,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     // (MARGINS_PAGE: only this one.)
     match std::env::var("MARGINS_PAGE").unwrap_or_default().as_str() {
         "about" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Sub(0)]],
+        // (What a unit can be made of.)
+        "parts" => all = vec![vec![Do::Open(Page::Person(own)), Do::Shape, Do::Who(true), Do::Sub(0)], vec![Do::Sub(2)], vec![Do::Sub(5)]],
         // (The day the jobs are handed out: 0 to 8, some seconds apart.)
         "hirings" => {
             let mut l = margins::league::League::with(seed, margins::league::shape::shaped(0), true);
@@ -632,6 +641,11 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         "crest" => {
             let on = |k: i8| Do::Part(36, k);
             all = vec![vec![Do::Open(Page::Kit(1)), Do::Who(true), Do::Sub(3)], vec![on(1), on(4), on(7), on(8)], vec![on(1), on(2), on(3), on(6)], vec![Do::Limb(1)], vec![on(1), Do::Part(37, 5), Do::Part(37, 1)], vec![Do::Back, Do::Limb(3)], vec![on(2), Do::Part(37, 0), Do::Part(37, 2)], vec![Do::Back, Do::Limb(0)], vec![on(3)]];
+        }
+        "maker" => {
+            use crate::office::Make;
+            let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
+            all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo])];
         }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}

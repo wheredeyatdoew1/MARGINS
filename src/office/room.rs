@@ -333,7 +333,7 @@ impl Office {
     // ---- The small window in the hand ----
     /// The mouse takes hold of it there: nothing else does anything with that press.
     pub fn grabs(&mut self, m: Option<[f32; 2]>) -> bool {
-        if m.is_some_and(|m| self.turns_wheel(m)) {
+        if m.is_some_and(|m| self.turns_wheel(m) || self.takes(m)) {
             return true;
         }
         let (Some(m), Some((b, _))) = (m, self.air.small) else { return false };
@@ -343,6 +343,10 @@ impl Office {
         }
         self.air.holds = Some((m, [b[0], b[1]], false));
         true
+    }
+    /// Whether the small window of the draft lies there.
+    pub(super) fn small_over(&self, m: [f32; 2]) -> bool {
+        self.air.small.is_some_and(|(b, _)| (b[0]..b[0] + b[2]).contains(&m[0]) && (b[1]..b[1] + b[3]).contains(&m[1]))
     }
     /// It goes along.
     pub(super) fn pulled(&mut self, m: [f32; 2]) -> bool {
@@ -357,6 +361,7 @@ impl Office {
     /// It is let go of. True: it was only pressed, so somebody wants to go there.
     pub fn lets_go(&mut self) -> bool {
         self.lets_wheel_go();
+        self.puts_down();
         self.air.holds.take().is_some_and(|h| !h.2)
     }
 

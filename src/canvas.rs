@@ -16,6 +16,16 @@ pub struct Mask {
 }
 
 impl Mask {
+    /// How much of each dot of a picture `n` wide and high it covers (0 to 255).
+    pub fn bytes(&self, n: usize) -> Vec<u8> {
+        let mut all = vec![0u8; n * n];
+        for (y, row) in self.dots.chunks(self.size[0].max(1)).enumerate() {
+            let to = (self.at[1] as usize + y) * n + self.at[0] as usize;
+            all[to..to + row.len()].iter_mut().zip(row).for_each(|(a, d)| *a = (d.clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+        all
+    }
+
     fn get(&self, x: i32, y: i32) -> f32 {
         let (x, y) = (x - self.at[0], y - self.at[1]);
         if x < 0 || y < 0 || x as usize >= self.size[0] || y as usize >= self.size[1] { 0.0 } else { self.dots[y as usize * self.size[0] + x as usize] }
@@ -133,14 +143,48 @@ impl Canvas {
     /// A line of one width with round ends.
     pub fn wire(&self, pts: &[Vec2], wide: f32, closed: bool) -> Mask {
         let k = self.to.matrix2.determinant().abs().sqrt().max(1e-6);
-        let mut all = Vec::new();
-        let n = if closed { pts.len() } else { pts.len().saturating_sub(1) };
-        for i in 0..n {
-            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            let m = (a.distance(b) * k * 1.5).ceil().max(1.0) as usize;
-            all.extend((0..=m).map(|j| (a.lerp(b, j as f32 / m as f32), wide * 0.5)));
+        let mut way: Vec<Vec2> = pts.iter().map(|p| self.to.transform_point2(*p)).collect();
+        if closed && let Some(p) = way.first().copied() {
+            way.push(p);
         }
-        self.dabs(&all)
+        let way = fewer(&way, 0.06);
+        let r = wide * 0.5 * k;
+        let (lo, hi) = way.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(a, b), p| (a.min(*p - r - 1.0), b.max(*p + r + 1.0)));
+        let Some((at, size)) = self.bounds(lo, hi) else { return Mask::empty() };
+        let from = Vec2::new(at[0] as f32, at[1] as f32);
+        // (How far off the line is, squared: the nearest of its parts counts. Only what can still be seen of it is looked at.)
+        let far = (r + 0.6).powi(2);
+        let mut near = vec![far; size[0] * size[1]];
+        for i in 0..way.len().saturating_sub(1).max(1).min(way.len()) {
+            let (a, b) = (way[i] - from, way[(i + 1).min(way.len() - 1)] - from);
+            let (d, reach) = (b - a, far.sqrt());
+            let long = d.length_squared().max(1e-12);
+            let y0 = (a.y.min(b.y) - reach - 0.5).floor().max(0.0) as usize;
+            let y1 = ((a.y.max(b.y) + reach + 0.5).ceil().max(0.0) as usize).min(size[1]);
+            for y in y0..y1 {
+                let v = y as f32 + 0.5;
+                // (Which part of it is near enough to this row at all.)
+                let (lo, hi) = if d.y.abs() > 1e-4 {
+                    let (p, q) = ((v - reach - a.y) / d.y, (v + reach - a.y) / d.y);
+                    (p.min(q).clamp(0.0, 1.0), p.max(q).clamp(0.0, 1.0))
+                } else {
+                    (0.0, 1.0)
+                };
+                let (p, q) = (a.x + d.x * lo, a.x + d.x * hi);
+                let x0 = (p.min(q) - reach - 0.5).floor().max(0.0) as usize;
+                let x1 = ((p.max(q) + reach + 0.5).ceil().max(0.0) as usize).min(size[0]);
+                let line = &mut near[y * size[0]..][..size[0]];
+                for (x, n) in line.iter_mut().enumerate().take(x1).skip(x0) {
+                    let o = Vec2::new(x as f32 + 0.5, v) - a;
+                    let u = (o.dot(d) / long).clamp(0.0, 1.0);
+                    *n = n.min((o - d * u).length_squared());
+                }
+            }
+        }
+        let most = (2.0 * r).min(1.0);
+        let inner = (r - 0.05).max(0.0).powi(2);
+        let dots = near.into_iter().map(|n| if n <= inner && most >= 1.0 { 1.0 } else if n >= far { 0.0 } else { ((r - n.sqrt()) * 1.6 + 0.95).clamp(0.0, most) }).collect();
+        Mask { at, size, dots }
     }
 
     /// Colours what the mask covers.
@@ -186,6 +230,27 @@ impl Canvas {
             [d[0] / a, d[1] / a, d[2] / a, d[3]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)
         }).collect()
     }
+}
+
+/// A way with as few corners as it takes to stay within `off` of it.
+fn fewer(way: &[Vec2], off: f32) -> Vec<Vec2> {
+    let mut out: Vec<Vec2> = Vec::new();
+    let mut i = 0;
+    while i < way.len() {
+        out.push(way[i]);
+        // (As far as a straight line goes, but not for ever: a way of thousands would take too long to look at.)
+        let mut to = i + 1;
+        while to + 1 < way.len() && to - i < 24 {
+            let (a, d) = (way[i], way[to + 1] - way[i]);
+            let long = d.length_squared().max(1e-12);
+            if (i + 1..=to).any(|j| (way[j] - a - d * ((way[j] - a).dot(d) / long).clamp(0.0, 1.0)).length_squared() > off * off) {
+                break;
+            }
+            to += 1;
+        }
+        i = to;
+    }
+    out
 }
 
 /// A word in large letters, `high` dots from the line to the top of a capital: how wide and high its picture is, and how
@@ -312,5 +377,27 @@ mod tests {
         assert!((sum(&d) - std::f32::consts::PI * 300.0).abs() < 4.0, "{}", sum(&d));
         let p = path("M10 10H30V30L10 30ZM5 5C5 9 9 9 9 5");
         assert_eq!((p.len(), p[0].0.len(), p[0].1, p[1].1), (2, 4, true, false));
+    }
+
+    #[test]
+    fn a_line_looks_like_dabs_side_by_side() {
+        let mut c = Canvas::new(200, 200);
+        c.to = Affine2::from_scale(Vec2::splat(0.9));
+        let round: Vec<Vec2> = (0..300).map(|i| i as f32 / 300.0 * std::f32::consts::TAU).map(|a| Vec2::new(100.0 + (70.0 + 8.0 * (a * 5.0).sin()) * a.cos(), 100.0 + 60.0 * a.sin())).collect();
+        let corners = [Vec2::new(20.0, 30.0), Vec2::new(150.0, 32.0), Vec2::new(60.0, 170.0)];
+        for (way, closed) in [(&round[..], true), (&corners[..], true), (&corners[..], false), (&corners[..1], false)] {
+            for wide in [1.0, 3.0, 22.0] {
+                let m = c.wire(way, wide, closed);
+                let n = if closed { way.len() } else { way.len() - 1 };
+                let mut dabs: Vec<(Vec2, f32)> = vec![(way[0], wide * 0.5)];
+                for i in 0..n {
+                    let (a, b) = (way[i], way[(i + 1) % way.len()]);
+                    dabs.extend((0..=(a.distance(b) * 8.0) as usize).map(|j| (a.lerp(b, (j as f32 / (a.distance(b) * 8.0).max(1.0)).min(1.0)), wide * 0.5)));
+                }
+                let o = c.dabs(&dabs);
+                let off = (0..200 * 200).map(|i| (m.get(i % 200, i / 200) - o.get(i % 200, i / 200)).abs()).fold(0.0, f32::max);
+                assert!(off < 0.14, "{wide} {closed}: {off}");
+            }
+        }
     }
 }

@@ -189,7 +189,7 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
     if picked(23) {
         let (mut shapes, mut insets) = (Vec::new(), Vec::new());
         for b in 0..7u8 {
-            let look = Look { made: 1, beard: b + 1, face: [1, 3, 2, 0][b as usize % 4], hair: [14, 16, 0, 23, 13, 17, 1][b as usize], tint: [0, 1, 2, 3, 0, 1, 6][b as usize], gear: 3, skin: b, brow: 1, eyes: b % 5, ..Look::default() };
+            let look = Look { made: 1, beard: (b + 1) % crew::BEARDS.len() as u8, face: [1, 3, 2, 0][b as usize % 4], hair: [14, 16, 0, 23, 13, 17, 1][b as usize], tint: [0, 1, 2, 3, 0, 1, 6][b as usize], gear: 3, skin: b, brow: 1, eyes: b % 5, ..Look::default() };
             let mut f = crew::build(&look, &Suit([[70, 120, 220], [240, 240, 240], [230, 140, 40]]), Stance::Stands(5));
             let m = r.add_model(&std::mem::take(&mut f.clay).model(Some(crew::picture(&look, &[(LIBRARY[[0, 11, 15][b as usize % 3]], false)], 0, 384)))).ok_or("no room")?;
             for side in 0..2 {
@@ -399,7 +399,7 @@ pub fn heads(size: (u32, u32), out: &str, club: usize, body: Option<u32>) -> Res
     let mut written = Vec::new();
     let (number, on) = body.and_then(|n| margins::forge::SQUADS[club].iter().find(|x| x.0 == n)).copied().unwrap_or((18, Spec([0; 7])));
     // (As many small pictures as go into one at a time.)
-    for page in 0..2u8 {
+    for page in 0..margins::forge::HEADS.len().div_ceil(4) as u8 {
         let (mut shapes, mut insets) = (Vec::new(), Vec::new());
         for col in 0..4u8 {
             let (m, bot) = crate::stand::bot(Spec(std::array::from_fn(|i| if i == 0 { page * 4 + col } else { on.0[i] })), &Paint::club(club, false), number, 0.0018);
@@ -419,6 +419,48 @@ pub fn heads(size: (u32, u32), out: &str, club: usize, body: Option<u32>) -> Res
         r.render(&mut app.world, &view).ok_or("no picture came out")?;
         let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
         let path = std::path::Path::new(out).join(format!("heads{page}.png"));
+        russet_render::write_png(&path, size.0, size.1, &px)?;
+        written.push(path.display().to_string());
+    }
+    Ok(written)
+}
+
+/// Whole units, one of each make with each of the newest heads, from ahead, half from the side and from behind, in the
+/// paint of `club` and as they stand or move.
+pub fn sets(size: (u32, u32), out: &str, club: usize, pose: usize) -> Result<Vec<String>, String> {
+    use margins::forge::Spec;
+    margins::plug_in();
+    margins::unit::reads(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"));
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 1);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let mut app = App::from_scene(Scene::from_ron("(name: \"none\", spawn: [(components: { \"Transform\": (pos: (0, 1, 3)), \"Camera\": (target: (0, 90, 0), fov_y_deg: 20.0) })])")?)?;
+    let view = View::from_world(&app.world);
+    let (cw, ch) = (size.0 as f32 / 5.0, size.1 as f32 / 2.0);
+    let mut written = Vec::new();
+    let (makes, heads) = (margins::forge::MAKES.len(), margins::forge::HEADS.len());
+    let pose = [margins::forge::SHOWN, margins::forge::PROUD, margins::forge::HIP, margins::forge::POISE][pose % 4];
+    // (As many small pictures as go into one at a time.)
+    for page in 0..2u8 {
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        for col in 0..5u8 {
+            let (m, bot) = crate::stand::bot(Spec::whole(page * 5 + col, { let m = (page * 5 + col) as usize; (if m < 4 { [7, 6, 4, 5][m] } else { heads - makes + m }) as u8 }), &Paint::club((club + col as usize) % 16, false), 18, 0.003);
+            let k = r.add_model(&m).ok_or("no room")?;
+            let at = bot.stands(&pose, 0.0, Vec3::ZERO, Quat::IDENTITY);
+            for (row, yaw) in [28.0f32, 215.0].into_iter().enumerate() {
+                let (x, y) = (col as f32 * cw, row as f32 * ch);
+                shapes.push(UiShape { picture: insets.len() as u32 + 1, ..UiShape::panel(x, y, cw, ch, 0.0, [255; 4]) });
+                let mid = Vec3::Y * 1.02;
+                let way = Quat::from_rotation_y(yaw.to_radians()) * Vec3::new(9.0, 0.6, 0.0);
+                let pieces = (0..15).map(|i| Piece { model: k, part: bot.unit.part[i], at: at[i].0 - at[i].1 * bot.unit.at[i], turn: at[i].1, ..Default::default() }).collect();
+                insets.push(crate::stand::lit([cw, ch], View { eye: mid + way, target: mid, fov_y_deg: 14.5, near: 0.5, far: 30.0 }, [0x9a, 0xa2, 0xb4], pieces));
+            }
+        }
+        r.shapes = shapes;
+        r.insets = insets;
+        r.render(&mut app.world, &view).ok_or("no picture came out")?;
+        let (_, Some(px)) = r.finish() else { return Err("no picture came out".into()) };
+        let path = std::path::Path::new(out).join(format!("sets{page}.png"));
         russet_render::write_png(&path, size.0, size.1, &px)?;
         written.push(path.display().to_string());
     }

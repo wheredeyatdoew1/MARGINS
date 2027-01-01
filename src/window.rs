@@ -85,6 +85,8 @@ struct Game {
     studio: crate::studio::Studio,
     /// For which club the playbooks are open, if it is one of the franchise's.
     books_of: Option<u8>,
+    /// CTRL is held.
+    ctrl: bool,
     /// The game of a league that is on the field.
     night: Option<Night>,
     /// What is behind the menu.
@@ -269,6 +271,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         office: Office::new(),
         studio: Default::default(),
         books_of: None,
+        ctrl: false,
         night: None,
         aura: Aura::new(chance() as usize % 100_003),
         pane: None,
@@ -1146,6 +1149,7 @@ impl Game {
         self.moved = [0.0; 2];
         let front = self.menu.at == Screen::Versus;
         let Some(mut l) = self.load.take() else { return };
+        let had = l.got;
         if !l.got {
             let come = if front {
                 self.duel.ask(&self.menu);
@@ -1186,6 +1190,11 @@ impl Game {
             self.load = Some(l);
             return;
         };
+        // (What a match shows large in the middle of everything is drawn now, and not when it happens.)
+        if l.got && !had && !front && let Some(p) = self.app.world.get::<Play>(self.seat).filter(|p| p.drill == margins::play::MATCH) {
+            let on = (size.width as f32, size.height as f32);
+            kit::before_a_match(p.clubs, on.1, crate::ui::scale(on));
+        }
         let mut shapes = Vec::new();
         // (On the way from one screen to the next the block that covers it stays until everything is there.)
         let behind = self.wipe.on() && l.brief();
@@ -1202,8 +1211,9 @@ impl Game {
         }
         self.draw(&view, shapes);
         // (The versus screen needs nothing of the field.)
-        let left = if front { !l.got as usize } else { self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize };
-        if l.look(left, dt) {
+        let left = if front { !l.got as usize } else { self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images()) + self.ui.crew.waits() as usize };
+        let paints = !front && self.renderer.as_ref().is_some_and(|r| r.pending_shaders());
+        if l.look(left, paints, dt) {
             logbook::note("everything is loaded");
             // (What was slow until now isn't time that has gone by in the game.)
             self.last = Instant::now();
@@ -1731,7 +1741,14 @@ impl Game {
         let r = &self.renderer;
         self.log.frame(&self.app, seat.as_ref().filter(|_| self.menu.at == Screen::Field), self.load.as_ref().is_none_or(|l| l.over()), || r.as_ref().map_or(String::new(), |r| {
             let b = r.memory();
-            format!("the graphics card {:.1} ms, its memory {} of {} MB", r.pass_times().iter().map(|t| t.1).sum::<u64>() as f32 / 1e6, b.held >> 20, b.limit >> 20)
+            // (What of it costs the most: names come more than once.)
+            let mut by: Vec<(&str, u64)> = Vec::new();
+            for (n, t) in r.pass_times() {
+                match by.iter_mut().find(|x| x.0 == *n) { Some(x) => x.1 += t, None => by.push((n, *t)) }
+            }
+            by.sort_by_key(|x| std::cmp::Reverse(x.1));
+            let most: Vec<String> = by.iter().take(7).map(|(n, t)| format!("{n} {:.1}", *t as f32 / 1e6)).collect();
+            format!("the graphics card {:.1} ms ({}), its memory {} of {} MB", by.iter().map(|t| t.1).sum::<u64>() as f32 / 1e6, most.join(", "), b.held >> 20, b.limit >> 20)
         }));
         logbook::at(At::Input);
         let mut asks = Vec::new();
@@ -2066,6 +2083,12 @@ impl ApplicationHandler for Game {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     let down = event.state == ElementState::Pressed;
+                    if matches!(k, KeyCode::ControlLeft | KeyCode::ControlRight) {
+                        self.ctrl = down;
+                    }
+                    if down && self.menu.at == Screen::Office && self.office.key_of_it(k, self.ctrl) {
+                        return;
+                    }
                     self.ui.keys |= down;
                     if let Some(a) = self.keys.key(k, down, event.repeat) {
                         self.ask(el, a);

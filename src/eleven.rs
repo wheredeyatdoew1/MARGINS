@@ -601,34 +601,26 @@ pub fn off(m: &Man) -> f32 {
 /// To their place, round whoever is in the way, looking at the others; or along the line, right before the snap.
 pub fn sets(men: &[Man], i: usize, p: &Play) -> [Vec3; 2] {
     let m = &men[i];
-    if let Some(o) = design::trots(m, p) {
+    if let Some(o) = design::trots(men, i, p) {
         return o;
     }
     let d = Vec3::new(m.a.post[0], 0.0, m.a.post[1]) - level(m.com);
     let face = if m.a.team == 0 { Vec3::X } else { Vec3::NEG_X };
     if d.length() > 0.30 {
-        // (Along the line only behind the others: straight through them they trip over each other.)
-        let behind = face.x * if m.a.team == 0 { 1.7 } else { 1.4 };
+        // (Along the line only behind the others: straight through them they trip over each other. Those who go the other
+        // way a little further back.)
+        let behind = face.x * (if m.a.team == 0 { 1.7 } else { 1.4 } + if d.z > 0.0 { 1.0 } else { 0.0 });
         let back = d.x - behind;
         let to = if d.z.abs() < 0.9 { d } else { Vec3::new(back, 0.0, if back * face.x < -0.5 { 0.25 * d.z.clamp(-3.0, 3.0) } else { d.z }) };
         let way = to.normalize_or(d);
-        let mut most = 3.8;
-        let mut go = way * (2.2 * d.length()).min(3.8);
-        for (k, x) in men.iter().enumerate().filter(|(k, _)| *k != i) {
-            let e = level(m.com + m.vel * 0.35 - x.com - x.vel * 0.35);
-            let near = 1.30 - e.length();
-            // (Those who stand where they belong too: only as far as there is room for both.)
-            let shares = ((d.length() - 0.5) / 1.5).clamp(0.0, 1.0);
-            if near > 0.0 {
-                let away = e.normalize_or(if k < i { Vec3::X } else { Vec3::NEG_X });
-                // (Round them on the side it is going anyway, and behind them if it is all the same.)
-                let across = Vec3::new(-away.z, 0.0, away.x);
-                let across = across * if across.dot(way - face * 0.35) < 0.0 { -1.0 } else { 1.0 };
-                go += (away * 0.7 + across * 0.7) * near * 5.0 * shares;
-                most = 1.7;
-            }
-        }
-        [go.clamp_length_max(most), if d.length() > 3.0 { Vec3::ZERO } else { face }]
+        // (From one end of the line to the other they run.)
+        let pace = 3.8 + (0.28 * (d.length() - 6.0)).clamp(0.0, 2.4);
+        // (Near their place only as far from the others as there is room for both.)
+        let room = 0.60 + 0.30 * ((d.length() - 0.5) / 1.5).clamp(0.0, 1.0);
+        // (Nobody squeezes through between the others on the line: on its far side there is no way back.)
+        let line = p.line - 1.55 * face.x;
+        let go = crate::traffic::within(men, i, way * (2.2 * d.length()).min(pace), room, |x| x.a.mode == UP, |v| d.z.abs() > 0.9 && v.x * face.x > 0.0 && (m.com.x + 0.45 * v.x - line) * face.x > 0.0);
+        [go, if d.length() > 3.0 { Vec3::ZERO } else { face }]
     } else {
         [d * 2.0, face]
     }
@@ -1273,7 +1265,19 @@ use crate::catch::Goes;
 
 /// Is anybody still on the way to their place?
 pub fn unready(men: &[Man], p: &Play) -> bool {
-    p.eleven != 0 && p.phase == SET && p.kick == 0 && men.iter().any(|m| off(m) > 0.55 && m.a.mode == UP)
+    // (Whoever goes in motion has left his place on purpose.)
+    let goes = |m: &Man| p.moved != 0 && m.a.team == 0 && design::motion(p, m.a.slot).is_some();
+    p.eleven != 0 && p.phase == SET && p.kick == 0 && men.iter().any(|m| off(m) > 0.55 && m.a.mode == UP && !goes(m))
+}
+
+/// The same from outside.
+pub fn unready_now(app: &russet_core::App) -> bool {
+    let Some(p) = app.world.query_ref::<&Play>().next().copied() else { return false };
+    let hips: Vec<(crate::Id, Vec3)> = app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().filter(|x| x.0.limb == crate::body::PELVIS as u32).map(|x| (x.0.of, x.1.pos)).collect();
+    p.phase == SET && app.world.query_ref::<(russet_ecs::Entity, &crate::Athlete)>().any(|(e, a)| {
+        let at = hips.iter().find(|h| h.0 == id(e)).map_or(Vec3::ZERO, |h| h.1);
+        a.mode == UP && (Vec3::new(a.post[0], 0.0, a.post[1]) - level(at)).length() > 0.55
+    })
 }
 
 /// Where whoever throws may look, a moment from now.

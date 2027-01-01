@@ -66,7 +66,7 @@ impl Office {
         let one = (w - 20.0) / 3.0;
         for (i, (k, word)) in [(FIRST, "FIRST NAME"), (LAST, "LAST NAME"), (TOWN, "HOMETOWN")].into_iter().enumerate() {
             let at = x + i as f32 * (one + 10.0);
-            p.t(Face::Mono, 10.0, word, at, y, if k == TOWN { DIM } else { BONE });
+            p.t(Face::Mono, 10.0, word, at, y, if k == FIRST { BONE } else { DIM });
             self.line(p, k, &of(s, k), at, y + 12.0, one, 42.0);
         }
         y += 86.0;
@@ -94,7 +94,7 @@ impl Office {
             let mut at = x;
             for (k, word, part) in list {
                 let fw = (w - gap * (list.len() - 1) as f32) * part / all;
-                let needs = matches!(*k, FIRST | LAST);
+                let needs = *k == FIRST;
                 p.t(Face::Mono, 10.0, word, at, y, if needs { BONE } else { DIM });
                 self.line(p, *k, &now(q, *k), at, y + 12.0, fw, 42.0);
                 at += fw + gap;
@@ -158,7 +158,7 @@ impl Office {
                 (s.look, s.pose, s.office) = (s.looks(), s.stands_like() as u8 + 1, s.sits_in() as u8 + 1);
             }
             match k {
-                FIRST | LAST if t.is_empty() => return self.say("EVERYBODY NEEDS A FIRST AND A LAST NAME"),
+                FIRST if t.is_empty() => return self.say("EVERYBODY NEEDS A FIRST NAME"),
                 FIRST => s.first = t,
                 LAST => s.last = t,
                 TOWN => s.town = t,
@@ -175,8 +175,12 @@ impl Office {
         if matches!(k, TOWN | SCHOOL) {
             q.own.left = Some(q.lefty());
         }
+        // (Nobody is a day older for having another name.)
+        if k == LAST {
+            q.own.born = q.born_on();
+        }
         match k {
-            FIRST | LAST if t.is_empty() => return self.say("EVERYBODY NEEDS A FIRST AND A LAST NAME"),
+            FIRST if t.is_empty() => return self.say("EVERYBODY NEEDS A FIRST NAME"),
             FIRST => q.first = t,
             LAST => q.last = t,
             SECOND => q.own.second = t.trim_start_matches('-').into(),

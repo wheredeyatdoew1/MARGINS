@@ -8,6 +8,9 @@ use margins::stage::CLUBS;
 const CALM: u32 = 5;
 /// How long it takes to go (s).
 const GOES: f32 = 0.62;
+/// Nothing has arrived for so long (s): nothing more will.
+const NOTHING_COMES: f32 = 15.0;
+const FOR_EVER: f32 = 300.0;
 
 const TIPS: [&str; 9] = [
     "TAP FOR A BULLET, HOLD FOR A LOB",
@@ -33,6 +36,9 @@ pub struct Load {
     shown: f32,
     since: f32,
     least: f32,
+    /// How much there was to wait for last time, and how long that hasn't changed (s).
+    last: usize,
+    stuck: f32,
     /// Everything is there: so long since.
     gone: Option<f32>,
     tip: usize,
@@ -41,17 +47,22 @@ pub struct Load {
 impl Load {
     /// `least`: it stays so long at any rate (s), so that nobody sees it flicker.
     pub fn new(clubs: Option<[u32; 2]>, least: f32, tip: usize) -> Load {
-        Load { clubs, got: false, calm: 0, most: 1, done: 0.0, shown: 0.0, since: 0.0, least, gone: None, tip: tip % TIPS.len() }
+        Load { clubs, got: false, calm: 0, most: 1, done: 0.0, shown: 0.0, since: 0.0, least, last: usize::MAX, stuck: 0.0, gone: None, tip: tip % TIPS.len() }
     }
 
-    /// A picture has come out behind it, with so much still on its way. True: all of it is there now.
-    pub fn look(&mut self, left: usize, dt: f32) -> bool {
+    /// A picture has come out behind it, with so much still on its way, `paints`: and the shaders that draw it too. True:
+    /// all of it is there now.
+    pub fn look(&mut self, left: usize, paints: bool, dt: f32) -> bool {
+        self.stuck = if left == self.last && !paints { self.stuck + dt.min(0.1) } else { 0.0 };
+        self.last = left;
+        let left = left + paints as usize;
         // (A long step is the loading itself, not time that somebody watched.)
         self.since += dt.min(0.1);
         self.most = self.most.max(left);
         self.done = if self.got { 0.4 + 0.6 * (1.0 - left as f32 / self.most as f32) } else { 0.4 * (1.0 - (-self.since / 1.1).exp()) }.max(self.done);
-        // (A card too small for all of it isn't waited for forever.)
-        self.calm = if self.got && (left == 0 || self.since > 40.0) { self.calm + 1 } else { 0 };
+        // (As long as anything still arrives it waits, however long that takes: until then it would be plain colours and
+        // coarse pictures. A card too small for all of it isn't waited for forever, and no shader takes minutes.)
+        self.calm = if self.got && (left == 0 || self.stuck > NOTHING_COMES || self.since > FOR_EVER) { self.calm + 1 } else { 0 };
         self.shown += (self.done - self.shown) * (1.0 - (-14.0 * dt.min(0.05)).exp());
         if self.calm >= CALM && self.since > self.least && self.gone.is_none() {
             self.gone = Some(0.0);
@@ -195,17 +206,34 @@ mod tests {
         let mut l = Load::new(None, 0.0, 0);
         let dt = 1.0 / 60.0;
         for _ in 0..200 {
-            assert!(!l.look(0, dt), "the scene isn't there yet");
+            assert!(!l.look(0, false, dt), "the scene isn't there yet");
         }
         l.got = true;
         for left in (1..60).rev() {
-            assert!(!l.look(left, dt));
+            assert!(!l.look(left, false, dt));
         }
         // (Something more turns up.)
-        assert!(!l.look(0, dt) && !l.look(3, dt));
-        let n = (1..100).find(|_| l.look(0, dt)).unwrap();
+        assert!(!l.look(0, false, dt) && !l.look(3, false, dt));
+        let n = (1..100).find(|_| l.look(0, false, dt)).unwrap();
         assert_eq!(n, CALM);
         assert!(l.over());
         assert!((1..200).any(|_| !l.goes(dt)));
+    }
+
+    #[test]
+    fn shaders_are_waited_for_and_what_never_comes_is_not() {
+        let dt = 0.1;
+        let mut l = Load::new(None, 0.0, 0);
+        l.got = true;
+        // (Two minutes of shaders, with every picture there or not.)
+        assert!((0..1200).all(|i| !l.look(i % 2, true, dt)));
+        assert!((0..CALM).any(|_| l.look(0, false, dt)));
+        // (Slowly, but it does arrive.)
+        let mut l = Load::new(None, 0.0, 0);
+        l.got = true;
+        assert!((0..1000).all(|i| !l.look(20 - i / 50, false, dt)));
+        // (No room for the last seven.)
+        let n = (0..1000).find(|_| l.look(7, false, dt)).unwrap();
+        assert!((140..170).contains(&n), "{n}");
     }
 }

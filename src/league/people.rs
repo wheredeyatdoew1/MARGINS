@@ -514,8 +514,15 @@ impl Person {
         let first = if o.second.is_empty() { self.first.clone() } else { format!("{}-{}", self.first, o.second) };
         [&o.prefix, &first, &o.middle, &self.last, &o.suffix].into_iter().filter(|w| !w.is_empty()).map(String::as_str).collect::<Vec<_>>().join(" ")
     }
+    /// What most people call them: their last name, or the first where that is all there is.
+    pub fn short(&self) -> &str {
+        if self.last.is_empty() { &self.first } else { &self.last }
+    }
     /// D. MARLOWE
     pub fn brief(&self) -> String {
+        if self.last.is_empty() {
+            return self.first.to_uppercase();
+        }
         format!("{}. {}", self.first.chars().next().unwrap_or('?'), self.last).to_uppercase()
     }
     /// Their birthday. (Those who are in older leagues have one as well.)
@@ -579,7 +586,7 @@ impl Person {
     }
     /// What can be written on their unit.
     pub fn tag(&self) -> crate::coats::Tag {
-        crate::coats::Tag { number: self.number, name: self.last.to_uppercase(), team: self.club.map_or(String::new(), |c| crate::stage::CLUBS[c as usize].name.to_uppercase()) }
+        crate::coats::Tag { number: self.number, name: self.short().to_uppercase(), team: self.club.map_or(String::new(), |c| crate::stage::CLUBS[c as usize].name.to_uppercase()) }
     }
     pub fn nature(&self) -> &'static Character {
         &CHARACTERS[self.character as usize % CHARACTERS.len()]
@@ -717,13 +724,15 @@ pub fn body_for(pos: Pos, rng: &mut Rng) -> Spec {
         for (k, o) in odds.iter().enumerate() {
             u -= o;
             if u < 0.0 {
-                return k as u8;
+                return forge::kin(k as u8, rng.f32());
             }
         }
         0
     };
     let make = draw(rng);
-    let mut s = Spec::whole(make, (rng.next_u64() % forge::HEADS.len() as u64) as u8);
+    // (As often as not with the head that was made for it.)
+    let head = (rng.next_u64() % forge::HEADS.len() as u64) as u8;
+    let mut s = Spec::whole(make, if rng.f32() < 0.5 { forge::head_of(make).unwrap_or(head) } else { head });
     for k in 1..7 {
         // (Most are of one line, with something swapped in.)
         if rng.f32() < 0.20 {

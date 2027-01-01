@@ -1,14 +1,14 @@
 //! Turns a picture into shapes: its few colours, and where each of them goes, as lines that stay sharp at any size. Kept as
 //! an SVG file that any drawing program can open.
 
-use crate::canvas::{Canvas, path};
+use crate::canvas::{Canvas, Mask, path};
 use crate::forge::Rgb;
 use glam::Vec2;
 use rayon::prelude::*;
 use std::fmt::Write;
 
 /// It is worked out on so many dots each way, and drawn in a box of the same size.
-const N: usize = 900;
+pub(crate) const N: usize = 900;
 /// How few and how many colours it can have.
 pub const COLORS: [u8; 2] = [2, 16];
 
@@ -16,6 +16,17 @@ pub const COLORS: [u8; 2] = [2, 16];
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Drawn {
     pub layers: Vec<(Rgb, Vec<Vec<Vec2>>)>,
+    /// What else there is to each of them (empty: nothing), and what those that stay within something lie on.
+    pub how: Vec<How>,
+    pub first: Vec<Vec<Vec2>>,
+}
+/// A line in the same colour round a layer, so wide; and whether it shows only on what [`Drawn::first`] says.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct How {
+    pub line: f32,
+    pub inside: bool,
+    /// Only that line.
+    pub hollow: bool,
 }
 
 type Dot = [f32; 4];
@@ -330,20 +341,38 @@ pub fn traces(n: usize, px: &[u8], colors: u8) -> Drawn {
         let ways = rings(&|i| { let r = rank[of[i] as usize]; r != usize::MAX && r > k && near[i] }, (N as f32 / n as f32).ceil().clamp(1.0, 4.0) as usize);
         (inks[much[k].1].map(|x| (x * 255.0).round() as u8), ways)
     }).filter(|l| !l.1.is_empty()).collect();
-    Drawn { layers }
+    Drawn { layers, ..Default::default() }
 }
 
 impl Drawn {
     pub fn svg(&self) -> String {
-        let mut s = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {N} {N}\" fill-rule=\"evenodd\">\n");
-        for (c, ways) in &self.layers {
-            let _ = write!(s, "<path fill=\"#{:02x}{:02x}{:02x}\" d=\"", c[0], c[1], c[2]);
-            for w in ways {
-                for (i, p) in w.iter().enumerate() {
-                    let _ = write!(s, "{}{:.1} {:.1}", if i == 0 { "M" } else { "L" }, p.x, p.y);
-                }
-                s.push('Z');
+        // (Holes go round the other way, whoever drew it.)
+        let rule = if self.how.is_empty() { "evenodd" } else { "nonzero" };
+        let mut s = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {N} {N}\" fill-rule=\"{rule}\">\n");
+        let fine = if self.how.is_empty() { 1 } else { 3 };
+        let lines = |s: &mut String, ways: &[Vec<Vec2>]| for w in ways {
+            for (i, p) in w.iter().enumerate() {
+                let _ = write!(s, "{}{:.fine$} {:.fine$}", if i == 0 { "M" } else { "L" }, p.x, p.y);
             }
+            s.push('Z');
+        };
+        if self.how.iter().any(|h| h.inside) {
+            s.push_str("<clipPath id=\"first\"><path  d=\"");
+            lines(&mut s, &self.first);
+            s.push_str("\"/></clipPath>\n");
+        }
+        for (i, (c, ways)) in self.layers.iter().enumerate() {
+            let h = self.how.get(i).copied().unwrap_or_default();
+            let c = format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+            let _ = write!(s, "<path fill=\"{c}\"");
+            if h.line > 0.0 {
+                let _ = write!(s, " stroke=\"{c}\" stroke-width=\"{:.fine$}\" stroke-linejoin=\"round\"", h.line);
+            }
+            if h.hollow {
+                s.push_str(" fill-opacity=\"0\"");
+            }
+            s.push_str(if h.inside { " clip-path=\"url(#first)\" d=\"" } else { " d=\"" });
+            lines(&mut s, ways);
             s.push_str("\"/>\n");
         }
         s + "</svg>\n"
@@ -352,27 +381,45 @@ impl Drawn {
     /// Reads what [`Drawn::svg`] writes; anything else isn't one of these.
     pub fn reads(t: &str) -> Option<Drawn> {
         t.contains(&format!("viewBox=\"0 0 {N} {N}\"")).then_some(())?;
-        let layers = t.split("<path ").skip(1).map(|p| {
-            let of = |k: &str| p.split_once(k)?.1.split_once('"').map(|x| x.0);
-            let n = u32::from_str_radix(of("fill=\"#")?, 16).ok()?;
-            let ways: Vec<Vec<Vec2>> = path(of("d=\"")?).into_iter().map(|w| w.0).collect();
-            Some(([(n >> 16) as u8, (n >> 8) as u8, n as u8], ways))
-        }).collect::<Option<Vec<_>>>()?;
-        (!layers.is_empty()).then_some(Drawn { layers })
+        let of = |p: &'_ str, k: &str| Some(p.split_once(k)?.1.split_once('"')?.0.to_string());
+        let lines = |p: &str| -> Option<Vec<Vec<Vec2>>> { Some(path(&of(p, " d=\"")?).into_iter().map(|w| w.0).collect()) };
+        let first = t.split_once("<clipPath").and_then(|x| lines(x.1)).unwrap_or_default();
+        let (mut layers, mut how) = (Vec::new(), Vec::new());
+        for p in t.split("<path fill=\"#").skip(1) {
+            let p = p.split_once("/>")?.0;
+            let n = u32::from_str_radix(p.get(..6)?, 16).ok()?;
+            layers.push(([(n >> 16) as u8, (n >> 8) as u8, n as u8], lines(p)?));
+            how.push(How { line: of(p, "stroke-width=\"").and_then(|w| w.parse().ok()).unwrap_or(0.0), inside: p.contains("clip-path="), hollow: p.contains("fill-opacity=") });
+        }
+        if how.iter().all(|h| *h == How::default()) {
+            how.clear();
+        }
+        (!layers.is_empty()).then_some(Drawn { layers, how, first })
     }
 
     /// One colour after the other, in a box of `size` with a little air around it.
     pub fn paints(&self, c: &mut Canvas, at: Vec2, size: f32) {
-        self.layers.iter().for_each(|(hue, ways)| c.fill(&placed(ways, at, size), crate::canvas::color(*hue)));
+        for (hue, m) in self.masks(c, at, size) {
+            c.paint(&m, crate::canvas::color(hue));
+        }
+    }
+    fn masks(&self, c: &Canvas, at: Vec2, size: f32) -> Vec<(Rgb, Mask)> {
+        let first = self.how.iter().any(|h| h.inside).then(|| c.inside(&placed(&self.first, at, size)));
+        self.layers.par_iter().enumerate().flat_map_iter(|(i, (hue, ways))| {
+            let h = self.how.get(i).copied().unwrap_or_default();
+            let ways = placed(ways, at, size);
+            let mut all = if h.hollow { vec![] } else { vec![c.inside(&ways)] };
+            if h.line > 0.0 {
+                all.extend(ways.iter().map(|w| c.wire(w, h.line * size * 0.90 / N as f32, true)));
+            }
+            let first = first.as_ref().filter(|_| h.inside);
+            all.into_iter().map(move |m| (*hue, match first { Some(f) => m.both(f), None => m })).collect::<Vec<_>>()
+        }).collect()
     }
 
     /// In layers, as [`crate::logos::flat`] has them.
     pub fn flat(&self, n: usize) -> Vec<(Rgb, Vec<u8>)> {
-        self.layers.par_iter().map(|(hue, ways)| {
-            let mut one = Canvas::new(n, n);
-            one.fill(&placed(ways, Vec2::ZERO, n as f32), [1.0; 3]);
-            (*hue, one.rgba().as_chunks::<4>().0.iter().map(|p| p[3]).collect())
-        }).collect()
+        crate::logos::one_by_one(self.masks(&Canvas::new(n, n), Vec2::ZERO, n as f32), n)
     }
 }
 fn placed(ways: &[Vec<Vec2>], at: Vec2, size: f32) -> Vec<Vec<Vec2>> {

@@ -4,7 +4,7 @@
 //! And what its screens say, dot by dot.
 
 use crate::canvas::lettering;
-use crate::clay::{Clay, Look, Rgb, block, mix};
+use crate::clay::{Clay, Look, Raw, Rgb, block, mix};
 use crate::decor::{FLAT, GLOW, LAID, THIN};
 use crate::unit::rod;
 use crate::wear::{ZONES, an_arm, a_leg, SKULL, TRUNK};
@@ -144,12 +144,16 @@ impl Dash {
         out.push(Piece { part: self.cloth, tint: color.map(|c| 0.05 + 0.42 * c as f32 / 255.0), shine: 0.12, ..base });
         out
     }
-    /// The same where it stands in a room: `at`, turned by `turn`; and what is on the right so far down (0 to 1).
+    /// The same where it stands in a room: `at`, turned by `turn`; and what is on the right so far out of the way (0 to 1).
     pub fn stands(&self, model: u32, m: &Moves, color: Rgb, at: Vec3, turn: Quat, down: f32) -> Vec<Piece> {
         let mut out = self.pieces(model, m, color);
         out.retain(|p| p.part != self.dome);
         for p in &mut out {
-            if p.part == self.gate || p.part == self.stick && p.at.z > 0.0 {
+            if p.part == self.gate {
+                // (Round the upright through the middle, as the half of the dome it lies in does.)
+                let q = Quat::from_rotation_y(-crate::pod::OPEN * down);
+                (p.at, p.turn) = (MIDDLE - q * MIDDLE, q);
+            } else if p.part == self.stick && p.at.z > 0.0 {
                 p.at.y -= 0.72 * down;
             }
             (p.at, p.turn) = (at + turn * p.at, turn * p.turn);
@@ -343,6 +347,18 @@ pub fn dash() -> (Dash, Model) {
 /// The picture on the dome's screen.
 const OUTSIDE: [usize; 2] = [1024, 400];
 
+/// Where the panels of the tub behind the pilot meet (degrees round, the first four on their right), how high it goes, and
+/// how far it is from the middle: on the left, and on the right.
+const TUB: [f32; 9] = [92.0, 114.0, 136.0, 158.0, 180.0, 202.0, 224.0, 246.0, 268.0];
+const TUB_TOP: f32 = -11.0;
+const TUB_R: [f32; 2] = [1.315, 1.345];
+
+fn cloth_lamp(to: Option<&mut Clay>, at: Vec3, q: Quat) {
+    if let Some(c) = to {
+        c.turned_block([0.003, 0.009, 0.018], at, q, LAMP, GLOW);
+    }
+}
+
 /// The seat, the wall behind it with what hums in there, the floor with its pedals, and the dome's screen over all that.
 fn behind(r: &mut Clay, gate: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
     use std::f32::consts::TAU;
@@ -365,55 +381,73 @@ fn behind(r: &mut Clay, gate: &mut Clay, cloth: &mut Clay, screen: &mut Clay) {
         r.turned_block([0.008, 0.018, 0.026], back(0.046, 0.000, s * 0.075), tip, STEEL, FLAT);
         r.rod(0.012, 0.36, Vec3::Y, [n.x - 0.330, n.y + 0.16, s * 0.095], STEEL, THIN);
     }
-    // The wall behind: ribs, boxes, pipes, small lamps in the club's colour.
-    let x = -0.86;
-    r.block([0.05, 0.56, 0.62], [x - 0.05, -0.72, 0.0], mix(DARK, BLACK, 0.5), FLAT);
-    r.block([0.09, 0.030, 0.66], [x, -0.155, 0.0], mix(BODY, DARK, 0.3), FLAT);
-    for i in 0..5 {
-        let z = -0.52 + 0.26 * i as f32;
-        r.block([0.045, 0.30, 0.080], [x + 0.03, -0.49, z], mix(BODY, DARK, [0.2, 0.6, 0.4, 0.7, 0.3][i]), FLAT);
-        for k in 0..3 {
-            r.block([0.004, 0.008, 0.056], [x + 0.078, -0.34 - 0.030 * k as f32, z], BLACK, LAID);
+    // The tub they sit in: it follows the dome all the way down, so that nothing of it reaches through the screen or out of
+    // the pod. In flat panels, boxes and pipes on them, small lamps in the club's colour. (What is on their right goes round
+    // behind the rest when it opens, like the half of the dome there, and lies a little farther out.)
+    for (i, w) in TUB.windows(2).enumerate() {
+        let right = w[1] <= 180.0;
+        let (out, far) = if right { (&mut *gate, TUB_R[1]) } else { (&mut *r, TUB_R[0]) };
+        let on = |a: f32, e: f32, in_: f32| -> (Vec3, Quat) {
+            let d = crate::pod::way(a, e);
+            let (s, c) = a.to_radians().sin_cos();
+            let up = v(-d.y * c, e.to_radians().cos(), -d.y * s);
+            (MIDDLE + d * (far - in_), Quat::from_mat3(&Mat3::from_cols(-d, up, (-d).cross(up))))
+        };
+        let (a, mid) = (w[0], (w[0] + w[1]) * 0.5);
+        for (k, e) in [[-50.5f32, -31.0], [-31.0, TUB_TOP]].into_iter().enumerate() {
+            let c = mix(BODY, DARK, [0.75, 0.45, 0.6, 0.3][(i * 3 + k) % 4]);
+            let p = [[a, e[0]], [w[1], e[0]], [w[1], e[1]], [a, e[1]]].map(|[a, e]| MIDDLE + crate::pod::way(a, e) * far);
+            // (Seen from the middle.)
+            out.add(&Raw { at: p.to_vec(), tri: vec![([0, 1, 2], [c; 3]), ([0, 2, 3], [c; 3])], ..Default::default() }, FLAT);
         }
-        cloth.block([0.004, 0.010, 0.020], [x + 0.079, -0.245, z + 0.030], LAMP, GLOW);
-    }
-    for (z, w) in [(-0.39f32, 0.018f32), (-0.13, 0.024), (0.13, 0.018), (0.39, 0.024)] {
-        r.rod(w, 0.32, Vec3::Y, [x + 0.05, -0.49, z], mix(STEEL, DARK, 0.45), THIN);
+        // A seam where two of them meet, a rail along the top, and a line of light under it.
+        let seam = |e: f32| MIDDLE + crate::pod::way(a, e) * (far - 0.004);
+        out.add(&rod(seam(-50.0), seam(-31.0), 0.010, 5, BLACK), FLAT);
+        out.add(&rod(seam(-31.0), seam(TUB_TOP), 0.010, 5, BLACK), FLAT);
+        let along = |x: f32, e: f32, in_: f32| MIDDLE + crate::pod::way(x, e) * (far - in_);
+        out.add(&rod(along(a, TUB_TOP, 0.012), along(w[1], TUB_TOP, 0.012), 0.022, 7, mix(STEEL, DARK, 0.25)), THIN);
+        out.add(&rod(along(a + 2.0, TUB_TOP - 3.2, 0.014), along(w[1] - 2.0, TUB_TOP - 3.2, 0.014), 0.004, 4, [150, 156, 176]), GLOW);
+        // A box on each, with slots, and a pipe beside it.
+        let (at, q) = on(mid, -24.0, 0.035);
+        out.turned_block([0.030, 0.150, 0.115], at, q, mix(BODY, DARK, [0.2, 0.6, 0.35, 0.7][i % 4]), FLAT);
+        for k in 0..3 {
+            out.turned_block([0.003, 0.007, 0.075], at + q * v(0.031, 0.070 - 0.030 * k as f32, 0.0), q, BLACK, LAID);
+        }
+        cloth_lamp(if right { None } else { Some(&mut *cloth) }, at + q * v(0.031, 0.115, 0.060), q);
+        let (x, e) = on(a + 3.2, -42.0, 0.030);
+        out.turned_block([0.014, 0.010, 0.030], x, e, STEEL, FLAT);
+        out.add(&rod(along(a + 3.2, -44.0, 0.030), along(a + 3.2, -12.0, 0.030), [0.012, 0.017][i % 2], 6, mix(STEEL, DARK, 0.45)), THIN);
     }
     // What the dashboard stands on.
-    r.block([0.090, 0.240, 0.215], [0.800, -0.785, 0.0], mix(BODY, DARK, 0.75), FLAT);
-    r.block([0.110, 0.030, 0.250], [0.790, f + 0.030, 0.0], BLACK, FLAT);
+    r.block([0.080, 0.235, 0.200], [0.770, -0.785, 0.0], mix(BODY, DARK, 0.75), FLAT);
+    r.block([0.090, 0.030, 0.210], [0.755, f + 0.030, 0.0], BLACK, FLAT);
     for (i, p) in panels().iter().enumerate().skip(1) {
         let at = p.on(0.0, -0.02, -0.17);
+        // (Not so far off that its foot would stand outside the dome.)
+        let flat = (at - MIDDLE) * v(1.0, 0.0, 1.0);
+        let at = at + flat * ((0.725 / flat.length()).min(1.0) - 1.0);
         r.turned_block([0.070, 0.230, 0.090], v(at.x, -0.795, at.z), Quat::from_rotation_y(if i == 1 { 0.68 } else { -0.68 }), mix(BODY, DARK, 0.75), FLAT);
-    }
-    // The sides, from the consoles back to the wall, and a rail along them.
-    for s in [1.0f32, -1.0] {
-        let r = if s > 0.0 { &mut *gate } else { &mut *r };
-        r.block([0.40, 0.33, 0.030], [-0.42, -0.70, s * 0.63], mix(BODY, DARK, 0.6), FLAT);
-        r.rod(0.014, 0.42, Vec3::X, [-0.42, -0.330, s * 0.61], STEEL, THIN);
-        r.block([0.38, 0.004, 0.004], [-0.42, -0.395, s * 0.598], [150, 156, 176], GLOW);
     }
     for s in [1.0f32, -1.0] {
         // Pedals.
         r.turned_block([0.075, 0.010, 0.048], v(n.x + 0.420, f + 0.055, s * 0.105), Quat::from_rotation_z(0.22), STEEL, FLAT);
         r.block([0.020, 0.030, 0.020], [n.x + 0.450, f + 0.025, s * 0.105], BLACK, FLAT);
     }
-    let ring: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * TAU).sin_cos(); [MIDDLE.x + q * 1.05, s * 1.05] }).collect();
+    let ring: Vec<[f32; 2]> = (0..28).map(|i| { let (s, q) = (i as f32 / 28.0 * TAU).sin_cos(); [MIDDLE.x + q * 0.835, s * 0.835] }).collect();
     r.laid(&ring, f, mix(DARK, BODY, 0.2), LAID);
     // The dome: its screen where the pilot doesn't look, and the frame between its sections.
     let by = MIDDLE - crate::pod::MID;
-    let mut raw = crate::pod::cap(1.36, [92.0, 268.0], [-51.0, 90.0], 5.0, false, [0; 3], Some(&crate::pod::place));
+    let mut raw = crate::pod::cap(1.36, [92.0, 268.0], [TUB_TOP - 4.0, 90.0], 5.0, false, [0; 3], Some(&crate::pod::place));
     raw.at.iter_mut().for_each(|p| *p += by);
     screen.add(&raw, Look { crease: -1.0, ..GLOW });
     let way = |a: f32, e: f32| MIDDLE + crate::pod::way(a, e) * 1.345;
     for a in [98.0f32, 126.0, 162.0, 198.0, 234.0, 262.0] {
-        for i in 0..26 {
-            let e = |i: i32| -51.0 + i as f32 * 5.2;
+        for i in 0..20 {
+            let e = |i: i32| TUB_TOP + i as f32 * 5.0;
             screen.add(&rod(way(a, e(i)), way(a, e(i + 1)), 0.0065, 5, [10, 11, 16]), GLOW);
         }
     }
-    for e in [-14.0f32, 24.0, 58.0] {
+    for e in [24.0f32, 58.0] {
         for i in 0..30 {
             let a = |i: i32| 92.0 + i as f32 * 5.87;
             screen.add(&rod(way(a(i), e), way(a(i + 1), e), 0.0065, 5, [10, 11, 16]), GLOW);
@@ -727,6 +761,24 @@ mod tests {
         println!("{} points, {} triangles, {d:?}", m.points.len(), m.idx.len() / 3);
         for (_, _, _, [x, y, w, h]) in SCREENS {
             assert!(x + w <= SHEET[0] && y + h <= SHEET[1]);
+        }
+    }
+
+    /// Nothing of the cockpit reaches through the dome's screen, which then would seem to come in through the walls.
+    #[test]
+    fn all_of_it_is_inside_the_dome() {
+        let (d, m) = dash();
+        let parts = [("body", d.body), ("lamps", d.lamps), ("reds", d.reds), ("gate", d.gate), ("room", d.room), ("cloth", d.cloth)];
+        for (name, [first, n]) in parts {
+            let far = m.idx[first as usize..(first + n) as usize].iter().map(|i| Vec3::from(m.points[*i as usize].pos)).max_by(|a, b| a.distance(MIDDLE).total_cmp(&b.distance(MIDDLE))).unwrap();
+            assert!(far.distance(MIDDLE) < 1.358, "{name} at {far}: {:.3} m", far.distance(MIDDLE));
+        }
+        // The panels of the tub look inwards.
+        for [first, n] in [d.gate, d.room] {
+            let t = &m.idx[first as usize..(first + n) as usize];
+            let large = t.chunks_exact(3).map(|t| std::array::from_fn::<_, 3, _>(|k| Vec3::from(m.points[t[k] as usize].pos))).filter(|[a, b, c]| (*b - *a).cross(*c - *a).length() > 0.15 && a.x.max(b.x).max(c.x) < MIDDLE.x && a.distance(MIDDLE) > 1.30);
+            let n = large.inspect(|[a, b, c]| assert!((*b - *a).cross(*c - *a).dot(MIDDLE - *a) > 0.0)).count();
+            assert!(n >= 12, "{n}");
         }
     }
 }

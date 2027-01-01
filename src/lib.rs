@@ -41,6 +41,7 @@ pub mod eleven;
 pub mod league;
 pub mod lines;
 pub mod logos;
+pub mod marks;
 pub mod low;
 #[allow(clippy::approx_constant)]
 pub mod unit;
@@ -65,6 +66,7 @@ pub mod react;
 pub mod talk;
 pub mod temper;
 pub mod trace;
+pub mod traffic;
 pub mod toss;
 pub mod traits;
 pub mod wear;

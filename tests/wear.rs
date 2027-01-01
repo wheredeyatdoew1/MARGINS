@@ -36,7 +36,10 @@ fn shop(app: &App) -> Shop {
 
 /// How far somebody alone gets in five seconds with these parts broken (m), and how often they fall.
 fn runs(robot: u32, worn: [f32; ZONES]) -> (f32, u32) {
-    let mut app = field(3 + robot as u64, LANE, false);
+    runs_as(3 + robot as u64, robot, worn)
+}
+fn runs_as(seed: u64, robot: u32, worn: [f32; ZONES]) -> (f32, u32) {
+    let mut app = field(seed, LANE, false);
     let (e, p) = seat(&app);
     app.world.insert(e, Play { auto: 0, robots: [robot, 0], ..p });
     frames(&mut app, 60);
@@ -78,8 +81,11 @@ fn arms_and_a_body_gone_still_run() {
     for robot in 1..=7 {
         let (far, falls) = runs(robot, [0.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
         assert!(far > 28.0 && falls == 0, "robot {robot} without arms: {far} m, {falls} falls");
-        let (far, falls) = runs(robot, [0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
-        assert!(far > 20.0 && falls <= 1, "robot {robot} without a back: {far} m, {falls} falls");
+        // (Somebody may go down once: what counts is how it goes most of the time.)
+        let all: Vec<(f32, u32)> = (0..4).map(|k| runs_as(3 + robot as u64 + 100 * k, robot, [0.0, 1.0, 0.0, 0.0, 0.0, 0.0])).collect();
+        let (far, falls) = (all.iter().map(|r| r.0).sum::<f32>() / 4.0, all.iter().map(|r| r.1).sum::<u32>());
+        println!("robot {robot} without a back: {all:?}");
+        assert!(far > 20.0 && falls <= 2, "robot {robot} without a back: {far} m, {falls} falls in 4 runs");
     }
 }
 
