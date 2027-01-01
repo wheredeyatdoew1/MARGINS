@@ -82,6 +82,32 @@ fn snapped_from(book: u32, name: &str) -> App {
     app
 }
 
+/// In a play that is picked while they stand there the ball goes to whoever it says, the person is them from the start, and
+/// they toss it back to the passer, who throws it, or keep it.
+#[test]
+fn whoever_the_play_says_gets_the_snap() {
+    for keeps in [false, true] {
+        let mut app = snapped_from(margins::books::find("MAD SCIENCE").unwrap(), "REVERSE RPO");
+        let you = |app: &App| { let p = seat(app).1; men(app).iter().find(|m| m.0 == p.human).unwrap().1 };
+        let has = |app: &App| men(app).iter().find(|m| m.1.carries != 0).map(|m| (m.1.team, m.1.slot));
+        let p = seat(&app).1;
+        assert_eq!((p.snapper, p.taker, you(&app).slot), (eleven::CENTER, seven::RUNNER, seven::RUNNER));
+        frames(&mut app, 24);
+        assert_eq!((has(&app), you(&app).slot), (Some((0, seven::RUNNER)), seven::RUNNER));
+        if keeps {
+            frames(&mut app, 40);
+            assert_eq!((has(&app), you(&app).slot), (Some((0, seven::RUNNER)), seven::RUNNER));
+            continue;
+        }
+        press(&mut app, LATERAL, 2);
+        frames(&mut app, 60);
+        assert_eq!((has(&app), you(&app).slot), (Some((0, 0)), 0));
+        press(&mut app, A, 4);
+        frames(&mut app, 60);
+        assert_eq!(seat(&app).1.tally[THROWS], 1);
+    }
+}
+
 #[test]
 fn eleven_against_eleven_line_up() {
     let mut app = field(1, 0);

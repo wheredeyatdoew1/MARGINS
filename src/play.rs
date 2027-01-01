@@ -2319,7 +2319,7 @@ fn loose(a: &Athlete, side: u32) -> bool {
 }
 
 /// The hand the ball goes to first: the better one, if there is still something to it.
-fn own_hand(a: &Athlete) -> u32 {
+pub fn own_hand(a: &Athlete) -> u32 {
     let own = a.left.min(1);
     if loose(a, own) { 1 - own } else { own }
 }

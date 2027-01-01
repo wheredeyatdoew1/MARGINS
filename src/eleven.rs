@@ -10,7 +10,7 @@ use crate::design::{self, Design};
 use crate::flight::{LOOSE, THROWN};
 use crate::grip::id;
 use crate::mind::{self, Order, ahead_of};
-use crate::play::{LIVE, Man, Pig, Play, SET, WIDE};
+use crate::play::{self, LIVE, Man, Pig, Play, SET, WIDE};
 use crate::seven::{self, BACKER, COVERS, END, GOAL, Place, RUNNER, RUSHERS, YARD};
 use crate::traits::{TACKLING, AGILITY, AWARENESS, BLOCKING, INTELLIGENCE, Job, RUSH, VISION};
 use crate::wear::{HOLDS, LEADS, SAM};
@@ -573,6 +573,23 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
         m.a.path[..l.path.len()].copy_from_slice(&l.path);
         (m.a.duty, m.a.zone, m.a.job) = (l.duty, l.zone, l.job as u32);
         m.a.mark = l.marks.and_then(|k| who.iter().find(|x| x.0 == k)).map_or(NOBODY, |x| x.1);
+    }
+    snaps_to(men, p, called(p).snap);
+}
+
+/// It goes from and to whoever this play says, and the person who was to get it goes on as whoever gets it now.
+fn snaps_to(men: &mut [Man], p: &mut Play, [from, to]: [u32; 2]) {
+    if p.kick != 0 || p.snaps == 0.0 || [p.snapper, p.taker] == [from, to] {
+        return;
+    }
+    let find = |men: &[Man], slot: u32| men.iter().position(|m| m.a.team == 0 && m.a.slot == slot);
+    let (Some(was), Some(now), Some(_)) = (find(men, p.taker), find(men, to), find(men, from)) else { return };
+    (p.snapper, p.taker) = (from, to);
+    men[was].a.carries = 0;
+    let a = &mut men[now].a;
+    (a.carries, a.side, a.secure) = (1, play::own_hand(a), 0.0);
+    if p.human == id(men[was].e) {
+        p.human = id(men[now].e);
     }
 }
 
