@@ -645,10 +645,10 @@ pub(crate) fn contest(men: &[Man], i: usize, pig: &Pig, pace: f32, cut: Option<(
         }
         None => {
             let first = fight::first(men, m.a.team, pig).map(|x| x.0);
-            let (mut o, there, [t, up]) = mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0)), first);
+            let (mut o, there, [t, up, gets]) = mind::in_stride(m, pig, pace, other.map_or(0.0, |x| (1.4 - x.0).clamp(0.0, 1.0)), first);
             // The others have it before that, whatever is done: then nobody is to have it.
             o.swats = first.is_some_and(|f| f < t - 0.22) && t < 0.6;
-            if up > m.size.stands() {
+            if up > gets.min(m.size.stands()) {
                 fight::hop(&mut o, fight::goes_up(m, t, up));
             }
             (o, there)

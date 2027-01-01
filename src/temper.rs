@@ -188,8 +188,8 @@ pub fn after(men: &mut [Man], i: usize, p: &Play, dt: f32) -> Order {
     }
     let (m, foe) = (&men[i], foe.map(|k| &men[k]));
     if m.a.gives == LETS_GO {
-        // (On their feet first; and then it takes them a moment.)
-        o.drops = m.a.mode == UP && m.a.stood > m.a.plan;
+        // (On their feet first; and then it takes them a moment, not so long for whoever has only just got up when it is late.)
+        o.drops = m.a.mode == UP && m.a.stood > m.a.plan.min(((8.5 - p.clock) * 0.5).max(0.62));
         return o;
     }
     if m.a.mode != UP || level(m.vel).length() > 2.4 {

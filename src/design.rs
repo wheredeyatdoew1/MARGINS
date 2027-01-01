@@ -157,6 +157,12 @@ impl Design {
         m.does == Does::Runs && !m.way.is_empty() && !self.steps.iter().rposition(|s| s.throws).is_some_and(|t| self.steps[t].who as usize == k)
     }
 
+    /// Whether all he does is block, somewhere he goes first or right where he is. (Somebody with no way to run can't do
+    /// anything else.)
+    pub fn blocks(&self, k: usize) -> bool {
+        self.men[k].does == Does::Blocks || self.men[k].way.is_empty()
+    }
+
     /// The first step of `from` on where somebody does more with it than to give it away.
     fn next(&self, from: usize) -> Option<&Step> {
         self.steps.iter().skip(from).find(|s| s.runs || s.throws)
@@ -469,7 +475,7 @@ pub fn only_runs(d: &Design) -> bool {
 }
 /// Is there somebody right behind him who blocks for whoever runs?
 pub fn leads(d: &Design, slot: u32) -> bool {
-    who(slot).is_some_and(|k| { let m = &d.men[k]; m.does == Does::Blocks && m.at[0] < -2.2 && m.at[1].abs() < 6.0 && !d.steps.iter().any(|s| s.who as usize == k) })
+    who(slot).is_some_and(|k| { let m = &d.men[k]; d.blocks(k) && m.at[0] < -2.2 && m.at[1].abs() < 6.0 && !d.steps.iter().any(|s| s.who as usize == k) })
 }
 /// Both of them behind him, one in front of the other.
 pub fn heavy(d: &Design) -> bool {
@@ -534,7 +540,7 @@ pub fn line_up(p: &Play, d: &Design) -> (Vec<Place>, [u32; 5]) {
         let near = m.at[1].abs() < 5.8 && m.at[0] > -2.2;
         let job = match k {
             0 => Job::Passer,
-            _ if m.does == Does::Blocks && (near || k > 5) && !d.steps.iter().any(|s| s.who as usize == k) => Job::Blocker,
+            _ if d.blocks(k) && (near || k > 5) && !d.steps.iter().any(|s| s.who as usize == k) => Job::Blocker,
             4 => Job::Runner,
             _ => Job::Receiver,
         };
@@ -623,7 +629,7 @@ fn settle(men: &mut [Man], p: &Play, d: &Design) {
             m.a.job = Job::Passer as u32;
             m.a.throws = -1.0;
         } else if m.a.job == Job::Passer as u32 && !still(k) {
-            m.a.job = if d.men[k].does == Does::Runs { Job::Receiver } else { Job::Runner } as u32;
+            m.a.job = if !d.blocks(k) { Job::Receiver } else { Job::Runner } as u32;
         }
     }
 }
@@ -643,6 +649,10 @@ pub fn gives(p: &Play) -> bool {
 /// It is up to whoever has it whether somebody else gets it: he lets them have it, or he throws it or runs with it himself.
 pub fn offers(p: &Play) -> bool {
     p.phase == LIVE && p.faked == 0 && of(p).is_some_and(|d| d.steps.len() > p.stage as usize + 1 && step(p, d).is_some_and(|s| (s.throws || s.runs) && !s.tosses && s.fakes.is_none()))
+}
+/// He may toss it on to whoever has it next in the play, or run with it himself.
+pub fn tosses(p: &Play) -> bool {
+    p.phase == LIVE && of(p).is_some_and(|d| d.steps.len() > p.stage as usize + 1 && step(p, d).is_some_and(|s| s.runs && s.tosses))
 }
 /// Whom it is meant for next.
 pub fn next(men: &[Man], p: &Play) -> Option<usize> {
@@ -711,6 +721,12 @@ pub fn think(men: &mut [Man], i: usize, c: usize, p: &mut Play, d: &Design, rng:
     if d.steps.iter().any(|s| s.who as usize == k) {
         // He had it and gave it away.
         return Some(Order { go: Vec3::new(-0.6, 0.0, -hole.signum() * 2.0), ..Default::default() });
+    }
+    // (Drawn out there to block on a pass: that is where they do it, and not back in the pocket.)
+    if let Some(q) = m.way.last().filter(|q| k < 6 && !run && q[1].abs() > 3.0) {
+        let post = Vec3::new(p.line + q[0], 0.0, side(p) * q[1]);
+        let foe = (0..men.len()).filter(|x| men[*x].a.team == 1 && men[*x].a.mode == UP && level(men[*x].com - post).length() < 5.0).min_by(|a, b| level(men[*a].com - men[i].com).length().total_cmp(&level(men[*b].com - men[i].com).length()));
+        return Some(foe.map_or_else(|| Order { go: (post - level(men[i].com)).clamp_length_max(3.0), face: Vec3::X, ..Default::default() }, |x| seven::wall(men, i, x, level(men[c].com), 0.72)));
     }
     Some(match (near || k > 5, run) {
         (true, true) => eleven::digs(men, i, p, hole),

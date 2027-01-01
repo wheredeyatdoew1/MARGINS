@@ -293,6 +293,12 @@ pub struct Intent {
     pub look: Option<Vec3>,
     /// How the chest turns against the hips (radians, about up).
     pub twist: f32,
+    /// How the back bends at the waist, as a lean in the body's own frame (ahead, to the right), and how much of the
+    /// chest's own swing a catch takes out of it (0 to 1).
+    pub bend: [f32; 2],
+    pub still: f32,
+    /// Where the chest looks in a dive; zero: down.
+    pub fronts: Vec3,
     /// What its own hands are pulled by (N).
     pub hangs: f32,
     /// A hard push off one foot (m/s^2), for a cut.
@@ -578,7 +584,12 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
         // In the air it can still turn the way it dives.
         let off = vector((to * b[PELVIS].r.inverse()).unit());
         let flat = n.lean.length() > 0.8;
-        let spin = capped(if flat { vector((upright(ahead, (Vec3::Y * 0.35 + ahead).normalize()) * b[CHEST].r.inverse()).unit()) * 60.0 } else { off * 60.0 } - b[CHEST].v.ang * 9.0, if slides { 40.0 } else { 14.0 });
+        let along = (Vec3::Y * 0.35 + ahead).normalize();
+        // (Rolled round its own length to a ball that comes from the side, as far as from belly to flank.)
+        let looks = Vec3::NEG_Y * 0.55 + n.fronts;
+        let front = (looks - along * looks.dot(along)).normalize_or(Vec3::NEG_Y);
+        let lies = if n.fronts == Vec3::ZERO { upright(ahead, along) } else { Quat::from_mat3(&Mat3::from_cols(front, along, front.cross(along))).unit() };
+        let spin = capped(if flat { vector((lies * b[CHEST].r.inverse()).unit()) * 60.0 } else { off * 60.0 } - b[CHEST].v.ang * 9.0, if slides { 40.0 } else if n.fronts != Vec3::ZERO { 34.0 } else { 14.0 });
         for x in b.iter_mut() {
             x.v.lin += spin.cross(x.x.pos - com) * dt;
             x.v.ang += spin * dt;
@@ -922,8 +933,10 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
         want[foot(k)] = Want { to: (sh.inverse() * flat).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 0.8 + 0.8 * runs };
     }
     // Shoulders go against the hips, and stay over them.
-    let swing = wave(a.gait + 0.25) * going * (0.18 + 0.14 * (speed / 7.0).min(1.0));
-    let chest = if upright_now { to } else { b[PELVIS].r } * turned(Vec3::Y, -swing + n.twist);
+    let swing = wave(a.gait + 0.25) * going * (0.18 + 0.14 * (speed / 7.0).min(1.0)) * (1.0 - n.still);
+    // (Bent first, over the hips as they are, and turned about the back as it then lies.)
+    let bends = if n.bend == [0.0; 2] { Quat::IDENTITY } else { Quat::arc(Vec3::Y, Vec3::new(n.bend[0], 1.0, n.bend[1]).normalize()) };
+    let chest = if upright_now { to } else { b[PELVIS].r } * bends * turned(Vec3::Y, -swing + n.twist);
     let bow = if slides { 0.12 } else if a.mode == FALL || a.mode == DOWN { 0.35 } else { 0.06 + 0.25 * n.low + 0.45 * a.dips };
     want[CHEST] = Want { to: (b[PELVIS].r.inverse() * chest * turned(Vec3::Z, -bow)).unit(), tone: limp.max(0.3), firm: 1.4 };
     if a.mode == RISE {

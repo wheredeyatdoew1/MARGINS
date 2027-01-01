@@ -629,6 +629,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let u = o.l.as_ref().map_or(1, |l| l.club(1).men[0]);
             all = vec![vec![Do::Open(Page::Person(u))], vec![Do::Back, Do::Open(Page::Kit(1))], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Person(u))], vec![Do::Sub(0)]];
         }
+        "crest" => {
+            let on = |k: i8| Do::Part(36, k);
+            all = vec![vec![Do::Open(Page::Kit(1)), Do::Who(true), Do::Sub(3)], vec![on(1), on(4), on(7), on(8)], vec![on(1), on(2), on(3), on(6)], vec![Do::Limb(1)], vec![on(1), Do::Part(37, 5), Do::Part(37, 1)], vec![Do::Back, Do::Limb(3)], vec![on(2), Do::Part(37, 0), Do::Part(37, 2)], vec![Do::Back, Do::Limb(0)], vec![on(3)]];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -723,12 +727,23 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
         l.clubs[b].brand.sign = margins::brand::pictures().first().map_or(Sign::Crest(3), |p| Sign::Picture(p.clone()));
     }
     // (MARGINS_COATS: the home side has every part painted by itself.)
-    if std::env::var_os("MARGINS_COATS").is_some() {
+    let coats = std::env::var("MARGINS_COATS").unwrap_or_default();
+    if coats == "crest" {
+        // (Both have crests all over, moved a little.)
+        for c in l.game(id).map_or([0; 2], |g| g.clubs()) {
+            let mut kit = l.wears(c, 0);
+            for (k, s) in [(1, [true, false]), (2, [true, false]), (3, [true, false]), (5, [true; 2]), (7, [true; 2]), (9, [false, true]), (0, [false, true])] {
+                kit.paint.parts[k] = kit.paint.parts[k].crested(k, s);
+            }
+            kit.paint.parts[1].moved = [0, 1, 2];
+            l.sews(c, 0, kit);
+        }
+    } else if !coats.is_empty() {
         let c = l.game(id).map_or(0, |g| g.home);
         let mut kit = l.wears(c, 0);
         for (k, o) in kit.paint.parts.iter_mut().enumerate() {
             let ink = crate::palette::FIRST;
-            *o = margins::coats::Coat { base: Some(ink[(k * 7 + 9) % 48]), second: Some(ink[(k * 11 + 3) % 48]), third: None, ink: Some(ink[(k * 5) % 48]), pattern: Some(16 + (k % 10) as u8), text: [2, 3, 0, 2, 3, 4, 1, 4, 1, 3, 0][k] };
+            *o = margins::coats::Coat { base: Some(ink[(k * 7 + 9) % 48]), second: Some(ink[(k * 11 + 3) % 48]), third: None, ink: Some(ink[(k * 5) % 48]), pattern: Some(16 + (k % 10) as u8), text: [2, 3, 0, 2, 3, 4, 1, 4, 1, 3, 0][k], moved: [0; 3] };
         }
         l.sews(c, 0, kit);
     }
@@ -996,5 +1011,44 @@ pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<St
         written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, round.as_ref().map_or(Vec::new(), |r| r.boards()))?);
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}
+
+/// How somebody takes a ball ([`crate::catches`]): a row of moments for each of these, from two sides, without the stadium.
+pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, String> {
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let mut written = Vec::new();
+    for n in ns {
+        let c = crate::catches::case(*n);
+        let mut left: Vec<f32> = vec![0.42, 0.25, 0.12, 0.02, -0.08, -0.35];
+        let mut bad = None;
+        let v = crate::catches::one(&c, |app, me, t| {
+            if left.first().is_none_or(|x| t > *x) || bad.is_some() {
+                return;
+            }
+            let k = 6 - left.len() as u64;
+            left.remove(0);
+            crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+            let at = |k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().find(|(l, _)| l.of == me && l.limb == k as u32).map_or(glam::Vec3::ZERO, |x| x.1.pos);
+            let hips = at(margins::body::PELVIS);
+            let way = glam::Quat::from_rotation_y(-c.way.to_radians()) * glam::Vec3::X;
+            for (j, from) in [glam::Vec3::new(-way.z, 0.16, way.x) * 3.4, way * 3.4 + glam::Vec3::Y * 0.5].into_iter().enumerate() {
+                let to = hips.with_y(1.1);
+                let view = View { eye: to + from, target: to, fov_y_deg: 42.0, near: 0.12, far: 900.0 };
+                let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: true, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+                match shot(&mut r, app, &f, n * 100 + k * 2 + j as u64, &view, Vec::new(), &[], None, Vec::new()) {
+                    Ok(p) => written.push(p),
+                    Err(e) => bad = Some(e),
+                }
+            }
+        })?;
+        if let Some(e) = bad {
+            return Err(e);
+        }
+        eprintln!("{v}");
+    }
     Ok(written)
 }

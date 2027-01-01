@@ -260,7 +260,7 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
             let mut p = crew::pose(Stance::Stands(1));
             p.hands[0] = (Vec3::new(0.20, 1.15, 0.30), Vec3::new(0.0, -1.0, 0.4), Vec3::Y, Vec3::NEG_X, grip);
             let look = Look { made: 1, gear: 3, bare: true, skin: 2, ..Look::default() };
-            let mut f = crew::body(&look, &Suit([[120, 90, 200]; 3]), &p, false, false, &[]);
+            let mut f = crew::body(&look, &Suit([[120, 90, 200]; 3]), &p, false, &[]);
             let k = r.add_model(&std::mem::take(&mut f.clay).model(None)).ok_or("no room")?;
             for (j, from) in [Vec3::new(1.0, 0.1, 0.0), Vec3::new(0.45, 0.15, 1.0), Vec3::new(0.65, 0.1, -1.0)].into_iter().enumerate() {
                 let (cw, ch) = (w / 4.0, h / 3.0);

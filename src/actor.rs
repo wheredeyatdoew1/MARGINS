@@ -149,7 +149,7 @@ pub struct Posed {
 impl Actor {
     pub fn new(look: &Look, suit: &Suit) -> Actor {
         let a = apart();
-        let f = crew::body(look, suit, &a.pose(), false, false, &GRIPS);
+        let f = crew::body(look, suit, &a.pose(), false, &GRIPS);
         let j = crew::joints(look, &a.pose());
         let rest = bones(&j, &a);
         let n = f.clay.points.len();

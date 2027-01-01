@@ -4,7 +4,7 @@
 //! the shoulders back to it, off their shoes they scoop it, and flat through the air both forearms go in under it. How well it is judged is up to their hands: a bad guess is put right
 //! the nearer the ball comes, but whoever sees it too late has got ready for the wrong catch.
 
-use crate::body::{CHEST, arm, fore, hand, sign};
+use crate::body::{CHEST, PELVIS, arm, fore, hand, sign};
 use crate::flight::{self, LOOSE, THROWN};
 use crate::play::{Man, Pig};
 use crate::traits::HANDS;
@@ -78,17 +78,10 @@ impl Size {
     }
 }
 
-/// So long before it is there nobody changes their mind any more (s): good hands see to the last moment.
-fn sure(good: f32) -> f32 {
-    0.16 + 0.24 * (1.0 - good)
-}
+/// So long before it is there nobody changes their mind any more (s).
+const SURE: f32 = 0.16;
 /// Hands are out all the way for it (s).
 const OUT: f32 = 0.36;
-
-/// By how much this one is out about where a ball will be that takes `t` seconds yet (m).
-pub fn astray(a: &Athlete, t: f32) -> Vec3 {
-    Vec3::from_array(a.reads_it) * (0.03 + 1.25 * (1.0 - a.live[HANDS] / 99.0)) * (t / 0.5).min(1.3)
-}
 
 /// Which catch is right for a ball that comes by there (as the chest sees it: ahead, up, to the right), for somebody
 /// with such hands and others so near; `now`: what they have in mind already. And the hand, if it is one.
@@ -96,7 +89,9 @@ pub fn astray(a: &Athlete, t: f32) -> Vec3 {
 pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool; 2], now: u32) -> (u32, usize) {
     let side = if there.z >= 0.0 { 0 } else { 1 };
     // (Nobody goes to and fro between two that are as good.)
-    let keep = |k: u32| if now == k { 0.05 } else { 0.0 };
+    let keep = |k: u32| if now == k { 0.09 } else if now != 0 { -0.03 } else { 0.0 };
+    // (Over the shoulder, or in front with thumbs together, they stay with too.)
+    let stays = if matches!(now, BASKET | TRIANGLE) { 0.09 } else { 0.0 };
     match free {
         [true, false] => return (ONE_HAND, 0),
         [false, true] => return (ONE_HAND, 1),
@@ -109,7 +104,7 @@ pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool
     if there.x < 0.10 + thick + 2.0 * keep(BACK) && (0.22 + broad - keep(BACK)..0.62 * far + keep(BACK)).contains(&there.z.abs()) && (-0.40..0.62).contains(&there.y) {
         return (BACK, side);
     }
-    if (0.46 - keep(HIGH)..size.up + 1.40 * size.arm + keep(HIGH)).contains(&there.y) && there.z.abs() < 0.34 * far + keep(HIGH) && there.x < 0.62 * far {
+    if (0.46 + stays - keep(HIGH)..size.up + 1.40 * size.arm + keep(HIGH)).contains(&there.y) && there.z.abs() < 0.34 * far + keep(HIGH) && there.x < 0.62 * far {
         return (HIGH, side);
     }
     if there.y < -0.46 + keep(SHOE) && there.z.abs() < 0.40 + keep(SHOE) {
@@ -120,7 +115,7 @@ pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool
     if there.z.abs() > both - keep(ONE_HAND) || there.y > size.up + 1.20 * size.arm - keep(ONE_HAND) {
         return (ONE_HAND, side);
     }
-    if there.z.abs() > 0.34 - keep(SIDE) {
+    if there.z.abs() > 0.34 + stays - keep(SIDE) {
         return (SIDE, side);
     }
     // No time to get both hands out in front of it: what is nearest to them closes on it from above and below.
@@ -134,18 +129,18 @@ pub fn fits(there: Vec3, size: &Size, t: f32, good: f32, crowd: f32, free: [bool
     if there.x < 0.56 + thick + keep(BODY) && there.z.abs() < 0.24 + keep(BODY) && (-0.55..high).contains(&there.y) { (BODY, side) } else { (TRIANGLE, side) }
 }
 
-/// What the hands of `m` do about the ball just now; `own`: how deep its chest is, `free`: which arms it can use. `None`
+/// What the hands of `m` do about the ball just now, and how soon it is there; `own`: how deep its chest is, `free`: which arms it can use. `None`
 /// while there is nothing to reach for.
-pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Option<[Option<Goes>; 2]> {
+pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Option<([Option<Goes>; 2], f32)> {
     let (p, v) = (pig.t.pos, pig.v.lin);
     if pig.b.state == LOOSE && pig.b.dead == 0 && p.y < 0.7 && m.a.throws < 0.0 && m.chest().distance(p) < 1.25 {
         // On the ground: a hand on each side of it.
         let ahead = level(p - m.com).normalize_or(Vec3::X);
         let across = ahead.cross(Vec3::Y);
-        return Some([0, 1].map(|k| {
+        return Some(([0, 1].map(|k| {
             let at = p + v * 0.03 + across * sign(k) * 0.075;
             Some(Goes { at, palm: (p - at).normalize_or(ahead), along: (Vec3::NEG_Y * 0.7 + ahead * 0.6).normalize() })
-        }));
+        }), 0.0));
     }
     let mine = pig.b.from == crate::grip::id(m.e) && pig.b.touched == 0;
     if m.o.leaves && pig.b.state == THROWN || !matches!(pig.b.state, THROWN | LOOSE) || pig.b.dead != 0 || m.a.mode == DOWN && !(crate::low::slides(&m.a) && m.a.clock < 0.7) || pig.b.state == THROWN && (mine || pig.b.from == NOBODY) {
@@ -182,18 +177,18 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         return None;
     }
     let good = m.a.live[HANDS] / 99.0;
-    let there = where_at(t) - m.chest() + astray(&m.a, t);
+    let there = where_at(t) - m.chest();
     let seen = Vec3::new(there.dot(ahead), there.y, there.dot(right));
     // From behind, over the shoulder: there is no chest in its way, only hands held out in front of the run.
     let over = past(t).normalize_or(-ahead).dot(ahead) > 0.35 && free == [true; 2];
-    if m.a.catch == 0 || t > sure(good) {
+    if m.a.catch == 0 || t > SURE {
         let (how, side) = fits(seen, &size, t, good, m.o.crowd.min(1.0), free, m.a.catch);
         // (Nor is there for one down low: the chest is over it.)
         let how = if (over || slides || m.a.dips > 0.25) && how == BODY { TRIANGLE } else { how };
         let how = match how {
             // (On its way down it can't choose any more.)
             TRIANGLE | BODY | HIGH | SHOE | BACK | SIDE | CLAP if m.a.dove == crate::low::DIVE && m.a.mode != crate::UP => LAYOUT,
-            BACK | TRIANGLE | CLAP if over => BASKET,
+            BACK | TRIANGLE | CLAP | SHOE if over => BASKET,
             _ => how,
         };
         (m.a.catch, m.a.catch_side) = (how, side as u32);
@@ -209,7 +204,7 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
     // Out for it, the nearer it is; before that they wait in front, on its way.
     let u = ((0.95 - t) / (0.95 - OUT)).clamp(0.0, 1.0);
     let u = u * u * (3.0 - 2.0 * u);
-    Some([0, 1].map(|k| {
+    Some(([0, 1].map(|k| {
         let z = sign(k);
         let goes = match how {
             ONE_HAND if k != one => return None,
@@ -242,7 +237,7 @@ pub fn plan(m: &mut Man, pig: &Pig, own: f32, free: [bool; 2], dt: f32) -> Optio
         }
         let wait = m.chest() + (goes.at - m.chest()) * if how == BODY { 0.9 } else { 0.62 } + ahead * if how == BODY { 0.10 } else { 0.05 };
         Some(Goes { at: wait.lerp(goes.at, u), ..goes })
-    }))
+    }), t))
 }
 
 /// The same for one that comes over the shoulder: out in front, little fingers together and palms up, so that it falls
@@ -266,7 +261,9 @@ fn high(c: Vec3, way: Vec3, ahead: Vec3, right: Vec3, k: usize) -> Goes {
 /// a dive, further under it still.
 fn scoop(c: Vec3, way: Vec3, ahead: Vec3, flat: bool, k: usize) -> Goes {
     let across = Vec3::new(-ahead.z, 0.0, ahead.x) * sign(k);
-    let palm = (Vec3::Y * if flat { 1.1 } else { 0.8 } - level(way) * 0.5 - across * 0.38).normalize_or(Vec3::Y);
+    // (The higher it comes, the more they are behind it and not under it.)
+    let low = if flat { ((0.75 - c.y) / 0.45).clamp(0.0, 1.0) } else { 1.0 };
+    let palm = (Vec3::Y * if flat { 0.30 + 0.80 * low } else { 0.8 } - level(way) * (1.0 - 0.5 * low) - across * 0.38).normalize_or(Vec3::Y);
     let f = ahead * 0.9 - across * 0.22 + Vec3::NEG_Y * if flat { 0.0 } else { 0.25 };
     Goes { at: c - palm * 0.074 + across * 0.052, palm, along: (f - palm * f.dot(palm)).normalize_or(ahead) }
 }
@@ -279,26 +276,55 @@ fn clap(c: Vec3, way: Vec3, ahead: Vec3, right: Vec3, k: usize) -> Goes {
     Goes { at: c + way * 0.055 + Vec3::Y * over * 0.078 + right * z * 0.020, palm, along: (f - palm * f.dot(palm)).normalize_or(ahead) }
 }
 
-/// What the trunk does for a catch: how far the shoulders go round (rad, about up), and how far it bends over (level, as
-/// a lean). The hips stay with the run; the chest goes to where the ball will be, and arms that don't get there from a
-/// chest that is upright get there from one that isn't.
-pub fn trunk(m: &Man, goes: &[Option<Goes>; 2]) -> (f32, Vec3) {
+/// What the trunk does for a catch: how far the shoulders go round (rad), how the back bends at the waist (a lean in
+/// the body's own frame: ahead, to the right), and how far all of it leans over from the feet (level). Hips stay with
+/// the run, or the way they fly; the shoulders go to where the ball will be, so that both arms get there: down to a low
+/// one, over the hip to a wide one, back for one behind the head. Off the ground it is the same about the hips as they
+/// lie there.
+pub fn trunk(m: &Man, (goes, t): &([Option<Goes>; 2], f32)) -> (f32, [f32; 2], Vec3) {
     let n = goes.iter().flatten().count();
     if n == 0 {
-        return (0.0, Vec3::ZERO);
+        return (0.0, [0.0; 2], Vec3::ZERO);
     }
     let at = goes.iter().flatten().map(|g| g.at).sum::<Vec3>() / n as f32;
+    let feet = m.a.mode == crate::UP;
     let ahead = Vec3::new(m.a.ahead[0], 0.0, m.a.ahead[1]);
     let right = Vec3::new(-ahead.z, 0.0, ahead.x);
-    let d = at - m.chest();
-    let (x, z) = (d.dot(ahead), d.dot(right));
+    // From the waist, which stays where it is, and from the shoulders over it as they would be with a straight back.
+    let waist = m.chest() - m.b[CHEST].r * Vec3::Y * WAIST;
+    let d = at - waist;
+    let high = WAIST + m.size.up;
+    let d = if feet { Vec3::new(d.dot(ahead), d.y, d.dot(right)) } else { m.b[PELVIS].r.inverse() * d } - Vec3::Y * high;
+    let (long, out) = (d.length().max(0.05), libm::sqrtf(d.x * d.x + d.z * d.z));
     // (One hand goes further with its own shoulder in front.)
-    let one = if m.a.catch == ONE_HAND { -0.45 * z.signum() } else { 0.0 };
-    let twist = if m.a.catch == BACK { -0.85 * z.signum() } else { (-libm::atan2f(z, x.max(0.12)) * 0.75 + one).clamp(-0.85, 0.85) };
-    let short = (level(d).length() - 0.80 * m.size.arm - m.size.deep).max(0.0) + 0.45 * (z.abs() - 0.30).max(0.0);
-    let feet = m.a.mode == crate::UP;
-    (twist, if feet { level(d).normalize_or_zero() * (1.1 * short).min(0.34) } else { Vec3::ZERO })
+    let one = m.a.catch == ONE_HAND;
+    // How far round: all the way to it if it lies out there, hardly at all for one right over or under them.
+    let much = ((out / long - 0.12) / 0.38).clamp(0.0, 1.0);
+    let round = if m.a.catch == BACK { -1.05 * d.z.signum() } else { (-libm::atan2f(d.z, d.x.max(0.02)) * much + if one { -0.45 * d.z.signum() } else { 0.0 }).clamp(-1.05, 1.05) };
+    // What both arms get to from there, square to it.
+    let arm = 0.90 * m.size.arm;
+    let gets = if one { arm + 0.8 * m.size.wide } else { libm::sqrtf((arm * arm - m.size.wide * m.size.wide).max(0.04)) };
+    let short = (long - gets).max(0.0);
+    let way = if out > 0.06 { [d.x / out, d.z / out] } else { [1.0, 0.0] };
+    // (Nothing to bend for when it is straight up.)
+    let helps = if d.y > 0.0 { (out / long) * (out / long) } else { (out / long).max(0.6) };
+    // (On the knees it is low already, and would only go over on its face.)
+    let most = if d.x < 0.0 { 0.45 } else if crate::low::slides(&m.a) { 0.35 } else if !feet { 0.45 } else { 0.90 };
+    let b = (short * helps / high * 1.5).min(most);
+    let left = (short - 0.7 * high * b).max(0.0) * helps;
+    let lean = if feet { (ahead * way[0] + right * way[1]) * (0.9 * left + 0.25 * b).min(0.36) } else { Vec3::ZERO };
+    // (Arms go up over the head from a back that gives way a little.)
+    let back = 0.32 * ((d.y / long - 0.55) / 0.40).clamp(0.0, 1.0);
+    // (The shoulders open up first; down for it only once it is about there.)
+    let soon = |from: f32, all: f32| { let u = ((from - t) / (from - all)).clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) };
+    let (turns, goes) = (soon(0.90, 0.40), soon(0.55, 0.24));
+    // (In the air all of the body comes round already.)
+    let round = if feet { round } else { 0.35 * round };
+    (round * turns, [(way[0] * b - back) * goes, way[1] * b * goes], lean * goes)
 }
+
+/// From the middle of the chest down to where the back bends (m).
+const WAIST: f32 = 0.24;
 
 /// Whether a ball that was only just caught is looked after before anything else: off the ground, on the way down, or
 /// with one of the others `near` (m).
@@ -366,12 +392,5 @@ mod tests {
         assert!(fresh(&one(crate::LEAP, 0.2, 50.0), 9.0) && fresh(&one(crate::UP, 0.2, 50.0), 1.0));
         assert!(!covers(&one(crate::UP, 0.2, 90.0), 9.0) && !covers(&one(crate::FALL, 4.0, 50.0), 1.0));
         assert!(covers(&one(crate::FALL, 4.0, 90.0), 1.0) && !fresh(&one(crate::FALL, 4.0, 90.0), 1.0));
-    }
-
-    #[test]
-    fn good_hands_judge_it_better() {
-        let one = |x: f32| Athlete { live: [x; crate::traits::COUNT], reads_it: [1.0, 0.0, 0.0], ..Default::default() };
-        assert!(astray(&one(95.0), 0.5).length() < 0.1 && astray(&one(55.0), 0.5).length() > 0.35);
-        assert!(astray(&one(55.0), 0.05).length() < 0.1);
     }
 }

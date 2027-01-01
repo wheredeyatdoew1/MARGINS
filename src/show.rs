@@ -748,7 +748,7 @@ impl Show {
             rect(out, x, y, w * 0.5, h - foot, see(c, 1.0));
             logo(out, self.facts.clubs[s.side] as u8, x + w * 0.25, y + (h - foot) * 0.5, 300.0 * k, 0.30);
             // Their pilot in front of the club's own colour.
-            if since > 0.5 && let Some(p) = self.moods[i].picture(crew, &s.robot, [w * 0.5 - 24.0 * k, h - foot - 24.0 * k]) {
+            if since > 0.5 && let Some(p) = self.moods[i].alive(crew, &s.robot, [w * 0.5 - 24.0 * k, h - foot - 24.0 * k]) {
                 insets.push(p);
                 out.push(UiShape { picture: insets.len() as u32, ..UiShape::panel(x + 12.0 * k, y + 12.0 * k, w * 0.5 - 24.0 * k, h - foot - 24.0 * k, 0.0, see(BONE, 1.0)) });
             }

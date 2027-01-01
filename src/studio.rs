@@ -733,16 +733,12 @@ impl Studio {
         let Some(h) = self.hold.take() else { return };
         if let Hold::Man(k, way) = h {
             let far = way.iter().map(|q| apart(*q, way[0])).fold(0.0, f32::max);
-            let has = self.has(k);
             let m = &mut self.d.men[k];
             match self.tool {
                 _ if far < 0.9 && self.tool != Tool::Place => {}
                 Tool::Ways => {
                     m.way = corners(&way);
-                    // (Somebody in the middle who goes somewhere goes there to block, until one says he catches.)
-                    if !has && (k < 6) {
-                        m.does = Does::Runs;
-                    }
+                    // (It is the way of what they do: whoever blocks goes there to block, until one says that they catch.)
                 }
                 Tool::Motion => {
                     m.moves = way.last().map(|q| [q[0].min(-0.9), q[1]]);
@@ -757,13 +753,13 @@ impl Studio {
         }
         self.named();
     }
-    /// The other button: what somebody does is taken off them.
+    /// The other button: where somebody goes is taken off them. (What they do stays, for the next line that is drawn.)
     pub fn right(&mut self, m: Option<[f32; 2]>) {
         let Some(k) = m.filter(|_| self.draws && self.hold.is_none()).and_then(|m| self.near(self.place(m))) else { return };
         self.change();
         self.on = k;
         let m = &mut self.d.men[k];
-        (m.way, m.does, m.moves) = (Vec::new(), Does::Blocks, None);
+        (m.way, m.moves) = (Vec::new(), None);
         self.named();
     }
     pub fn rolls(&mut self, by: i32) {
@@ -1081,7 +1077,7 @@ impl Studio {
         p.center(Face::Big, 30.0, SHORT[k], x + 32.0, y + 62.0, INK);
         p.fit(Face::Bold, 19.0, WHOLE[k], x + 80.0, y + 50.0, w - 80.0, LIT);
         let catches = self.d.catches(k);
-        let what = if has { "HAS THE BALL IN THIS PLAY" } else if self.d.snap[0] as usize == k && !catches { "SNAPS IT, THEN BLOCKS" } else if catches { "RUNS A ROUTE, CAN CATCH" } else if m.way.is_empty() { "BLOCKS" } else { "GOES THERE, THEN BLOCKS" };
+        let what = if has { "HAS THE BALL IN THIS PLAY" } else if self.d.snap[0] as usize == k && !catches { "SNAPS IT, THEN BLOCKS" } else if catches { "RUNS A ROUTE, CAN CATCH" } else if m.does == Does::Runs && m.way.is_empty() { "NO ROUTE YET: DRAW ONE" } else if m.way.is_empty() { "BLOCKS" } else { "GOES THERE, THEN BLOCKS" };
         p.fit(Face::Mono, 12.0, what, x + 80.0, y + 76.0, w - 80.0, DIM);
         let mut at = y + 110.0;
         let half = (w - 8.0) * 0.5;
@@ -1107,7 +1103,8 @@ impl Studio {
             p.para(Face::Mono, 12.0, "CHOOSE MOTION ABOVE THE FIELD AND PULL THEM TO WHERE THEY GO BEFORE THE SNAP.", x, at + 10.0, w, 3, DIM);
         }
         at += 92.0;
-        p.para(Face::Mono, 12.0, "PULL A CORNER OF A ROUTE TO MOVE IT. RIGHT CLICK SOMEBODY TO TAKE THEIR ROUTE AWAY.", x, at, w, 3, DIM);
+        let say = if m.does == Does::Blocks && !has { "THEY BLOCK: THE LINE YOU DRAW IS WHERE THEY GO TO DO IT. PRESS RUNS A ROUTE FIRST TO MAKE THEM A RECEIVER." } else { "PULL A CORNER OF A ROUTE TO MOVE IT. RIGHT CLICK SOMEBODY TO TAKE THEIR ROUTE AWAY." };
+        p.para(Face::Mono, 12.0, say, x, at, w, 3, DIM);
     }
 
     /// The field, from above.
@@ -1335,6 +1332,10 @@ mod tests {
         for d in [Do::From(under), Do::Step(0, Part::Who), Do::Man(4), Do::Gives, Do::Man(0), Do::Step(0, Part::Runs), Do::Step(0, Part::Tosses)] {
             s.act(d);
         }
+        for k in [1, 2] {
+            s.act(Do::Man(k));
+            s.act(Do::Runs(true));
+        }
         s.draws(1, &[[11.0, 0.0], [18.0, 6.0]]);
         s.draws(2, &[[9.0, 0.0], [7.5, -1.5]]);
         s.draws(4, &[[-3.4, 3.4], [2.5, 5.0]]);
@@ -1345,6 +1346,18 @@ mod tests {
         assert!(s.d.catches(7));
         s.act(Do::Undo);
         assert!(!s.d.catches(7));
+        // The same for everybody: whoever is set to block goes there to block, whoever runs a route gets a new one.
+        for k in [3, 5] {
+            s.act(Do::Man(k));
+            s.act(Do::Runs(false));
+            s.draws(k, &[[2.0, 0.0], [4.0, 5.0]]);
+            assert!(!s.d.men[k].way.is_empty() && s.d.men[k].does == Does::Blocks && !s.d.catches(k), "{k}");
+            s.act(Do::Runs(true));
+            assert!(s.d.catches(k));
+            s.draws(k, &[[6.0, 0.0], [9.0, 3.0]]);
+            assert!(s.d.catches(k), "{k}");
+            (0..3).for_each(|_| drop(s.act(Do::Undo)));
+        }
         for (k, q) in [(1, [18.0, 6.0]), (2, [7.5, -1.5])] {
             let m = &s.d.men[k];
             let end = m.way[m.way.len() - 1];

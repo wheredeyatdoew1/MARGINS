@@ -365,7 +365,7 @@ impl Ui {
         let (x, y) = (size.0 - 34.0 * k - ww, size.1 - 18.0 * k - wh);
         rect(&mut out, x, y, ww, wh, see(INK, 1.0));
         let b = 5.0 * k;
-        if let Some(i) = self.caught.1.picture(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
+        if let Some(i) = self.caught.1.alive(&self.crew, &name, [ww - 2.0 * b, wh - 2.0 * b]) {
             self.insets.push(i);
             out.push(UiShape { picture: 1, ..UiShape::panel(x + b, y + b, ww - 2.0 * b, wh - 2.0 * b, 0.0, see(BONE, 1.0)) });
         }
@@ -1013,7 +1013,7 @@ impl Ui {
         let end = size.0 - 52.0 * k - wide_;
         let mut room = size.0 - 52.0 * k - x;
         self.proud.feel(&self.crew, &s.robot, crate::pilot::GOOD, dt);
-        if large.is_some() && settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.picture(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
+        if large.is_some() && settings::on(Is::Pilots) && !s.robot.is_empty() && let Some(i) = self.proud.alive(&self.crew, &s.robot, [wide_ - 8.0 * k, high - 8.0 * k]) {
             room = end - 40.0 * k - x;
             rect(out, end, y + 16.0 * k, wide_, high, see(INK, 1.0));
             self.insets.push(i);
@@ -1092,8 +1092,10 @@ impl Ui {
             &[]
         } else if p.phase == play::OVER {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY")] }
-        } else if pocket && p.phase == play::SET && seven {
+        } else if (pocket || p.eleven != 0 && a.team == 0 && p.kick == 0) && p.phase == play::SET && seven {
             &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY"), ("RT", "HOLD SHIFT", "PLAY ART"), ("PAD UP", "ENTER", "SIMULATE IT")]
+        } else if !pocket && a.carries != 0 && a.team == 0 && margins::design::tosses(p) {
+            &[("LB", "X", "TOSS IT ON"), ("RT", "SHIFT", "KEEP IT AND RUN"), ("LT RS", "Q E", "JUKE")]
         } else if pocket && a.carries != 0 && (eleven::meets(p) || margins::design::offers(p)) {
             if eleven::only_runs(p) { &[("LB", "SPACE", "KEEP IT")] } else { &[("LB", "SPACE", "KEEP IT"), ("A X Y B RB", "1 2 3 4 5", "THROW IT")] }
         } else if pocket && a.carries != 0 && p.eleven != 0 {

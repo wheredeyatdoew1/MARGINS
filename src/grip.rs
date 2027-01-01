@@ -184,22 +184,30 @@ pub fn take_player(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), s
 
 /// Hand `side` closes on the ball if it touches it. (A hold on the middle of it: fingers all round a ball turn it with
 /// the hand, `turn`, and nothing is left for it to swing about. In front of its palm the fingers of `open` get to it first.)
-pub fn take_ball(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), open: Option<&Hand>, side: usize, ball: (Entity, &Transform)) -> bool {
+/// `comes`: how far the ball goes in this step. A fast one is a hand's length on by the next look: whatever it goes
+/// through on the way there counts too, or it would only knock against the hand that was there for it.
+pub fn take_ball(w: &mut World, me: (Entity, &Athlete, &DollShape, &[Body]), open: Option<&Hand>, side: usize, ball: (Entity, &Transform), comes: Vec3) -> bool {
     let (l, h) = (&me.2.limbs[hand(side)], &me.3[hand(side)]);
-    let (.., gap) = between(line(l, h), ball_line(ball.1));
-    let front = open.is_some_and(|x| (ball.1.pos - h.x.pos).normalize_or_zero().dot(h.r * x.palm) > 0.70);
-    if gap > if front { FINGERS } else { TOUCH } {
-        return false;
-    }
+    let mine = line(l, h);
+    let looks = ((comes.length() / 0.03) as u32).min(8);
+    let Some(at) = (0..=looks).map(|k| ball.1.pos + comes * (k as f32 / looks.max(1) as f32)).find(|at| {
+        let (.., gap) = between(mine, ball_line(&Transform { pos: *at, ..*ball.1 }));
+        let front = open.is_some_and(|x| (*at - h.x.pos).normalize_or_zero().dot(h.r * x.palm) > 0.70);
+        gap <= if front { FINGERS } else { TOUCH }
+    }) else { return false };
     let g = Grip { by: id(me.0), side: side as u32, kind: ON_BALL, on: id(ball.0), limb: 0, ..Default::default() };
-    spawn(w, g, (h, ball.1.pos), (ball.0, ball.1, ball.1.pos), on_ball(me.1, false));
+    spawn(w, g, (h, at), (ball.0, ball.1, ball.1.pos), on_ball(me.1, false));
     true
 }
 
-/// Whether hand `side` meets the ball, and which way it would knock it.
-pub fn meets_ball(s: &DollShape, b: &[Body], side: usize, ball: &Transform) -> Option<Vec3> {
-    let (p, q, gap) = between(line(&s.limbs[hand(side)], &b[hand(side)]), ball_line(ball));
-    (gap < 0.05).then(|| (q - p).normalize_or(Vec3::Y))
+/// Whether hand `side` meets the ball somewhere on its way in this step (`comes`), and which way it would knock it.
+pub fn meets_ball(s: &DollShape, b: &[Body], side: usize, ball: &Transform, comes: Vec3) -> Option<Vec3> {
+    let mine = line(&s.limbs[hand(side)], &b[hand(side)]);
+    let looks = ((comes.length() / 0.03) as u32).min(8);
+    (0..=looks).find_map(|k| {
+        let (p, q, gap) = between(mine, ball_line(&Transform { pos: ball.pos + comes * (k as f32 / looks.max(1) as f32), ..*ball }));
+        (gap < 0.05).then(|| (q - p).normalize_or(Vec3::Y))
+    })
 }
 
 /// How far the front of a limb is from its middle.
@@ -283,7 +291,8 @@ pub fn wrench(on: &Athlete, by: &Athlete) -> f32 {
 pub fn lost(x: &Held) -> bool {
     let far = match x.g.kind {
         ON_PLAYER => 0.30,
-        _ => 0.115,
+        // (Only just closed on: what is left of its way into the hand isn't torn open yet.)
+        _ => 0.115 + 0.100 * ((0.25 - x.g.since) / 0.15).clamp(0.0, 1.0),
     };
     x.g.left < 0.12 || x.h.gap > far
 }

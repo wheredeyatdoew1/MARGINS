@@ -633,6 +633,8 @@ struct Coat<'a> {
     /// Where a pattern of its own goes, if this is only one part, and what is written there instead of what comes there.
     frame: Option<coats::Frame>,
     text: Option<Option<Written>>,
+    /// Its crest, and whether there are two of this part, and whether it is the head.
+    crest: Option<(coats::Crest, bool, bool)>,
     /// Its bare metal is painted.
     covers: bool,
 }
@@ -664,8 +666,22 @@ impl Coat<'_> {
         if matches!(what, 1 | 2) && !self.covers {
             return self.plain[what];
         }
+        // (A crest: how much of it is here, and whether nothing else is then.)
+        let (mut sign, mut alone) = ([0.0; 4], false);
+        if let Some((crest, pair, head)) = &self.crest {
+            let [x, y, z] = crest.place.at.map(|v| v as f32);
+            let front = crest.place.front;
+            let first = if front && !pair { n.x >= 0.0 } else { p.z < 0.0 };
+            let on = if front { if *pair { n.x >= 0.45 } else { n.x.abs() >= 0.45 } } else if *head { !arm && n.z.abs() >= 0.45 && p.y >= m.neck + 0.06 } else { w.z * sg >= 0.55 };
+            alone = if *head { true } else if front && *pair { n.x >= 0.0 } else { crest.sides[!first as usize] };
+            if on && crest.sides[!first as usize] {
+                let across = if front { -(p.z - if *pair { sg * z } else { z }) * n.x.signum() } else { (q.x - x) * sg };
+                sign = cell(0.5 + across / crest.size as f32, 0.5 + (q.y - y) / crest.size as f32, &self.signs.own, self.signs.sign);
+            }
+        }
+        let signed = |c: Vec3| c.lerp(Vec3::new(sign[0], sign[1], sign[2]), sign[3]);
         if what == 4 && self.text.is_none() {
-            return self.second.lerp(self.third, lb);
+            return signed(self.second.lerp(self.third, lb));
         }
         let mut c = self.base.lerp(self.second, lb).lerp(self.third, lc.min(1.0) * (1.0 - lb));
         let body = c;
@@ -702,6 +718,9 @@ impl Coat<'_> {
                 }
             };
         }
+        if alone {
+            return signed(c);
+        }
         if !arm && n.x.abs() >= 0.45 && p.y >= m.waist + 0.05 && p.y <= m.neck + 0.02 {
             let (big, down) = ([0.205, 0.250, 0.150, 0.150][m.core], [0.064, 0.060, 0.066, 0.060][m.core]);
             c = digits(c, -p.z * n.x.signum(), p.y - (m.shoulder - down), big);
@@ -711,7 +730,8 @@ impl Coat<'_> {
             c = digits(c, (q.x - sx) * sg, q.y - (m.shoulder + sy), ss);
         }
         if !arm && n.z.abs() >= 0.45 && p.y >= m.neck + 0.06 {
-            let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)][m.head];
+            let (hy, hx, hs) = coats::ON_HEADS[m.head];
+            let (hy, hx, hs) = (hy as f32, hx as f32, hs as f32);
             let l = cell(0.5 + (p.x - hx) * sg / hs, 0.5 + (p.y - (m.neck + 0.012 + hy)) / hs, &self.signs.own, self.signs.sign);
             c = c.lerp(Vec3::new(l[0], l[1], l[2]), l[3]);
         }
@@ -719,7 +739,7 @@ impl Coat<'_> {
             let l = cell(0.5 + (p.y - (m.ankle + 0.52 * m.shin)) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17, &self.signs.own, self.signs.letters);
             c = c.lerp(self.edge.lerp(self.number, l[0]), l[3]);
         }
-        c
+        signed(c)
     }
 }
 
@@ -802,14 +822,15 @@ impl Shape {
         let own = part.map(|p| whole.parts[p]).unwrap_or_default();
         let digits = if tag.number > 9 { vec![(tag.number / 10 % 10) as usize, (tag.number % 10) as usize] } else { vec![tag.number as usize] };
         let plain = bare(&paint).map(float);
-        let text = part.filter(|_| own.text != coats::AS_IT_COMES).map(|p| {
+        let crest = part.and_then(|p| self.kit.crest(p, &own).map(|c| (c, self.frames[p].out() > 0.0, p == coats::HEAD)));
+        let text = part.filter(|_| own.text != coats::AS_IT_COMES && crest.is_none()).map(|p| {
             let word = Some(tag.word(own.text)).filter(|w| !w.is_empty()).map(coats::word);
             let wide = if own.text == coats::NUMBER { 0.62 * digits.len() as f64 / 0.80 } else { word.as_ref()?.wide as f64 };
             Some(Written { at: self.kit.place(p, wide), word })
         });
         Coat {
             signs, m: self.marks, digits, base: float(paint.base), second: float(paint.second), third: float(paint.third), number: float(paint.number), edge: float(paint.edge), glass: plain[3], plain,
-            frame: part.filter(|_| own.pattern.is_some()).map(|p| self.frames[p]), text, covers: part.is_some_and(|p| self.bare[p]) && own.base.is_some(), p: paint,
+            frame: part.filter(|_| own.pattern.is_some()).map(|p| self.frames[p]), text, crest, covers: part.is_some_and(|p| self.bare[p]) && own.base.is_some(), p: paint,
         }
     }
 

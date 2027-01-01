@@ -33,6 +33,18 @@ const PATTERN: u8 = 32;
 const FIGURE: u8 = 33;
 const PLAIN: u8 = 34;
 const TEXT: u8 = 35;
+const SIGN: u8 = 36;
+const MOVE: u8 = 37;
+/// Where a crest can go on a uniform at a press: what it is called, which part that is, and on which of its two sides.
+const PLACES: [(&str, usize, [bool; 2]); 9] = [
+    ("HEAD", coats::HEAD, [true; 2]), ("CHEST", coats::TORSO, [true, false]), ("BACK", coats::TORSO, [false, true]), ("WAIST", coats::WAIST, [true, false]), ("SHOULDERS", 3, [true; 2]), ("UPPER ARMS", 4, [true; 2]),
+    ("FOREARMS", 5, [true; 2]), ("THIGHS", 7, [true; 2]), ("SHINS", coats::SHINS, [true; 2]),
+];
+/// On which sides of one part, by the number it has in the list there.
+const SIDES: [[bool; 2]; 4] = [[false; 2], [true; 2], [true, false], [false, true]];
+fn sides_of(part: usize) -> [&'static str; 4] {
+    if matches!(part, coats::TORSO | coats::WAIST) { ["NO CREST", "FRONT AND BACK", "FRONT", "BACK"] } else { ["NO CREST", "BOTH SIDES", "LEFT", "RIGHT"] }
+}
 /// Which bones a part's picture shows.
 const SHOWS: [&[usize]; PARTS.len()] = [&[2], &[1], &[0], &[3], &[3], &[4], &[5], &[9], &[10], &[10], &[11]];
 
@@ -469,13 +481,15 @@ impl Office {
     fn paint_box(&mut self, p: &mut P, l: &League, club: u8, kit: &margins::league::Kit, from: impl Fn([f32; 4]) -> [f32; 4]) {
         let (about, paint, suit) = (self.wardrobe.about, kit.paint, kit.suit());
         let set = self.wardrobe.set;
-        let tab = if about == About::Pilot { 0 } else { (self.sub() as usize).min(2) };
+        let tab = if about == About::Pilot { 0 } else { (self.sub() as usize).min(3) };
         let w = PANEL_;
         let tall = match (about, tab) {
             (About::Pilot, _) => 560.0,
             (_, 0) => 640.0,
             (_, 1) => 880.0,
-            (About::Unit, _) => 330.0,
+            (About::Unit, 2) => 330.0,
+            (About::Unit, _) => 750.0,
+            (_, 3) => 620.0,
             _ => 470.0,
         };
         let x = p.w - w - (p.w * 0.055).clamp(40.0, 150.0);
@@ -527,8 +541,8 @@ impl Office {
         let mut at = y + 104.0;
         let part = if let About::Part(i) = about { Some(i as usize % PARTS.len()) } else { None };
         if about != About::Pilot {
-            let words = ["COLORS", "PATTERN", if part.is_some() { "TEXT" } else { "NUMBERS" }];
-            let one = (iw + 6.0) / 3.0 - 6.0;
+            let words = ["COLORS", "PATTERN", if part.is_some() { "TEXT" } else { "NUMBERS" }, "CREST"];
+            let one = (iw + 6.0) / 4.0 - 6.0;
             for (i, word) in words.into_iter().enumerate() {
                 let bx = ix + i as f32 * (one + 6.0);
                 let (lit, own) = (p.place(Do::Sub(i as u8), bx, at, one, 40.0), tab == i);
@@ -539,7 +553,7 @@ impl Office {
         }
         let hero = Wardrobe::hero(l, club);
         // (What would be on it, on the part itself.)
-        let want = |paint: Paint| hero.map(|q| Want::Unit { spec: q.spec, paint: paint.on(q.skeleton()), tag: q.tag(), bones: part.map_or(&[1, 3, 6][..], |i| SHOWS[i]), dot: 0.0035, yaw: part.filter(|_| tab == 2).map_or(YAW, |i| if ASIDE[i] { 0.85 } else { YAW }) });
+        let want = |paint: Paint| hero.map(|q| Want::Unit { spec: q.spec, paint: paint.on(q.skeleton()), tag: q.tag(), bones: part.map_or(&[1, 3, 6][..], |i| SHOWS[i]), dot: 0.0035, yaw: part.filter(|_| tab >= 2).map_or(YAW, |i| if ASIDE[i] { 0.85 } else { YAW }) });
         match tab {
             0 => {
                 let own: Coat = part.map_or(Coat::NONE, |i| paint.parts[i]);
@@ -589,6 +603,44 @@ impl Office {
                 }));
                 self.shown(p, PATTERN, &list, ix, at, iw, y + tall - 22.0 - at, 4);
             }
+            3 => {
+                let bottom = y + tall - 22.0;
+                let Some(i) = part else {
+                    // All of them at once, each on or off.
+                    let list: Vec<(Do, &str, bool, Option<Want>)> = PLACES.iter().enumerate().map(|(k, (n, i, s))| {
+                        let mut q = paint;
+                        let has = (0..2).all(|j| !s[j] || paint.parts[*i].crests(*i)[j]);
+                        q.parts[*i] = q.parts[*i].crested(*i, *s);
+                        // (Each from where it is seen.)
+                        let yaw = if *n == "BACK" { std::f32::consts::PI - YAW } else if ASIDE[*i] { 0.85 } else { YAW };
+                        let bones: &[usize] = if *n == "SHOULDERS" { &[1, 3] } else { SHOWS[*i] };
+                        (Do::Part(SIGN, k as i8), *n, has, want(q).map(|w| match w { Want::Unit { spec, paint, tag, .. } => Want::Unit { spec, paint, tag, bones, dot: 0.0035, yaw }, w => w }))
+                    }).collect();
+                    let end = self.shown(p, SIGN, &list, ix, at, iw, bottom - 66.0 - at, 3);
+                    p.para(Face::Mono, 12.0, "PRESS WHERE YOU WANT IT, AND AGAIN TO TAKE IT OFF. CLICK A PART OF THE UNIT TO MOVE ITS CREST, SIZE IT, OR HAVE IT ON ONE SIDE ONLY.", ix, end + 16.0, iw, 3, DIM);
+                    self.comes_in(p, first, [x, y, w, tall]);
+                    return;
+                };
+                let now = paint.parts[i].crests(i);
+                let names = sides_of(i);
+                let list: Vec<(Do, &str, bool, Option<Want>)> = SIDES.iter().enumerate().map(|(k, s)| {
+                    let mut q = paint;
+                    q.parts[i] = q.parts[i].crested(i, *s);
+                    (Do::Part(SIGN, k as i8), names[k], now == *s, want(q))
+                }).collect();
+                at = self.shown(p, SIGN, &list, ix, at, iw, 300.0, 2) + 10.0;
+                if now != [false; 2] {
+                    let m = paint.parts[i].moved;
+                    let across = if matches!(i, coats::TORSO | coats::WAIST) { ["LEFT", "RIGHT"] } else if coats::in_front(i) { ["INWARD", "OUTWARD"] } else { ["BACK", "FORWARD"] };
+                    let one = (iw + 8.0) / 3.0 - 8.0;
+                    for (k, word) in [across[0], "UP", "SMALLER", across[1], "DOWN", "LARGER"].into_iter().enumerate() {
+                        p.button(Do::Part(MOVE, k as i8), word, ix + (k % 3) as f32 * (one + 8.0), at + (k / 3) as f32 * 44.0, one, 36.0, false);
+                    }
+                    if m != [0; 3] {
+                        p.button(Do::Part(MOVE, 6), "WHERE IT WAS", ix, at + 88.0, iw, 32.0, false);
+                    }
+                }
+            }
             _ => {
                 let list: Vec<(Do, &str, bool, Option<Want>)> = match part {
                     Some(i) => TEXTS.iter().enumerate().map(|(k, n)| {
@@ -601,11 +653,15 @@ impl Office {
                 self.shown(p, TEXT, &list, ix, at, iw, y + tall - 22.0 - at, 3);
             }
         }
-        // (It comes as everything else does.)
+        self.comes_in(p, first, [x, y, w, tall]);
+    }
+
+    /// It comes as everything else does.
+    fn comes_in(&self, p: &mut P, first: usize, b: [f32; 4]) {
         let late = self.wardrobe.since - 0.28;
         if late < 0.4 {
             let k = p.k;
-            crate::kit::comes(p.out, first, [x * k, y * k, w * k, tall * k], late, 9.0, k, LIT);
+            crate::kit::comes(p.out, first, b.map(|v| v * k), late, 9.0, k, LIT);
         }
     }
 
@@ -694,6 +750,32 @@ impl Office {
             (Do::Part(PATTERN, k), _) if k >= 0 => p.pattern = k as u8,
             (Do::Part(FIGURE, k), _) => p.figures = k as u8,
             (Do::Part(TEXT, k), About::Part(i)) => p.parts[i as usize % PARTS.len()].text = k as u8 % TEXTS.len() as u8,
+            (Do::Part(SIGN, k), About::Unit) => {
+                let (_, i, s) = PLACES[k as usize % PLACES.len()];
+                let (o, mut now) = (p.parts[i], p.parts[i].crests(i));
+                let has = (0..2).all(|j| !s[j] || now[j]);
+                (0..2).filter(|j| s[*j]).for_each(|j| now[j] = !has);
+                p.parts[i] = o.crested(i, now);
+            }
+            (Do::Part(SIGN, k), About::Part(i)) => {
+                let i = i as usize % PARTS.len();
+                let s = SIDES[k as usize % SIDES.len()];
+                p.parts[i] = p.parts[i].crested(i, s);
+                // (Turned round for whoever wants it behind.)
+                if !ASIDE[i] {
+                    self.wardrobe.goal[1] = if s == [false, true] && !coats::pair(i) { std::f32::consts::PI } else { 0.0 };
+                }
+            }
+            (Do::Part(MOVE, k), About::Part(i)) => {
+                let m = &mut p.parts[i as usize % PARTS.len()].moved;
+                match k {
+                    6 => *m = [0; 3],
+                    k => {
+                        let (axis, by) = [(0, -1), (1, 1), (2, -1), (0, 1), (1, -1), (2, 1)][k as usize % 6];
+                        m[axis] = (m[axis] + by).clamp(-coats::STEPS, coats::STEPS);
+                    }
+                }
+            }
             (Do::Part(PLAIN, _), About::Part(i)) => {
                 let o = &mut p.parts[i as usize % PARTS.len()];
                 *[&mut o.base, &mut o.second, &mut o.third, &mut o.ink][slot.min(3)] = None;
@@ -790,10 +872,10 @@ mod tests {
                 d.map(|d| o.act(d));
             }
             let now = o.l.as_ref().unwrap().wears(3, 0).paint;
-            assert_eq!(now.parts[k], Coat { base: Some(ink), second: Some(ink), third: None, ink: Some(ink), pattern: Some(20), text: 2 });
+            assert_eq!(now.parts[k], Coat { base: Some(ink), second: Some(ink), third: None, ink: Some(ink), pattern: Some(20), text: 2, moved: [0; 3] });
             assert_eq!((now.base, now.pattern), (plain.paint.base, plain.paint.pattern));
             assert!((k + 1..PARTS.len()).all(|j| !now.own(j)));
-            for t in 0..3 {
+            for t in 0..4 {
                 let _ = o.act(Do::Sub(t));
                 waits(&mut o);
                 for (r, d) in o.places.iter().filter(|p| !matches!(p.1, Do::Limb(_))) {
@@ -827,6 +909,48 @@ mod tests {
         assert_eq!((o.wardrobe.about, o.at), (About::Both, Page::Kit(3)));
         let _ = o.act(Do::Back);
         assert_ne!(o.at, Page::Kit(3));
+    }
+
+    /// A crest goes wherever it is put, on either side, moved and sized, and off again; what was there comes back.
+    #[test]
+    fn a_crest_goes_where_it_is_put() {
+        let mut o = studio();
+        let _ = o.act(Do::Open(Page::Kit(3)));
+        waits(&mut o);
+        let _ = o.act(Do::Who(true));
+        let _ = o.act(Do::Sub(3));
+        waits(&mut o);
+        let plain = o.l.as_ref().unwrap().wears(3, 0).paint;
+        let on = |o: &Office, i: usize| o.l.as_ref().unwrap().wears(3, 0).paint.parts[i].crests(i);
+        assert!(on(&o, coats::HEAD) == [true; 2] && (1..PARTS.len()).all(|i| on(&o, i) == [false; 2]));
+        for (k, (n, i, s)) in PLACES.iter().enumerate() {
+            let d = Do::Part(SIGN, k as i8);
+            assert!(o.places.iter().any(|p| p.1 == d), "{n}");
+            let was = on(&o, *i);
+            let _ = o.act(d);
+            let now = on(&o, *i);
+            assert!((0..2).all(|j| now[j] == if s[j] { *i != coats::HEAD } else { was[j] }), "{n}: {was:?} {now:?}");
+        }
+        assert_eq!(on(&o, coats::TORSO), [true; 2]);
+        (0..PLACES.len()).for_each(|k| drop(o.act(Do::Part(SIGN, k as i8))));
+        assert_eq!(o.l.as_ref().unwrap().wears(3, 0).paint, plain);
+        // One part by itself: on one side only, higher and larger, never further than it goes, and back.
+        for i in 0..PARTS.len() {
+            let _ = o.act(Do::Limb(i as u8));
+            let _ = o.act(Do::Part(SIGN, 2));
+            waits(&mut o);
+            assert_eq!(on(&o, i), [true, false]);
+            for k in [1, 5, 0] {
+                assert!(o.places.iter().any(|p| p.1 == Do::Part(MOVE, k)), "{k} on {}", PARTS[i]);
+                (0..30).for_each(|_| drop(o.act(Do::Part(MOVE, k))));
+            }
+            assert_eq!(o.l.as_ref().unwrap().wears(3, 0).paint.parts[i].moved, [-coats::STEPS, coats::STEPS, coats::STEPS]);
+            let _ = o.act(Do::Part(MOVE, 6));
+            assert_eq!(o.l.as_ref().unwrap().wears(3, 0).paint.parts[i].moved, [0; 3]);
+            let _ = o.act(Do::Part(SIGN, if i == coats::HEAD { 1 } else { 0 }));
+            let _ = o.act(Do::Back);
+        }
+        assert_eq!(o.l.as_ref().unwrap().wears(3, 0).paint, plain);
     }
 
     /// The wheel: what is turned to is on the uniform, goes into the palette when somebody wants it there, and a right click

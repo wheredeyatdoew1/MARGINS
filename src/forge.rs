@@ -550,7 +550,16 @@ fn one(name: &str, k: &Kit, paint: &Paint, tag: &Tag, part: Option<usize>, words
         }
     };
     let mut image = sheet;
-    if let (Some(p), true) = (part, coat.text != coats::AS_IT_COMES) {
+    let crest = part.and_then(|p| k.crest(p, &coat).map(|c| (p, c)));
+    // (Where there is one nothing else is.)
+    let rest = match crest {
+        Some((p, c)) => {
+            let way = if c.place.front { "n.x" } else { "-p.z" };
+            match c.sides { _ if p == coats::HEAD => " * 0.0".into(), _ if c.place.front && p != coats::TORSO && p != coats::WAIST => " * step(n.x, 0.0)".into(), [true, true] => " * 0.0".into(), [true, false] => format!(" * step({way}, 0.0)"), _ => format!(" * step(0.0, {way})") }
+        }
+        None => String::new(),
+    };
+    if let (Some(p), true) = (part, coat.text != coats::AS_IT_COMES && crest.is_none()) {
         // Something else than what comes there: a word, or the number.
         let text = tag.word(coat.text);
         let (cell, drawn) = (words.find(text), (!text.is_empty()).then(|| coats::word(text)));
@@ -579,19 +588,34 @@ fn one(name: &str, k: &Kit, paint: &Paint, tag: &Tag, part: Option<usize>, words
         let core = spec.0[1] as usize % 4;
         let big = [0.205, 0.250, 0.150, 0.150][core];
         let yc = j.shoulder - [0.064, 0.060, 0.066, 0.060][core];
-        digits("nc", "-p.z * sign(n.x)", &format!("y0 - {}", f(yc)), big, &format!("step(0.45, abs(n.x)) * (1.0 - arm) * step({}, y0) * step(y0, {})", f(j.waist + 0.05), f(j.neck + 0.02)), &mut var);
+        digits("nc", "-p.z * sign(n.x)", &format!("y0 - {}", f(yc)), big, &format!("step(0.45, abs(n.x)) * (1.0 - arm) * step({}, y0) * step(y0, {}){rest}", f(j.waist + 0.05), f(j.neck + 0.02)), &mut var);
         let (ss, sy, sx) = [(0.128, -0.070, 0.0), (0.170, -0.105, 0.0), (0.084, -0.010, -0.030), (0.068, 0.006, 0.0)][spec.0[2] as usize % 4];
         // (Eyespots have that place.)
         if paint.pattern != 2 {
-            digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y)", f(j.shoulder - 0.24)), &mut var);
+            digits("ns", &format!("(q.x - ({})) * sg", f(sx)), &format!("q.y - {}", f(j.shoulder + sy)), ss, &format!("step(0.6, abs(m.z)) * arm * step({}, q.y){rest}", f(j.shoulder - 0.24)), &mut var);
         }
-        let (hy, hx, hs) = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)][spec.0[0] as usize % 8];
+        let (hy, hx, hs) = coats::ON_HEADS[spec.0[0] as usize % 8];
         var("lo", format!("sheet(vec2<f32>(0.5 + (p.x - ({})) * sg / {}, 0.5 + (y0 - {}) / {}), vec2<f32>(8.0, 8.0), {}.0)", f(hx), f(hs), f(j.neck + 0.012 + hy), f(hs), sign));
-        marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)), "lo.rgb".into()));
+        marks.push(("lo".into(), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0){rest}", f(j.neck + 0.06)), "lo.rgb".into()));
         // (Written up the shin's outer side, as on the side of a car.)
         let ty = j.ankle + 0.52 * j.shin;
         var("wo", format!("sheet(vec2<f32>(0.5 + (y0 - {}) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), {}.0)", f(ty), letters));
-        marks.push(("wo".into(), format!("step(0.6, n.z * sg) * (1.0 - arm) * step(y0, {}) * step({}, y0)", f(j.knee), f(j.ankle)), format!("mix({edge}, {num}, wo.r)")));
+        marks.push(("wo".into(), format!("step(0.6, n.z * sg) * (1.0 - arm) * step(y0, {}) * step({}, y0){rest}", f(j.knee), f(j.ankle)), format!("mix({edge}, {num}, wo.r)")));
+    }
+    if let Some((p, c)) = crest {
+        let [x, y, z] = c.place.at;
+        let pair = k.frame(p).out() > 0.0;
+        let (across, mut when) = if c.place.front {
+            (if pair { format!("-(p.z - sg * {}) * sign(n.x)", f(z)) } else { format!("-(p.z - {}) * sign(n.x)", signed(z)) }, if pair { "step(0.45, n.x)" } else { "step(0.45, abs(n.x))" }.to_string())
+        } else if p == coats::HEAD {
+            (format!("(p.x - ({})) * sg", f(x)), format!("step(0.45, abs(n.z)) * (1.0 - arm) * step({}, y0)", f(j.neck + 0.06)))
+        } else {
+            (format!("(q.x - ({})) * sg", f(x)), "step(0.55, m.z * sg)".into())
+        };
+        let way = if c.place.front && !pair { "n.x" } else { "-p.z" };
+        when += &match c.sides { [true, false] => format!(" * step(0.0, {way})"), [false, true] => format!(" * step({way}, 0.0)"), _ => String::new() };
+        var("cr", format!("sheet(vec2<f32>(0.5 + ({across}) / {}, 0.5 + (q.y - {}) / {}), vec2<f32>(8.0, 8.0), {sign}.0)", f(c.size), f(y), f(c.size)));
+        marks.push(("cr".into(), when, "cr.rgb".into()));
     }
     let on = |from: &str| marks.iter().fold(from.to_string(), |skin, (v, when, c)| format!("mix({skin}, {c}, {v}.a * {when})"));
     // Trim plates take the second colour, or the third where the pattern has put the second.
@@ -600,7 +624,8 @@ fn one(name: &str, k: &Kit, paint: &Paint, tag: &Tag, part: Option<usize>, words
     let (mut bare, mut metal) = (bare, metal);
     if let Some(p) = part {
         if coat.text != coats::AS_IT_COMES {
-            var("trim", on(&trim));
+            // (A plate that isn't painted has nothing but the crest.)
+            var("trim", if crest.is_some() { marks.last().map_or(trim.clone(), |(v, when, c)| format!("mix({trim}, {c}, {v}.a * {when})")) } else { on(&trim) });
             trim = "trim".into();
         }
         // (Where nothing is ever painted the bare parts are, once somebody has picked a colour.)
@@ -761,12 +786,12 @@ fn body(k: &Kit) -> String {
         let (a, b) = if s != 0.0 { ends } else { (ends.1, ends.0) };
         (a, b, half[0].min(half[1]), format!(", block: Some(({}, {}))", num(half[0]), num(half[1])))
     };
-    for (i, more) in [(0, ""), (1, ", swing: 34, twist: 32, rub: 5"), (2, ", swing: 46, twist: 78, rub: 2")] {
+    for (i, more) in [(0, ""), (1, ", swing: 46, twist: 62, rub: 5"), (2, ", swing: 46, twist: 78, rub: 2")] {
         let (p, q, w, block) = upright(i, 0.0);
         limb(i, "", p, q, w, &format!("{block}{more}"));
     }
     for (n, s) in [("r", 1.0), ("l", -1.0)] {
-        for (i, more) in [(3, format!(", cone: Some((0.62, -0.30, {:.2})), swing: 108, twist: 80, rub: 1.2", 0.72 * s)), (4, format!(", hinge: Some((0, {:.5}, {:.5})), least: -4, most: 148, rub: 0.6, apart: true", R * s, R)), (5, ", swing: 62, twist: 100, rub: 0.2, apart: true".into())] {
+        for (i, more) in [(3, format!(", cone: Some((0.62, -0.30, {:.2})), swing: 124, twist: 80, rub: 1.2", 0.72 * s)), (4, format!(", hinge: Some((0, {:.5}, {:.5})), least: -4, most: 148, rub: 0.6, apart: true", R * s, R)), (5, ", swing: 62, twist: 100, rub: 0.2, apart: true".into())] {
             let (lo, hi, _) = b[i];
             let (x, o) = ((lo[0] + hi[0]) / 2.0, (lo[2] + hi[2]) / 2.0);
             let at = |t: f64| [x, j.shoulder + R * (t + o), s * (j.shoulder_z + R * (o - t))];
