@@ -1411,17 +1411,22 @@ impl Office {
     fn rooms(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("RUN IT", Do::Sub(0)), ("RULES", Do::Sub(1))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("TIME AND CLUB", Do::Sub(0)), ("RULES", Do::Sub(1))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let y = TOP + 64.0;
         match sub {
             0 => {
                 let cw = (w * 0.76).min(1080.0);
-                p.head("LET IT RUN", x, y, cw);
-                p.para(Face::Mono, 13.0, "Day by day, every club looks after itself: games, signings, trades, coaches, contracts, the draft. It stops when there is something for you to decide, or when you say so.", x, y + 34.0, cw, 4, DIM);
-                self.clock_row(p, l, x, y + 130.0, cw);
-                p.head("WHICH CLUB IS YOURS", x, y + 230.0, cw);
-                p.para(Face::Mono, 13.0, "None has to be. Take one over at any time, change to another, or give it back and only watch.", x, y + 264.0, cw, 3, DIM);
+                p.head(if l.is_live() { "LIVE CLOCK" } else { "ADVANCE TIME" }, x, y, cw);
+                let about = if l.is_live() { format!("This league runs on a live clock, also while the game is closed. Between games a day goes by at {}. Games are always played at normal speed.", margins::league::live::called(l.rules.live).to_lowercase().replace("real time", "normal speed")) } else { "All clubs are run by the computer: games, signings, trades, coaches, contracts and the draft. Time stops when you have a decision to make, or when you stop it.".into() };
+                p.para(Face::Mono, 13.0, &about, x, y + 34.0, cw, 4, DIM);
+                if l.is_live() {
+                    self.ticks(p, l, x, y + 122.0, 440.0, 56.0);
+                } else {
+                    self.clock_row(p, l, x, y + 130.0, cw);
+                }
+                p.head("YOUR CLUB", x, y + 230.0, cw);
+                p.para(Face::Mono, 13.0, "Choose a club to run. You can switch to another one at any time, or run none and only watch.", x, y + 264.0, cw, 3, DIM);
                 let n = l.clubs.len();
                 let cols = if n > 8 { 8 } else { 4 };
                 let one = (cw - 10.0 * (cols - 1) as f32) / cols as f32;
@@ -1436,7 +1441,7 @@ impl Office {
                 }
                 if l.you.is_some() {
                     let d = Do::Leave;
-                    p.button(d, if self.sure == Some(d) { "SURE?" } else { "ONLY WATCH AGAIN" }, x, y + 328.0 + n.div_ceil(cols) as f32 * (tall + 10.0), 300.0, 44.0, false);
+                    p.button(d, if self.sure == Some(d) { "SURE?" } else { "STOP RUNNING THIS CLUB" }, x, y + 328.0 + n.div_ceil(cols) as f32 * (tall + 10.0), 300.0, 44.0, false);
                 }
             }
             _ => {

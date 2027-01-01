@@ -647,6 +647,14 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
             all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo])];
         }
+        // (A league with a clock of its own, with games on.)
+        "live" => {
+            let l = on_air(seed, shape);
+            let on = l.live.air[1].game;
+            let next = l.games.iter().filter(|g| g.week == l.week && g.played.is_none() && l.on_air(g.id).is_none()).map(|g| g.id).max().unwrap_or(on);
+            o.l = Some(l);
+            all = vec![vec![Do::Open(crate::office::HOME)], vec![Do::Open(Page::Game(on)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Open(Page::Tab(1))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Game(next))], vec![Do::Watch(next)], vec![Do::Watch(next)], vec![Do::Hold, Do::Open(crate::office::HOME)]];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -722,6 +730,20 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     Ok(written)
 }
 
+/// A league with a clock of its own in its third week, with a few games on.
+fn on_air(seed: u64, shape: usize) -> margins::league::League {
+    let mut l = margins::league::League::with(seed, margins::league::shape::Rules { live: 2, ..margins::league::shape::shaped(shape) }, false);
+    let long = std::time::Duration::from_secs(1000);
+    let mut now = 1_000_000_000u64;
+    l.goes_on(now, long);
+    while l.week < 3 || l.live.air.len() < 3 || l.live.air.iter().any(|a| a.done() < 40) {
+        now += if l.live.air.is_empty() { 60_000 } else { 9_000 };
+        l.goes_on(now, long);
+    }
+    l.live.seen = margins::league::live::clock();
+    l
+}
+
 /// Pictures of a game of a league as the window shows it, what people write meanwhile included.
 pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Vec<String>, String> {
     margins::plug_in();
@@ -789,7 +811,17 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     let px = (size.0 as f32, size.1 as f32);
     let mut written = Vec::new();
     let last = shots.iter().copied().max().unwrap_or(1);
+    // (MARGINS_TICKER: it is one of several that are on; 2: and something has just happened in another one.)
+    let tick = std::env::var("MARGINS_TICKER").ok();
+    let others = tick.is_some().then(|| on_air(seed, 2));
     for i in 1..=last {
+        if let Some(o) = &others {
+            let a = &o.live.air[1];
+            if tick.as_deref() == Some("2") && i == last.saturating_sub(40).max(1) && let Some(s) = a.told().iter().rev().find(|s| margins::ahead::big(s)) {
+                ui.ticker.hears(o, a.game, s);
+            }
+            ui.ticker.look(o, o.live.air[0].game, dt);
+        }
         app.frame(app.cfg.frame_ns);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         n.look(&app.world, &p, Some(&l));

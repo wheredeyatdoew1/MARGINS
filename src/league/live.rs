@@ -23,6 +23,12 @@ pub fn called(rate: u32) -> String {
     }
 }
 
+/// So many minutes after midnight: "1:05 PM".
+pub fn oclock(m: u32) -> String {
+    let h = m / 60 % 24;
+    format!("{}:{:02} {}", (h + 11) % 12 + 1, m % 60, if h < 12 { "AM" } else { "PM" })
+}
+
 /// A day (s).
 pub const DAY: f64 = 86400.0;
 
@@ -216,10 +222,9 @@ impl League {
     pub fn on_air(&self, id: u32) -> Option<&Air> {
         self.live.air.iter().find(|a| a.game == id)
     }
-    /// What time it is there: "13:05".
+    /// What time it is there: "1:05 PM".
     pub fn hour(&self) -> String {
-        let m = (self.live.now / 60.0) as u32;
-        format!("{:02}:{:02}", m / 60 % 24, m % 60)
+        oclock((self.live.now / 60.0) as u32)
     }
     /// How long it is until a game of today kicks off, here (s).
     pub fn begins_in(&self, id: u32) -> Option<f64> {

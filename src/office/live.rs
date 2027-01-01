@@ -45,14 +45,14 @@ pub fn until(s: f64) -> String {
 /// "Q3 4:12", and between them what there is instead.
 pub fn when(s: &Stands) -> String {
     let c = s.left.max(0.0).ceil() as u32;
-    if s.done == 0 && s.score == [0; 2] && s.next == Kick::Off { "KICK OFF".into() } else if s.quarter == 3 && s.next == Kick::Off && s.left >= 299.0 { "HALF TIME".into() } else { format!("Q{} {}:{:02}", s.quarter, c / 60, c % 60) }
+    if s.done == 0 && s.score == [0; 2] && s.next == Kick::Off { "KICKOFF".into() } else if s.quarter == 3 && s.next == Kick::Off && s.left >= 299.0 { "HALFTIME".into() } else { format!("Q{} {}:{:02}", s.quarter, c / 60, c % 60) }
 }
 
 /// "3RD AND 4 AT THEIR 32".
 pub fn what(s: &Stands) -> String {
     match s.next {
-        Kick::Off => "KICK OFF".into(),
-        Kick::Two => "THE TRY".into(),
+        Kick::Off => "KICKOFF".into(),
+        Kick::Two => "EXTRA POINT TRY".into(),
         _ => format!("{} AND {} AT {} {}", ["1ST", "2ND", "3RD", "4TH"][(s.down.clamp(1, 4) - 1) as usize], if s.at + s.togo >= 100 { "GOAL".into() } else { s.togo.to_string() }, if s.at > 50 { "THEIR" } else { "OWN" }, if s.at > 50 { 100 - s.at } else { s.at }),
     }
 }
@@ -85,7 +85,7 @@ impl Office {
         }
         if !w.more && self.going.behind == 0.0 && let Some(g) = w.began.first().and_then(|id| l.game(*id)) {
             let more = w.began.len() - 1;
-            let word = format!("{} AT {} {}", name(g.away), name(g.home), if more > 0 { format!("AND {more} MORE KICK OFF") } else { "KICKS OFF".into() });
+            let word = format!("{} AT {} {}", name(g.away), name(g.home), if more > 0 { format!("AND {more} MORE KICK OFF") } else { "KICKS OFF NOW".into() });
             self.said = (0.0, word);
         }
         self.going.stale |= w.days > 0 || !w.over.is_empty() || !w.began.is_empty();
@@ -137,7 +137,7 @@ impl Office {
             }
             None => {
                 p.center(Face::Big, 52.0, "VS", mid, y - 8.0, LIT);
-                p.center(Face::Bold, 13.0, &format!("{:02}:{:02}", g.at / 60, g.at % 60), mid, y + 34.0, BONE);
+                p.center(Face::Bold, 13.0, &live::oclock(g.at as u32), mid, y + 34.0, BONE);
             }
         }
     }
@@ -150,7 +150,8 @@ impl Office {
             p.button(Do::Open(Page::Game(g.id)), "LIVE STATS", x + one + 24.0, y, one, h, false);
         } else {
             p.rect(x, y, one, h, INK, 1.0);
-            p.center(Face::Bold, 15.0, &format!("KICKOFF IN {}", until(l.begins_in(g.id).unwrap_or(0.0))), x + one * 0.5, y + h * 0.5, BONE);
+            let t = format!("KICKOFF IN {}", until(l.begins_in(g.id).unwrap_or(0.0)));
+            p.center(Face::Bold, (15.0 * (one - 20.0) / p.wide(Face::Bold, 15.0, &t)).min(15.0), &t, x + one * 0.5, y + h * 0.5, BONE);
             p.button(Do::Watch(g.id), "UNIFORMS & RULES", x + one + 24.0, y, one, h, false);
         }
     }
@@ -233,7 +234,7 @@ impl Office {
         if let Some(a) = l.on_air(g.id) {
             return Some((when(&a.stands()), true));
         }
-        (l.is_live() && g.played.is_none()).then(|| (format!("{:02}:{:02}", g.at / 60, g.at % 60), false))
+        (l.is_live() && g.played.is_none()).then(|| (live::oclock(g.at as u32), false))
     }
 
     /// Somebody wants to go from the game they are in to this one.

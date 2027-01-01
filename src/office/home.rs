@@ -455,7 +455,7 @@ impl Office {
     }
 }
 
-/// "SEASON 2 / SUNDAY 13:05".
+/// "SEASON 2 / SUNDAY 1:05 PM".
 fn day(l: &League) -> String {
     let d = format!("SEASON {} / {}", l.year, DAYS[l.day as usize % 7]);
     if l.is_live() { format!("{d} {}", l.hour()) } else { d }
