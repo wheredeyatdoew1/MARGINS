@@ -614,6 +614,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     // (MARGINS_PAGE: only this one.)
     match std::env::var("MARGINS_PAGE").unwrap_or_default().as_str() {
         "about" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Sub(0)]],
+        // (What a unit can be made of.)
+        "parts" => all = vec![vec![Do::Open(Page::Person(own)), Do::Shape, Do::Who(true), Do::Sub(0)], vec![Do::Sub(2)], vec![Do::Sub(5)]],
         // (The day the jobs are handed out: 0 to 8, some seconds apart.)
         "hirings" => {
             let mut l = margins::league::League::with(seed, margins::league::shape::shaped(0), true);
