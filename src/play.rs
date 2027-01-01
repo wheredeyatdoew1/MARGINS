@@ -160,6 +160,10 @@ pub struct Play {
     pub faked: u32,
     pub moved: u32,
     pub books: [u32; 2],
+    /// What has been called for a kick, by whoever kicks and by whoever gets it ([`crate::bring`]), and whether the one who
+    /// was to have it after that has had it.
+    pub unit: [u32; 2],
+    pub ran: u32,
     /// 1 once the person asked for the ball before everybody was in place.
     pub hike: u32,
     /// Who has a pass in their hands, but not yet both feet down with it ([`lines`]).

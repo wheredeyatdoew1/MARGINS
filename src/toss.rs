@@ -161,6 +161,7 @@ pub fn step(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig
         (p.toss, p.tossed_for, p.stuck, p.unsure) = ((far / FAST).max(LEAST), 0.0, 0.0, NOBODY);
         p.tally[LATERALS] += (far > NEAR) as u32;
         p.laterals += 1;
+        p.ran = 1;
         eleven::gone(men, p, a, b);
         if p.human == me {
             p.human = p.toss_to;

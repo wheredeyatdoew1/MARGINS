@@ -85,8 +85,7 @@ fn place(slot: u32) -> &'static str {
 
 fn items(p: &Play, flip: bool, defends: bool) -> Vec<Item> {
     if defends {
-        const WHAT: [&str; 5] = ["ONE DEEP", "TWO DEEP", "THREE DEEP", "SIX RUSH", "FOUR DEEP"];
-        return cover::CALLS.iter().enumerate().map(|(k, name)| Item { k: k as u32, name, small: WHAT[k], kind: if k as u32 == cover::BLITZ { "BLITZ" } else if k as u32 == cover::MAN_FREE { "MAN" } else { "ZONE" }, tab: "", who: design::NONE, art: art(p, k as u32, false, true) }).collect();
+        return cover::CALLS.iter().zip(cover::ABOUT).enumerate().map(|(k, (name, (small, kind)))| Item { k: k as u32, name, small, kind, tab: kind, who: design::NONE, art: art(p, k as u32, false, true) }).collect();
     }
     let n = books::many(p);
     let mut out: Vec<Item> = (0..n).map(|k| {

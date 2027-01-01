@@ -223,6 +223,7 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
     use margins::kicks;
     use rayon::prelude::*;
     let runs: Vec<u64> = (0..a.plays.div_ceil(6) as u64).collect();
+    let unit: Option<Vec<u32>> = std::env::var("MARGINS_UNIT").ok().map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).filter(|u: &Vec<u32>| u.len() == 2);
     let all: Vec<Vec<serde_json::Value>> = runs.par_iter().map(|r| -> Result<Vec<_>, String> {
         let mut app = alone(a.seed + r, if a.drill == play::MATCH { play::MATCH } else { ELEVEN }, [0; 2], a.clubs)?;
         let mut out = Vec::new();
@@ -232,10 +233,20 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
             let (mut struck, mut top, mut landed, mut foot, mut near) = (0.0f32, 0.0f32, None, 0.0f32, 9.0f32);
             let mut frames = 0;
             let (mut was, mut bent) = (None::<glam::Vec3>, serde_json::Value::Null);
+            let (dots, mut seen) = (std::env::var("MARGINS_DOTS").ok(), Vec::new());
             loop {
                 app.frame(app.cfg.frame_ns);
                 frames += 1;
+                // (MARGINS_UNIT=A,B: what both sides call, where it isn't up to them.)
+                if let (4, Some(u)) = (frames, &unit) {
+                    let (e, mut p) = game(&app);
+                    p.unit = [u[0], u[1]];
+                    app.world.insert(e, p);
+                }
                 let (_, p) = game(&app);
+                if dots.is_some() && frames % 4 == 0 && (p.phase == play::LIVE && p.struck != 0) {
+                    seen.push(trying::seen(&app, &p));
+                }
                 let ball = app.world.query_ref::<(&Ball, &Transform)>().next().map(|b| (*b.0, b.1.pos)).unwrap_or_default();
                 let limb = |slot: u32, k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &russet_core::components::Velocity)>().find(|(l, _, _)| l.limb == k as u32 && app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).is_some_and(|a| a.slot == slot)).map(|(_, t, v)| (t.pos, v.lin));
                 if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(app.world.query_ref::<&Athlete>().any(|m| m.team == 0 && m.slot == 0 && m.left != 0) as usize)) {
@@ -262,9 +273,12 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
                 if p.phase == play::OVER || frames > 60 * 40 {
                     let (t, x, z) = landed.unwrap_or_default();
                     let (end, how) = (ENDED[p.result.min(16) as usize], ["", "downed", "fair", "BLOCKED", "post", "short", "wide"][p.how.min(6) as usize]);
-                    let v = json!({ "end": end, "how": how, "struck_at": struck, "foot_speed": foot, "foot_gap": near, "clean": p.clean, "top": top, "hang": t, "landed": x, "z": z, "back": kicks::back(&p), "at": (p.start + p.gain) / margins::seven::YARD + 50.0, "power": p.legs[p.club as usize & 1], "hands": p.hands_on, "clock": p.clock, "spoilt": p.spoilt, "bent": bent });
+                    let v = json!({ "unit": p.unit, "ran": p.ran, "end": end, "how": how, "struck_at": struck, "foot_speed": foot, "foot_gap": near, "clean": p.clean, "top": top, "hang": t, "landed": x, "z": z, "back": kicks::back(&p), "at": (p.start + p.gain) / margins::seven::YARD + 50.0, "power": p.legs[p.club as usize & 1], "hands": p.hands_on, "clock": p.clock, "spoilt": p.spoilt, "bent": bent });
                     if a.tell {
                         eprintln!("{r} {v}");
+                    }
+                    if let Some(d) = &dots {
+                        let _ = std::fs::write(format!("{d}/kick_{r}_{}.json", p.count), json!({ "what": v, "frames": seen }).to_string());
                     }
                     out.push(v);
                     break;

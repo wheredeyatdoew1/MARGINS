@@ -33,6 +33,16 @@ pub fn next(app: &mut russet_core::app::App, call: u32, book: u32, cover: Option
     }
 }
 
+/// Where everybody is now, and the ball, from where it lay.
+pub fn seen(app: &russet_core::app::App, p: &Play) -> Value {
+    let men: Vec<Value> = app.world.query_ref::<(Entity, &Athlete)>().filter_map(|(e, a)| {
+        let at = app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().find(|(l, _)| l.of == [e.index, e.generation] && l.limb == 0)?.1.pos;
+        Some(json!([a.team, a.slot, ((at.x - p.line) * 100.0).round() / 100.0, (at.z * 100.0).round() / 100.0, a.carries, a.mode]))
+    }).collect();
+    let ball = app.world.query_ref::<(&margins::flight::Ball, &russet_core::components::Transform)>().next().map_or(Vec3::ZERO, |b| b.1.pos);
+    json!({ "t": if p.phase == play::LIVE { p.clock } else { -1.0 }, "stage": p.stage, "faked": p.faked, "men": men, "ball": [ball.x - p.line, ball.z] })
+}
+
 /// One play, from the huddle to the whistle.
 pub fn one(app: &mut russet_core::app::App, call: u32, tell: bool) -> Value {
     let c = books::play(call);
@@ -46,12 +56,7 @@ pub fn one(app: &mut russet_core::app::App, call: u32, tell: bool) -> Value {
         frames += 1;
         let p = game(app).1;
         if dots.is_some() && frames % 4 == 0 && (p.phase == play::LIVE || p.moved != 0) {
-            let men: Vec<Value> = app.world.query_ref::<(Entity, &Athlete)>().filter_map(|(e, a)| {
-                let at = app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().find(|(l, _)| l.of == [e.index, e.generation] && l.limb == 0)?.1.pos;
-                Some(json!([a.team, a.slot, ((at.x - p.line) * 100.0).round() / 100.0, (at.z * 100.0).round() / 100.0, a.carries, a.mode]))
-            }).collect();
-            let ball = app.world.query_ref::<(&margins::flight::Ball, &russet_core::components::Transform)>().next().map_or(Vec3::ZERO, |b| b.1.pos);
-            all.push(json!({ "t": if p.phase == play::LIVE { p.clock } else { -1.0 }, "stage": p.stage, "faked": p.faked, "men": men, "ball": [ball.x - p.line, ball.z] }));
+            all.push(seen(app, &p));
         }
         if p.phase == play::LIVE {
             live = p.clock;
@@ -83,12 +88,14 @@ pub fn one(app: &mut russet_core::app::App, call: u32, tell: bool) -> Value {
 /// `--plays` times each of them; `--name` only those with that in their name (`@`: those of the first book).
 pub fn tries(a: &Args) -> Result<Value, String> {
     let book = whole();
+    // (MARGINS_COVER=N: always against this defense.)
+    let cover = std::env::var("MARGINS_COVER").ok().and_then(|v| v.parse().ok());
     let want = a.name.clone().unwrap_or_default().to_uppercase();
     let list: Vec<u32> = (0..books::given()).filter(|k| if want == "@" { books::play(*k).design.is_none() } else if want.is_empty() { books::play(*k).design.is_some() } else { books::play(*k).name.contains(&want) }).collect();
     let each: Vec<Value> = list.par_iter().map(|k| -> Result<Value, String> {
         let mut app = crate::alone(a.seed + *k as u64, if a.drill == MATCH { MATCH } else { crate::ELEVEN }, [0; 2], a.clubs)?;
         app.frame(app.cfg.frame_ns);
-        let all: Vec<Value> = (0..a.plays).map(|_| { next(&mut app, *k, book, None); one(&mut app, *k, a.tell) }).collect();
+        let all: Vec<Value> = (0..a.plays).map(|_| { next(&mut app, *k, book, cover); one(&mut app, *k, a.tell) }).collect();
         let n = all.len().max(1) as f64;
         let of = |f: &dyn Fn(&Value) -> bool| all.iter().filter(|v| f(v)).count() as f64 / n;
         let c = books::play(*k);

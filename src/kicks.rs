@@ -7,7 +7,7 @@
 //!
 //! Those who kick are team 0 and go towards +x, as whoever has the ball always does; those who bring it back are team 1.
 
-use crate::cast;
+use crate::{bring, cast};
 use crate::body::{G, PELVIS, top_speed};
 use crate::flight::{self, Ball, DROPPED, LOOSE, PLACED, THROWN};
 use crate::grip::{self, Held, ON_PLAYER, id};
@@ -146,6 +146,11 @@ fn loft(kick: u32) -> f32 {
         ONSIDE => 0.20,
         _ => 0.67,
     }
+}
+
+/// The same for what was called: a low one that bounces, or one that is a long time up there.
+fn rises(p: &Play) -> f32 {
+    match (p.kick, p.unit[0]) { (OFF, bring::SQUIB) => 0.17, (OFF, bring::SKY) => 0.99, (k, _) => loft(k) }
 }
 
 /// How high one that leaves the ground with `v` at `up` is after `far`, level.
@@ -392,7 +397,9 @@ pub fn line_up(p: &Play, rng: &mut Rng) -> Vec<Place> {
             add(c2, 1, t, 4, [1.6, wide[1]]);
             let rush: &[(u32, usize, f32, f32)] = if full { &[(r1, 0, 0.9, -0.6), (r2, 1, 0.9, 0.6), (e1, 7, 0.9, -1.9), (e2, 8, 0.9, 1.9), (BACKER, 2, 1.0, -3.3), (eleven::WILL, 9, 1.0, 3.3), (c3, 3, 5.0, -1.5), (eleven::STRONG, 10, 5.0, 2.0)] } else { &[(r1, 0, 0.9, -0.7), (r2, 1, 0.9, 0.7), (BACKER, 2, 1.0, -2.5), (c3, 3, 1.0, 2.5)] };
             for (slot, which, x, z) in rush {
-                add(*slot, 1, t, *which, [*x, *z]);
+                // (If they come for it, those behind stand on the line too, outside of the others.)
+                let at = if p.unit[1] == bring::BLOCK && *x > 2.0 { [1.0, if *slot == c3 { -4.6 } else { 4.6 }] } else { [*x, *z] };
+                add(*slot, 1, t, *which, at);
             }
         }
         _ => {
@@ -563,7 +570,7 @@ pub fn meant(m: &Man, p: &Play, from: Vec3, load: f32) -> (Vec3, Vec3) {
 /// The same from the figure alone: where it goes, and how fast it leaves.
 pub fn aimed(a: &Athlete, p: &Play, from: Vec3, load: f32) -> (Vec3, Vec3) {
     let (sn, cs) = libm::sincosf(p.aims + p.sways);
-    let (up, on) = libm::sincosf(loft(p.kick));
+    let (up, on) = libm::sincosf(rises(p));
     let v = Vec3::new(cs * on, up, sn * on) * pace(p.kick, a.live[KICK_POWER], load);
     let t = if p.kick == GOAL { (POSTS - from.x) / v.x.max(0.1) } else { flight::down(from, v, 0.1).1 };
     (flight::at(from, v, t, 1.0 / 120.0), v)
@@ -660,7 +667,7 @@ fn strike(w: &mut World, men: &mut [Man], k: usize, pig: &mut Pig, p: &mut Play,
     let clean = (1.0 / (1.0 + over + short + bothered) * quick * meets).clamp(0.0, 1.0);
     let from = pig.t.pos;
     let (sn, cs) = libm::sincosf(p.aims + if person { p.sways } else { 0.0 } + wild[0] * much);
-    let (up, out) = libm::sincosf((loft(p.kick) + wild[1] * much * 0.55).clamp(0.08, 1.35));
+    let (up, out) = libm::sincosf((rises(p) + wild[1] * much * 0.55).clamp(0.08, 1.35));
     let v = Vec3::new(cs * out, up, sn * out) * pace(p.kick, a.live[KICK_POWER], load) * (1.0 + 0.35 * wild[2] * much) * quick * meets;
     let (aim, t) = flight::down(from, v, if p.kick == GOAL { 0.1 } else { flight::CHEST_HIGH });
     // Who is to have it: whoever of those who wait gets to it best.
@@ -715,7 +722,16 @@ fn wishes(m: &Man, p: &Play) -> [f32; 2] {
             [need.min(1.0), side * own.range(0.04, 0.20)]
         }
         ONSIDE => [own.range(0.25, 0.55), own.range(0.42, 0.62)],
-        _ => [own.range(0.94, 1.0), own.range(-0.13, 0.13)],
+        _ => {
+            let aside = own.range(0.17, 0.25);
+            match p.unit[0] {
+                bring::TO_LEFT => [own.range(0.90, 0.98), -aside],
+                bring::TO_RIGHT => [own.range(0.90, 0.98), aside],
+                bring::SQUIB => [own.range(0.80, 0.95), own.range(-0.16, 0.16)],
+                bring::SKY => [own.range(0.92, 1.0), own.range(-0.18, 0.18)],
+                _ => [own.range(0.94, 1.0), own.range(-0.13, 0.13)],
+            }
+        }
     }
 }
 
@@ -844,6 +860,13 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
         }
         // Whoever kicked it stays behind the others, with one more of them, between him and their goal: nobody else is.
         // They don't run at him, they give ground and stay in front, until he is close or the others have caught up.
+        if p.fair == 0 && p.kick != GOAL {
+            // (As it was called: the wall, the wedge, and whoever runs behind them.)
+            let o = if c == i { bring::runs(men, i, p) } else if team == 1 { bring::sets(men, i, c, p, level(men[c].com), true) } else { bring::lanes(men, i, c, p) };
+            if o.is_some() {
+                return o;
+            }
+        }
         if team == 0 && p.struck != 0 && p.kick != GOAL && (slot == 0 || slot == RUNNER) && men[i].a.mode == UP {
             let d = level(m.com + m.vel * 0.30) - level(men[i].com);
             let far = d.length();
@@ -894,6 +917,8 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
                     None => Order::default(),
                 }
             }
+            // (If it is to be brought back, those behind the line stay there: they are needed further up.)
+            (PUNT, _) if p.unit[1] != bring::BLOCK && m.a.post[0] > p.line + 0.95 => Order { face: Vec3::NEG_X, look: Some(pig.t.pos), ..Default::default() },
             (PUNT, _) => blocks_it(men, i, pig, p, Vec3::new(p.line - PUNTS + 1.8, 0.0, 0.0), rng, dt),
             // Off: with the ball, not before it.
             (_, 0) => if p.swing >= 0.0 { Order { go: Vec3::X * if p.kick == ONSIDE { 0.25 } else { 0.75 } * quick, sprint: true, ..Default::default() } } else { Order { face: Vec3::X, ..Default::default() } },
@@ -958,6 +983,9 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
             let aside = level(m.com - falls);
             return Some(Order { go: if aside.length() < 3.0 { aside.normalize_or(Vec3::NEG_X) * 3.0 } else { Vec3::ZERO }, face: level(pig.t.pos - m.com), look: Some(pig.t.pos), leaves: true, ..Default::default() });
         }
+        if p.fair == 0 && p.unit[1] == bring::SAFE && (0.45..1.1).contains(&left) {
+            (p.fair, p.waved) = (1, 0.0);
+        }
         if p.fair == 0 && (0.45..1.1).contains(&left) {
             // Too many of them too near: a hand up, and nobody may touch him.
             let sees = 0.75 + 0.35 * m.a.live[AWARENESS] / 99.0;
@@ -974,6 +1002,9 @@ pub fn think(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, rng: &mut Rng, 
     }
     // The others see to it that he has room: back to him, then into whoever comes.
     let r = returner(men, pig);
+    if p.kick != ONSIDE && p.fair == 0 && let Some(o) = bring::sets(men, i, r, p, falls, false) {
+        return Some(Order { leaves: true, ..o });
+    }
     let d = level(falls - m.com);
     if p.kick != ONSIDE && d.length() > 17.0 && slot != seven::DEEP {
         return Some(Order { leaves: true, go: d.normalize_or(Vec3::X) * 0.8 * quick, sprint: true, ..Default::default() });
@@ -1006,8 +1037,12 @@ fn covers(men: &[Man], i: usize, to: Vec3) -> Order {
     let pace = top_speed(&m.a);
     let far = level(to - m.com).length();
     let lane = (0.42 * m.a.post[1]).clamp(-13.0, 13.0) * ((far - 6.0) / 16.0).clamp(0.0, 1.0);
-    let mut way = (level(to) + Vec3::Z * lane - level(m.com)).normalize_or(Vec3::X);
-    // (Round whoever stands in it.)
+    let way = (level(to) + Vec3::Z * lane - level(m.com)).normalize_or(Vec3::X);
+    Order { go: round(men, i, way) * pace, sprint: true, ..Default::default() }
+}
+/// That way, but round whoever of the others stands in it.
+pub(crate) fn round(men: &[Man], i: usize, mut way: Vec3) -> Vec3 {
+    let m = &men[i];
     if let Some((d, k)) = seven::foes(men, 0, m.com).filter(|x| x.0 < 2.6) {
         let e = level(men[k].com + men[k].vel * 0.2 - m.com);
         if e.dot(way) > 0.2 {
@@ -1015,7 +1050,7 @@ fn covers(men: &[Man], i: usize, to: Vec3) -> Order {
             way = (way + across * if e.dot(across) > 0.0 { -1.0 } else { 1.0 } * (2.6 - d) * (0.45 + 0.5 * moves::nimble(&m.a))).normalize_or(way);
         }
     }
-    Order { go: way * pace, sprint: true, ..Default::default() }
+    way
 }
 
 /// On the line, before it is away: in front of whoever comes at him, each one of theirs, the nearest first.

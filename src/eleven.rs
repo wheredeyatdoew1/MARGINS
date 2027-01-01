@@ -337,7 +337,7 @@ fn defends(p: &Play, rng: &mut Rng, out: &mut Vec<Place>, (s, t): (f32, f32), zs
     // Those who defend: four on the line, each with a gap of its own, two behind them, and five who cover.
     let blitz = p.cover == cover::BLITZ;
     let near_goal = GOAL - p.line < 6.0;
-    let press = rng.f32() < if matches!(p.cover, cover::MAN_FREE | cover::BLITZ) { 0.10 + 0.50 * p.likes(1 - p.club.min(1))[cast::PRESS] } else { 0.0 };
+    let press = rng.f32() < if cover::presses(p.cover) { 0.10 + 0.50 * p.likes(1 - p.club.min(1))[cast::PRESS] } else { 0.0 };
     for (k, z) in zs.into_iter().enumerate() {
         let off = if press || near_goal { rng.range(1.6, 2.2) } else { rng.range(4.5, 6.5) };
         add(COVERS[k], 1, Job::Cover, HOLDS + 6 - k, [off, z * 0.96], Some(marks[k]));
@@ -381,11 +381,114 @@ fn apart(p: &Play, out: &mut [Place]) {
     }
 }
 
+/// Who comes that one wouldn't think of, who from the line doesn't, and who has whom instead.
+fn others(p: &Play, out: &mut [Place], s: f32, t: f32) {
+    let of = |out: &[Place], k: u32| out.iter().find(|l| l.slot == k).map_or((None, Vec3::ZERO), |l| (l.marks, l.at));
+    // (Those who came on for the tight end and for whoever comes out of the backfield.)
+    let (tight, runner) = (of(out, STRONG).0, of(out, WILL).0);
+    let between = of(out, COVERS[2]);
+    fn comes(p: &Play, out: &mut [Place], k: u32, x: f32, z: f32) {
+        for l in out.iter_mut().filter(|l| l.slot == k) {
+            (l.job, l.marks, l.at.x, l.at.z) = (Job::Rusher, None, p.line + x, z);
+        }
+    }
+    fn has(out: &mut [Place], k: u32, whom: Option<u32>) {
+        out.iter_mut().filter(|l| l.slot == k).for_each(|l| (l.marks, l.duty) = (whom, MAN));
+    }
+    let drops = |out: &mut [Place]| out.iter_mut().filter(|l| l.slot == ENDS[1]).for_each(|l| l.job = Job::Backer);
+    match p.cover {
+        cover::COVER_0 => {
+            comes(p, out, BACKER, 2.6, t * 0.6);
+            comes(p, out, WILL, 2.6, -t * 1.8);
+            has(out, seven::DEEP, runner);
+            out.iter_mut().filter(|l| l.slot == seven::DEEP).for_each(|l| l.at.x = l.at.x.min(p.line + 6.5));
+        }
+        cover::TWO_MAN => has(out, BACKER, tight),
+        cover::ROBBER => has(out, BACKER, tight),
+        cover::SPY => {
+            // (Whoever means to throw it, if nobody has him already.)
+            let who = called(p).design.and_then(|d| d.steps.iter().rfind(|s| s.throws)).map_or(0, |s| design::SLOTS[s.who as usize]);
+            if out.iter().any(|l| l.team == 1 && l.slot != WILL && l.marks == Some(who)) || runner == Some(who) {
+                has(out, BACKER, None);
+                out.iter_mut().filter(|l| l.slot == BACKER).for_each(|l| (l.duty, l.zone) = (ZONE, [6.0, 0.0, 6.0]));
+            } else {
+                has(out, BACKER, runner);
+                has(out, WILL, Some(who));
+            }
+        }
+        cover::DROP_EIGHT | cover::PREVENT => drops(out),
+        cover::FIRE_ZONE => {
+            comes(p, out, BACKER, 3.0, -t * 1.1);
+            comes(p, out, WILL, 2.4, -t * 3.6);
+            drops(out);
+        }
+        cover::NICKEL => {
+            let side = if between.1.z.abs() > 0.5 { between.1.z.signum() } else { s };
+            comes(p, out, COVERS[2], 1.8, side * between.1.z.abs().clamp(4.6, 6.0));
+            has(out, STRONG, between.0);
+            has(out, BACKER, tight);
+        }
+        cover::CORNER => comes(p, out, if t > 0.0 { COVERS[1] } else { COVERS[0] }, 2.0, t * 8.5),
+        cover::SAFETY => {
+            comes(p, out, STRONG, 2.6, t * 5.0);
+            has(out, BACKER, tight);
+        }
+        cover::HOUSE => {
+            comes(p, out, BACKER, 2.4, t * 0.6);
+            comes(p, out, WILL, 2.4, -t * 1.8);
+            comes(p, out, STRONG, 2.4, t * 4.6);
+            has(out, seven::DEEP, tight);
+            out.iter_mut().filter(|l| l.slot == seven::DEEP).for_each(|l| l.at = Vec3::new(l.at.x.min(p.line + 6.5), 0.0, t * 2.5));
+        }
+        cover::GOAL_LINE => {
+            for (k, x, z) in [(BACKER, 2.2, t * 0.7), (WILL, 2.2, -t * 2.0), (STRONG, 2.0, t * 5.0), (seven::DEEP, 4.6, -t * 1.0)] {
+                out.iter_mut().filter(|l| l.slot == k).for_each(|l| l.at = Vec3::new(p.line + x, 0.0, z));
+            }
+            has(out, seven::DEEP, None);
+        }
+        _ => return,
+    }
+    apart(p, out);
+}
+
 /// What everybody who covers has to do in what is called against the pass.
 fn covers(p: &Play, out: &mut [Place], s: f32, t: f32) {
     let [left, right, slot] = COVERS;
     let has = |k: u32, duty: u32, zone: [f32; 3]| (k, duty, zone);
+    others(p, out, s, t);
+    let four = |mid: [f32; 3]| vec![
+        has(left, ZONE, [4.5, -15.0, 4.5]), has(right, ZONE, [4.5, 15.0, 4.5]), has(slot, ZONE, [6.0, s * 8.0, 4.5]), has(WILL, ZONE, [6.0, -s * 7.0, 4.5]),
+        has(seven::DEEP, DEEP, [13.0, -t * 10.5, 12.0]), has(STRONG, DEEP, [13.0, t * 10.5, 12.0]), (BACKER, if mid[0] > 10.0 { DEEP } else { ZONE }, mid),
+    ];
     let all: Vec<(u32, u32, [f32; 3])> = match p.cover {
+        cover::TAMPA_2 => four([12.0, 0.0, 5.0]),
+        cover::TWO_MAN => vec![has(seven::DEEP, DEEP, [13.5, -t * 10.5, 12.0]), has(STRONG, DEEP, [13.5, t * 10.5, 12.0])],
+        cover::ROBBER => vec![has(seven::DEEP, DEEP, [14.0, 0.0, 30.0]), has(STRONG, ZONE, [8.5, 0.0, 8.0])],
+        cover::SPY | cover::SAFETY | cover::NICKEL => vec![has(seven::DEEP, DEEP, [13.0, 0.0, 30.0])],
+        cover::COVER_6 => vec![
+            has(if t > 0.0 { right } else { left }, DEEP, [12.0, t * 17.0, 5.5]), has(STRONG, DEEP, [11.5, t * 6.0, 6.0]),
+            has(if t > 0.0 { left } else { right }, ZONE, [4.5, -t * 15.0, 4.5]), has(seven::DEEP, DEEP, [13.0, -t * 10.5, 9.5]),
+            has(slot, ZONE, [5.5, s * 9.0, 6.0]), has(BACKER, ZONE, [6.5, t * 1.0, 5.5]), has(WILL, ZONE, [5.5, -s * 7.5, 5.5]),
+        ],
+        cover::DROP_EIGHT => vec![
+            has(left, DEEP, [13.0, -15.5, 7.5]), has(right, DEEP, [13.0, 15.5, 7.5]), has(seven::DEEP, DEEP, [14.0, 0.0, 8.5]),
+            has(slot, ZONE, [5.5, s * 12.0, 5.0]), has(STRONG, ZONE, if s == t { [5.5, -s * 12.0, 5.0] } else { [5.5, t * 12.0, 5.0] }),
+            has(BACKER, ZONE, [8.0, t * 4.0, 4.5]), has(WILL, ZONE, [8.0, -t * 4.5, 4.5]), has(ENDS[1], ZONE, [5.0, 0.0, 4.5]),
+        ],
+        cover::PREVENT => vec![
+            has(left, DEEP, [18.0, -17.0, 6.0]), has(right, DEEP, [18.0, 17.0, 6.0]), has(seven::DEEP, DEEP, [19.0, -t * 5.8, 6.5]), has(STRONG, DEEP, [19.0, t * 5.8, 6.5]),
+            has(slot, ZONE, [10.0, s * 11.0, 7.0]), has(BACKER, ZONE, [10.0, 0.0, 6.0]), has(WILL, ZONE, [10.0, -s * 11.0, 7.0]), has(ENDS[1], ZONE, [6.0, 0.0, 6.0]),
+        ],
+        cover::FIRE_ZONE => vec![
+            has(left, DEEP, [13.0, -15.5, 7.5]), has(right, DEEP, [13.0, 15.5, 7.5]), has(seven::DEEP, DEEP, [14.0, 0.0, 8.5]),
+            has(slot, ZONE, [5.5, s * 9.0, 6.0]), has(STRONG, ZONE, if s == t { [6.0, 0.0, 6.0] } else { [5.5, t * 9.0, 6.0] }), has(ENDS[1], ZONE, [5.0, -t * 6.5, 5.5]),
+        ],
+        cover::CORNER => vec![
+            has(if t > 0.0 { left } else { right }, DEEP, [13.0, -t * 15.5, 7.5]), has(seven::DEEP, DEEP, [14.0, 0.0, 8.5]), has(STRONG, DEEP, [12.5, t * 15.0, 7.5]),
+            has(slot, ZONE, [5.5, s * 9.5, 6.0]), has(BACKER, ZONE, [6.0, t * 7.0, 6.0]), has(WILL, ZONE, [6.0, -t * 5.0, 6.0]),
+        ],
+        cover::GOAL_LINE => vec![has(seven::DEEP, ZONE, [5.0, -t * 1.0, 10.0]), has(BACKER, ZONE, [3.0, t * 1.0, 6.0])],
+        cover::COVER_0 | cover::HOUSE => Vec::new(),
         cover::COVER_2 => vec![
             has(left, ZONE, [4.5, -15.0, 4.5]),
             has(right, ZONE, [4.5, 15.0, 4.5]),
@@ -985,7 +1088,8 @@ fn fits(men: &mut [Man], i: usize, c: usize, p: &Play, rng: &mut Rng, dt: f32) -
     }
     let m = &men[i];
     let pace = top_speed(&m.a);
-    let z = gap(p, m.a.slot);
+    // (Whoever comes from further out goes round the end he stands at.)
+    let z = if RUSHERS.contains(&m.a.slot) || ENDS.contains(&m.a.slot) || matches!(m.a.slot, BACKER | WILL) { gap(p, m.a.slot) } else { m.com.z.clamp(-4.4, 4.4) };
     let ball = heads_for(men, p);
     let skill = m.a.live[RUSH] / 99.0;
     // Stays home until the ball is past it, then along the line after it.
@@ -1166,12 +1270,12 @@ mod tests {
 
     #[test]
     fn eleven_a_side_and_seven_on_the_line() {
-        for call in 0..PLAYS.len() as u32 {
+        for call in 0..crate::books::given() {
             for flip in 0..2 {
-                for cover in 0..5 {
+                for cover in 0..cover::CALLS.len() as u32 {
                     let p = Play { eleven: 1, call, flip, cover, line: -10.0, first: 0.0, down: 1, ..Default::default() };
                     let all = line_up(&p);
-                    let what = PLAYS[call as usize].name;
+                    let what = crate::books::play(call).name;
                     for team in 0..2 {
                         assert_eq!(all.iter().filter(|l| l.team == team).count(), 11, "{what}");
                         let mut who: Vec<usize> = all.iter().filter(|l| l.team == team).map(|l| l.which).collect();
@@ -1185,6 +1289,15 @@ mod tests {
                         }
                         assert_eq!(who, asks, "{what}: nobody twice, and nobody on both sides");
                     }
+                    // Whoever is there to cover has somebody or some place, nobody has two on them, and nobody is left alone
+                    // but for whoever they come for with everybody.
+                    for l in all.iter().filter(|l| l.team == 1 && l.job != Job::Rusher) {
+                        assert!(l.duty != MAN || l.marks.is_some(), "{what} {cover}: {} has nothing to do", l.slot);
+                    }
+                    let had: Vec<u32> = all.iter().filter(|l| l.team == 1 && l.duty == MAN).filter_map(|l| l.marks).collect();
+                    assert!((1..had.len()).all(|k| !had[..k].contains(&had[k])), "{what} {cover}: two on one: {had:?}");
+                    let (rush, deep) = (all.iter().filter(|l| l.job == Job::Rusher).count(), all.iter().filter(|l| l.duty == DEEP).count());
+                    assert!((3..=7).contains(&rush) && deep <= 4, "{what} {cover}: {rush} come");
                     let mut slots: Vec<u32> = all.iter().map(|l| l.slot).collect();
                     slots.sort();
                     assert_eq!(slots, (0..22).collect::<Vec<_>>());

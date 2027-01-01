@@ -112,6 +112,8 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     p.called = 0;
     let asked = kicks::wanted(p);
     kicks::decide(p, rng);
+    crate::bring::choose(p);
+    p.ran = 0;
     p.call = (rng.next_u64() % PLAYS.len() as u64) as u32;
     // The slot stands on the right or on the left.
     p.flip = (rng.next_u64() >> 63) as u32;
