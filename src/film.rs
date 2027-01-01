@@ -629,6 +629,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let u = o.l.as_ref().map_or(1, |l| l.club(1).men[0]);
             all = vec![vec![Do::Open(Page::Person(u))], vec![Do::Back, Do::Open(Page::Kit(1))], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Person(u))], vec![Do::Sub(0)]];
         }
+        "crest" => {
+            let on = |k: i8| Do::Part(36, k);
+            all = vec![vec![Do::Open(Page::Kit(1)), Do::Who(true), Do::Sub(3)], vec![on(1), on(4), on(7), on(8)], vec![on(1), on(2), on(3), on(6)], vec![Do::Limb(1)], vec![on(1), Do::Part(37, 5), Do::Part(37, 1)], vec![Do::Back, Do::Limb(3)], vec![on(2), Do::Part(37, 0), Do::Part(37, 2)], vec![Do::Back, Do::Limb(0)], vec![on(3)]];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -723,12 +727,23 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
         l.clubs[b].brand.sign = margins::brand::pictures().first().map_or(Sign::Crest(3), |p| Sign::Picture(p.clone()));
     }
     // (MARGINS_COATS: the home side has every part painted by itself.)
-    if std::env::var_os("MARGINS_COATS").is_some() {
+    let coats = std::env::var("MARGINS_COATS").unwrap_or_default();
+    if coats == "crest" {
+        // (Both have crests all over, moved a little.)
+        for c in l.game(id).map_or([0; 2], |g| g.clubs()) {
+            let mut kit = l.wears(c, 0);
+            for (k, s) in [(1, [true, false]), (2, [true, false]), (3, [true, false]), (5, [true; 2]), (7, [true; 2]), (9, [false, true]), (0, [false, true])] {
+                kit.paint.parts[k] = kit.paint.parts[k].crested(k, s);
+            }
+            kit.paint.parts[1].moved = [0, 1, 2];
+            l.sews(c, 0, kit);
+        }
+    } else if !coats.is_empty() {
         let c = l.game(id).map_or(0, |g| g.home);
         let mut kit = l.wears(c, 0);
         for (k, o) in kit.paint.parts.iter_mut().enumerate() {
             let ink = crate::palette::FIRST;
-            *o = margins::coats::Coat { base: Some(ink[(k * 7 + 9) % 48]), second: Some(ink[(k * 11 + 3) % 48]), third: None, ink: Some(ink[(k * 5) % 48]), pattern: Some(16 + (k % 10) as u8), text: [2, 3, 0, 2, 3, 4, 1, 4, 1, 3, 0][k] };
+            *o = margins::coats::Coat { base: Some(ink[(k * 7 + 9) % 48]), second: Some(ink[(k * 11 + 3) % 48]), third: None, ink: Some(ink[(k * 5) % 48]), pattern: Some(16 + (k % 10) as u8), text: [2, 3, 0, 2, 3, 4, 1, 4, 1, 3, 0][k], moved: [0; 3] };
         }
         l.sews(c, 0, kit);
     }

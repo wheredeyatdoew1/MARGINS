@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 pub const PARTS: [&str; 11] = ["HEAD", "TORSO", "WAIST", "SHOULDERS", "UPPER ARMS", "FOREARMS", "HANDS", "THIGHS", "KNEES", "SHINS", "FEET"];
 pub const HEAD: usize = 0;
 pub const TORSO: usize = 1;
-const WAIST: usize = 2;
+pub const WAIST: usize = 2;
 const SHOULDERS: usize = 3;
 const UPPER: usize = 4;
 const FORE: usize = 5;
@@ -26,6 +26,15 @@ pub const AS_IT_COMES: u8 = 0;
 pub const NAME: u8 = 2;
 pub const TEAM: u8 = 3;
 pub const NUMBER: u8 = 4;
+/// Or the club's crest, in place of whatever comes there: wherever there is room for it, or only on one side of two (in
+/// front or behind, left or right) with the other as it comes. Not one of [`TEXTS`]: it has a page of its own.
+pub const CREST: u8 = 5;
+pub const CREST_A: u8 = 6;
+pub const CREST_B: u8 = 7;
+/// So many steps each way it can be moved, and made larger or smaller; and how long one is (m, and by how much).
+pub const STEPS: i8 = 12;
+const STEP: f64 = 0.008;
+const LARGER: f64 = 1.09;
 
 /// What a part has of its own (empty: what all of the unit has).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -43,13 +52,45 @@ pub struct Coat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<u8>,
     pub text: u8,
+    /// How far its crest has been moved: across (outwards, ahead, or to the right), up, and how much larger it is.
+    #[serde(skip_serializing_if = "still")]
+    pub moved: [i8; 3],
+}
+fn still(m: &[i8; 3]) -> bool {
+    *m == [0; 3]
 }
 
 impl Coat {
-    pub const NONE: Coat = Coat { base: None, second: None, third: None, ink: None, pattern: None, text: AS_IT_COMES };
+    pub const NONE: Coat = Coat { base: None, second: None, third: None, ink: None, pattern: None, text: AS_IT_COMES, moved: [0; 3] };
+}
+
+impl Coat {
+    /// On which of the two sides of this part there is a crest. (The head comes with one on both.)
+    pub fn crests(&self, part: usize) -> [bool; 2] {
+        match self.text { CREST => [true; 2], CREST_A => [true, false], CREST_B => [false, true], AS_IT_COMES => [part == HEAD; 2], _ => [false; 2] }
+    }
+    /// The same with one of these sides put on or taken off. What was written there goes with it.
+    pub fn crested(mut self, part: usize, sides: [bool; 2]) -> Coat {
+        self.text = match sides { [true, true] => CREST, [true, false] => CREST_A, [false, true] => CREST_B, _ if part == HEAD => 1, _ => AS_IT_COMES };
+        if self.text == CREST && part == HEAD {
+            self.text = AS_IT_COMES;
+        }
+        if sides == [false; 2] {
+            self.moved = [0; 3];
+        }
+        self
+    }
 }
 
 pub type Coats = [Coat; PARTS.len()];
+
+/// Whether what stands on this part looks ahead (or behind), and whether there are two of it.
+pub fn in_front(part: usize) -> bool {
+    matches!(part, TORSO | WAIST | THIGHS | KNEES)
+}
+pub fn pair(part: usize) -> bool {
+    !matches!(part, HEAD | TORSO | WAIST)
+}
 
 /// What a skeleton can be, from the lightest to the darkest.
 pub const BONES: [&str; 6] = ["WHITE", "LIGHT GRAY", "GRAY", "DARK GRAY", "DARKER GRAY", "BLACK"];
@@ -126,7 +167,36 @@ pub struct Place {
     pub cap: f64,
 }
 
+/// Where a crest is, how large, and on which sides of its part.
+#[derive(Debug, Clone, Copy)]
+pub struct Crest {
+    pub place: Place,
+    pub size: f64,
+    pub sides: [bool; 2],
+}
+
+/// Where the sign on each kind of a head is: up from the neck, ahead, and how large.
+pub const ON_HEADS: [(f64, f64, f64); 8] = [(0.170, -0.040, 0.085), (0.178, -0.036, 0.105), (0.150, -0.02, 0.001), (0.150, -0.030, 0.085), (0.156, -0.055, 0.060), (0.150, -0.030, 0.075), (0.140, -0.030, 0.078), (0.186, -0.022, 0.064)];
+
 impl Kit {
+    /// The crest of this part, if it isn't just what comes there. (Of two sides the first is the one in front, or the left.)
+    pub fn crest(&self, part: usize, coat: &Coat) -> Option<Crest> {
+        let sides = coat.crests(part);
+        if sides == [false; 2] || part == HEAD && coat.text == AS_IT_COMES && still(&coat.moved) {
+            return None;
+        }
+        let [across, up, more] = coat.moved.map(|v| v.clamp(-STEPS, STEPS) as f64);
+        let (mut place, mut size) = (self.place(part, 1.0), 0.0);
+        size += place.cap * [1.0, 0.92, 1.0, 1.15, 1.15, 1.15, 1.0, 1.05, 1.0, 1.15, 1.0][part];
+        if part == HEAD {
+            let (hy, hx, hs) = ON_HEADS[self.spec.map_or(0, |s| s.0[0]) as usize % 8];
+            (place.front, place.at, size) = (false, [hx, self.j.neck + 0.012 + hy, 0.0], hs.max(0.05));
+        }
+        place.at[if place.front { 2 } else { 0 }] += across * STEP;
+        place.at[1] += up * STEP;
+        Some(Crest { place, size: size * (0..more.abs() as u32).fold(1.0, |s, _| if more > 0.0 { s * LARGER } else { s / LARGER }), sides })
+    }
+
     /// A corner of a block with the arms down.
     fn down(&self, b: &Block, p: [f64; 3]) -> [f64; 3] {
         let j = &self.j;
@@ -151,7 +221,7 @@ impl Kit {
             for p in &b.pts {
                 let q = self.down(b, *p);
                 // (There are two of most of them: one is the other in a mirror.)
-                let two = !matches!(part, HEAD | TORSO | WAIST);
+                let two = pair(part);
                 for (to, v) in [&mut f.x, &mut f.y, &mut f.z].into_iter().zip([q[0], q[1], if two { q[2].abs() } else { q[2] }]) {
                     *to = [to[0].min(v), to[1].max(v)];
                 }
@@ -164,7 +234,7 @@ impl Kit {
     pub fn place(&self, part: usize, wide: f64) -> Place {
         let f = self.frame(part);
         let [x, y, z] = f.mid();
-        let front = matches!(part, TORSO | WAIST | THIGHS | KNEES);
+        let front = in_front(part);
         let (across, high) = (if front { f.z[1] - f.z[0] } else { f.x[1] - f.x[0] }, f.y[1] - f.y[0]);
         // (What tapers has less room than it is wide.)
         let (across, high) = (across * [0.62, 0.72, 0.66, 0.74, 0.74, 0.74, 0.80, 0.70, 0.80, 0.60, 0.80][part], high * [0.34, 0.60, 0.60, 0.60, 0.80, 0.82, 0.70, 0.80, 0.70, 0.80, 0.50][part]);
