@@ -3,7 +3,7 @@
 //! if it runs, and the play itself.
 
 use crate::cast;
-use crate::eleven::{self, Kind};
+use crate::eleven::Kind;
 use crate::kicks;
 use crate::league::people::Uid;
 use crate::league::record::{End, Kick, Snap};
@@ -58,7 +58,7 @@ fn takes(s: &Snap, rng: &mut Rng) -> f32 {
 /// What is called already: whatever they stand there for. `looks`: what somebody just looks at among all the plays, by its
 /// number there, if they are to pick one.
 fn called(p: &Play, looks: Option<u32>) -> Wants {
-    let runs = |k: u32| match eleven::PLAYS[k as usize % eleven::PLAYS.len()].kind {
+    let runs = |k: u32| match crate::books::play(k).kind {
         _ if p.eleven == 0 => Wants::Pass,
         Kind::Run | Kind::Read => Wants::Run,
         Kind::Rpo => Wants::Any,
@@ -68,9 +68,9 @@ fn called(p: &Play, looks: Option<u32>) -> Wants {
         return Wants::Any;
     }
     if let Some(k) = looks.filter(|_| p.then_kick == 0) {
-        let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+        let n = crate::books::many(p);
         return match k {
-            k if k < n => match runs(k) { Wants::Any => Wants::Pass, w => w },
+            k if k < n => match runs(crate::books::nth(p, k)) { Wants::Any => Wants::Pass, w => w },
             k if k == n && p.tries == 0 => Wants::Kick(kicks::PUNT),
             _ => Wants::Kick(kicks::GOAL),
         };

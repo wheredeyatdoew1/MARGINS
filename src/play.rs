@@ -153,6 +153,13 @@ pub struct Play {
     pub eleven: u32,
     pub keeps: u32,
     pub given: u32,
+    /// Of a drawn play ([`crate::design`]): how far it has got, since when, whether whoever was to be fooled has been, and
+    /// whether whoever goes in motion is on his way. And out of which book each club plays ([`crate::books`]).
+    pub stage: u32,
+    pub staged: f32,
+    pub faked: u32,
+    pub moved: u32,
+    pub books: [u32; 2],
     /// 1 once the person asked for the ball before everybody was in place.
     pub hike: u32,
     /// Who has a pass in their hands, but not yet both feet down with it ([`lines`]).
@@ -433,6 +440,7 @@ pub fn step(w: &mut World, f: &mut Field) {
     if p.drill == MATCH && p.phase == LIVE {
         crate::cover::talk(men, &p);
         if p.eleven != 0 {
+            crate::design::follow(men, &mut p);
             eleven::marks(men, &p);
         }
     }
@@ -449,7 +457,7 @@ pub fn step(w: &mut World, f: &mut Field) {
                 o.protect = true;
             }
         } else if p.phase == SET && (p.eleven != 0 || p.kick != 0) {
-            [o.go, o.face] = eleven::sets(men, i);
+            [o.go, o.face] = eleven::sets(men, i, &p);
             if crate::pace::huddles(&p) || crate::pace::lingers_behind(men, &men[i], &p) {
                 o.go = Vec3::ZERO;
                 if men[i].a.team == 0 {
@@ -915,7 +923,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
             (p.snaps, p.snapper, p.taker) = (-1.0, from, to);
             p.muffs = (Rng::stream(apart(p, w), "snap").f32() < crate::snap::MUFFS) as u32;
         }
-        human = who[if p.side == 0 { 0 } else if p.kick != 0 && p.kick != kicks::GOAL { seven::DEEP } else { seven::BACKER } as usize];
+        human = who[if p.side == 0 { snap.map_or(0, |s| s[1]) } else if p.kick != 0 && p.kick != kicks::GOAL { seven::DEEP } else { seven::BACKER } as usize];
     } else if p.drill == PILE {
         p.start = 0.0;
         first = join(w, parts, rng, 0, 0, Job::Runner, Vec3::ZERO, Vec3::X, robots[0]);
@@ -1039,12 +1047,16 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
         if crate::pace::stands(p) {
             return;
         }
+        if p.moved != 0 && crate::design::moves(men, p) {
+            return;
+        }
         if eleven::unready(men, p) && if clock { p.waits() > 0.0 } else { p.clock < seven::SNAPS + 3.0 } {
             // (Somebody is still on the way to their place: as soon as they are there.)
             p.hike = (snap && passer && person) as u32;
             return;
         }
-        if p.clock > if passer { 0.7 } else { waits } && (if person && passer { snap || p.drill == MATCH && if clock { p.waits() <= 0.0 } else { p.clock > seven::SNAPS } } else { !clock || p.waits() <= crate::pace::snaps(p) }) {
+        let goes = p.moved != 0 || p.clock > if passer { 0.7 } else { waits } && (if person && passer { snap || p.drill == MATCH && if clock { p.waits() <= 0.0 } else { p.clock > seven::SNAPS } } else { !clock || p.waits() <= crate::pace::snaps(p) });
+        if goes && !crate::design::moves(men, p) {
             (p.phase, p.clock, p.hike) = (LIVE, 0.0, 0);
             // (The button that snaps it throws nothing.)
             p.button = if passer && person { p.pressed & (A | X) } else { 0 };

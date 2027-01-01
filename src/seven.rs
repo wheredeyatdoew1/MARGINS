@@ -117,6 +117,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     p.flip = (rng.next_u64() >> 63) as u32;
     p.cover = cover::pick(p, rng);
     (p.keeps, p.given, p.caller) = (0, 0, 0);
+    (p.stage, p.staged, p.faked, p.moved) = (0, 0.0, 0, 0);
     if p.kick != 0 {
         // (Nobody is to take it for a run.)
         p.call = if p.eleven != 0 { crate::eleven::THROWS } else { 0 };
@@ -124,7 +125,7 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     }
     if p.eleven != 0 {
         p.call = crate::eleven::choose(p, rng);
-        p.call = asked.unwrap_or(p.call);
+        p.call = asked.map_or(p.call, |k| crate::books::nth(p, k));
         return crate::eleven::line_up(p);
     }
     p.call = asked.unwrap_or(p.call);
@@ -450,7 +451,7 @@ pub(crate) fn foes(men: &[Man], team: u32, at: Vec3) -> Option<(f32, usize)> {
 }
 
 /// In the pocket: back, away from whoever comes, a look at everyone, and to the one it is worth it.
-fn pocket(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
+pub(crate) fn pocket(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) -> Order {
     let (o, flees) = looks(men, i, p, rng);
     if flees {
         // Nobody free, and no time left: out of there.
@@ -491,7 +492,7 @@ pub(crate) fn best<'a>(men: &'a [Man], i: usize, p: &Play) -> Option<(&'a Man, f
         let good = room.clamp(-0.5, 3.4) + 0.5 * lane.min(1.6) + (0.05 * gain).clamp(-0.6, 0.6) - 0.055 * (long - 15.0).max(0.0) - deep * (gain - 14.0).max(0.0) + if gain >= need && p.down >= 3 { 0.7 } else { 0.0 } + if p.clock < 2.6 && crate::eleven::first(p, r.a.slot) { 0.35 } else { 0.0 };
         if out { -9.0 } else { good }
     };
-    men.iter().filter(|x| eligible(x.a.slot) && x.a.places > 0 && x.a.mode == UP).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1))
+    men.iter().filter(|x| x.a.team == 0 && crate::design::catches(p, x.a.slot) && x.a.places > 0 && x.a.mode == UP && !x.is(id(m.e))).map(|r| (r, worth(r))).max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// That, and whether it is time to run.
@@ -529,17 +530,19 @@ fn looks(men: &[Man], i: usize, p: &Play, rng: &mut Rng) -> (Order, bool) {
         d.length() - ((m.vel - x.vel).dot(d.normalize_or(Vec3::X))).max(0.0) * (lead + 0.1)
     }).fold(9.0, f32::min);
     // (Behind a line that blocks for a run there is no time.)
-    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::PULLS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { 0.0 } + (p.clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
+    // (In a drawn play from when he has it.)
+    let (clock, more) = crate::design::of(p).map_or((p.clock, 0.0), |d| crate::design::has_had(p, d));
+    let hurry = if crate::eleven::meets(p) || p.keeps == crate::eleven::PULLS && crate::eleven::called(p).kind == crate::eleven::Kind::Rpo { 1.7 } else { more } + (clock - 1.6 - 0.4 * m.a.plan).max(0.0) * 0.9 + (3.0 - soon).clamp(0.0, 3.0) * 0.95;
     // (Never just anywhere; and with hands on him already, only those who can still do something with it.)
     let enough = (4.6 - 0.9 * m.a.plan - hurry).max(1.5 + 0.7 * sees);
     let able = m.n.held < 0.5 + flight::cool(&m.a);
-    if p.clock > 1.15 - 0.3 * sees && good > enough && able && r.a.places > 0 && !crate::brink::knows(m, p) {
+    if clock > 1.15 - 0.3 * sees && good > enough && able && r.a.places > 0 && !crate::brink::knows(m, p) {
         let far = level(ahead_of(r, 0.6) - m.com).length();
         // Hard into small windows, soft over the top of them.
         let zip = (0.95 - 0.028 * far + 0.12 * (3.0 - good.min(3.0)) + (rng.f32() - 0.5) * 0.5 * (1.0 - sees)).clamp(0.0, 1.0);
         o.throw = Some((id(r.e), zip, [0.0; 2]));
         o.face = level(ahead_of(r, lead) - m.com);
-    } else if (p.clock > 3.0 && danger < 3.0 || p.clock > 5.5) && good < enough - 0.4 {
+    } else if (clock > 3.0 && danger < 3.0 || clock > 5.5) && good < enough - 0.4 {
         return (o, true);
     }
     (o, false)

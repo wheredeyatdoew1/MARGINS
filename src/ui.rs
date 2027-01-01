@@ -476,6 +476,15 @@ impl Ui {
         }
     }
 
+    /// What those who attack are called, by slot: for whoever picks a play.
+    pub fn called(&self, w: &World) -> Vec<(u32, String)> {
+        let Some(parts) = w.try_resource::<Parts>() else { return Vec::new() };
+        w.query_ref::<(Entity, &Athlete, &Shape)>().filter(|x| x.1.team == 0).filter_map(|(_, a, s)| {
+            let name = self.crew.called(&parts.0.get(s.hull_index())?.name)?.to_uppercase();
+            Some((a.slot, name.split_once(". ").map_or(name.clone(), |n| n.1.to_string())))
+        }).collect()
+    }
+
     /// Whether the mouse is on the switch.
     pub fn over(&self) -> bool {
         let [x, y, w, h] = self.button;
@@ -486,7 +495,7 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     fn places(&self, out: &mut Out, w: &World, p: &Play, a: &Athlete, eye: &Eye, size: (f32, f32), k: f32) {
         if a.job == Job::Passer as u32 && a.carries != 0 && p.kick == 0 && play::passes(p) && p.phase != play::OVER && !eleven::only_runs(p) {
-            for (i, (button, slot)) in play::TO.into_iter().enumerate() {
+            for (i, (button, slot)) in margins::design::to(p).into_iter().enumerate() {
                 let who = w.query_ref::<(Entity, &Athlete)>().find(|(_, x)| x.slot == slot).map(|(e, _)| [e.index, e.generation]);
                 let Some(at) = who.and_then(|i| limb(w, i, body::HEAD)).and_then(|(h, _)| eye.on_screen(h + Vec3::Y * 0.62, size)) else { continue };
                 let name = if self.keys { ["1", "2", "3", "4", "5"][i] } else { ["A", "X", "Y", "B", "RB"][i] };
@@ -622,8 +631,12 @@ impl Ui {
     /// The routes of the play that is called, dotted on the grass until the ball is on its way: only for whose play it is.
     fn routes(&self, out: &mut Out, w: &World, p: &Play, eye: &Eye, size: (f32, f32), k: f32) {
         let show = self.art;
-        // (On a run only the way the runner goes.)
-        for (_, slot) in play::TO.into_iter().filter(|x| x.1 == seven::RUNNER || !eleven::only_runs(p)) {
+        // (On a run only the way the runner goes; of a drawn play everybody who runs a route or gets the ball.)
+        let ways: Vec<u32> = match margins::design::of(p) {
+            Some(d) => (0..11).filter(|k| !d.men[*k].way.is_empty() && (d.catches(*k) || d.steps.iter().any(|s| s.who as usize == *k))).map(|k| margins::design::SLOTS[k]).collect(),
+            None => play::TO.into_iter().map(|x| x.1).filter(|s| *s == seven::RUNNER || !eleven::only_runs(p)).collect(),
+        };
+        for slot in ways {
             let Some((e, a)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.slot == slot && x.1.team == 0) else { continue };
             let Some((hips, _)) = limb(w, [e.index, e.generation], body::PELVIS) else { continue };
             // (From where they will stand, if they are still on their way there.)

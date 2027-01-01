@@ -234,9 +234,16 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             ui.insets.clear();
         }
         if f.sets == Some(7) || f.sets == Some(8) {
-            let p = Play { side: (f.sets == Some(8)) as u32, phase: margins::play::SET, kick: 0, then_kick: 0, ..p };
+            // (MARGINS_BOOK=N: out of this book; MARGINS_TAB=N: by player, and which of them.)
+            let at = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
+            let p = Play { side: (f.sets == Some(8)) as u32, phase: margins::play::SET, kick: 0, then_kick: 0, books: [at("MARGINS_BOOK").unwrap_or(0); 2], ..p };
             let mut c = crate::calls::Calls::default();
+            c.names = ui.called(&app.world);
             c.turn(&p, Default::default());
+            if let Some(t) = at("MARGINS_TAB") {
+                c.act(crate::calls::Does::Who, &p);
+                c.act(crate::calls::Does::Tab(t as usize), &p);
+            }
             c.step(&p, Default::default(), 3.0);
             c.draw(&mut shapes, &p, size, None, true);
         } else if let Some(tab) = f.sets {

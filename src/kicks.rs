@@ -80,18 +80,18 @@ pub fn off(p: &Play) -> bool {
 /// How many calls there are now, and which one it is: the plays, then a punt and the posts; on a try only the posts come
 /// after them; and two ways to kick off.
 pub fn calls(p: &Play) -> u32 {
-    let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+    let n = crate::books::many(p);
     if p.then_kick != 0 { 2 } else if p.tries != 0 { n + 1 } else { n + 2 }
 }
 
 pub fn call(p: &Play) -> u32 {
-    let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+    let n = crate::books::many(p);
     match p.kick {
         OFF => 0,
         ONSIDE => 1,
         PUNT => n,
         GOAL => if p.tries != 0 { n } else { n + 1 },
-        _ => p.call % n,
+        _ => crate::books::place(p),
     }
 }
 
@@ -253,7 +253,7 @@ fn behind(p: &Play) -> i32 {
 /// What the next play is: a kick or not, and where from. What a person has asked for goes first.
 pub fn decide(p: &mut Play, rng: &mut Rng) {
     let asked = std::mem::take(&mut p.wants);
-    let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+    let n = crate::books::many(p);
     (p.kick, p.tries) = (0, p.then_try);
     let own = &mut Rng::stream(((p.seed as u64) << 20) ^ ((p.count as u64) << 4), "calls");
     let _ = rng;
@@ -283,7 +283,7 @@ pub fn decide(p: &mut Play, rng: &mut Rng) {
 
 /// Which play was asked for by number, if one was.
 pub fn wanted(p: &Play) -> Option<u32> {
-    let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+    let n = crate::books::many(p);
     (p.then_kick == 0 && (1..=n).contains(&p.wants)).then(|| p.wants - 1)
 }
 

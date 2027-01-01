@@ -40,6 +40,10 @@ fn on(team: u32) -> f32 {
 pub fn to_whom(men: &[Man], i: usize, p: &Play) -> Option<usize> {
     let m = &men[i];
     let goes = on(m.a.team);
+    // (Whoever it is drawn for, if he is there for it.)
+    if m.a.team == 0 && let Some(k) = crate::design::next(men, p).filter(|k| may(men, i, *k, p)) {
+        return Some(k);
+    }
     // (Behind the line it may go forward too, as long as nobody has thrown it: best to somebody a pass may go to.)
     let flips = p.kick == 0 && m.a.team == 0 && p.passed == 0;
     men.iter().enumerate().filter(|(k, x)| *k != i && x.a.team == m.a.team && x.a.mode == UP && x.a.footing > 0.3 && x.a.fits < 0.0).filter_map(|(k, x)| {
@@ -53,6 +57,16 @@ pub fn to_whom(men: &[Man], i: usize, p: &Play) -> Option<usize> {
         let own = if eleven::lineman(x.a.slot) && x.a.team == 0 && p.kick == 0 { 12.0 } else { 0.0 };
         (d.length() < FAR && (back || flip)).then_some((k, d.length() + own + if back { 0.0 } else { 2.0 }))
     }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+}
+
+/// Whether it may go from `i` to `r` just now: not too far, and not forward but behind the line.
+pub fn may(men: &[Man], i: usize, r: usize, p: &Play) -> bool {
+    let (m, x) = (&men[i], &men[r]);
+    let d = level(x.com - m.com);
+    let there = d + level(x.vel) * (d.length() / FAST + SWING);
+    let goes = on(m.a.team);
+    let back = there.x * goes < 0.35 && d.x * goes < 0.9;
+    i != r && x.a.mode == UP && x.a.footing > 0.3 && d.length() < FAR && (back || p.kick == 0 && m.a.team == 0 && p.passed == 0 && m.com.x + there.x < p.line - 0.2 && d.length() < 11.0)
 }
 
 /// Whether he still can: with somebody on him, or on the way down, but not once he lies there.

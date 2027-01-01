@@ -131,6 +131,9 @@ pub struct Club {
     pub brand: Brand,
     #[serde(default)]
     pub about: About,
+    /// Out of which book it plays, if somebody chose one ([`crate::books`]); else out of whichever suits its coaches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
     /// How it came into this league (none: one of those that are always the same, [`CLUBS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came: Option<teams::Came>,
@@ -405,6 +408,11 @@ impl League {
     pub fn club(&self, c: u8) -> &Club {
         &self.clubs[c as usize % self.clubs.len()]
     }
+    /// The book a club plays out of.
+    pub fn book(&self, c: u8) -> u32 {
+        let k = self.club(c);
+        k.book.as_deref().and_then(crate::books::find).unwrap_or_else(|| crate::books::suits(&sim::likes(&k.staff), c as u32 * 64 + k.staff.first().map_or(0, |s| s.age)))
+    }
     pub fn men(&self, c: u8) -> impl Iterator<Item = &Person> {
         self.club(c).men.iter().map(|u| self.p(*u))
     }
@@ -513,7 +521,7 @@ impl League {
                 let least = l.rules.least;
                 l.p_mut(*u).deal = Deal { pay: least * TRAINS, years: 1 };
             }
-            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default(), came: None });
+            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default(), book: None, came: None });
         }
         for k in 0..l.clubs.len() * 17 / 2 {
             let pos = people::ALL[k % people::ALL.len()];

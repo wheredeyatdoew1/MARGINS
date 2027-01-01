@@ -391,6 +391,11 @@ impl Teller {
             *t = (format!("{head}\n"), Some(f));
             (self.n, self.on) = (0, true);
         }
+        // (Plays and books of one's own, which nobody else has.)
+        let own = margins::books::kept();
+        if self.on && !own.books.is_empty() {
+            self.line(json!({"f": 0, "own": own}));
+        }
         self.tell(&json!({"cmd": "set", "entity": seat, "component": "Play", "value": p}));
         note(format!("a match: clubs {:?}, seed {}, tape {k}", p.clubs, scene.seed));
     }
@@ -516,6 +521,9 @@ pub fn again(file: &str) -> Result<Value, String> {
     margins::plug_in();
     let t = russet_core::tape::TapeFile::load(file)?;
     let sums: std::collections::HashMap<u64, String> = t.items.iter().filter_map(|(f, v)| Some((*f, v.get("sum")?.as_str()?.to_string()))).collect();
+    if let Some(k) = t.items.iter().find_map(|(_, v)| serde_json::from_value(v.get("own")?.clone()).ok()) {
+        margins::books::takes(&k);
+    }
     let mut app = App::from_scene(t.scene.clone())?;
     let (mut slow, mut same, mut off, mut last) = (Vec::new(), 0, None, Instant::now());
     let n = t.replay(&mut app, None, |app, n| {

@@ -396,6 +396,7 @@ impl Game {
             Ask::Calls => {
                 if self.menu.at == Screen::Field && !self.paused && !self.bench.open && !self.replay.on() && let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
                     let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+                    self.calls.names = self.ui.called(&self.app.world);
                     self.calls.turn(&p, hands);
                 }
             }
@@ -682,12 +683,13 @@ impl Game {
         (self.ui.crew.names, self.ui.crew.full) = (night.names(), night.full());
         self.ui.watches = plays.is_none();
         self.night = Some(night);
-        let clubs = f.clubs;
+        let (clubs, books) = (f.clubs, f.books);
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
         let (to, coming) = channel();
         std::thread::spawn(move || {
             let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, hour, |p| {
                 (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached);
+                p.books = books;
                 p.winds(rule.pace as u32, 0.0);
             })).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
@@ -1038,12 +1040,13 @@ impl Game {
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
         (self.night, self.ui.watches, self.takes) = (None, false, self.menu.rule.replays);
+        let books = self.menu.books();
         let (long, pace) = (self.menu.minutes() as f32 * 60.0, self.menu.rule.pace as u32);
         // (MARGINS_LONG: quarters of so many seconds, to see all of a match soon.)
         let long = std::env::var("MARGINS_LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
         // (What it begins from was settled when the two came up: they show who is the best in it.)
         self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| {
-            (p.drill, p.auto, p.long) = (MATCH, 0, long);
+            (p.drill, p.auto, p.long, p.books) = (MATCH, 0, long, books);
             p.winds(pace, 0.0);
         }));
         self.menu.scene = self.seed.unwrap_or_else(chance);
@@ -1714,6 +1717,9 @@ impl Game {
                 self.eye.turn(x * x.abs() * 3.6 * k, y * y.abs() * if settings::on(Is::Upside) { -2.0 } else { 2.0 } * k);
             }
             if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+                if self.calls.fresh(&p) {
+                    self.calls.names = self.ui.called(&self.app.world);
+                }
                 self.calls.step(&p, hands, if self.cuts.is_none() { dt } else { 0.0 });
             }
             if self.calls.open {

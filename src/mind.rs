@@ -7,7 +7,7 @@ use crate::body::CHEST;
 use crate::flight::{self, LOOSE, THROWN};
 use crate::moves;
 use crate::grip::id;
-use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, TO, WIDE, passes};
+use crate::play::{LIVE, MATCH, Man, OPEN_FIELD, OVER, Pig, Play, SET, WIDE, passes};
 use crate::{cover, craft, eleven, kicks, seven, temper};
 use crate::traits::{AGILITY, AWARENESS, Job, TACKLING, VISION};
 use crate::{A, AIMS, ARM, B, BOOM, DIVE, LATERAL, LOW, DOWN, Id, JUKE_LEFT, JUKE_RIGHT, JUMP, LB, Pad, RB, SWITCH, X, Y};
@@ -211,11 +211,19 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
     let boom = if fresh & BOOM != 0 && !up { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
     if m.a.carries != 0 && m.a.slot == 0 && eleven::meets(p) {
         // On a run he finds the runner by himself. Before the ball is gone the person can throw it, or keep it.
-        let throws = TO.into_iter().any(|t| fresh & t.0 != 0 && t.0 != Y) || fresh & Y != 0 && fresh & JUMP == 0;
+        let throws = crate::design::to(p).into_iter().any(|t| fresh & t.0 != 0 && t.0 != Y) || fresh & Y != 0 && fresh & JUMP == 0;
         let throws = throws && !eleven::only_runs(p);
         if p.clock > 0.15 && (throws || fresh & (JUMP | LB) != 0) {
             p.keeps = if throws { eleven::PULLS } else { eleven::KEEPS };
         } else if let Some(o) = eleven::gives(men, i, p, true) {
+            return o;
+        }
+    }
+    if m.a.carries != 0 && crate::design::gives(p) && let Some(d) = crate::design::of(p) {
+        // (The same in a drawn play: he gives it away by himself, unless the person keeps it.)
+        if p.clock > 0.15 && fresh & (JUMP | LB) != 0 {
+            p.stage = crate::design::OFF;
+        } else if !crate::snap::pending(p) && let Some(o) = crate::design::holds(men, i, p, d, &mut Rng::stream(p.count as u64, "hand"), true) {
             return o;
         }
     }
@@ -245,7 +253,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
                 // Over somebody when he runs, else straight up: he can throw from up there, too.
                 if level(m.vel).length() > 3.5 { o.hurdles = true } else { o.leap = Vec3::Y * jump(m) }
             }
-            if p.button == 0 && let Some((b, _)) = TO.into_iter().find(|t| fresh & t.0 != 0) {
+            if p.button == 0 && let Some((b, _)) = crate::design::to(p).into_iter().find(|t| fresh & t.0 != 0 && t.1 != crate::design::NONE) {
                 (p.button, p.held) = (b, 0.0);
             }
             if p.button != 0 {
@@ -254,7 +262,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
                     p.held += 1.0 / 120.0;
                 }
                 if p.held >= 0.0 && (!down || p.held > 0.42) {
-                    let slot = TO.iter().find(|t| t.0 == p.button).map_or(1, |t| t.1);
+                    let slot = crate::design::to(p).iter().find(|t| t.0 == p.button).map_or(1, |t| t.1);
                     if let Some(r) = men.iter().find(|x| x.a.slot == slot) {
                         // A tap is a bullet; the longer it is held, the higher it goes.
                         let zip = 1.0 - ((p.held - 0.12) / 0.28).clamp(0.0, 1.0);

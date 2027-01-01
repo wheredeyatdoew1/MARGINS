@@ -157,7 +157,7 @@ fn roam(men: &mut [Man], i: usize, p: &Play, rng: &mut Rng) {
         let mut worth = 0.0;
         let room = men.iter().filter(|x| x.a.team != m.a.team && x.a.mode != DOWN).map(|x| level(level(x.com + x.vel * 0.5) - q).length()).fold(7.0f32, f32::min);
         worth += room;
-        let mates = men.iter().filter(|x| x.a.team == m.a.team && !x.is(id(m.e)) && seven::eligible(x.a.slot)).map(|x| level(ahead_of(x, 0.5) - q).length()).fold(9.0f32, f32::min);
+        let mates = men.iter().filter(|x| x.a.team == m.a.team && !x.is(id(m.e)) && crate::design::catches(p, x.a.slot)).map(|x| level(ahead_of(x, 0.5) - q).length()).fold(9.0f32, f32::min);
         worth -= (5.0 - mates).max(0.0) * 0.6;
         worth += 0.06 * (q.x - p.line).min(18.0) + if q.x > p.first { 0.7 } else { 0.0 };
         worth -= 0.05 * ((q - passer).length() - 14.0).max(0.0) + 0.03 * (q.z - passer.z).abs();

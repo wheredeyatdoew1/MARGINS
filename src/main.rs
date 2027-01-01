@@ -7,6 +7,7 @@ mod acting;
 mod aura;
 mod bay;
 mod calls;
+mod chalk;
 mod cockpit;
 mod bench;
 mod draft;
@@ -48,6 +49,7 @@ mod sounds;
 mod steps;
 mod theater;
 mod throws;
+mod trying;
 mod ui;
 mod versus;
 mod window;
@@ -134,14 +136,20 @@ struct Args {
     kick: [u32; 2],
     /// What went into a match, from the log.
     tape: String,
+    /// Only plays with this in their name.
+    name: Option<String>,
     /// To see that the log tells of it: ten seconds in, 1 a panic, 2 a bad address, 3 a freeze.
     fault: u32,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, sets: None, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, sets: None, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), name: None, fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
+        if x == "--name" {
+            a.name = it.next();
+            continue;
+        }
         if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" | "--kick" = x.as_str() {
             let v = it.next().ok_or(format!("{x}: something has to follow"))?;
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
@@ -203,7 +211,7 @@ fn asks(app: &mut App, kind: u32, at: u32) {
     let (e, mut p) = game(app);
     p.then_spot = (at as f32 - 50.0) * margins::seven::YARD;
     (p.then_down, p.then_first, p.then_try, p.phase, p.left, p.quarter) = (4, p.then_spot + 9.0, 0, play::FRESH, 200.0, 1);
-    let plays = if p.eleven != 0 { margins::eleven::PLAYS.len() } else { margins::seven::PLAYS.len() } as u32;
+    let plays = margins::books::many(&p);
     (p.then_kick, p.wants) = if kind >= 3 { (margins::kicks::OFF, kind - 2) } else { (0, plays + kind) };
     app.world.insert(e, p);
 }
@@ -999,6 +1007,7 @@ fn main() -> ExitCode {
         match a.what.as_str() {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
             "kicks" => kicks(&a).map(|v| println!("{v:#}")),
+            "tries" => trying::tries(&a).map(|v| println!("{v:#}")),
             "throws" => throws(&a).map(|v| println!("{v:#}")),
             "league" => years(&a).map(|v| println!("{v:#}")),
             "books" => books(&a).map(|v| println!("{v:#}")),

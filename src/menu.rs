@@ -7,6 +7,7 @@ use crate::ui::{banner, heading};
 use crate::light::Hour;
 use crate::versus;
 use margins::league::closet::{EVERY, LARGE, NONE, Rule};
+use margins::books;
 use margins::stage::{CLUBS, FIRST};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,8 @@ pub struct Menu {
     /// one: it kicks off).
     pub rule: Rule,
     pub scene: u64,
+    /// Out of which book one plays, by name (none: whichever suits the club).
+    pub book: Option<String>,
     line: usize,
     /// How long ago what changed.
     watch: Watch,
@@ -103,13 +106,13 @@ pub struct Menu {
 }
 
 /// What is settled before a quick match, and the minutes there are to choose from.
-const RULES: [&str; 4] = ["CLOCK", "QUARTERS", "KICKOFF", "REPLAYS"];
+const RULES: [&str; 5] = ["CLOCK", "QUARTERS", "KICKOFF", "REPLAYS", "YOUR PLAYBOOK"];
 const LONG: [u32; 8] = [1, 2, 3, 5, 8, 10, 12, 15];
 
 impl Menu {
     pub fn new(at: Screen) -> Menu {
         let side = |now| Side { now, since: 9.0 };
-        Menu { at, row: 0, tile: 0, beside: false, sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, rule: Rule::default(), scene: 1, line: RULES.len(), watch: Watch::default(), was: Hands::default() }
+        Menu { at, row: 0, tile: 0, beside: false, sides: FIRST.map(side), clock: 0.0, since: 0.0, places: Vec::new(), ready: false, news: None, waits: false, rule: Rule::default(), scene: 1, book: None, line: RULES.len(), watch: Watch::default(), was: Hands::default() }
     }
 
     /// This screen has only just come up.
@@ -131,6 +134,17 @@ impl Menu {
         matches!(self.way(), Way::Match { eleven: false })
     }
 
+    /// How many lines there are: seven a side have no playbooks.
+    fn lines(&self) -> usize {
+        if self.seven() { RULES.len() - 1 } else { RULES.len() }
+    }
+    /// The books the two of them play out of.
+    pub fn books(&self) -> [u32; 2] {
+        let own = self.book.as_deref().and_then(books::find);
+        let [a, b] = self.clubs().map(books::usually);
+        [own.unwrap_or(a), b]
+    }
+
     /// When it is on, and how long its quarters are (minutes).
     pub fn hour(&self) -> Hour {
         Hour::by(self.rule.time, self.scene as u32)
@@ -145,7 +159,8 @@ impl Menu {
             0 => margins::pace::NAMES[self.rule.pace as usize % 3].into(),
             1 => format!("{} MIN", self.minutes()),
             2 => self.hour().name().into(),
-            _ => match self.rule.replays { LARGE => "BIG PLAYS", NONE => "NONE", _ => "EVERY PLAY" }.into(),
+            3 => match self.rule.replays { LARGE => "BIG PLAYS", NONE => "NONE", _ => "EVERY PLAY" }.into(),
+            _ => books::book(self.books()[0]).name.into(),
         }
     }
 
@@ -197,7 +212,7 @@ impl Menu {
                 }
                 let by = step(h.left[1], was.left[1]) + step(h.right[1], was.right[1]);
                 if by != 0 {
-                    out.push(Act::Row((self.line as i32 - by).rem_euclid(RULES.len() as i32 + 1) as usize));
+                    out.push(Act::Row((self.line as i32 - by).rem_euclid(self.lines() as i32 + 1) as usize));
                 }
             }
             Screen::Office | Screen::Field => {}
@@ -245,16 +260,23 @@ impl Menu {
                 }
                 *s = Side { now: to as u32, since: 0.0 };
             }
-            (Screen::Versus, Act::Row(k)) if k <= RULES.len() => self.line = k,
-            (Screen::Versus, Act::Go) if self.line < RULES.len() => return self.act(Act::Next(self.line)),
-            (Screen::Versus, Act::Next(k)) if k < RULES.len() => {
+            (Screen::Versus, Act::Row(k)) if k <= self.lines() => self.line = k,
+            (Screen::Versus, Act::Go) if self.line < self.lines() => return self.act(Act::Next(self.line)),
+            (Screen::Versus, Act::Next(k)) if k < self.lines() => {
                 self.line = k;
                 match k {
                     // (The quarters are as long as goes with it.)
                     0 => (self.rule.pace, self.rule.minutes) = ((self.rule.pace + 1) % 3, 0),
                     1 => self.rule.minutes = LONG[(LONG.iter().position(|m| *m == self.minutes()).unwrap_or(0) + 1) % LONG.len()],
                     2 => self.rule.time = (self.hour() as u8 + 1) % 3 + 1,
-                    _ => self.rule.replays = match self.rule.replays { EVERY => LARGE, LARGE => NONE, _ => EVERY },
+                    3 => self.rule.replays = match self.rule.replays { EVERY => LARGE, LARGE => NONE, _ => EVERY },
+                    _ => {
+                        // (Round all there are, beginning with the club's own.)
+                        let all = books::list();
+                        let now = self.books()[0];
+                        let to = all[(all.iter().position(|b| *b == now).unwrap_or(0) + 1) % all.len()];
+                        self.book = (to != books::usually(self.sides[0].now)).then(|| books::book(to).name.to_string());
+                    }
                 }
             }
             (Screen::Versus, Act::Go | Act::Kick) if self.since > 0.3 => {
@@ -274,7 +296,7 @@ impl Menu {
             s.since += dt;
         }
         if self.waits && self.ready {
-            (self.waits, self.line) = (false, RULES.len());
+            (self.waits, self.line) = (false, self.lines());
             self.show(Screen::Versus);
         }
     }
@@ -288,7 +310,7 @@ impl Menu {
                 _ => None,
             },
             (Screen::Versus, Act::Back) => Some("MARGINS"),
-            (Screen::Versus, Act::Go) if self.line < RULES.len() => None,
+            (Screen::Versus, Act::Go) if self.line < self.lines() => None,
             (Screen::Versus, Act::Go | Act::Kick) if self.since > 0.3 => Some("KICK OFF"),
             _ => None,
         }
@@ -498,7 +520,7 @@ impl Menu {
         let (row, wide_) = (46.0 * k, 344.0 * k);
         let button = 76.0 * k;
         let by = h - 44.0 * k - 40.0 * k - button;
-        let top = by - 22.0 * k - RULES.len() as f32 * row;
+        let top = by - 22.0 * k - self.lines() as f32 * row;
         versus::between(out, w, top - 22.0 * k, h * 0.36, k, since);
         let word = if self.seven() { "7 ON 7" } else { "11 ON 11" };
         let t = Face::Wide.at(17.0 * k);
@@ -509,7 +531,7 @@ impl Menu {
         center(out, t, word, mx, 40.0 * k + th * 0.5, see(LIT, 1.0));
         comes(out, from, [mx - tw * 0.5, 40.0 * k, tw, th], since - 0.16, 9.0, k, LIT);
         let x = mx - wide_ * 0.5;
-        for (i, what) in RULES.into_iter().enumerate() {
+        for (i, what) in RULES.into_iter().take(self.lines()).enumerate() {
             let y = top + i as f32 * row;
             let act = Act::Next(i);
             let (own, over) = (self.line == i, hot == Some(act));
@@ -521,14 +543,14 @@ impl Menu {
             let (ink, dim) = if own { (INK, INK) } else { (LIT, DIM) };
             mid(out, Face::Mono.at(13.0 * k), what, x + 16.0 * k, m, see(dim, 1.0));
             let says = self.says(i);
-            let turned = self.watch.since(["rule 0", "rule 1", "rule 2", "rule 3"][i], says.bytes().fold(7u64, |h, b| h.wrapping_mul(31) + b as u64));
+            let turned = self.watch.since(["rule 0", "rule 1", "rule 2", "rule 3", "rule 4"][i], says.bytes().fold(7u64, |h, b| h.wrapping_mul(31) + b as u64));
             right(out, Face::Bold.at(16.0 * k), &decode(&says, turned), x + wide_ - 38.0 * k, m, see(ink, 1.0));
             chevron(out, x + wide_ - 18.0 * k, m, 13.0 * k, 1.0, see(ink, 1.0));
             comes(out, from, b, since - 0.28 - 0.05 * i as f32, 9.0, k, LIT);
             self.places.push((b, act));
         }
         let from = out.len();
-        let own = self.line == RULES.len();
+        let own = self.line == self.lines();
         let lit = own || hot == Some(Act::Kick);
         let b = [x, by, wide_, button];
         rect(out, x, by, wide_, button, see(if lit { LIT } else { INK }, 1.0));
@@ -608,7 +630,7 @@ mod tests {
             m.act(Act::Row(k));
             let from = m.says(k);
             let n = (1..20).find(|_| { assert!(m.leads(Act::Go).is_none() && !m.act(Act::Go)); m.says(k) == from });
-            assert_eq!(n, Some([3, LONG.len(), 3, 3][k]));
+            assert_eq!(n, Some([3, LONG.len(), 3, 3, margins::books::usual() as usize][k]));
         }
         m.act(Act::Row(RULES.len()));
         assert!(m.leads(Act::Go).is_some() && m.act(Act::Go) && m.at == Screen::Field);
@@ -620,7 +642,7 @@ mod tests {
         let right = Hands { left: [1.0, 0.0], ..Default::default() };
         assert_eq!(m.asks(right), [Act::Club(0, 1)]);
         assert_eq!(m.asks(right), []);
-        assert_eq!(m.asks(Hands { left: [0.0, 1.0], ..Default::default() }), [Act::Row(3)]);
+        assert_eq!(m.asks(Hands { left: [0.0, 1.0], ..Default::default() }), [Act::Row(RULES.len() - 1)]);
         assert_eq!(m.asks(Hands { right: [-1.0, 0.0], ..Default::default() }), [Act::Club(1, -1)]);
     }
 }

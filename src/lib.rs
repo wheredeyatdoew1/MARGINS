@@ -34,6 +34,8 @@ pub mod decor;
 pub mod grip;
 pub mod idle;
 pub mod kicks;
+pub mod books;
+pub mod design;
 pub mod eleven;
 pub mod league;
 pub mod lines;
