@@ -629,3 +629,92 @@ fn space_keeps_the_ball_and_both_feet_down() {
         }
     });
 }
+
+/// A man in motion goes once along his way and the ball is snapped: he doesn't turn back and forth till the clock is out.
+#[test]
+fn a_motion_goes_one_way_and_the_ball_is_snapped() {
+    let given: Vec<u32> = (0..margins::books::given()).filter(|c| margins::books::play(*c).design.as_ref().is_some_and(|d| d.men.iter().any(|m| m.moves.is_some()))).collect();
+    assert!(given.len() > 8);
+    for call in given.into_iter().step_by(3) {
+        let name = margins::books::play(call).name.to_string();
+        let mut app = field(1, 1);
+        frames(&mut app, 1);
+        let (e, mut p) = seat(&app);
+        let y = seven::YARD;
+        p.books = [(0..40).find(|b| margins::books::book(*b).plays.contains(&call)).unwrap(); 2];
+        (p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.wants, p.phase) = (p.then_club, 0, 1, -25.0 * y, -15.0 * y, 1, play::FRESH);
+        app.world.insert(e, p);
+        let (mut since, mut turns, mut last, mut who) = (0, 0, 0.0f32, None);
+        for _ in 0..60 * 30 {
+            frames(&mut app, 1);
+            let (e, mut p) = seat(&app);
+            if p.phase == play::FRESH {
+                continue;
+            }
+            if p.phase == play::SET && p.call != call {
+                let k = (0..margins::books::many(&p)).find(|k| margins::books::nth(&p, *k) == call).unwrap();
+                p.asks = seven::asks(k, false, false);
+                app.world.insert(e, p);
+                continue;
+            }
+            if p.phase != play::SET {
+                break;
+            }
+            if p.moved != 0 {
+                since += 1;
+                let who = *who.get_or_insert_with(|| men(&app).iter().find(|m| m.1.team == 0 && margins::design::motion(&p, m.1.slot).is_some()).unwrap().0);
+                let v = app.world.query_ref::<(&Limb, &russet_core::components::Velocity)>().find(|x| x.0.of == who && x.0.limb == body::PELVIS as u32).unwrap().1.lin.z;
+                if v.abs() > 0.6 {
+                    turns += (v * last < 0.0) as u32;
+                    last = v;
+                }
+            }
+        }
+        assert_eq!(seat(&app).1.phase, play::LIVE, "{name}: never snapped");
+        assert!(since > 20 && since < 60 * 4 && turns < 3, "{name}: {since} frames in motion, turned round {turns} times");
+    }
+}
+
+/// One play after the other picked at the line: they all go to their new places, and nobody through a teammate.
+#[test]
+fn a_new_play_at_the_line_bumps_nobody() {
+    let mut app = field(1, 0);
+    frames(&mut app, 1);
+    let (e, mut p) = seat(&app);
+    let y = seven::YARD;
+    let book = (0..40).max_by_key(|b| margins::books::book(*b).plays.len()).unwrap();
+    p.books = [book; 2];
+    (p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.wants, p.phase) = (p.then_club, 0, 1, -25.0 * y, -15.0 * y, 1, play::FRESH);
+    app.world.insert(e, p);
+    let (mut bumps, mut down) = (0, 0);
+    for k in 0..12u32 {
+        let (e, mut p) = seat(&app);
+        p.asks = seven::asks((k * 37 + 11) % margins::books::many(&p), k % 2 == 1, false);
+        p.picks = 1;
+        app.world.insert(e, p);
+        let mut met = std::collections::HashSet::new();
+        for t in 0..600 {
+            frames(&mut app, 1);
+            let m = men(&app);
+            let at: Vec<(u32, u32, glam::Vec2, glam::Vec2)> = {
+                let h: std::collections::HashMap<Id, (glam::Vec3, glam::Vec3)> = app.world.query_ref::<(&Limb, &Transform, &russet_core::components::Velocity)>().filter(|x| x.0.limb == body::PELVIS as u32).map(|x| (x.0.of, (x.1.pos, x.2.lin))).collect();
+                m.iter().filter_map(|m| h.get(&m.0).map(|q| (m.1.team, m.1.slot, glam::Vec2::new(q.0.x, q.0.z), glam::Vec2::new(q.1.x, q.1.z)))).collect()
+            };
+            down += m.iter().filter(|m| m.1.mode == margins::DOWN).count();
+            for (i, a) in at.iter().enumerate() {
+                for b in &at[i + 1..] {
+                    let (d, v) = (a.2 - b.2, a.3 - b.3);
+                    if a.0 == b.0 && d.length() < 0.62 && v.length() > 1.2 && v.dot(d) < 0.0 && met.insert((a.0, a.1, b.1)) {
+                        bumps += 1;
+                    }
+                }
+            }
+            if t > 6 && !eleven::unready_now(&app) {
+                break;
+            }
+            assert!(t < 480, "play {k}: somebody never got there");
+        }
+    }
+    println!("{bumps} bumps, {down} frames on the ground");
+    assert!(bumps <= 3 && down < 30, "{bumps} bumps, {down} frames on the ground");
+}

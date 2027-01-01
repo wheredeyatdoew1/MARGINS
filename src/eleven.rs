@@ -617,7 +617,9 @@ pub fn sets(men: &[Man], i: usize, p: &Play) -> [Vec3; 2] {
         let pace = 3.8 + (0.28 * (d.length() - 6.0)).clamp(0.0, 2.4);
         // (Near their place only as far from the others as there is room for both.)
         let room = 0.60 + 0.30 * ((d.length() - 0.5) / 1.5).clamp(0.0, 1.0);
-        let go = crate::traffic::steers(men, i, way * (2.2 * d.length()).min(pace), room, |x| x.a.mode == UP);
+        // (Nobody squeezes through between the others on the line: on its far side there is no way back.)
+        let line = p.line - 1.55 * face.x;
+        let go = crate::traffic::within(men, i, way * (2.2 * d.length()).min(pace), room, |x| x.a.mode == UP, |v| d.z.abs() > 0.9 && v.x * face.x > 0.0 && (m.com.x + 0.45 * v.x - line) * face.x > 0.0);
         [go, if d.length() > 3.0 { Vec3::ZERO } else { face }]
     } else {
         [d * 2.0, face]
