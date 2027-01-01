@@ -254,7 +254,7 @@ pub fn session(l: &League, g: &Game, u: Uid) -> Option<Session> {
         let q = if again { format!("{}{q}", some(&mut rng, &["Following up. ", "One more from me. ", "And if I may. "])) } else if k == 0 && rng.f32() < 0.6 { format!("{}, {}. {q}", who.first, PRESS[by].0.split(' ').next_back().unwrap_or("")) } else { q };
         let voice = who.voice();
         let line = put(some(&mut rng, a.a[voice as usize]));
-        asked.push(Asked { by: PRESS[by].0, from: PRESS[by].1, q, a: filled(&mut rng, voice, &line, &[&who.first, &who.last]) });
+        asked.push(Asked { by: PRESS[by].0, from: PRESS[by].1, q, a: filled(&mut rng, voice, &line, &[&who.first, &who.short()]) });
     }
     // (The last one is about the others.)
     if rng.f32() < 0.6 {

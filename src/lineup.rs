@@ -189,7 +189,7 @@ pub fn film(size: (u32, u32), out: &str, only: &[u64]) -> Result<Vec<String>, St
     if picked(23) {
         let (mut shapes, mut insets) = (Vec::new(), Vec::new());
         for b in 0..7u8 {
-            let look = Look { made: 1, beard: b + 1, face: [1, 3, 2, 0][b as usize % 4], hair: [14, 16, 0, 23, 13, 17, 1][b as usize], tint: [0, 1, 2, 3, 0, 1, 6][b as usize], gear: 3, skin: b, brow: 1, eyes: b % 5, ..Look::default() };
+            let look = Look { made: 1, beard: (b + 1) % crew::BEARDS.len() as u8, face: [1, 3, 2, 0][b as usize % 4], hair: [14, 16, 0, 23, 13, 17, 1][b as usize], tint: [0, 1, 2, 3, 0, 1, 6][b as usize], gear: 3, skin: b, brow: 1, eyes: b % 5, ..Look::default() };
             let mut f = crew::build(&look, &Suit([[70, 120, 220], [240, 240, 240], [230, 140, 40]]), Stance::Stands(5));
             let m = r.add_model(&std::mem::take(&mut f.clay).model(Some(crew::picture(&look, &[(LIBRARY[[0, 11, 15][b as usize % 3]], false)], 0, 384)))).ok_or("no room")?;
             for side in 0..2 {

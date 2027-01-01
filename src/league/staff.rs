@@ -304,7 +304,11 @@ impl Coach {
     }
 
     pub fn name(&self) -> String {
-        format!("{} {}", self.first, self.last).to_uppercase()
+        format!("{} {}", self.first, self.last).trim_end().to_uppercase()
+    }
+    /// What most people call them: their last name, or the first where that is all there is.
+    pub fn short(&self) -> &str {
+        if self.last.is_empty() { &self.first } else { &self.last }
     }
     /// A number that is theirs.
     pub fn number(&self) -> u64 {

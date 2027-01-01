@@ -284,7 +284,7 @@ fn chalk(c: &Ctx, _: &mut Rng) -> Out {
     let (r, foe) = if x >= y { (a, c.dog) } else { (b, c.fav) };
     let front = c.group(foe, &FRONT, &[STRENGTH, TACKLING]);
     Some((
-        format!("{} AGAINST THE {} FRONT", r.last, nick(foe)),
+        format!("{} AGAINST THE {} FRONT", r.short(), nick(foe)),
         format!("Everything the ground game does starts with {}, {}. The {} front grades {} against the run. If the first four carries go for three, look for the counter. If they go for six, there won't be a counter, because nobody will need one.", full(r), a_an(r.kind()), nick(foe), word(front)),
     ))
 }
@@ -305,22 +305,22 @@ fn coverage(c: &Ctx, _: &mut Rng) -> Out {
     let (w, foe) = if w.seen_overall(BLUR) >= x.seen_overall(BLUR) { (w, c.dog) } else { (x, c.fav) };
     let cb = c.men(foe).into_iter().filter(|p| p.pos == Pos::Corner).max_by(|a, b| a.seen(COVERAGE, BLUR).total_cmp(&b.seen(COVERAGE, BLUR)))?;
     Some((
-        format!("WHO TAKES {}?", w.last),
-        format!("Probably {}, whose coverage reads {}. {} runs {} routes and has {} speed. That is a long afternoon for one person. If the {} send help over the top, somebody else is alone, and that is the whole game in one decision.", full(cb), word(cb.seen(COVERAGE, BLUR)), w.last, word(w.seen(ROUTES, BLUR)), word(w.seen(SPEED, BLUR)), nick(foe)),
+        format!("WHO TAKES {}?", w.short()),
+        format!("Probably {}, whose coverage reads {}. {} runs {} routes and has {} speed. That is a long afternoon for one person. If the {} send help over the top, somebody else is alone, and that is the whole game in one decision.", full(cb), word(cb.seen(COVERAGE, BLUR)), w.short(), word(w.seen(ROUTES, BLUR)), word(w.seen(SPEED, BLUR)), nick(foe)),
     ))
 }
 fn pocket(c: &Ctx, _: &mut Rng) -> Out {
     let (a, b) = (c.best(c.fav, Pos::Passer), c.best(c.dog, Pos::Passer));
     let line = |p: &Person| if p.season.att > 20 { format!("{:.0} in {} games", rating(&p.season), p.season.games) } else { "too few throws to rate".into() };
     Some((
-        format!("{} AND {}: TWO WAYS TO THROW IT", a.last, b.last),
+        format!("{} AND {}: TWO WAYS TO THROW IT", a.short(), b.short()),
         format!("{} is {}, passer rating {}. {} is {}, {}. Under pressure we have them at {} and {}. The one whose feet stay quiet wins the hour.", full(a), a_an(a.kind()), line(a), full(b), a_an(b.kind()), line(b), word(a.seen(TUP, BLUR)), word(b.seen(TUP, BLUR))),
     ))
 }
 fn turnover(c: &Ctx, _: &mut Rng) -> Out {
     let p = c.men(c.fav).into_iter().chain(c.men(c.dog)).max_by_key(|p| p.season.fum + p.season.picked).filter(|p| p.season.fum + p.season.picked >= 3)?;
     let n = p.season.fum + p.season.picked;
-    Some((format!("{} HAS GIVEN IT AWAY {n} TIMES", p.last), format!("That is {n} balls in {} games that {} no longer had when the whistle came. The other side has seen the same film we have.", p.season.games.max(1), full(p))))
+    Some((format!("{} HAS GIVEN IT AWAY {n} TIMES", p.short()), format!("That is {n} balls in {} games that {} no longer had when the whistle came. The other side has seen the same film we have.", p.season.games.max(1), full(p))))
 }
 fn beat(c: &Ctx, _: &mut Rng) -> Out {
     let (f, d) = (nick(c.fav), nick(c.dog));
@@ -356,12 +356,12 @@ fn weekly(c: &Ctx, rng: &mut Rng) -> Out {
 }
 fn loud(c: &Ctx, rng: &mut Rng) -> Out {
     let p = c.stars(c.fav)[0];
-    Some((one(rng, &["I'VE SEEN ENOUGH", "SOMEBODY HAS TO SAY IT", "CALLERS, HOLD ON"]) + &format!(", {}", nick(c.fav)), format!("Everybody has the {} in this one. EVERYBODY. You know what that tells me? It tells me the {} by two scores. {} hasn't beaten anybody who hit back! Write it down! I won't remember I said it, but write it down!", nick(c.fav), nick(c.dog), p.last)))
+    Some((one(rng, &["I'VE SEEN ENOUGH", "SOMEBODY HAS TO SAY IT", "CALLERS, HOLD ON"]) + &format!(", {}", nick(c.fav)), format!("Everybody has the {} in this one. EVERYBODY. You know what that tells me? It tells me the {} by two scores. {} hasn't beaten anybody who hit back! Write it down! I won't remember I said it, but write it down!", nick(c.fav), nick(c.dog), p.short())))
 }
 fn burn(c: &Ctx, rng: &mut Rng) -> Out {
     let m = c.men(c.dog);
     let p = m.iter().filter(|p| p.season.games > 1).min_by(|a, b| a.season.worth().total_cmp(&b.season.worth())).copied().unwrap_or(m[0]);
-    Some((format!("WHY IS {} STILL STARTING?", p.last), format!("{} Your favorite club looked at {} this week and said yes, again. We looked too. We'd like a word with whoever is in charge of looking.", one(rng, &["We don't do nice here.", "Nobody asked, so we'll tell you.", "Pull up a chair."]), full(p))))
+    Some((format!("WHY IS {} STILL STARTING?", p.short()), format!("{} Your favorite club looked at {} this week and said yes, again. We looked too. We'd like a word with whoever is in charge of looking.", one(rng, &["We don't do nice here.", "Nobody asked, so we'll tell you.", "Pull up a chair."]), full(p))))
 }
 fn lap(c: &Ctx, _: &mut Rng) -> Out {
     let p = c.stars(c.dog)[0];
@@ -373,7 +373,7 @@ fn ride(c: &Ctx, _: &mut Rng) -> Out {
 }
 fn spiral(c: &Ctx, rng: &mut Rng) -> Out {
     let p = c.best(c.dog, Pos::Passer);
-    Some((one(rng, &["i had the dream again", "a normal amount of thoughts about sunday", "ok so hear me out"]), format!("in the dream {} throws it to me and i'm open and i drop it. anyway the {} are going to be fine. they're {} percent to be fine. i made soup.", p.last, nick(c.dog), pct(1.0 - c.odds))))
+    Some((one(rng, &["i had the dream again", "a normal amount of thoughts about sunday", "ok so hear me out"]), format!("in the dream {} throws it to me and i'm open and i drop it. anyway the {} are going to be fine. they're {} percent to be fine. i made soup.", p.short(), nick(c.dog), pct(1.0 - c.odds))))
 }
 
 // ---- After ----
@@ -410,7 +410,7 @@ fn scouts2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
     let seen = d.star.seen_overall(BLUR);
     Some((
-        format!("WHAT {} SHOWED", d.star.last),
+        format!("WHAT {} SHOWED", d.star.short()),
         format!("{}. We had {} as {} going in{}", { let t = did(&d.sl); t[..1].to_uppercase() + &t[1..] }, full(d.star), word(seen), if seen < 76.0 { ". One afternoon doesn't change a file, but it gets the file read again." } else { ", and this is what that looks like on a day when it all turns up at once." }),
     ))
 }
@@ -422,7 +422,7 @@ fn chalk2(c: &Ctx, _: &mut Rng) -> Out {
     }
     let per = l.rush as f32 / l.car as f32;
     Some((
-        if per > 5.0 { format!("{} FOUND ROOM ALL DAY", p.last) } else if per > 3.0 { format!("{} CARRIES FOR {}", l.car, p.last) } else { "NOTHING ON THE GROUND".into() },
+        if per > 5.0 { format!("{} FOUND ROOM ALL DAY", p.short()) } else if per > 3.0 { format!("{} CARRIES FOR {}", l.car, p.short()) } else { "NOTHING ON THE GROUND".into() },
         format!("{} went {} times for {} yards, {per:.1} each, the longest for {}. {}", full(p), l.car, l.rush, l.long[0], if p.club == Some(d.winner) { "It is easier to call a game when the first two downs work." } else { "It wasn't the running that lost it." }),
     ))
 }
@@ -442,13 +442,13 @@ fn coverage2(c: &Ctx, _: &mut Rng) -> Out {
         return Some(("THE SECONDARIES WON".into(), "Nobody on either side got to sixty yards through the air. Somewhere a cornerback is being taken out to dinner.".into()));
     }
     let foe = c.g.foe(p.club.filter(|k| c.g.has(*k)).unwrap_or(c.fav));
-    Some((format!("NOBODY HAD {}", p.last), format!("{} catches on {} throws, {} yards, one of them for {}. The {} tried two people on it. Both of them were behind.", l.rec, l.tgt, l.recv, l.long[1], nick(foe))))
+    Some((format!("NOBODY HAD {}", p.short()), format!("{} catches on {} throws, {} yards, one of them for {}. The {} tried two people on it. Both of them were behind.", l.rec, l.tgt, l.recv, l.long[1], nick(foe))))
 }
 fn pocket2(c: &Ctx, _: &mut Rng) -> Out {
     let (a, b) = (c.most(c.fav, |l| l.att as i32)?, c.most(c.dog, |l| l.att as i32)?);
     let (hi, lo) = if rating(&a.1) >= rating(&b.1) { (a, b) } else { (b, a) };
     Some((
-        format!("{} {:.0}, {} {:.0}", hi.0.last, rating(&hi.1), lo.0.last, rating(&lo.1)),
+        format!("{} {:.0}, {} {:.0}", hi.0.short(), rating(&hi.1), lo.0.short(), rating(&lo.1)),
         format!("{} was {}. {} was {}, with {}. The gap between them was mostly the clock in their heads.", full(hi.0), did(&hi.1), full(lo.0), did(&lo.1), wrong(&lo.1)),
     ))
 }
@@ -513,9 +513,9 @@ fn weekly2(c: &Ctx, _: &mut Rng) -> Out {
 fn loud2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
     Some(if d.upset {
-        (format!("I TOLD YOU ABOUT THE {}", nick(d.winner)), format!("WHO said it? WHO? Two scores, I said! It was {}, and I don't want to hear about the details! {} should be paid by the ounce!", d.by, d.star.last))
+        (format!("I TOLD YOU ABOUT THE {}", nick(d.winner)), format!("WHO said it? WHO? Two scores, I said! It was {}, and I don't want to hear about the details! {} should be paid by the ounce!", d.by, d.star.short()))
     } else {
-        (format!("FINE. THE {}. FINE.", nick(d.winner)), format!("So I had the other side. So what! The {} were handed that game by {}, and if you call in to say otherwise I will put you on hold until spring!", nick(d.winner), d.goat.last))
+        (format!("FINE. THE {}. FINE.", nick(d.winner)), format!("So I had the other side. So what! The {} were handed that game by {}, and if you call in to say otherwise I will put you on hold until spring!", nick(d.winner), d.goat.short()))
     })
 }
 fn burn2(c: &Ctx, rng: &mut Rng) -> Out {
@@ -524,7 +524,7 @@ fn burn2(c: &Ctx, rng: &mut Rng) -> Out {
 }
 fn lap2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
-    Some((format!("WELL DONE, {}!", d.star.last), format!("{}! What a day for {}. And honestly? The {} should be proud too. They wore matching socks and everything.", { let t = did(&d.sl); t[..1].to_uppercase() + &t[1..] }, d.star.first, nick(d.loser))))
+    Some((format!("WELL DONE, {}!", d.star.short()), format!("{}! What a day for {}. And honestly? The {} should be proud too. They wore matching socks and everything.", { let t = did(&d.sl); t[..1].to_uppercase() + &t[1..] }, d.star.first, nick(d.loser))))
 }
 fn ride2(c: &Ctx, _: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
@@ -535,12 +535,12 @@ fn ride2(c: &Ctx, _: &mut Rng) -> Out {
     } else if d.winner == h {
         (format!("OUR HOUSE. {}.", d.score), format!("Say it to our faces next time, {}. Oh wait. You just did, and look what happened.", nick(d.loser)))
     } else {
-        ("WE DON'T WANT TO TALK ABOUT IT".into(), if flags > 5 { format!("{flags} flags. FLAGS. We aren't saying anything. We are only counting.") } else { format!("{} had a good day. Everybody has a good day. Nobody has two in here. See you next time.", d.star.last) })
+        ("WE DON'T WANT TO TALK ABOUT IT".into(), if flags > 5 { format!("{flags} flags. FLAGS. We aren't saying anything. We are only counting.") } else { format!("{} had a good day. Everybody has a good day. Nobody has two in here. See you next time.", d.star.short()) })
     })
 }
 fn spiral2(c: &Ctx, rng: &mut Rng) -> Out {
     let d = c.done.as_ref()?;
-    Some((one(rng, &["things i yelled at a screen today", "it's 2 am and i'm watching it again", "a letter i won't send"]), format!("dear {}. {}. i'm not angry. i went for a walk. there was a dog and even the dog looked at me like it had seen the score. {}. anyway same time next week.", d.goat.last, wrong(&d.gl), d.score)))
+    Some((one(rng, &["things i yelled at a screen today", "it's 2 am and i'm watching it again", "a letter i won't send"]), format!("dear {}. {}. i'm not angry. i went for a walk. there was a dog and even the dog looked at me like it had seen the score. {}. anyway same time next week.", d.goat.short(), wrong(&d.gl), d.score)))
 }
 
 /// The outlets: name, beat, tone, and what each writes before and after.
@@ -578,7 +578,7 @@ fn viral(c: &Ctx, who: usize) -> Option<String> {
         (None, 0) => format!("can smell a {g} win from here. it smells like coolant"),
         (None, 1) => format!("{f} vs {g}. over/under on punts is six. i have ironed my jersey"),
         (None, 2) => format!("it will be won by the {} line and nobody will say so on tv", if c.group(c.fav, &LINE, &[STRENGTH]) >= c.group(c.dog, &LINE, &[STRENGTH]) { &f } else { &g }),
-        (None, 3) => format!("watched 9 hours of {} tape (i watched a trailer) and i'm worried about the eyes", qb.last),
+        (None, 3) => format!("watched 9 hours of {} tape (i watched a trailer) and i'm worried about the eyes", qb.short()),
         (None, 4) => format!("{} percent. {} percent they said. i'm not going to sleep", pct(c.odds), pct(c.odds)),
         (None, _) => format!("which ones are the {f}? asking so i can nod at the right time"),
         (Some(d), 0) => format!("{} {}. feeding time", nick(d.winner), d.score),
@@ -591,9 +591,9 @@ fn viral(c: &Ctx, who: usize) -> Option<String> {
             if a + b == 0 { return None }
             format!("{} sacks today. count the hands on the ground not the hands in the air. i keep telling you", a + b)
         }
-        (Some(d), 3) => format!("breaking down {}'s day frame by frame (thread) (there is no thread)", d.goat.last),
+        (Some(d), 3) => format!("breaking down {}'s day frame by frame (thread) (there is no thread)", d.goat.short()),
         (Some(d), 4) => if d.by <= 3 { format!("lost a year of my life in the last {} plays", d.snaps.iter().filter(|s| s.quarter == 4).count()) } else { format!("it was {} and i still thought we could come back. it's monday soon", d.score) },
-        (Some(d), _) => format!("so {} is good right? someone at work said {} and i want to say something back", d.star.last, did(&d.sl)),
+        (Some(d), _) => format!("so {} is good right? someone at work said {} and i want to say something back", d.star.short(), did(&d.sl)),
     })
 }
 

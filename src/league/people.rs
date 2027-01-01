@@ -514,8 +514,15 @@ impl Person {
         let first = if o.second.is_empty() { self.first.clone() } else { format!("{}-{}", self.first, o.second) };
         [&o.prefix, &first, &o.middle, &self.last, &o.suffix].into_iter().filter(|w| !w.is_empty()).map(String::as_str).collect::<Vec<_>>().join(" ")
     }
+    /// What most people call them: their last name, or the first where that is all there is.
+    pub fn short(&self) -> &str {
+        if self.last.is_empty() { &self.first } else { &self.last }
+    }
     /// D. MARLOWE
     pub fn brief(&self) -> String {
+        if self.last.is_empty() {
+            return self.first.to_uppercase();
+        }
         format!("{}. {}", self.first.chars().next().unwrap_or('?'), self.last).to_uppercase()
     }
     /// Their birthday. (Those who are in older leagues have one as well.)
@@ -579,7 +586,7 @@ impl Person {
     }
     /// What can be written on their unit.
     pub fn tag(&self) -> crate::coats::Tag {
-        crate::coats::Tag { number: self.number, name: self.last.to_uppercase(), team: self.club.map_or(String::new(), |c| crate::stage::CLUBS[c as usize].name.to_uppercase()) }
+        crate::coats::Tag { number: self.number, name: self.short().to_uppercase(), team: self.club.map_or(String::new(), |c| crate::stage::CLUBS[c as usize].name.to_uppercase()) }
     }
     pub fn nature(&self) -> &'static Character {
         &CHARACTERS[self.character as usize % CHARACTERS.len()]

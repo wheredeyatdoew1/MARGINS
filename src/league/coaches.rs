@@ -74,7 +74,7 @@ pub fn bio(c: &Coach) -> String {
     }
     let was = BEFORE.iter().find(|b| b.0 == c.before).map_or("", |b| b.1);
     let from = if c.town.is_empty() { String::new() } else { format!(" from {}", low(&c.town)) };
-    format!("{} {}, {}{from}, {} years in the game. {was} {}", c.first, c.last, c.age, c.years, LIKE[c.nature as usize % 8])
+    format!("{}, {}{from}, {} years in the game. {was} {}", format!("{} {}", c.first, c.last).trim_end(), c.age, c.years, LIKE[c.nature as usize % 8])
 }
 
 /// What somebody says on their first day: two or three things, one after the other.
@@ -198,7 +198,7 @@ pub fn notes(l: &League, club: u8, k: usize) -> Vec<Page> {
             if q.weeks + g.week >= l.week && l.people.iter().any(|p| p.uid == q.uid) {
                 let t = c.works.get((rng.next_u64() % c.works.len().max(1) as u64) as usize).map_or("AWARENESS", |t| traits::NAMES[*t as usize % traits::COUNT]);
                 let weeks = if q.weeks == 1 { "a week".to_string() } else { format!("{} weeks", q.weeks.max(2)) };
-                text.push(pick(&mut rng, WORKS).replace("{name}", &low(&l.p(q.uid).last)).replace("{trait_}", &t.to_lowercase()).replace("{weeks}", &weeks));
+                text.push(pick(&mut rng, WORKS).replace("{name}", &low(&l.p(q.uid).short())).replace("{trait_}", &t.to_lowercase()).replace("{weeks}", &weeks));
             }
         }
         if g.year == l.year && k > 0 && rng.f32() < 0.30 {

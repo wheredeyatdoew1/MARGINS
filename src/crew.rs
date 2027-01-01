@@ -48,7 +48,7 @@ pub const POLO: u8 = 6;
 pub const TIE: u8 = 7;
 /// What somebody in the stands has on: a wide jersey over jeans (as a [`Look::cut`]; nobody who plays is given it).
 pub const FAN: u8 = 200;
-pub const BEARDS: [&str; 8] = ["none", "stubble", "mustache", "handlebar", "goatee", "chin strap", "full beard", "long beard"];
+pub const BEARDS: [&str; 6] = ["none", "stubble", "mustache", "handlebar", "goatee", "long beard"];
 pub const GEAR: [&str; 4] = ["headset", "goggles", "clip", "none"];
 
 const fn h(x: u32) -> Rgb {
@@ -141,6 +141,11 @@ impl Dice {
 }
 
 impl Look {
+    /// From when there were two more beards: whoever had one of those (along the jaw alone, or a whole one) has stubble or a
+    /// goatee now.
+    pub fn shaved(&mut self) {
+        self.beard = [0, 1, 2, 3, 4, 1, 4, 5][self.beard as usize % 8];
+    }
     /// Somebody's look, drawn from a number: most of them lean the way their body does.
     pub fn fresh(seed: u64, woman: bool, build: u8, skin: u8) -> Look {
         let lean = if !Dice(seed ^ 0x4c45_414e).is(PLAIN_ONES) { Lean::Mixed } else if woman { Lean::Fem } else { Lean::Masc };
@@ -169,7 +174,7 @@ impl Look {
         }
         // (Darker skin, darker lips and so on is nobody's business here: everything goes with everything.)
         let hair_off = matches!(hair, 9 | 13 | 17 | 24 | 27);
-        let beard = if f_beard || !d.is(46) { 0 } else { d.from(&[1, 1, 1, 1, 2, 2, 3, 4, 4, 4, 5, 5, 6, 6, 6, 7]) };
+        let beard = if f_beard || !d.is(46) { 0 } else { d.from(&[1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 4, 4, 5]) };
         Look {
             made: 1, woman, build, skin: skin % SKIN.len() as u8, face: if f_face { d.from(&[0, 0, 2, 3, 1]) } else { d.from(&[1, 1, 3, 2, 0]) },
             hair, tint, dip: if matches!(hair, 13 | 17) { dip & 1 } else { dip }, second,
@@ -671,15 +676,7 @@ fn beard(o: &mut Hair, style: u8) {
             tuft(o, 9.0, -0.139, 0.050, 0.034, 1.02);
             tuft(o, -9.0, -0.139, 0.050, 0.034, 1.02);
         }
-        5 => jaw(o, &|a| soft(&[(0.0, -0.142), (24.0, -0.138), (40.0, -0.112), (60.0, -0.078), (76.0, -0.030), (88.0, 0.010)], a), 0.007),
-        6 => {
-            jaw(o, &round_mouth, 0.012);
-            lip(o, false);
-            for (az, long) in [(36.0f32, 0.046f32), (-36.0, 0.046), (18.0, 0.058), (-18.0, 0.058), (0.0, 0.070)] {
-                tuft(o, az, LOW * t + 0.022, long, 0.056, 0.90);
-            }
-        }
-        7 => {
+        5 => {
             jaw(o, &round_mouth, 0.014);
             lip(o, true);
             for (az, long) in [(34.0f32, 0.085f32), (-34.0, 0.085), (17.0, 0.130), (-17.0, 0.130), (0.0, 0.170)] {

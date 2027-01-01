@@ -223,7 +223,7 @@ impl Office {
             let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
             p.t(Face::Big, 22.0, m.pos.short(), x + 16.0, yy + 28.0, dim);
             p.fit(Face::Bold, 15.0, &m.name(), x + 76.0, yy + 19.0, w * 0.44, ink);
-            p.fit(Face::Mono, 11.0, &format!("{} WEEK{}{}", q.weeks, if q.weeks == 1 { "" } else { "S" }, if own { String::new() } else { format!(" WITH {}", c.last.to_uppercase()) }), x + 76.0, yy + 39.0, w * 0.44, dim);
+            p.fit(Face::Mono, 11.0, &format!("{} WEEK{}{}", q.weeks, if q.weeks == 1 { "" } else { "S" }, if own { String::new() } else { format!(" WITH {}", c.short().to_uppercase()) }), x + 76.0, yy + 39.0, w * 0.44, dim);
             // (Which of the traits that matter to them has the furthest to go.)
             let list: Vec<usize> = c.works.iter().map(|t| *t as usize % traits::COUNT).collect();
             if let Some(t) = m.pos.weights().iter().map(|k| k.0).filter(|t| list.contains(t)).max_by(|a, b| m.gap[*a].total_cmp(&m.gap[*b])) {

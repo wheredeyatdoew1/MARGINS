@@ -474,7 +474,7 @@ impl Office {
             for (j, q) in men.iter().take(many).enumerate() {
                 let px = x + w * 0.66 + j as f32 * each;
                 p.t(Face::Big, 26.0 * u.max(0.8), &worth(l, q).to_string(), px, m, tint(worth(l, q) as f32));
-                p.fit(Face::Bold, 11.0, &q.last.to_uppercase(), px + 40.0, m - 8.0, each - 48.0, BONE);
+                p.fit(Face::Bold, 11.0, &q.short().to_uppercase(), px + 40.0, m - 8.0, each - 48.0, BONE);
                 p.t(Face::Mono, 10.0, q.pos.short(), px + 40.0, m + 10.0, DIM);
             }
             p.comes(from, x, y, w, h, 0.03 * (i % rows) as f32, LIT);
@@ -1727,7 +1727,7 @@ pub fn tells(l: &League, s: &margins::league::record::Snap) -> String {
 fn told(l: &League, s: &margins::league::record::Snap) -> String {
     use margins::league::record::End;
     use margins::kicks;
-    let n = |u: u32| if u == 0 { "SOMEBODY".to_string() } else { l.p(u).last.to_uppercase() };
+    let n = |u: u32| if u == 0 { "SOMEBODY".to_string() } else { l.p(u).short().to_uppercase() };
     let by = if s.stop != 0 { format!(", STOPPED BY {}", n(s.stop)) } else { String::new() };
     // Kicks, and tries after a touchdown.
     match s.kick {
