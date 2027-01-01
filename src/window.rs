@@ -1146,6 +1146,7 @@ impl Game {
         self.moved = [0.0; 2];
         let front = self.menu.at == Screen::Versus;
         let Some(mut l) = self.load.take() else { return };
+        let had = l.got;
         if !l.got {
             let come = if front {
                 self.duel.ask(&self.menu);
@@ -1186,6 +1187,11 @@ impl Game {
             self.load = Some(l);
             return;
         };
+        // (What a match shows large in the middle of everything is drawn now, and not when it happens.)
+        if l.got && !had && !front && let Some(p) = self.app.world.get::<Play>(self.seat).filter(|p| p.drill == margins::play::MATCH) {
+            let on = (size.width as f32, size.height as f32);
+            kit::before_a_match(p.clubs, on.1, crate::ui::scale(on));
+        }
         let mut shapes = Vec::new();
         // (On the way from one screen to the next the block that covers it stays until everything is there.)
         let behind = self.wipe.on() && l.brief();
@@ -1202,8 +1208,9 @@ impl Game {
         }
         self.draw(&view, shapes);
         // (The versus screen needs nothing of the field.)
-        let left = if front { !l.got as usize } else { self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images() + r.pending_shaders() as usize) + self.ui.crew.waits() as usize };
-        if l.look(left, dt) {
+        let left = if front { !l.got as usize } else { self.renderer.as_ref().map_or(1, |r| r.pending_meshes() + r.pending_images()) + self.ui.crew.waits() as usize };
+        let paints = !front && self.renderer.as_ref().is_some_and(|r| r.pending_shaders());
+        if l.look(left, paints, dt) {
             logbook::note("everything is loaded");
             // (What was slow until now isn't time that has gone by in the game.)
             self.last = Instant::now();

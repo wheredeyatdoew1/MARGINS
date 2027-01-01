@@ -450,7 +450,7 @@ pub fn front(shots: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, 
         if let Some(l) = &mut load {
             // (As if there were less and less to wait for.)
             l.got = n > 640;
-            l.look(700u64.saturating_sub(n) as usize, dt);
+            l.look(700u64.saturating_sub(n) as usize, false, dt);
             l.goes(dt);
             l.draw(&mut shapes, on);
         }

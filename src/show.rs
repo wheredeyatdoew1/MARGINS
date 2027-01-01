@@ -853,7 +853,7 @@ impl Sting {
             band(x + (i as f32 - 2.0) * long * 0.21, long * 0.075, mix(a, [255; 3], 0.07), 1.0);
         }
         match self.club {
-            Some((c, _)) => logo(out, c as u8, x, h * 0.5, 0.46 * h, 1.0),
+            Some((c, _)) => logo(out, c as u8, x, h * 0.5, crate::kit::STING_SIGN * h, 1.0),
             None => {
                 let t = Face::Big.at(0.20 * h);
                 center(out, t, "MARGINS", x, h * 0.5, see(LIT, 1.0));

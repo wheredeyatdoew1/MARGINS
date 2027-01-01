@@ -193,9 +193,7 @@ pub fn flat_of(l: &Logo, n: usize) -> Vec<(Rgb, Vec<u8>)> {
     let mut c = Canvas::new(n, n);
     let mut out: Vec<(Rgb, Vec<u8>)> = Vec::new();
     for (hue, m) in layers(&mut c, l, Vec2::ZERO, n as f32) {
-        let mut one = Canvas::new(n, n);
-        one.paint(&m, [1.0; 3]);
-        let a: Vec<u8> = one.rgba().as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+        let a = m.bytes(n);
         match out.last_mut() {
             Some((h, b)) if *h == hue => b.iter_mut().zip(a).for_each(|(b, a)| *b = 255 - ((255 - *b as u32) * (255 - a as u32) / 255) as u8),
             _ => out.push((hue, a)),

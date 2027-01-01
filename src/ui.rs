@@ -979,7 +979,7 @@ impl Ui {
         let ink = see(on(c), 1.0);
         let from = out.len();
         band(out, y, size.0, h, c, two, k);
-        logo(out, p.clubs[club.min(1) as usize] as u8, 150.0 * k, y + h * 0.5, h * 0.86, 1.0);
+        logo(out, p.clubs[club.min(1) as usize] as u8, 150.0 * k, y + h * 0.5, crate::kit::CALL_SIGN * k, 1.0);
         let x = 280.0 * k + 60.0 * k * (1.0 - ease((since - 0.12) / 0.5));
         let long = mid(out, Face::Big.at(88.0 * k), word, x, y + h * 0.5, ink);
         if !about.is_empty() {
@@ -1003,9 +1003,9 @@ impl Ui {
         let from = out.len();
         band(out, y, size.0, h, c, two, k);
         // The sign: once large, half out of the picture, and once as it is.
-        logo(out, who as u8, size.0 * 0.70, y + h * 0.5, h * 1.75, 0.13);
+        logo(out, who as u8, size.0 * 0.70, y + h * 0.5, crate::kit::TD_LARGE * k, 0.13);
         let at = 212.0 * k;
-        logo(out, who as u8, at, y + h * 0.5, h * 0.94, 1.0);
+        logo(out, who as u8, at, y + h * 0.5, crate::kit::TD_SIGN * k, 1.0);
         let x = 2.0 * at + 30.0 * k + 80.0 * k * (1.0 - ease((since - 0.10) / 0.5));
         // Their pilot on the right.
         let s = &self.scored.1;
