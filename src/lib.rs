@@ -10,6 +10,7 @@
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 
 pub mod actor;
+pub mod arena;
 pub mod ahead;
 pub mod body;
 pub mod brink;

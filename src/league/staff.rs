@@ -80,7 +80,7 @@ pub const CHANGES: usize = 5;
 pub fn dials(r: Role) -> &'static [&'static str] {
     match r {
         Role::Manager => &[],
-        Role::Head => &["DELEGATES TO COORDINATORS", "AGGRESSION ON FOURTH DOWN", "PASS / RUN BALANCE", "DEEP PASSES"],
+        Role::Head => &["DELEGATES PLAY CALLS", "AGGRESSION ON FOURTH DOWN", "PASS / RUN BALANCE", "DEEP PASSES"],
         Role::Offense => &["AGGRESSION", "PASS / RUN BALANCE", "DEEP PASSES"],
         Role::Defense => &["BLITZ", "PRESS"],
         Role::Special => &["FAKE KICKS", "ONSIDE KICKS", "TWO POINT TRIES", "KICK RETURNS"],

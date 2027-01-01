@@ -73,8 +73,9 @@ pub enum Is {
     Posts,
     Hints,
     Ticker,
+    Cutaways,
 }
-const N: usize = Is::Ticker as usize + 1;
+const N: usize = Is::Cutaways as usize + 1;
 
 enum Kind {
     /// One of these.
@@ -172,6 +173,7 @@ const ROWS: [Row; N] = [
     row(Is::Calls, 6, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When the play menu opens by itself. X opens and closes it before the snap."),
     row(Is::Posts, 6, "SOCIAL MEDIA POSTS", SWITCH, 1, "Shows fan posts at the top right during league games."),
     row(Is::Ticker, 6, "SCORE TICKER", SWITCH, 1, "Shows scores of other live games at the bottom of the screen."),
+    row(Is::Cutaways, 6, "HIGHLIGHT CUTAWAYS", SWITCH, 1, "Shows big plays from other live games between two plays."),
 ];
 
 #[cfg(not(test))]

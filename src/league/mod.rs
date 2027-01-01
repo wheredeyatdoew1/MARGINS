@@ -19,6 +19,7 @@ pub mod notebook;
 pub mod people;
 pub mod press;
 pub mod record;
+pub mod restage;
 pub mod shape;
 pub mod speech;
 pub mod sim;
@@ -280,7 +281,7 @@ pub enum Kind {
 }
 impl Kind {
     pub fn name(self) -> &'static str {
-        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME", "THE OFFICE"][self as usize]
+        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME", "STAFF"][self as usize]
     }
 }
 

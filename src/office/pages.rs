@@ -88,6 +88,7 @@ impl Office {
                 return self.small_window(p, l);
             }
             Page::Hirings => return self.hirings(p, l, keys),
+            Page::Again(g, k) => return self.again_page(p, l, g, k, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
             _ if self.behind() => return self.catches_up(p, l),
@@ -926,7 +927,7 @@ impl Office {
             } else {
                 bars(p, &mut yy, &SPINE.iter().copied().zip(s.is).collect::<Vec<_>>());
                 bars(p, &mut yy, &dials(r).iter().copied().zip(s.dials).collect::<Vec<_>>());
-                p.fit(Face::Mono, 9.0, "BEST CONSISTENCY THEY CAN TEACH", ix, yy, iw, DIM);
+                p.fit(Face::Mono, 9.0, "CONSISTENCY THEY TEACH", ix, yy, iw, DIM);
                 p.fit(Face::Bold, 11.0, people::sure(s.least()), ix, yy + 15.0 * z, iw, BONE);
                 yy += 36.0 * z;
                 // What they put first; a person who runs the club can change that, and they won't like it.
@@ -1713,10 +1714,17 @@ impl Office {
                     }
                     p.rect(x, yy, 6.0, one - 3.0, color(c), 1.0);
                     let m = yy + (one - 3.0) * 0.5;
+                    if crate::recap::seen(s) {
+                        let lit = p.place(Do::Again(id, i as u16), x + 6.0, yy, w - 20.0, one - 3.0);
+                        if lit {
+                            p.rect(x + 6.0, yy, w - 20.0, one - 3.0, LINE, 1.0);
+                        }
+                        p.right(Face::Bold, 11.0, if lit { "WATCH REPLAY" } else { "REPLAY" }, x + w - 110.0, m, if lit { LIT } else { DIM });
+                    }
                     p.t(Face::Mono, 12.0, &format!("Q{} {}:{:02}", s.quarter, s.left as u32 / 60, s.left as u32 % 60), x + 20.0, m, DIM);
                     p.t(Face::Bold, 12.0, short(c), x + 130.0, m, BONE);
                     p.t(Face::Mono, 12.0, &match s.kick { Kick::Off | Kick::Onside => "KICKOFF".into(), Kick::Point | Kick::Two => "TRY".into(), _ => format!("{} & {} AT {}", ["1ST", "2ND", "3RD", "4TH"][(s.down as usize).clamp(1, 4) - 1], s.togo, spot(s.at)) }, x + 190.0, m, DIM);
-                    p.fit(if weight > 1 { Face::Bold } else { Face::Mono }, 13.0, &tells(l, s), x + 430.0, m, w - 600.0, if weight > 2 { LIT } else { BONE });
+                    p.fit(if weight > 1 { Face::Bold } else { Face::Mono }, 13.0, &tells(l, s), x + 430.0, m, w - 660.0, if weight > 2 { LIT } else { BONE });
                     p.right(Face::Mono, 12.0, &format!("{}-{}", s.score[0], s.score[1]), x + w - 30.0, m, DIM);
                 }
                 self.more_(p, n, first, shown, x + w, y, h);

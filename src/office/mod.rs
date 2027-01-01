@@ -2,6 +2,7 @@
 //! is drawn from the league as it is; whatever can be chosen on it is a [`Do`].
 
 mod about;
+mod again;
 pub(crate) mod bay;
 mod before;
 mod bracket;
@@ -35,6 +36,7 @@ use std::collections::HashMap;
 
 use bay::Bay;
 pub use maker::{Hand, Make};
+pub use pages::tells;
 use wardrobe::Wardrobe;
 
 /// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
@@ -62,6 +64,8 @@ pub enum Page {
     Person(Uid),
     /// Somebody of a club's staff: which club, and which of them.
     Coach(u8, u8),
+    /// A play of a game, as it may have looked.
+    Again(u32, u16),
     /// What a club wears.
     Kit(u8),
     /// Who a club is, what it has done, and what can be changed about it.
@@ -114,6 +118,9 @@ pub enum Do {
     Rounds,
     NotYet,
     Story(u16),
+    /// A play of a game is played again to be seen; the same once more.
+    Again(u32, u16),
+    Once,
     Old(u16),
     // ---- Running a club ----
     Take(u8),
@@ -303,6 +310,9 @@ pub struct Office {
     aside: f32,
     mixer: mixer::Mixer,
     maker: maker::Maker,
+    /// A play that is to be seen once more, and where the field it is played on is kept.
+    recap: crate::recap::Recap,
+    pub scenes: std::path::PathBuf,
     shelf: crate::shelf::Shelf,
     /// Pixels in one of a page's own units.
     scale: f32,
@@ -325,7 +335,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
         }
     }
 
@@ -729,6 +739,8 @@ impl Office {
             Do::Rest => self.rest = !self.rest,
             Do::WeekOf(w) => self.week = w,
             Do::Books(c) => return Event::Books(c),
+            Do::Again(g, k) => self.again(g, k),
+            Do::Once => self.recap.begins(),
             Do::Story(k) => self.story = if self.story == Some(k) { None } else { Some(k) },
             Do::Old(k) => self.old = k as usize,
             Do::New(k) => {
@@ -1139,6 +1151,7 @@ impl Office {
         self.said.0 += dt;
         self.watch.step(dt);
         self.bay.step(dt);
+        self.recapped(dt);
         self.ages_it(dt);
         if self.at != Page::Hirings {
             self.desk.step(dt);
@@ -1357,6 +1370,7 @@ impl Office {
             }
             Page::Night => self.night.take(r, all, self.wide),
             Page::Hirings => self.desk.take(r, all, self.wide),
+            Page::Again(..) => self.recap.take(r, all),
             Page::Coach(..) => {
                 self.seats();
                 self.desk.take(r, all, self.wide);
@@ -1435,6 +1449,7 @@ impl Office {
             Page::Night => self.night.picture(size),
             Page::Coach(..) if self.desk.card() < 1.0 => self.desk.picture(size),
             Page::Hirings => self.desk.picture(size),
+            Page::Again(..) if self.recap.runs => self.recap.picture(size),
             _ => None,
         };
         if let Some(i) = behind {
@@ -1449,7 +1464,7 @@ impl Office {
         self.wardrobe.loads.is_none()
     }
     fn staged(&self) -> bool {
-        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night | Page::Coach(..)) || self.at == Page::Hirings && self.desk.started()
+        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night | Page::Coach(..) | Page::Again(..)) || self.at == Page::Hirings && self.desk.started()
     }
 }
 

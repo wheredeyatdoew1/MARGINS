@@ -224,7 +224,7 @@ fn one(w: &World, mut p: Play, who: &[Vec<Uid>; 2], looks: Option<u32>) -> (Play
 }
 
 /// What comes next, as the other way of working games out has it.
-fn then(p: &mut Play, f: &From) {
+pub(crate) fn then(p: &mut Play, f: &From) {
     let spot = (f.at - 50) as f32 * YARD;
     seven::series(p, f.side as u32, spot);
     (p.then_down, p.then_first) = (f.down, (spot + f.togo as f32 * YARD).min(seven::GOAL));

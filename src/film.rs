@@ -655,6 +655,11 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             o.l = Some(l);
             all = vec![vec![Do::Open(crate::office::HOME)], vec![Do::Open(Page::Game(on)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Open(Page::Tab(1))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Game(next))], vec![Do::Watch(next)], vec![Do::Watch(next)], vec![Do::Hold, Do::Open(crate::office::HOME)]];
         }
+        // (A play that was only worked out, to be seen.)
+        "again" => {
+            let k = o.l.as_ref().and_then(|l| l.game(played)).and_then(|g| g.played.as_ref()).and_then(|g| g.snaps.iter().position(margins::ahead::big)).unwrap_or(3) as u16;
+            all = vec![vec![Do::Open(Page::Game(played)), Do::Sub(1)], vec![Do::Again(played, k)], vec![Do::Idle], vec![Do::Idle], vec![Do::Again(played, k + 1)], vec![Do::Back]];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -1101,5 +1106,48 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
         }
         eprintln!("{v}");
     }
+    Ok(written)
+}
+
+/// A play of a league that was only worked out, as it is shown again ([`crate::recap`]): the `k`th of the large ones of a
+/// game, at so many hundredths of a second.
+pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    margins::unit::reads(&scenes);
+    let mut l = margins::league::League::found(seed);
+    (0..3).for_each(|_| drop(l.advance_week()));
+    let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
+    l.simulate(id, None);
+    let snaps = l.game(id).and_then(|g| g.played.as_ref()).map_or(Vec::new(), |p| p.snaps.clone());
+    let n = (0..snaps.len()).filter(|i| margins::ahead::big(&snaps[*i])).nth(k).ok_or("no such play")?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+    let mut c = crate::recap::Recap::default();
+    let says = crate::office::tells(&l, &snaps[n]);
+    println!("{says}");
+    let t = std::time::Instant::now();
+    c.asks(crate::recap::Ask::of(&l, id, n, says).ok_or("nothing to see")?, scenes, true);
+    c.take(&mut r, true);
+    eprintln!("[margins] there after {:?}, {}", t.elapsed(), if c.fails { "it never came to that" } else { "found" });
+    let t = std::time::Instant::now();
+    (0..60).for_each(|_| if !c.there() { c.take(&mut r, true) });
+    eprintln!("[margins] everybody made in {:?}; {:.1} s long", t.elapsed(), c.long());
+    let (eye, px) = (Eye::new(), (size.0 as f32, size.1 as f32));
+    let mut written = Vec::new();
+    for at in ats {
+        c.jump(*at as f32 / 100.0);
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        c.over_it(px, crate::ui::scale(px), false, &mut shapes);
+        if let Some(i) = c.picture(px) {
+            crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     Ok(written)
 }

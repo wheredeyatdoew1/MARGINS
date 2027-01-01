@@ -38,6 +38,7 @@ mod outlook;
 mod pads;
 mod pen;
 mod pilot;
+mod recap;
 mod replay;
 mod seat;
 mod settings;
@@ -1069,6 +1070,7 @@ fn main() -> ExitCode {
             "desks" => film::desks(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "bay" => film::bay(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "recap" => film::recap(a.seed, a.plays as usize, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),

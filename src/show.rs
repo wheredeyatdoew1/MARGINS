@@ -286,6 +286,9 @@ pub enum Next {
     Game,
     Show(Kind),
     Page,
+    /// A play of another game, and back from there.
+    Cut,
+    Back,
 }
 
 /// What somebody wants from it.

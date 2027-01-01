@@ -260,7 +260,7 @@ impl Office {
             }
             let on = q.club.is_some_and(|c| l.club(c).staff[2 + q.pos.unit()].projects.iter().any(|g| g.uid == u));
             list.push((Do::Project(u), if on { "MAKE NOT A PROJECT" } else { "MAKE THEM A PROJECT" }.into()));
-            list.push((Do::Trains(u), "ADD TO PRACTICE SQUAD".into()));
+            list.push((Do::Trains(u), "TO PRACTICE SQUAD".into()));
             list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
         } else if yours {
         } else if q.club.is_some() && l.you.is_some() {
@@ -268,7 +268,7 @@ impl Office {
         } else if let (Some(c), false, false, false) = (l.you, q.prospect, q.retired, l.founding.is_some()) {
             let out = l.bids.iter().any(|b| b.0 == u);
             list.push((Do::Sign(u), if out { "WITHDRAW OFFER".into() } else { format!("{} {:.1}M", if l.week == FREE { "OFFER" } else { "SIGN FOR" }, l.asks(u, c)) }));
-            list.push((Do::Trains(u), "ADD TO PRACTICE SQUAD".into()));
+            list.push((Do::Trains(u), "TO PRACTICE SQUAD".into()));
         }
         let mut y = TOP;
         for (i, (d, word)) in list.iter().enumerate() {
@@ -385,7 +385,7 @@ impl Office {
     fn ratings(&mut self, p: &mut P, l: &League, q: &Person, x: f32, y: f32, w: f32, h: f32) {
         let sets = l.step_is(margins::league::founding::Step::Setup);
         let b = l.eyes(q);
-        p.fit(Face::Mono, 11.0, "LOWEST TO HIGHEST POSSIBLE RATING", x, y + 6.0, w * 0.52, DIM);
+        p.fit(Face::Mono, 11.0, "POSSIBLE RATING RANGE", x, y + 6.0, w * 0.52, DIM);
         p.right(Face::Bold, 11.0, knows(b), x + w, y + 6.0, if b < 3.6 { LIT } else if b > 6.5 { RED } else { BONE });
         let weights = q.pos.weights();
         let mut main: Vec<(usize, f32)> = weights.to_vec();
