@@ -640,6 +640,10 @@ pub fn has_had(p: &Play, d: &Design) -> (f32, f32) {
 pub fn gives(p: &Play) -> bool {
     p.phase == LIVE && of(p).and_then(|d| step(p, d)).is_some_and(|s| !s.runs && !s.throws)
 }
+/// It is up to whoever has it whether somebody else gets it: he lets them have it, or he throws it or runs with it himself.
+pub fn offers(p: &Play) -> bool {
+    p.phase == LIVE && p.faked == 0 && of(p).is_some_and(|d| d.steps.len() > p.stage as usize + 1 && step(p, d).is_some_and(|s| (s.throws || s.runs) && !s.tosses && s.fakes.is_none()))
+}
 /// Whom it is meant for next.
 pub fn next(men: &[Man], p: &Play) -> Option<usize> {
     let d = of(p)?;
@@ -760,13 +764,16 @@ pub fn holds(men: &mut [Man], i: usize, p: &mut Play, d: &Design, rng: &mut Rng,
             return Some(Order { holds: true, face: if e.length() < 3.4 { e } else { Vec3::X }, go: (go * 3.0).clamp_length_max(3.2), ..Default::default() });
         }
     }
-    if (s.throws || s.runs) && !s.tosses && p.faked == 0 && s.fakes.is_none() && let Some(r) = r.filter(|_| !hand) {
+    if (s.throws || s.runs) && !s.tosses && p.faked == 0 && s.fakes.is_none() && let Some(r) = r {
         // To the one who comes for it, and a look at the others on the way: he lets him have it, or he doesn't.
         let e = level(men[r].com - men[i].com);
         let near = e.length() < 1.35 && t > 0.08;
         let m = &men[i];
         let wits = m.a.live[INTELLIGENCE] / 99.0;
-        let keeps = if s.throws {
+        // (A person says so with a button.)
+        let keeps = if hand {
+            false
+        } else if s.throws {
             near && seven::best(men, i, p).map_or(-9.0, |x| x.1) > 3.1 - 0.5 * wits
         } else {
             // (Whoever is at the end on the side he would go to, and has nobody in front of him.)
@@ -781,6 +788,9 @@ pub fn holds(men: &mut [Man], i: usize, p: &mut Play, d: &Design, rng: &mut Rng,
         } else {
             return Some(Order { holds: true, face: if e.length() < 3.4 { e } else { Vec3::X }, go: ((stand(p, m) - level(m.com)) * 3.0).clamp_length_max(3.2), ..Default::default() });
         }
+    }
+    if hand && (s.throws || s.runs) {
+        return None;
     }
     // (What came of that stays so.)
     let r = r.filter(|_| s.tosses || !s.runs && !s.throws || hand);

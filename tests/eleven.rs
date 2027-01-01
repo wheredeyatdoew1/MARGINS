@@ -50,15 +50,19 @@ fn men(app: &App) -> Vec<(Id, Athlete)> {
 
 /// Up to the line in that play, everybody in place, and the ball snapped: the person's club on its own 25.
 fn snapped(name: &str) -> App {
+    snapped_from(0, name)
+}
+fn snapped_from(book: u32, name: &str) -> App {
     let mut app = field(1, 0);
     frames(&mut app, 1);
     let (e, mut p) = seat(&app);
     let yard = margins::seven::YARD;
+    p.books = [book; 2];
     (p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.wants, p.phase) = (p.then_club, 0, 1, -25.0 * yard, -15.0 * yard, 1, play::FRESH);
     app.world.insert(e, p);
     frames(&mut app, 30);
     assert_eq!(seat(&app).1.side, 0);
-    for _ in 0..eleven::PLAYS.len() {
+    for _ in 0..margins::books::many(&seat(&app).1) {
         if eleven::called(&seat(&app).1).name == name {
             break;
         }
@@ -546,4 +550,45 @@ fn a_kick_picked_twice_stays_the_same() {
         let p = seat(&app).1;
         assert_eq!((p.phase, p.kick, p.count), (play::SET, margins::kicks::GOAL, count + 1), "{k}");
     }
+}
+
+/// On an option he lets go of the ball by himself, in plays from either kind of book. Space keeps it, also if it is pressed
+/// before he has it (half a second after the snap it is gone), and doesn't make him jump, however often it comes; after two seconds it does.
+#[test]
+fn space_keeps_the_ball_and_both_feet_down() {
+    let one = |from: &str, name: &str| {
+        let mut gone = 0;
+        for first in [None, Some(6u32), Some(14), Some(22)] {
+            let mut app = snapped_from(margins::books::find(from).unwrap(), name);
+            let e = seat(&app).0;
+            let him = men(&app).iter().find(|m| m.1.slot == 0).unwrap().0;
+            let (mut lost, mut up, mut later) = (false, false, false);
+            for n in 0..200u32 {
+                // (Again and again, a third of a second apart.)
+                let down = first.is_some_and(|f| n >= f && (n - f) % 20 < 4);
+                app.world.insert(e, Pad { buttons: if down { JUMP } else { 0 }, ..Default::default() });
+                frames(&mut app, 1);
+                let p = seat(&app).1;
+                if p.phase != play::LIVE {
+                    break;
+                }
+                let all = men(&app);
+                lost |= all.iter().any(|m| m.1.carries != 0 && m.0 != him);
+                let air = all.iter().any(|m| m.0 == him && m.1.mode == margins::LEAP && m.1.dove == 0);
+                if p.clock < 1.95 { up |= air } else { later |= air }
+            }
+            if first.is_none() {
+                gone += lost as u32;
+            } else {
+                assert!(!lost && !up, "{name}, pressed after {first:?}: gone {lost}, in the air {up}");
+            }
+            println!("{name} {first:?}: gone {lost}, early {up}, later {later}");
+        }
+        assert_eq!(gone, 1, "{name}: he gives it away by himself");
+    };
+    std::thread::scope(|s| {
+        for (from, name) in [("CLASSIC", "RPO SLANT"), ("CLASSIC", "ZONE READ"), ("QUICK GAME", "RPO GLANCE"), ("SPREAD AIR", "RPO SEAM")] {
+            s.spawn(move || one(from, name));
+        }
+    });
 }

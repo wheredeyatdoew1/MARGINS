@@ -15,6 +15,9 @@ use glam::{Quat, Vec3};
 use russet_core::components::Rng;
 use russet_core::muscle::{capped, level};
 
+/// How long after the snap whoever has the ball behind the line stays on the ground, whatever is pressed (s).
+pub const STAYS: f32 = 2.0;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Order {
     /// Where to, how fast (m/s), and which way to look (zero: where it goes).
@@ -181,7 +184,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         return o;
     }
     // Away with it, to whoever is nearest: at once, whatever else he is doing.
-    let toss = if fresh & (LATERAL | LB) != 0 && (fresh & LATERAL != 0 || !eleven::meets(p)) && crate::toss::can(m, p) { crate::toss::to_whom(men, i, p) } else { None };
+    let toss = if fresh & (LATERAL | LB) != 0 && (fresh & LATERAL != 0 || !eleven::meets(p) && !crate::design::offers(p) && !crate::design::gives(p)) && crate::toss::can(m, p) { crate::toss::to_whom(men, i, p) } else { None };
     if toss.is_some() {
         return Order { toss, go: go * pace, churn: o.sprint, sprint: o.sprint, ..Default::default() };
     }
@@ -209,21 +212,30 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         o.reach = Some(pig.t.pos);
     }
     let boom = if fresh & BOOM != 0 && !up { Some(false) } else if fresh & LOW != 0 { Some(true) } else { None };
-    if m.a.carries != 0 && m.a.slot == 0 && eleven::meets(p) {
+    // (It counts from the moment it is snapped, not only once he has it.)
+    let has = m.a.carries != 0 || m.a.team == 0 && m.a.slot == p.taker && crate::snap::pending(p);
+    let keeps = has && p.clock > 0.08 && fresh & (JUMP | LB) != 0;
+    // The button that keeps the ball is the one that jumps: behind the line not for the first moments, nor with that press.
+    let firm = m.a.team == 0 && p.kick == 0 && (m.a.slot == 0 || m.a.slot == p.taker) && m.com.x < p.line && (p.clock < STAYS || keeps && (eleven::meets(p) || crate::design::gives(p) || crate::design::offers(p)));
+    if has && m.a.slot == 0 && eleven::meets(p) {
         // On a run he finds the runner by himself. Before the ball is gone the person can throw it, or keep it.
         let throws = crate::design::to(p).into_iter().any(|t| fresh & t.0 != 0 && t.0 != Y) || fresh & Y != 0 && fresh & JUMP == 0;
         let throws = throws && !eleven::only_runs(p);
-        if p.clock > 0.15 && (throws || fresh & (JUMP | LB) != 0) {
+        if keeps || throws && m.a.carries != 0 && p.clock > 0.15 {
             p.keeps = if throws { eleven::PULLS } else { eleven::KEEPS };
-        } else if let Some(o) = eleven::gives(men, i, p, true) {
+        } else if m.a.carries != 0 && let Some(o) = eleven::gives(men, i, p, true) {
             return o;
         }
     }
-    if m.a.carries != 0 && crate::design::gives(p) && let Some(d) = crate::design::of(p) {
-        // (The same in a drawn play: he gives it away by himself, unless the person keeps it.)
-        if p.clock > 0.15 && fresh & (JUMP | LB) != 0 {
+    let offers = crate::design::offers(p);
+    if has && (offers || crate::design::gives(p)) && let Some(d) = crate::design::of(p) {
+        // (The same in a drawn play: he gives it away by himself, unless the person keeps it, or throws it.)
+        let throws = offers && m.a.carries != 0 && p.clock > 0.15 && crate::design::to(p).into_iter().any(|t| fresh & t.0 != 0 && t.1 != crate::design::NONE && (t.0 != Y || fresh & JUMP == 0));
+        if offers && (keeps || throws) {
+            (p.faked, p.staged) = (1, p.clock);
+        } else if keeps {
             p.stage = crate::design::OFF;
-        } else if !crate::snap::pending(p) && let Some(o) = crate::design::holds(men, i, p, d, &mut Rng::stream(p.count as u64, "hand"), true) {
+        } else if m.a.carries != 0 && !crate::snap::pending(p) && let Some(o) = crate::design::holds(men, i, p, d, &mut Rng::stream(p.count as u64, "hand"), true) {
             return o;
         }
     }
@@ -249,7 +261,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             if aim.length() > 0.6 && m.a.wait <= 0.0 {
                 if m.n.held > 0.0 { o.shed = true } else { o.cut = aim.normalize() }
             }
-            if fresh & JUMP != 0 {
+            if fresh & JUMP != 0 && !firm {
                 // Over somebody when he runs, else straight up: he can throw from up there, too.
                 if level(m.vel).length() > 3.5 { o.hurdles = true } else { o.leap = Vec3::Y * jump(m) }
             }
@@ -304,7 +316,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         if fresh & (A | DIVE) != 0 {
             o.dive = o.go.normalize_or(ahead);
         }
-        o.hurdles = fresh & (Y | JUMP) != 0;
+        o.hurdles = fresh & (Y | JUMP) != 0 && !firm;
         return o;
     }
     // A pass on its way to them, or near.
@@ -328,7 +340,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
         }
         // (The same button that wraps up gets a hand on a pass.)
         o.swats = on(RB) && m.a.team == 1;
-    } else if on(Y | JUMP) && (m.a.team == 1 || p.clock > 0.5) && m.a.boom < 0.0 {
+    } else if on(Y | JUMP) && (m.a.team == 1 || p.clock > 0.5) && !firm && m.a.boom < 0.0 {
         // Up whenever they like: into a lane before the throw, over somebody who lies there, at whoever runs. (Whoever
         // attacks not with the press that snaps the ball.)
         o.leap = Vec3::Y * jump(m);

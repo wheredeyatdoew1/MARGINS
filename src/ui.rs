@@ -1094,7 +1094,7 @@ impl Ui {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY")] }
         } else if pocket && p.phase == play::SET && seven {
             &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY"), ("RT", "HOLD SHIFT", "PLAY ART"), ("PAD UP", "ENTER", "SIMULATE IT")]
-        } else if pocket && a.carries != 0 && eleven::meets(p) {
+        } else if pocket && a.carries != 0 && (eleven::meets(p) || margins::design::offers(p)) {
             if eleven::only_runs(p) { &[("LB", "SPACE", "KEEP IT")] } else { &[("LB", "SPACE", "KEEP IT"), ("A X Y B RB", "1 2 3 4 5", "THROW IT")] }
         } else if pocket && a.carries != 0 && p.eleven != 0 {
             &[("A X Y B RB", "1 2 3 4 5", "TAP BULLET, HOLD LOB"), ("RT", "SHIFT", "RUN")]
