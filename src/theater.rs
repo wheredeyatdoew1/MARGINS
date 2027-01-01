@@ -36,7 +36,7 @@ pub enum Seat {
 
 impl Seat {
     pub fn name(self) -> &'static str {
-        ["FREE CAMERA", "BROADCAST", "SIDELINE", "FLYING ALONG", "ORBIT", "FIRST PERSON", "THIRD PERSON"][self as usize]
+        ["FREE CAMERA", "BROADCAST", "SIDELINE", "FOLLOW CAMERA", "ORBIT", "FIRST PERSON", "THIRD PERSON"][self as usize]
     }
 }
 
@@ -134,7 +134,7 @@ impl Theater {
         if off.length() > 6.0 {
             (self.yaw, self.pitch) = (yaw_of(d), d.y.asin());
         }
-        self.tell("HOOKED ON");
+        self.tell("ATTACHED");
     }
 
     fn drop(&mut self) {
@@ -489,7 +489,7 @@ impl Theater {
         let hooked = self.hook.is_some();
         let along = self.seat == Seat::Along;
         let list: Vec<(&str, &str)> = match (keys, hooked) {
-            (true, false) => vec![("WASD Q E", "FLY"), ("1 2", "SPEED"), ("CLICK", "HOOK ON"), ("C", "VIEW"), ("SPACE", "PAUSE"), ("ARROWS", "TIME"), ("TAB", "MOUSE"), ("H", "HIDE"), ("V", "DONE")],
+            (true, false) => vec![("WASD Q E", "FLY"), ("1 2", "SPEED"), ("CLICK", "ATTACH"), ("C", "VIEW"), ("SPACE", "PAUSE"), ("ARROWS", "TIME"), ("TAB", "MOUSE"), ("H", "HIDE"), ("V", "DONE")],
             (true, true) => vec![("C", "VIEW"), ("RIGHT CLICK", "LET GO"), (if along { "WASD Q E" } else { "W S" }, if along { "FLY" } else { "NEAR, FAR" }), ("SPACE", "PAUSE"), ("ARROWS", "TIME"), ("TAB", "MOUSE"), ("H", "HIDE"), ("V", "DONE")],
             (false, false) => vec![("LS LT RT", "FLY"), ("PAD UP DOWN", "SPEED"), ("X", "VIEW"), ("A", "PAUSE"), ("LB RB", "TIME"), ("PAD LEFT RIGHT", "SLOW MOTION"), ("Y", "DONE")],
             (false, true) => vec![("X", "VIEW"), ("B", "LET GO"), ("LS", "MOVE"), ("A", "PAUSE"), ("LB RB", "TIME"), ("PAD LEFT RIGHT", "SLOW MOTION"), ("Y", "DONE")],

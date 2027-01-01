@@ -102,7 +102,7 @@ fn items(p: &Play, flip: bool, defends: bool) -> Vec<Item> {
             return bring::backs(p.kick).iter().map(|k| { let (name, small) = bring::BACK[*k as usize]; item(*k, name, small, "", chalk::back(*k)) }).collect();
         }
         return bring::KICKED.iter().enumerate().map(|(k, u)| {
-            let (name, small) = if *u == u32::MAX { ("ONSIDE KICK", "TEN YARDS, AND GET IT BACK") } else { bring::AWAY[*u as usize] };
+            let (name, small) = if *u == u32::MAX { ("ONSIDE KICK", "SHORT KICK YOU TRY TO RECOVER") } else { bring::AWAY[*u as usize] };
             item(k as u32, name, small, "", chalk::away(*u))
         }).collect();
     }

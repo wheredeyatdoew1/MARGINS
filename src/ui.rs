@@ -178,6 +178,9 @@ pub struct Ui {
     clock: f32,
     /// How far the play art has come up.
     art: f32,
+    /// How the other games stand, and how much of the lower edge that takes (pixels).
+    pub ticker: crate::ticker::Ticker,
+    low: f32,
     /// Something to say for a moment, and how long ago it was said.
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
@@ -193,7 +196,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
+        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, ticker: Default::default(), low: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -225,7 +228,7 @@ impl Ui {
         if stays > 0.0 && !self.said.1.is_empty() {
             let t = Face::Bold.at(15.0 * k);
             let (w, h) = (wide(t, &self.said.1) + 74.0 * k, 46.0 * k);
-            let (x, y) = ((size.0 - w) * 0.5, size.1 - 158.0 * k);
+            let (x, y) = ((size.0 - w) * 0.5, size.1 - self.low - 158.0 * k);
             let from = out.len();
             plate(out, x, y, w, h, k, 1.0);
             rect(out, x, y, 6.0 * k, h, see(LIT, 1.0));
@@ -261,8 +264,13 @@ impl Ui {
                 self.named(&mut out, w, p, eye, size, k);
             }
         }
+        let runs = settings::on(Is::Ticker) && self.ticker.there();
+        self.low = if runs { crate::ticker::HIGH * k } else { 0.0 };
         // (While it is paused there is only what the pause says.)
         if !paused {
+            if runs {
+                self.ticker.draw(&mut out, size, k);
+            }
             if let Some(a) = &me {
                 self.places(&mut out, w, p, a, eye, size, k);
             }
@@ -342,7 +350,7 @@ impl Ui {
         let u = ((r.at() - r.from) / (r.to - r.from).max(0.1)).clamp(0.0, 1.0);
         ruler(&mut out, 0.0, size.1 - bar - 9.0 * k, size.0, 9.0 * k, 60, fine(k), see(BONE, 0.45));
         rect(&mut out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIT, 1.0));
-        let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "GO ON")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "GO ON")] };
+        let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "CONTINUE")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "CONTINUE")] };
         let (y, high) = (size.1 - bar * 0.5 + 2.0 * k, 30.0 * k);
         let mut x = 34.0 * k;
         for (key, does) in list {
@@ -415,7 +423,7 @@ impl Ui {
         let foe = foe.map_or(NOBODY, |f| f.0);
         let own = |i: Id| if i == mine { NOBODY } else { i };
         let wants = [mine, own(has), own(foe)];
-        let scene = Scene { w, p, eye, size, k, dt, crew: &self.crew };
+        let scene = Scene { w, p, eye, size, k, dt, low: self.low, crew: &self.crew };
         // Each line in a colour of their club: the first one its first, the next one another.
         let whose = self.tags.each_ref().map(|t| men.iter().find(|m| m.0 == t.whose).map(|m| if m.1.team == 0 { p.club.min(1) } else { 1 - p.club.min(1) }));
         let hues = lines(whose, [0, 1].map(|c| {
@@ -622,7 +630,7 @@ impl Ui {
         }
         // The bar.
         let (w_, h) = (520.0 * k, 26.0 * k);
-        let (x, y) = ((size.0 - w_) * 0.5, size.1 - 128.0 * k);
+        let (x, y) = ((size.0 - w_) * 0.5, size.1 - self.low - 128.0 * k);
         let small = Face::Mono.at(11.0 * k);
         plate(out, x - 14.0 * k, y - 26.0 * k, w_ + 28.0 * k, h + 40.0 * k, k, 1.0);
         mid(out, small, "LEG", x, y - 12.0 * k, see(DIM, 1.0));
@@ -890,7 +898,7 @@ impl Ui {
         let one = (2.6 * k).round().max(1.0);
         let f = figure::of(part, &hulls.0, (164.0 * k / one) as usize);
         let (w_, h) = (WORN * k, if throws { 270.0 } else { 238.0 } * k);
-        let (x, y) = (EDGE * k, size.1 - h - EDGE * k);
+        let (x, y) = (EDGE * k, size.1 - self.low - h - EDGE * k);
         self.left = w_ + GAP * k;
         let since = self.watch.since("who", me.to_bits());
         let from = out.len();
@@ -925,16 +933,16 @@ impl Ui {
             seven::SAFETY => ("SAFETY", true),
             _ if p.news == seven::FLAGGED && p.drill == MATCH => (if p.flag == margins::craft::FORWARD { "ILLEGAL FORWARD PASS" } else { "PASS INTERFERENCE" }, false),
             _ if p.news == seven::STOPPED && p.drill == MATCH => ("TURNOVER ON DOWNS", true),
-            kicks::GOOD => (if p.tries != 0 { "EXTRA POINT" } else { "IT IS GOOD" }, p.tries == 0),
+            kicks::GOOD => (if p.tries != 0 { "EXTRA POINT" } else { "GOOD" }, p.tries == 0),
             kicks::MISSED => (match p.how { kicks::BLOCKED => "BLOCKED", kicks::POST => "OFF THE POST", kicks::SHORT => "SHORT", _ => "WIDE" }, p.tries == 0),
             kicks::KEPT => (if kicks::off(p) { "THEY GOT IT BACK" } else { "MUFFED" }, true),
             kicks::TOUCHBACK => ("TOUCHBACK", false),
             kicks::ASTRAY => ("KICKED OUT OF BOUNDS", false),
-            kicks::RETURN => (match p.how { kicks::FAIR => "FAIR CATCH", kicks::DEAD_THERE => "DOWNED", _ if p.fielded != 0 => "RETURNED", _ => "DOWN THERE" }, false),
+            kicks::RETURN => (match p.how { kicks::FAIR => "FAIR CATCH", kicks::DEAD_THERE => "DOWNED", _ if p.fielded != 0 => "RETURNED", _ => "DOWNED" }, false),
             _ if p.how == kicks::BLOCKED => ("BLOCKED", true),
             _ if p.news == seven::NEW_SET && p.drill == MATCH => ("FIRST DOWN", false),
             play::TACKLED => ("TACKLED", false),
-            play::AWAY_CLEAN => ("CLEAN AWAY", false),
+            play::AWAY_CLEAN => ("NOT TOUCHED", false),
             play::OUT => ("OUT OF BOUNDS", false),
             play::INCOMPLETE => ("INCOMPLETE", false),
             play::FUMBLE => ("FUMBLE", true),
@@ -1152,7 +1160,7 @@ impl Ui {
         let long = |high: f32| list.iter().map(|l| crate::kit::does_wide(l.0, l.1, high) + 0.9 * high).sum::<f32>() + 0.3 * high;
         let room = size.0 - 2.0 * EDGE * k - self.reach - self.left;
         let high = 30.0 * k * (room / long(30.0 * k)).clamp(0.6, 1.0);
-        keys(out, &list, EDGE * k + self.left + long(high) * 0.5, size.1 - 52.0 * k, high, k, 1.0);
+        keys(out, &list, EDGE * k + self.left + long(high) * 0.5, size.1 - self.low - 52.0 * k, high, k, 1.0);
     }
 }
 
@@ -1187,6 +1195,7 @@ pub fn heading(out: &mut Out, what: &str, n: usize, x: f32, y: f32, w: f32, k: f
 
 /// What a card is drawn from.
 struct Scene<'a> {
+    low: f32,
     w: &'a World,
     p: &'a Play,
     eye: &'a Eye,
@@ -1233,7 +1242,7 @@ fn seen(c: C) -> C {
 /// One player's card: their pilot, and above that the trait that is asked for. `x`: where it stands; `wanted`: whether
 /// it stays or fades out.
 fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athlete, x: f32, wanted: bool, hue: C) {
-    let Scene { w, p, eye, size, k, dt, crew } = *s;
+    let Scene { w, p, eye, size, k, dt, crew, .. } = *s;
     let now = a.shows as usize % traits::COUNT;
     // (After the play it is what they are like that shows.)
     let after = p.phase == play::OVER && p.clock > 0.8;
@@ -1260,7 +1269,7 @@ fn card(t: &mut Tag, out: &mut Out, insets: &mut Vec<Inset>, s: &Scene, a: &Athl
     t.turned *= (-5.0 * dt).exp();
     let from = eye.on_screen(chest + Vec3::Y * 0.12, size).filter(|_| eye.on_screen(head, size).is_some());
     let ([pw, ph], [_, wh]) = (PANE.map(|x| x * k), port().map(|x| x * k));
-    let goal = [x, size.1 - EDGE * k - wh];
+    let goal = [x, size.1 - s.low - EDGE * k - wh];
     if !t.seen || t.open < 0.02 {
         (t.port, t.port_goes, t.seen, t.born) = (goal, [0.0; 2], true, 0.0);
     }

@@ -228,11 +228,11 @@ pub fn tag(out: &mut Out, s: Side, hero: &Hero, color: C, spot: Option<[f32; 2]>
     frame(out, x, top, w, h, fine(u), see(LINE, 1.0));
     let turn = (since / TURNS) as u32;
     let own = since - turn as f32 * TURNS;
-    let (what, (k, v, gap)) = if turn.is_multiple_of(2) { ("BEST TRAIT", hero.best) } else { ("MOST CERTAIN", hero.sure) };
+    let (what, (k, v, gap)) = if turn.is_multiple_of(2) { ("BEST TRAIT", hero.best) } else { ("MOST CONSISTENT", hero.sure) };
     let small = Face::Mono.at(12.0 * u);
     mid(out, small, &decode(what, own), x + pad, top + 24.0 * u, see(DIM, 1.0));
     let of = if hero.name.is_empty() { format!("OVERALL {}", hero.worth) } else { format!("{} / {}", hero.place, hero.worth) };
-    right(out, small, &of, x + w - pad, top + 24.0 * u, see(DIM, 1.0));
+    right(out, fit(small, &of, w - 3.0 * pad - crate::kit::wide(small, what)), &of, x + w - pad, top + 24.0 * u, see(DIM, 1.0));
     let t = Face::Big.at(44.0 * u);
     // (The number runs up to what it is.)
     let up = v * ease((own - 0.10) / 0.55);

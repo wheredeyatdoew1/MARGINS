@@ -448,6 +448,7 @@ pub fn step(w: &mut World, f: &mut Field) {
             eleven::marks(men, &p);
         }
     }
+    let comes = |m: &Man, pig: &Pig| (pig.b.state == THROWN && m.a.catch != 0 && m.a.carries == 0).then(|| mind::apex(m, pig).0);
     for i in 0..men.len() {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &mut p, &mut rng, dt) };
         let mut o = mind::eyes(men, i, &pig, &p, o);
@@ -455,7 +456,7 @@ pub fn step(w: &mut World, f: &mut Field) {
             o = crate::traffic::behind(men, i, &p, mind::makes_way(men, i, &pig, &p, o));
         }
         if p.phase == LIVE {
-            o.go = lines::holds_back(&men[i], o.go);
+            o.go = lines::holds_back(&men[i], o.go, comes(&men[i], &pig));
             low::down_to_it(&men[i], &pig, &mut o);
             if men[i].a.carries != 0 && catch::fresh(&men[i].a, nearest(men, i).map_or(99.0, Vec3::length)) {
                 o.protect = true;
@@ -511,11 +512,11 @@ pub fn step(w: &mut World, f: &mut Field) {
         bear(men, i, &f.grips, &pig, &mut p, &parts, dt);
         let mut n = men[i].n;
         moves::feet(men, i, &mut p, &mut n, &mut rng, dt);
-        if p.phase == LIVE && lines::over(men[i].com, true) > -2.0 && let Some(d) = parts[men[i].part].doll.as_ref() {
+        if p.phase == LIVE && lines::over(men[i].com, true) > -4.0 && let Some(d) = parts[men[i].part].doll.as_ref() {
             let m = &men[i];
             // (Until it is theirs: not before that a foot on the ground is worth anything.)
             let takes = grip::takes(&m.a, m.o.crowd.min(1.0));
-            let comes = if m.a.carries == 0 && m.a.tread & lines::HAS != 0 { Some(takes * (1.0 - grip::had(&m.a, m.o.crowd.min(1.0)))) } else { (pig.b.state == THROWN && m.a.catch != 0).then(|| mind::apex(m, &pig).0).filter(|t| *t < 0.5).map(|t| t + takes) };
+            let comes = if m.a.carries == 0 && m.a.tread & lines::HAS != 0 { Some(takes * (1.0 - grip::had(&m.a, m.o.crowd.min(1.0)))) } else { comes(m, &pig).filter(|t| *t < lines::EARLY).map(|t| t + takes) };
             n.edge = lines::minds(m, d, &f.soles[m.part], comes, m.a.carries != 0 || m.a.tread != 0, m.is(p.unsure), p.drill);
         }
         men[i].n = n;

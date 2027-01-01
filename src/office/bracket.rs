@@ -48,21 +48,21 @@ impl Office {
         // What can be done about this round.
         let still = left(l);
         let says = if l.week <= l.rules.weeks() {
-            "IF THE SEASON ENDED TODAY".to_string()
+            "PLAYOFFS IF THE SEASON ENDED TODAY".to_string()
         } else if l.week > FINAL {
-            format!("SEASON {} / IT IS OVER", l.year)
+            format!("SEASON {} / FINISHED", l.year)
         } else {
             match still.len() {
-                0 => format!("{} / EVERY GAME IS PLAYED", week_name(l.week)),
-                1 => format!("{} / 1 GAME STILL TO PLAY", week_name(l.week)),
-                n => format!("{} / {n} GAMES STILL TO PLAY", week_name(l.week)),
+                0 => format!("{} / ALL GAMES PLAYED", week_name(l.week)),
+                1 => format!("{} / 1 GAME LEFT", week_name(l.week)),
+                n => format!("{} / {n} GAMES LEFT", week_name(l.week)),
             }
         };
         p.t(Face::Mono, 12.0, &says, x + 260.0, TOP + 19.0, DIM);
         if !still.is_empty() {
             p.button(Do::Round, &format!("SIM THE ROUND ({})", still.len()), x + w - 250.0, TOP, 250.0, 38.0, true);
         } else if (OPENING..=FINAL).contains(&l.week) {
-            p.button(Do::Week, if l.week == FINAL { "CLOSE THE SEASON" } else { "NEXT ROUND" }, x + w - 250.0, TOP, 250.0, 38.0, true);
+            p.button(Do::Week, if l.week == FINAL { "END THE SEASON" } else { "NEXT ROUND" }, x + w - 250.0, TOP, 250.0, 38.0, true);
         }
         self.bracket(p, l, x, y, w, h);
     }
@@ -134,7 +134,7 @@ impl Office {
             let k = color(c);
             p.rect(fx, top - ch, mid, ch, k, 1.0);
             p.logo(c, fx + mid * 0.5, top - ch * 0.58, (ch * 0.62).min(mid * 0.7));
-            p.center(Face::Wide, 11.0, if l.week > FINAL { "CHAMPIONS" } else { "THE CHAMPIONS" }, fx + mid * 0.5, top - ch + 18.0, on(k));
+            p.center(Face::Wide, 11.0, if l.week > FINAL { "CHAMPIONS" } else { "CHAMPIONS" }, fx + mid * 0.5, top - ch + 18.0, on(k));
             let word = p.wide(Face::Big, 32.0, name(c)).min(mid - 24.0);
             p.fit(Face::Big, 32.0, name(c), fx + (mid - word) * 0.5, top - 26.0, mid - 24.0, on(k));
         }
@@ -209,7 +209,7 @@ impl Office {
         let lit = g.is_some_and(|g| p.place(if g.played.is_some() { Do::Open(Page::Game(g.id)) } else { Do::Tie(g.id) }, x, y, w, h));
         p.rect(x, y, w, h, if lit { ROW } else { PANEL }, 1.0);
         p.frame(x, y, w, h, 2.4, LIT);
-        p.center(Face::Wide, 13.0, "THE FINAL", x + w * 0.5, y + 24.0, LIT);
+        p.center(Face::Wide, 13.0, "FINAL", x + w * 0.5, y + 24.0, LIT);
         let win = g.and_then(|g| g.winner());
         let size = (w * 0.34).min(104.0);
         for (i, s) in t.two.iter().enumerate() {
@@ -228,7 +228,7 @@ impl Office {
             }
         }
         if g.is_none_or(|g| g.played.is_none()) {
-            let what = g.map_or("STILL OPEN", |g| if g.day == l.day { "TODAY" } else { DAYS[g.day as usize % 7] });
+            let what = g.map_or("NOT DECIDED", |g| if g.day == l.day { "TODAY" } else { DAYS[g.day as usize % 7] });
             p.center(Face::Mono, 12.0, what, x + w * 0.5, y + 204.0, if g.is_some_and(|g| g.day == l.day) { LIT } else { DIM });
         }
     }
@@ -249,7 +249,7 @@ impl Office {
         p.rect(x, y, w, h, PANEL, 1.0);
         p.frame(x, y, w, h, 2.0, LIT);
         let title = match ask {
-            Asks::Game(_) => "GO TO THIS GAME".to_string(),
+            Asks::Game(_) => "SKIP TO THIS GAME".to_string(),
             Asks::Round => format!("SIM {}", match games.len() { 1 => "THIS GAME".into(), n => format!("THESE {n} GAMES") }),
         };
         p.fit(Face::Big, 36.0, &title, x + 32.0, y + 46.0, w - 64.0, BONE);
@@ -270,11 +270,11 @@ impl Office {
         // What it does to everything else.
         let before = l.games.iter().filter(|g| g.played.is_none() && (g.week, g.day) < (first.week, first.day)).count();
         let says = match ask {
-            Asks::Round => "EVERYTHING AFTER THIS ROUND WAITS UNTIL YOU GO ON.".to_string(),
-            Asks::Game(_) if first.day == l.day && first.week == l.week => "IT IS TODAY. NOTHING STANDS IN THE WAY.".into(),
-            Asks::Game(_) if before == 0 => "THE CALENDAR MOVES TO THAT DAY. NOTHING STANDS IN THE WAY.".into(),
-            Asks::Game(_) => format!("THE CALENDAR MOVES TO THAT DAY. {before} {} BEFORE IT IS PLAYED FIRST.", if before == 1 { "GAME" } else { "GAMES" }),
-        }.replace("GAMES BEFORE IT IS", "GAMES BEFORE IT ARE");
+            Asks::Round => "THE NEXT ROUND STARTS WHEN YOU CONTINUE.".to_string(),
+            Asks::Game(_) if first.day == l.day && first.week == l.week => "THIS GAME IS TODAY.".into(),
+            Asks::Game(_) if before == 0 => "SKIPS AHEAD TO GAME DAY.".into(),
+            Asks::Game(_) => format!("SKIPS AHEAD TO GAME DAY. {before} EARLIER {} SIMULATED.", if before == 1 { "GAME" } else { "GAMES" }),
+        }.replace("GAMES ARE", "GAMES ARE");
         p.t(Face::Mono, 12.0, &says, x + 32.0, yy + 30.0, DIM);
         let yours = l.you.is_some_and(|c| first.has(c));
         let list: Vec<(Do, &str)> = match ask {
@@ -298,6 +298,6 @@ impl Office {
             }
             self.days(l, 1);
         }
-        self.say(if l.week > FINAL { "THE SEASON HAS A CHAMPION" } else { "EVERY GAME OF THIS ROUND IS PLAYED" });
+        self.say(if l.week > FINAL { "THE SEASON HAS A CHAMPION" } else { "ALL GAMES OF THIS ROUND ARE PLAYED" });
     }
 }

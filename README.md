@@ -201,6 +201,18 @@ KICK OFF puts it on the field, with the pilots and units who play for the clubs 
 ask once more before anything happens. On the right are PICTURE (the playoffs as a bracket, as if the season ended today until they begin, and THE HUNT for a place; a game or a round is simmed from there after a question), MEDIA, what
 day it is, and PLAYER MOVES.
 
+A new league can have a LIVE CLOCK (real time, 2x, 4x and faster). Kickoffs are spread over the week, and games are played when
+their time comes, whether the program is open or not. The speed only counts between them: a game always takes as long as a game
+takes. LIVE SCORES, on the first page, in the schedule and on a game's own page, have the field, the ball and every play as it
+happens. TUNE IN puts one of them on the field where it stands, with the same score, clock, down and ball; leave it and it goes on
+from there. OTHER LIVE GAMES, in the pause menu, goes straight to another one that is on. During a game a ticker along the lower edge has
+the others' scores, and now and then a big play of theirs is shown between two plays (SCORE TICKER and HIGHLIGHT CUTAWAYS in the
+settings).
+
+PLAY BY PLAY on a game's page has a REPLAY beside each play, in a game nobody played on the field too: the play is played with real
+physics behind the page, again and again, until one try ends the way the book says, and that one is shown. It takes seconds, can be a
+few yards off, and now and then nothing fits; then the page says so.
+
 SETTINGS lets days go by on their own at one of four speeds. Whoever takes a club over (there, or on the club's own page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
 gets the rest worked out from there.
 
@@ -249,11 +261,12 @@ the first one, a crest in its colors (ten plates, ten patterns, letters in five 
 It goes on the units as well: CREST, on a uniform's page, says where (head, chest, back, waist, shoulders, arms, thighs, shins), and with
 one part picked also on which side, how large, and a little higher, lower or further over.
 
-The LOGO MAKER puts a logo together from layers: 66 shapes, words in an alphabet of its own, any color, an edge; drag, turn and resize
-them, CTRL+Z takes a step back. It is kept as an SVG that holds its layers, so it can be opened again and changed.
+The LOGO MAKER puts a logo together from layers: 66 shapes, words in an alphabet of its own, any color, a border; drag, turn and resize
+them, several at once with SHIFT or a box around them. LAYERS lists them: drag to reorder, hide, lock, rename, group. Align, space
+evenly, flip, copy and paste, zoom with the wheel; CTRL+Z takes a step back. It is kept as an SVG that holds its layers, so it can be opened again and changed.
 
-A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are fourteen
-heads. What a part looks like is what it hits, weighs and reaches with.
+A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are twenty
+six heads. What a part looks like is what it hits, weighs and reaches with.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -324,6 +337,7 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- books --plays 8                 # the same numbers from games really played
     cargo run --profile quick -- pages --plays 8 --seed 5        # pictures of every page of a franchise (--at 21,28: only these)
     cargo run --profile quick -- night --at 900,2400             # and of a league game
+    cargo run --profile quick -- recap --seed 7 --plays 2 --at 100,400   # a play of a simulated game, played again (the third large one)
     cargo run --profile quick -- draft --seed 5 --at 0,4      # the scenes of these picks (--side 1: a league's first draft)
     cargo run --profile quick -- crew --size 2400x1350           # pilots side by side, their faces and heads
 
@@ -333,7 +347,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/party.rs` how they celebrate a touchdown; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/kicks.rs` everything about kicks: who lines up where, the leg, the rules, and what everybody does meanwhile; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
-- `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `closet.rs` a club's uniforms and the rules of a game, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
+- `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `closet.rs` a club's uniforms and the rules of a game, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field, `live.rs` the clock that runs by itself and the games that are on, `restage.rs` a play out of the book, played until it ends the same way.
 - `src/forge.rs` and `src/forge_sets.rs` build units from seven parts (`tools/gen_robots.py` is the same in Python: change both); `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
 - `src/brand.rs` what clubs are called and show once somebody has changed that; `src/league/about.rs` their lore, history, records and the Hall of Fame; `src/league/squad.rs` the practice squad; `src/finder.rs` asks the system for a file
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, the studio for uniforms; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen; `src/coats.rs` what each part of a unit can have of its own, and the skeletons; `src/shelf.rs` the small pictures of whatever can be chosen; `src/palette.rs` the colors.
@@ -342,6 +356,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   screens and the strip show; `src/light.rs` the light of day, dusk and night. The drawn look of builds up to 27 is still in every material (`cel`):
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
+- `src/recap.rs` shows such a play from two cameras, on a page (`src/office/again.rs`) or as a cutaway; `src/arena.rs` the field and stands around it.
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
 - `src/ahead.rs` a play worked out without being played; `src/traffic.rs` how they get by each other; `src/pause.rs` the menu behind ESC; `src/marks.rs` shapes and letters of crests and logos, `src/office/maker.rs` the logo maker; `src/trace.rs` pictures into shapes;
   `src/desk.rs` and `src/offices.rs` staff and where they sit; `src/league/teams.rs` clubs nobody has seen before, `src/league/coaches.rs` what there is to say about staff.

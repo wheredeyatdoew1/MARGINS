@@ -267,7 +267,7 @@ impl League {
             gm.belief = (rng.next_u64() % beliefs(Role::Manager).len() as u64) as u8;
             gm.values_again(&mut rng);
             let (name, what, nick) = (gm.name(), gm.belief().name, self.nick(c));
-            self.tell(Kind::Hired, Some(c), 0, format!("{nick} MANAGER {name} HAS THOUGHT IT OVER: FROM NOW ON IT IS {what}."));
+            self.tell(Kind::Hired, Some(c), 0, format!("{nick} MANAGER {name} CHANGES PHILOSOPHY TO {what}."));
         }
         for k in &mut self.clubs[c as usize].staff {
             k.overruled = 0;
@@ -288,8 +288,8 @@ impl League {
         new.stands = FRESH;
         new.why = format!("IN FOR {}", old.name());
         let nick = self.nick(c);
-        self.tell(Kind::Fired, Some(c), 0, format!("THE {nick} LET {} {} GO: {why}.", old.role.name(), old.name()));
-        self.tell(Kind::Hired, Some(c), 0, format!("{} IS THE NEW {} OF THE {nick}. BELIEVES IN {}.", new.name(), old.role.name(), new.belief().name));
+        self.tell(Kind::Fired, Some(c), 0, format!("THE {nick} FIRE {} {}: {why}.", old.role.name(), old.name()));
+        self.tell(Kind::Hired, Some(c), 0, format!("{} IS THE NEW {} OF THE {nick}. PHILOSOPHY: {}.", new.name(), old.role.name(), new.belief().name));
         self.clubs[c as usize].staff[k] = new;
     }
 
@@ -303,17 +303,17 @@ impl League {
             }
             let was = r.cap;
             r.cap = (r.cap * rng.range(1.03, 1.10) / 1.0).round();
-            format!("THE CAP GOES FROM {was:.0}M TO {:.0}M.", r.cap)
+            format!("THE SALARY CAP CHANGES FROM {was:.0}M TO {:.0}M.", r.cap)
         } else if u < 0.52 && r.roster < 48 {
             r.roster += 1;
-            format!("ROSTERS GROW TO {}.", r.roster)
+            format!("THE ROSTER LIMIT IS NOW {}.", r.roster)
         } else if u < 0.62 {
             let most = (r.weeks() * 4 / 5).max(1);
             r.deadline = if r.deadline >= most { (most * 3 / 4).max(1) } else { r.deadline + 1 };
-            format!("TRADES CLOSE AFTER WEEK {} FROM NOW ON.", r.deadline)
+            format!("THE TRADE DEADLINE IS NOW WEEK {}.", r.deadline)
         } else if u < 0.70 && r.least < 1.2 {
             r.least = money(r.least + 0.1);
-            format!("NOBODY IS PAID LESS THAN {:.1}M ANY LONGER.", r.least)
+            format!("THE MINIMUM SALARY IS NOW {:.1}M.", r.least)
         } else {
             return;
         };
@@ -346,7 +346,7 @@ impl League {
                     let (y, w) = (self.year, self.week);
                     let p = self.p_mut(u);
                     (p.club, p.deal, p.captain) = (None, Deal::default(), false);
-                    p.note(y, w, "CONTRACT IS OVER");
+                    p.note(y, w, "CONTRACT EXPIRED");
                 }
             }
         }
@@ -492,7 +492,7 @@ impl League {
         self.joins(u, c, deal);
         let p = self.p_mut(u);
         if first {
-            p.note(1, 0, format!("TAKEN IN ROUND {}, PICK {} OF THE FIRST DRAFT", pick.round, n + 1));
+            p.note(1, 0, format!("PICKED IN ROUND {}, PICK {} OF THE FIRST DRAFT", pick.round, n + 1));
         } else {
             p.drafted = [year, pick.round, n + 1];
         }
@@ -528,7 +528,7 @@ impl League {
                     worth(x).total_cmp(&worth(y))
                 }).map(|p| p.uid);
                 let Some(u) = out else { break };
-                self.release(u, "DIDN'T MAKE IT THROUGH CAMP.");
+                self.release(u, "CUT IN TRAINING CAMP.");
             }
         }
         for _ in 0..self.rules.roster * self.rules.clubs {

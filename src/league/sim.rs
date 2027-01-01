@@ -9,6 +9,7 @@ use super::staff::{Coach, Role};
 use crate::traits::*;
 use crate::wear;
 use russet_core::components::Rng;
+use serde::{Deserialize, Serialize};
 
 /// One side: everybody who is dressed, in the order of [`super::SHEET`], and what its coaches like to do.
 pub struct Side<'a> {
@@ -113,6 +114,7 @@ fn pick(rng: &mut Rng, odds: &[(usize, f32)]) -> usize {
 }
 
 /// The rest of a game, from the first play or from somewhere in it. `snaps`: what there is of it already.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct From {
     pub score: [u32; 2],
     pub quarter: u32,
@@ -158,13 +160,18 @@ fn goes_on(f: &mut From, extra: &mut bool, must: bool, long: f32, rng: &mut Rng)
 }
 
 /// Plays it to its end; `must`: somebody has to win; `long`: a quarter (s). Home is favoured by a little.
-pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng) -> Vec<Snap> {
+pub fn play(sides: &[Side; 2], f: From, must: bool, long: f32, rng: &mut Rng) -> Vec<Snap> {
+    script(sides, f, must, long, rng).into_iter().map(|x| x.0).collect()
+}
+
+/// The same with how each play leaves it.
+pub fn script(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng) -> Vec<(Snap, From)> {
     let fresh = [Today::roll(&sides[0], rng), Today::roll(&sides[1], rng)];
     let who = [0, 1].map(|c| Who { ids: sides[c].men.iter().map(|p| p.uid).collect(), likes: sides[c].likes });
     let mut day = fresh.clone();
     // (Which quarter that is, and how often each has thrown since the last break.)
     let (mut then, mut thrown) = (0, [0u32; 2]);
-    let mut out: Vec<Snap> = Vec::new();
+    let mut out: Vec<(Snap, From)> = Vec::new();
     let mut extra = false;
     for _ in 0..2400 {
         if then != f.quarter {
@@ -174,8 +181,10 @@ pub fn play(sides: &[Side; 2], mut f: From, must: bool, long: f32, rng: &mut Rng
             then = f.quarter;
             day = [fresh[0].later(then), fresh[1].later(then)];
         }
-        out.push(one(&who, &day, &mut f, &mut thrown, extra, Wants::Any, rng));
-        if goes_on(&mut f, &mut extra, must, long, rng) {
+        let s = one(&who, &day, &mut f, &mut thrown, extra, Wants::Any, rng);
+        let over = goes_on(&mut f, &mut extra, must, long, rng);
+        out.push((s, f));
+        if over {
             break;
         }
     }
@@ -524,6 +533,12 @@ fn one(sides: &[Who; 2], day: &[Today; 2], f: &mut From, thrown: &mut [u32; 2], 
         f.left -= if stands { t.clock * 0.42 } else { t.clock * 1.32 } * rng.range(0.7, 1.3);
     }
     s
+}
+
+/// How much of a game somebody has who is dressed for this place: half of it for those who only attack or defend, little for
+/// those who kick, and next to nothing on the bench.
+pub fn share(place: usize) -> f32 {
+    if place < wear::LEADS { 0.62 } else if place < wear::PLACES { 0.12 } else { 0.16 }
 }
 
 /// What a game leaves on somebody who was on the field for it: about what is left of a match that is really played (most

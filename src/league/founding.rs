@@ -104,7 +104,7 @@ impl League {
         let done = f.given >= f.jobs.len();
         (new.stands, new.why) = (super::staff::FIRST[k as usize], "THERE FROM THE FIRST DAY".into());
         let nick = &CLUBS[c as usize].name;
-        self.tell(Kind::Hired, Some(c), 0, format!("{} IS THE FIRST {} OF THE {nick}. BELIEVES IN {}.", new.name(), role.name(), new.belief().name));
+        self.tell(Kind::Hired, Some(c), 0, format!("{} IS THE FIRST {} OF THE {nick}. PHILOSOPHY: {}.", new.name(), role.name(), new.belief().name));
         self.clubs[c as usize].staff[k as usize] = new;
         if done {
             self.opens_founding_draft();

@@ -10,7 +10,7 @@ use crate::duel::Duel;
 use crate::menu::{Act, Menu, Screen};
 use crate::settings::{self, Is, Settings};
 use crate::night::Night;
-use crate::office::{Do, Event, Office};
+use crate::office::{Do, Event, Hand, Office};
 use crate::pause::{self, Pause};
 use crate::pilot::Sitter;
 use crate::replay::Replay;
@@ -65,6 +65,8 @@ enum Then {
     /// Something in the franchise.
     Office(Do),
     Leaves,
+    /// Out of this game and into another one that is on.
+    Switch(u32),
     /// Out of the playbooks.
     Shelves,
 }
@@ -81,6 +83,10 @@ struct Game {
     eye: Eye,
     ui: Ui,
     menu: Menu,
+    /// A play of another game, for a cutaway: when it was asked for, and how long it has been on.
+    cut: crate::recap::Recap,
+    cut_at: Option<Instant>,
+    cut_for: f32,
     office: Office,
     studio: crate::studio::Studio,
     /// For which club the playbooks are open, if it is one of the franchise's.
@@ -89,6 +95,11 @@ struct Game {
     ctrl: bool,
     /// The game of a league that is on the field.
     night: Option<Night>,
+    /// How many of its plays the league knows of.
+    reported: usize,
+    /// The picture of the mouse where it turns something.
+    turner: Option<Option<winit::window::CustomCursor>>,
+    kept_at: Instant,
     /// What is behind the menu.
     aura: Aura,
     /// What a small picture of the field shows through ([`crate::show::glass`]).
@@ -268,11 +279,15 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
         duel: Duel::default(),
         standing: 0.0,
-        office: Office::new(),
+        cut: Default::default(), cut_at: None, cut_for: 0.0,
+        office: { let mut o = Office::new(); o.scenes = scenes.clone(); o },
         studio: Default::default(),
         books_of: None,
         ctrl: false,
         night: None,
+        reported: 0,
+        turner: None,
+        kept_at: Instant::now(),
         aura: Aura::new(chance() as usize % 100_003),
         pane: None,
         next: Some(next),
@@ -334,7 +349,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     g.menu.scene = seed.unwrap_or_else(chance);
     g.menu.ready = true;
     if let Some(f) = fell.and_then(|p| logbook::report(Some(&p))) {
-        g.menu.news = Some(("THE GAME STOPPED BY ITSELF LAST TIME", "SHOWS THE REPORT TO SEND"));
+        g.menu.news = Some(("THE GAME CRASHED LAST TIME", "OPEN THE BUG REPORT"));
         g.fell = Some(f);
     }
     let el = EventLoop::new().map_err(|e| e.to_string())?;
@@ -500,6 +515,12 @@ impl Game {
                 self.far(to);
             }
             pause::Does::Report => self.report(),
+            pause::Does::Others => {}
+            pause::Does::Switch(id) => {
+                if self.then.is_none() {
+                    (self.wipe, self.then) = (Wipe::over("LIVE"), Some(Then::Switch(id)));
+                }
+            }
             pause::Does::Leave => self.home(),
         }
     }
@@ -520,7 +541,7 @@ impl Game {
     /// this one, marked where it is now.
     fn report(&mut self) {
         let old = self.fell.take().filter(|_| self.menu.at != Screen::Field);
-        self.menu.news = Some(("THE REPORT IS SAVED", "MAKES ANOTHER ONE"));
+        self.menu.news = Some(("BUG REPORT SAVED", "SAVE ANOTHER ONE"));
         if old.is_none() {
             logbook::note("MARKED by whoever plays");
         }
@@ -531,7 +552,7 @@ impl Game {
                 logbook::show(&f);
             }
         });
-        self.ui.say("REPORT SAVED");
+        self.ui.say("BUG REPORT SAVED");
     }
 
     /// The game goes on by what has gone by.
@@ -671,7 +692,7 @@ impl Game {
         match self.office.act(d) {
             Event::Nothing => {}
             Event::Quit => self.menu.show(Screen::Hub),
-            Event::Match { game, plays } => self.league_night(game, plays),
+            Event::Match { game, plays, from } => self.league_night(game, plays, from),
             Event::Books(c) => {
                 let Some(l) = &self.office.l else { return };
                 let now = margins::books::book(l.book(c)).name.to_string();
@@ -683,9 +704,9 @@ impl Game {
     }
 
     /// A game of the league, on the field: with those who play for the clubs now, in their own units.
-    fn league_night(&mut self, game: u32, plays: Option<u32>) {
+    fn league_night(&mut self, game: u32, plays: Option<u32>, from: Option<(margins::league::sim::From, Vec<margins::league::record::Snap>)>) {
         let Some(f) = self.office.l.as_ref().and_then(|l| margins::league::fixture::Fixture::new(l, game)) else {
-            self.office.say("ONE OF THE CLUBS DOESN'T HAVE ENOUGH PLAYERS");
+            self.office.say("ONE OF THE TEAMS DOESN'T HAVE ENOUGH PLAYERS");
             return;
         };
         // (By which rules: whether a person plays from the start, and what the coaches do for them.)
@@ -694,7 +715,16 @@ impl Game {
         let coached = if rule.subs == closet::COACHES { margins::play::SUBS } else { 0 } | if rule.outs == closet::COACHES { margins::play::TIMES } else { 0 };
         logbook::note(format!("a game of the league: {game}, {}, {rule:?}", if plays.is_some() { "played" } else { "watched" }));
         let hour = Hour::by(rule.time, game);
-        let (night, long) = (Night::new(f.clone()), f.long);
+        let long = f.long;
+        let mut night = Night::new(f.clone());
+        // (With another clock the same minutes are worth more or fewer plays than where nobody watches.)
+        let usual = self.office.l.as_ref().map_or(300.0, |l| l.rules.minutes as f32 * 60.0);
+        let begins = from.map(|(f, snaps)| {
+            let n = snaps.len() as u32;
+            let f = margins::league::sim::From { left: f.left * long / usual.max(1.0), ..f };
+            night.joins(snaps, f.quarter);
+            (f, n)
+        });
         self.takes = rule.replays;
         self.cams = [Cam::Behind, Cam::Broadcast];
         if let Some(c) = (rule.view as usize).checked_sub(1).and_then(|k| Cam::ALL.get(k)) {
@@ -703,6 +733,7 @@ impl Game {
         self.ui.crew.seat(f.who.iter().flatten().map(Sitter::of).collect());
         (self.ui.crew.names, self.ui.crew.full) = (night.names(), night.full());
         self.ui.watches = plays.is_none();
+        self.reported = night.book.snaps.len();
         self.night = Some(night);
         let (clubs, books) = (f.clubs, f.books);
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
@@ -712,6 +743,9 @@ impl Game {
                 (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached);
                 p.books = books;
                 p.winds(rule.pace as u32, 0.0);
+                if let Some((f, n)) = begins {
+                    margins::ahead::stands(p, &f, n, seed as u32 ^ (game << 12) ^ n);
+                }
             })).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
                 if let Some(e) = seat {
@@ -825,6 +859,12 @@ impl Game {
             }
             Some(Then::Office(d)) => self.office_does(d),
             Some(Then::Leaves) => self.leave(),
+            Some(Then::Switch(id)) => {
+                self.leave();
+                if let Some(Event::Match { game, plays, from }) = self.office.switches(id) {
+                    self.league_night(game, plays, from);
+                }
+            }
             Some(Then::Shelves) => {
                 self.menu.book = self.studio.kept.quick.clone();
                 self.menu.show(if self.books_of.take().is_some() { Screen::Office } else { Screen::Hub });
@@ -838,6 +878,62 @@ impl Game {
         match &self.night {
             Some(n) => (&n.book.snaps, n.who()),
             None => (&self.book.snaps, &self.strangers),
+        }
+    }
+
+    /// A game of a league with a clock of its own: the others go on, and the league knows how this one stands.
+    fn lives(&mut self, dt: f32) {
+        // (MARGINS_CUT: a large play out of a league of its own comes into any match, to see it soon.)
+        if self.night.is_none() && self.cut_at.is_none() && self.menu.at == Screen::Field && std::env::var_os("MARGINS_CUT").is_some() {
+            let mut l = margins::league::League::found(7);
+            (0..3).for_each(|_| drop(l.advance_week()));
+            let id = l.games.iter().find(|g| g.week == l.week).map_or(0, |g| g.id);
+            l.simulate(id, None);
+            let all = l.game(id).and_then(|g| g.played.as_ref()).map_or(Vec::new(), |p| p.snaps.clone());
+            if let Some((k, a)) = all.iter().enumerate().filter(|(_, s)| s.weight() >= 3).find_map(|(k, s)| Some((k, crate::recap::Ask::of(&l, id, k, crate::office::tells(&l, s))?))) {
+                logbook::note(format!("play {k} of game {id} is played again for a cutaway"));
+                (self.cut_at, self.cut_for) = (Some(Instant::now()), 0.0);
+                self.cut.asks(a, self.scenes.clone(), false);
+            }
+        }
+        if self.night.is_none() && self.cut.ask.is_some() && !self.cut.runs {
+            self.cut.step(dt);
+        }
+        let Some(n) = &self.night else { return };
+        let game = n.f.game;
+        if self.office.l.as_ref().is_none_or(|l| l.on_air(game).is_none()) {
+            return;
+        }
+        let many = n.book.snaps.len();
+        if many != self.reported {
+            if let (Some(p), Some(l)) = (self.app.world.get::<Play>(self.seat), self.office.l.as_mut()) {
+                let usual = l.rules.minutes as f32 * 60.0;
+                if let Some(f) = margins::ahead::from(p) {
+                    l.reports(game, &n.book.snaps, margins::league::sim::From { left: f.left * usual / n.f.long.max(1.0), ..f });
+                    self.reported = many;
+                }
+            }
+            // (Once in a while it is kept, should anything happen to the game.)
+            if self.kept_at.elapsed() > Duration::from_secs(120) {
+                self.kept_at = Instant::now();
+                self.office.save();
+            }
+        }
+        for s in self.office.fresh(game) {
+            if let Some(l) = &self.office.l {
+                self.ui.ticker.hears(l, s.game, &s.snap);
+            }
+            self.cuts_to(s.game, &s.snap);
+        }
+        if let Some(l) = &self.office.l {
+            self.ui.ticker.look(l, game, dt);
+        }
+        // (Old news, or nothing that could be played again: the next one may come.)
+        if !self.cut.runs {
+            self.cut.step(dt);
+            if self.cut.ask.is_some() && (self.cut.fails || self.cut.waited() > 240.0) {
+                self.cut.ends();
+            }
         }
     }
 
@@ -1046,6 +1142,19 @@ impl Game {
                 s.begins(&mut self.app, &self.highs);
                 self.show = Some(s);
             }
+            Next::Cut => {
+                if self.replay.on() {
+                    self.replay.end(&mut self.app.world);
+                }
+                logbook::note("a cutaway to another game");
+                self.cut.cuts_in();
+            }
+            Next::Back => {
+                // (What it took counts as time between two plays.)
+                self.replay.clock += self.cut_for;
+                self.cut.ends();
+                self.turns(Next::Game);
+            }
             Next::Page => {
                 let Some(mut s) = self.show.take() else { return };
                 if s.turns(&mut self.app, &self.highs) {
@@ -1113,7 +1222,7 @@ impl Game {
     fn home(&mut self) {
         if self.then.is_none() {
             let over = self.app.world.get::<Play>(self.seat).is_some_and(|p| p.over != 0);
-            let word = if self.night.is_none() { "MARGINS" } else if over { "FINAL" } else { "ON WITH THE WEEK" };
+            let word = if self.night.is_none() { "MARGINS" } else if over { "FINAL" } else { "CONTINUING THE WEEK" };
             (self.wipe, self.then) = (Wipe::over(word), Some(Then::Leaves));
         }
     }
@@ -1318,6 +1427,8 @@ impl Game {
             logbook::note("back to the menu");
         }
         self.begin();
+        self.ui.ticker.clear();
+        self.cut.ends();
         // (A game of a league: its result, or the rest of it worked out, and back to its page.)
         if let Some(n) = self.night.take() {
             let worn = self.app.world.get::<margins::wear::Shop>(self.seat).copied().unwrap_or_default().worn;
@@ -1428,6 +1539,10 @@ impl Game {
         if self.sting.step(dt) && let Some(next) = self.cuts.take() {
             self.turns(next);
         }
+        if self.cut.runs {
+            self.cuts_away(&p, dt, fresh);
+            return true;
+        }
         if self.show.is_some() {
             self.keys.seen();
             self.pad.seen();
@@ -1449,6 +1564,8 @@ impl Game {
                         return true;
                     }
                     self.stings(&p, None, Next::Show(kind));
+                } else if p.phase == margins::play::OVER && p.clock > 3.0 && !self.replay.due(&p) && self.cut_due(&p) {
+                    self.stings(&p, None, Next::Cut);
                 } else if p.phase == margins::play::OVER && p.clock > 4.2 && !self.replay.due(&p) && self.drops_in(&p) {
                     self.stings(&p, None, Next::Show(Kind::Bay));
                 }
@@ -1469,10 +1586,11 @@ impl Game {
         if self.cuts.is_none() && (mouse || late || fresh & (A | SNAP | AGAIN) != 0 || self.replay.at() >= self.replay.to - 0.42) {
             let next = match self.due_then(&p) {
                 Some(kind) => Next::Show(kind),
+                None if self.cut_due(&p) => Next::Cut,
                 None if self.drops_in(&p) => Next::Show(Kind::Bay),
                 None => Next::Game,
             };
-            self.stings(&p, if matches!(next, Next::Show(_)) { None } else { Some(p.club) }, next);
+            self.stings(&p, if matches!(next, Next::Show(_) | Next::Cut) { None } else { Some(p.club) }, next);
         }
         let was = self.replay.at();
         let view = self.replay.show(&mut self.app.world, dt, false);
@@ -1493,6 +1611,45 @@ impl Game {
         self.phones(&mut shapes, (size.width as f32, size.height as f32), dt);
         self.draw(&view, shapes);
         true
+    }
+
+    /// Whether a play of another game that is there by now is shown before the next one.
+    fn cut_due(&self, p: &Play) -> bool {
+        self.cut.there() && !self.cut.runs && p.drill == MATCH && p.over == 0 && p.phase == margins::play::OVER && p.quarter <= self.quarter && !margins::pace::hurries(p) && settings::on(Is::Cutaways)
+    }
+    /// A picture of it.
+    fn cuts_away(&mut self, p: &Play, dt: f32, fresh: u32) {
+        self.keys.seen();
+        self.pad.seen();
+        self.moved = [0.0; 2];
+        let mouse = std::mem::take(&mut self.clicked) != 0;
+        self.cut.step(dt);
+        self.cut_for += dt;
+        if self.cuts.is_none() && self.then.is_none() && (mouse || fresh & (A | SNAP | AGAIN) != 0 || self.cut.over()) {
+            self.stings(p, None, Next::Back);
+        }
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else { return };
+        let size = (size.width as f32, size.height as f32);
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        self.cut.over_it(size, crate::ui::scale(size), true, &mut shapes);
+        if let Some(i) = self.cut.picture(size) {
+            crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        self.ui.insets = insets;
+        let view = self.eye.view;
+        self.draw(&view, shapes);
+    }
+    /// Something large has happened elsewhere: it is played again behind the game, to be shown in a quiet moment.
+    fn cuts_to(&mut self, game: u32, s: &margins::league::record::Snap) {
+        if !settings::on(Is::Cutaways) || s.weight() < 2 || self.cut.ask.is_some() || self.cut_at.is_some_and(|t| t.elapsed().as_secs() < 60) {
+            return;
+        }
+        let Some(l) = &self.office.l else { return };
+        if let Some(a) = crate::recap::Ask::about(l, game, s) {
+            logbook::note(format!("a play of game {game} is played again for a cutaway"));
+            (self.cut_at, self.cut_for) = (Some(Instant::now()), 0.0);
+            self.cut.asks(a, self.scenes.clone(), false);
+        }
     }
 
     /// What comes after the replay that is on.
@@ -1580,6 +1737,10 @@ impl Game {
         self.duel.take(r, false);
         self.aura.take(r, false);
         let bay = self.show.as_ref().is_some_and(|s| s.page() == Page::Bay);
+        let away = self.cut.runs && self.cut.there();
+        if self.menu.at == Screen::Field && self.cut.ask.is_some() && self.app.world.get::<Play>(self.seat).is_none_or(|p| p.phase != margins::play::LIVE) {
+            self.cut.take_one(r);
+        }
         if self.menu.at == Screen::Field {
             self.bay.take(r, false, bay.then_some(size.width as f32 / size.height.max(1) as f32));
             if self.pane.is_none() {
@@ -1630,7 +1791,7 @@ impl Game {
         // (Or a play of whoever is asked, in a small picture: then that alone is drawn.)
         let small = self.show.as_ref().and_then(Show::seen).filter(|_| !waits && self.pane.is_some());
         let view = small.as_ref().or(round.as_ref()).unwrap_or(view);
-        r.covered = (view.eye == SKY.eye && !field || bay && !waits && small.is_none()) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
+        r.covered = (view.eye == SKY.eye && !field || away || bay && !waits && small.is_none()) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if let Some(d) = &domes {
@@ -1719,7 +1880,7 @@ impl Game {
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
         // (Nobody changes players in a game they only watch.)
         if self.ui.watches && d == Does::Take {
-            self.ui.say("THE COACHES DECIDE");
+            self.ui.say("DECIDED BY THE COACHES");
             return;
         }
         let shop = self.bench.act(d, &self.app.world, &p);
@@ -1767,6 +1928,8 @@ impl Game {
         if self.wipe.step(dt) {
             self.turns_over();
         }
+        // (The league goes on whatever is on the screen; during a play no more of it at once than nobody sees.)
+        self.office.goes(Duration::from_millis(if self.menu.at == Screen::Field { 2 } else { 9 }));
         if self.load.as_ref().is_some_and(|l| !l.over()) {
             return self.loading(dt);
         }
@@ -1789,6 +1952,7 @@ impl Game {
                 return;
             }
         }
+        self.lives(dt);
         logbook::at(At::Replay);
         // (Held down it is one play, and whatever a replay or a show makes of it isn't another.)
         let enter = (if self.ui.keys { self.keys.hands() } else { self.pad.hands() }).buttons & AGAIN != 0;
@@ -1883,7 +2047,10 @@ impl Game {
         logbook::at(At::Signs);
         let mut shapes = self.ui.draw(&self.app.world, &p, &self.eye, size, dt, self.paused);
         if self.paused {
-            let g = pause::Game { p: &p, camera: self.eye.cam.name(), watches: self.ui.watches, league: self.night.is_some() };
+            let here = self.night.as_ref().map(|n| n.f.game);
+            let live = self.night.is_some() && self.office.l.as_ref().is_some_and(|l| l.is_live());
+            let others = if live { self.office.also(here.unwrap_or(u32::MAX)) } else { Vec::new() };
+            let g = pause::Game { p: &p, camera: self.eye.cam.name(), watches: self.ui.watches, league: self.night.is_some(), live, others: &others };
             let hot = self.pause.under(self.ui.mouse);
             self.pause.draw(&mut shapes, &g, size, hot, self.ui.keys, dt);
         } else {
@@ -1923,6 +2090,7 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::Focused(false) => {
                 self.focused = false;
+                *self.office.held_keys() = [false; 3];
                 self.loud();
                 logbook::note("behind other windows");
                 self.keys.let_go();
@@ -1940,7 +2108,16 @@ impl ApplicationHandler for Game {
                 self.settings.drags(self.ui.mouse);
                 if let Some(w) = &self.window {
                     let on = if self.settings.open { self.settings.under(self.ui.mouse).is_some() } else if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.paused && self.menu.at == Screen::Field { self.pause.under(self.ui.mouse).is_some() } else if self.calls.open { self.calls.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
-                    w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
+                    let hand = (self.menu.at == Screen::Office && !self.settings.open).then(|| self.office.hand()).flatten();
+                    match hand {
+                        Some(Hand::Icon(i)) if i != CursorIcon::Default || !on => w.set_cursor(i),
+                        // (There is none that says it turns: that is one of our own.)
+                        Some(Hand::Turns) => {
+                            let own = self.turner.get_or_insert_with(|| crate::kit::turner().ok().map(|c| el.create_custom_cursor(c)));
+                            match own { Some(c) => w.set_cursor(c.clone()), None => w.set_cursor(CursorIcon::Grab) }
+                        }
+                        _ => w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default }),
+                    }
                 }
             }
             WindowEvent::CursorLeft { .. } => (self.ui.mouse, self.office.mouse) = (None, None),
@@ -2024,7 +2201,13 @@ impl ApplicationHandler for Game {
                     None => self.office.holds(self.ui.mouse),
                 }
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.at == Screen::Office => self.office.right(self.ui.mouse),
+            WindowEvent::MouseInput { state, button: MouseButton::Right | MouseButton::Middle, .. } if self.menu.at == Screen::Office => {
+                if state == ElementState::Released {
+                    self.office.lets_go();
+                } else if !self.office.pans(self.ui.mouse) {
+                    self.office.right(self.ui.mouse);
+                }
+            }
             WindowEvent::MouseInput { state, button, .. } if self.menu.at == Screen::Books => {
                 self.ui.keys = true;
                 match (button, state == ElementState::Pressed) {
@@ -2085,6 +2268,12 @@ impl ApplicationHandler for Game {
                     let down = event.state == ElementState::Pressed;
                     if matches!(k, KeyCode::ControlLeft | KeyCode::ControlRight) {
                         self.ctrl = down;
+                    }
+                    match k {
+                        KeyCode::ShiftLeft | KeyCode::ShiftRight => self.office.held_keys()[0] = down,
+                        KeyCode::ControlLeft | KeyCode::ControlRight => self.office.held_keys()[1] = down,
+                        KeyCode::AltLeft | KeyCode::AltRight => self.office.held_keys()[2] = down,
+                        _ => {}
                     }
                     if down && self.menu.at == Screen::Office && self.office.key_of_it(k, self.ctrl) {
                         return;

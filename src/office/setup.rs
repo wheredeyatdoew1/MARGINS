@@ -122,6 +122,8 @@ impl Office {
             self.hexed(&t);
         } else if k == super::maker::WORD {
             self.words_it(t);
+        } else if k == super::maker::NAME {
+            self.names_it(t);
         } else if k >= super::who::WHO {
             self.who_is(k, t);
         } else if k >= about::WRITES {
@@ -159,8 +161,8 @@ impl Office {
         crate::ui::banner(p.out, 216.0 * k, "FRANCHISE", "MARGINS / RUSSET", (p.w * k, p.h * k), k, p.since);
         let x = 280.0;
         let w = (p.w - x - 64.0).min(1560.0);
-        p.t(Face::Big, 64.0, "A LEAGUE THAT RUNS BY ITSELF", x, 120.0, BONE);
-        p.para(Face::Mono, 14.0, "Each slot is its own league: its own clubs, players, careers and record books. Watch any game you like, let whole seasons go by, or take a club over whenever you want.", x, 186.0, w.min(980.0), 4, DIM);
+        p.t(Face::Big, 64.0, "FRANCHISE MODE", x, 120.0, BONE);
+        p.para(Face::Mono, 14.0, "Each slot holds a separate league with its own teams, players and records. The computer runs every team. You can watch or play any game, simulate seasons, or take control of a team at any time.", x, 186.0, w.min(980.0), 4, DIM);
         p.head("YOUR LEAGUES", x, 292.0, w);
         let (cw, h) = ((w - 40.0) / SLOTS as f32, 520.0);
         for i in 0..SLOTS {
@@ -176,7 +178,7 @@ impl Office {
                 let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
                 p.t(Face::Mono, 12.0, &format!("SLOT {}", i + 1), cx + 28.0, y + 34.0, dim);
                 p.t(Face::Big, 58.0, "NEW LEAGUE", cx + 28.0, y + 100.0, ink);
-                p.para(Face::Mono, 13.0, "Nothing here yet. Pick a shape, set the rules, and deal the squads or build them yourself.", cx + 28.0, y + 160.0, cw - 56.0, 5, dim);
+                p.para(Face::Mono, 13.0, "Empty slot. Create a league: choose its size and rules, then generate the rosters or draft them yourself.", cx + 28.0, y + 160.0, cw - 56.0, 5, dim);
                 p.rect(cx + cw * 0.5 - 4.0, y + h - 150.0, 8.0, 84.0, if lit { INK } else { LIT }, 1.0);
                 p.rect(cx + cw * 0.5 - 42.0, y + h - 112.0, 84.0, 8.0, if lit { INK } else { LIT }, 1.0);
                 p.comes(from, cx, y, cw, h, 0.10 + 0.07 * i as f32, LIT);
@@ -190,10 +192,10 @@ impl Office {
                 let z = p.k;
                 crate::kit::sign(p.out, sign, c, *two, short, (cx + cw - 72.0) * z, (y + 104.0) * z, 84.0 * z);
             }
-            let step = s.step.map(|s| ["BEING SET UP", "THE HIRINGS", "THE FIRST DRAFT"][s as usize].to_string());
+            let step = s.step.map(|s| ["SETUP NOT FINISHED", "STAFF HIRING", "THE FIRST DRAFT"][s as usize].to_string());
             let at = step.unwrap_or_else(|| format!("SEASON {}, {}", s.year, week_name(s.week)));
             p.t(Face::Bold, 14.0, &at, cx + 28.0, y + 144.0, LIT);
-            p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.club.as_ref().map_or("WATCHING".into(), |c| format!("YOU RUN THE {}", c.0))), cx + 28.0, y + 172.0, DIM);
+            p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.club.as_ref().map_or("SPECTATING".into(), |c| format!("YOU CONTROL THE {}", c.0))), cx + 28.0, y + 172.0, DIM);
             p.para(Face::Mono, 12.0, &s.says, cx + 28.0, y + 206.0, cw - 56.0, 3, DIM);
             for (j, t) in s.past.iter().enumerate() {
                 p.t(Face::Mono, 12.0, t, cx + 28.0, y + 286.0 + 24.0 * j as f32, BONE);
@@ -219,20 +221,20 @@ impl Office {
     // ---- A new one ----
     pub(super) fn found(&mut self, p: &mut P, keys: bool) {
         let plan = self.plan.clone();
-        p.t(Face::Big, 46.0, "A NEW LEAGUE", EDGE, 54.0, BONE);
-        let tw = p.wide(Face::Big, 46.0, "A NEW LEAGUE");
-        p.t(Face::Mono, 13.0, "SOME OF THIS CAN NEVER BE CHANGED ONCE IT BEGINS.", EDGE + tw + 34.0, 58.0, DIM);
-        p.button(Do::Back, "NEVER MIND", p.w - EDGE - 220.0, 30.0, 220.0, 48.0, false);
+        p.t(Face::Big, 46.0, "NEW LEAGUE", EDGE, 54.0, BONE);
+        let tw = p.wide(Face::Big, 46.0, "NEW LEAGUE");
+        p.t(Face::Mono, 13.0, "RULES MARKED PERMANENT CAN'T BE CHANGED LATER.", EDGE + tw + 34.0, 58.0, DIM);
+        p.button(Do::Back, "CANCEL", p.w - EDGE - 220.0, 30.0, 220.0, 48.0, false);
         let bar = 92.0;
         let bottom = p.h - 72.0 - bar;
         // Where it begins, and with whom.
         let left = 470.0f32.min(p.w * 0.27);
         let from = p.out.len();
-        p.head("ITS NAME", EDGE, TOP + 10.0, left);
+        p.head("LEAGUE NAME", EDGE, TOP + 10.0, left);
         let what = called(&plan.name, plan.slot);
         self.field(p, plan.slot as u8, &what, EDGE, TOP + 32.0, left, 50.0);
         let mut y = TOP + 118.0;
-        p.head("A SHAPE TO START FROM", EDGE, y, left);
+        p.head("LEAGUE PRESET", EDGE, y, left);
         y += 22.0;
         let one = ((bottom - 14.0 - y - 44.0) / (SHAPES.len() + 2) as f32).min(114.0);
         for (i, (word, about)) in SHAPES.into_iter().enumerate() {
@@ -240,9 +242,9 @@ impl Office {
             y += one;
         }
         y += 22.0;
-        p.head("HOW THE SQUADS ARE FILLED", EDGE, y, left);
+        p.head("HOW ROSTERS ARE CREATED", EDGE, y, left);
         y += 22.0;
-        for (b, word, about) in [(false, "DEAL THE SQUADS", "Every club gets a full squad and a staff. Straight into week one."), (true, "BUILD IT YOURSELF", "Change whoever you like, hand out the jobs and draft every squad.")] {
+        for (b, word, about) in [(false, "GENERATE ROSTERS", "Every team gets a full roster and staff. The season starts right away."), (true, "DRAFT FROM SCRATCH", "Edit players, assign the staff and draft every roster.")] {
             self.choice(p, Do::Build(b), plan.build == b, word, about, EDGE, y, left, one - 9.0);
             y += one;
         }
@@ -255,7 +257,7 @@ impl Office {
         p.panel(EDGE, bottom, p.w - 2.0 * EDGE, bar - 10.0);
         let bw = 330.0;
         p.para(Face::Bold, 14.0, &plan.rules.says().to_uppercase(), EDGE + 24.0, bottom + 41.0, p.w - 2.0 * EDGE - bw - 60.0, 1, BONE);
-        p.button(Do::Begin, if plan.build { "BUILD IT" } else { "START THE SEASON" }, p.w - EDGE - bw - 10.0, bottom + 10.0, bw, bar - 30.0, true);
+        p.button(Do::Begin, if plan.build { "CONTINUE" } else { "START THE SEASON" }, p.w - EDGE - bw - 10.0, bottom + 10.0, bw, bar - 30.0, true);
         self.foot(p, keys, &[]);
     }
 
@@ -280,7 +282,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dials(&self, p: &mut P, r: &Rules, l: Option<&League>, x: f32, y: f32, w: f32, h: f32) {
         // (Two columns: what is played, and what it costs.)
-        let split = 7;
+        let split = margins::league::shape::PLAYS;
         let cw = (w - 28.0) * 0.5;
         let heads = |r: std::ops::Range<usize>| DIALS[r].iter().filter(|d| d.head.is_some()).count() as f32;
         let one = [(0..split), (split..SET)].into_iter().map(|c| (h - 40.0 * heads(c.clone())) / c.len() as f32).fold(92.0, f32::min);
@@ -309,7 +311,7 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn dial(&self, p: &mut P, d: &Dial, k: u8, r: &Rules, l: Option<&League>, x: f32, y: f32, w: f32, h: f32) {
         p.panel(x, y, w, h);
-        let can = can(d.when, l) && (r.money || !matches!(d.name, "SALARY CAP" | "MINIMUM WAGE" | "LONGEST DEAL"));
+        let can = can(d.when, l) && (r.money || !matches!(d.name, "SALARY CAP" | "MINIMUM SALARY" | "LONGEST CONTRACT"));
         let side = 236.0;
         let ink = if can || l.is_some() { BONE } else { DIM };
         p.t(Face::Bold, 14.0, d.name, x + 18.0, y + 22.0, ink);
@@ -360,16 +362,16 @@ impl Office {
         p.panel(x, y, w, h);
         p.rect(x, y, 10.0, h, LIT, 1.0);
         let (what, text): (&str, &str) = match f.step {
-            Step::Setup => ("SETUP", "Every player and every coach in the league, before anybody owns either. Look at whom you like and change them: how they look, what they wear and what they can do."),
-            Step::Hirings => ("THE HIRINGS", "Clubs with nobody in the building, and a room full of people who want the job. A manager first, then everybody they work with."),
-            Step::Draft => ("THE FIRST DRAFT", "The staff is in, the lockers are empty. The clubs choose there and back again until every squad is full."),
+            Step::Setup => ("SETUP", "All players and coaches before they join a team. Open anyone to change their looks, clothes or ratings."),
+            Step::Hirings => ("STAFF HIRING", "Every team hires a manager first, then the rest of its staff."),
+            Step::Draft => ("THE FIRST DRAFT", "Teams take turns picking players until every roster is full. The pick order reverses every round."),
         };
         p.t(Face::Big, 58.0, what, x + 40.0, y + 62.0, BONE);
         p.para(Face::Mono, 14.0, text, x + 40.0, y + 122.0, w * 0.66, 5, DIM);
         let list: &[(Do, &str)] = match f.step {
-            Step::Setup => &[(Do::ToHirings, "TO THE HIRINGS"), (Do::Open(AGENCY), "LOOK AT EVERYBODY")],
-            Step::Hirings => &[(Do::Open(Page::Hirings), "WATCH THEM BE HANDED OUT"), (Do::HandOut, "HAND OUT THE JOBS")],
-            Step::Draft => &[(Do::Open(CLASS), "THE DRAFT ROOM"), (Do::See, "FULL SCREEN"), (Do::All, "SIM THE DRAFT")],
+            Step::Setup => &[(Do::ToHirings, "CONTINUE TO STAFF HIRING"), (Do::Open(AGENCY), "VIEW ALL PLAYERS AND STAFF")],
+            Step::Hirings => &[(Do::Open(Page::Hirings), "WATCH THE HIRINGS"), (Do::HandOut, "FILL ALL JOBS")],
+            Step::Draft => &[(Do::Open(CLASS), "OPEN THE DRAFT ROOM"), (Do::See, "FULL SCREEN"), (Do::All, "SIM THE DRAFT")],
         };
         let one = ((w - 54.0 - 12.0 * list.len() as f32) / list.len() as f32).min(360.0);
         for (i, (d, word)) in list.iter().enumerate() {
@@ -377,7 +379,7 @@ impl Office {
         }
         // How far it has come.
         let mx = x + w - 40.0;
-        for (i, word) in ["SETUP", "HIRINGS", "DRAFT"].into_iter().enumerate() {
+        for (i, word) in ["SETUP", "STAFF HIRING", "DRAFT"].into_iter().enumerate() {
             let yy = y + 50.0 + i as f32 * 40.0;
             let now = f.step as usize;
             p.rect(mx - 14.0, yy - 7.0, 14.0, 14.0, if i <= now { LIT } else { LINE }, 1.0);
@@ -408,12 +410,12 @@ impl Office {
         }
         if seen {
             if n >= all {
-                p.button(Do::Open(super::HOME), "EVERY CHAIR IS TAKEN: ON TO THE DRAFT", p.w - EDGE - 520.0, 30.0, 520.0, 48.0, true);
+                p.button(Do::Open(super::HOME), "ALL JOBS FILLED. CONTINUE TO THE DRAFT.", p.w - EDGE - 520.0, 30.0, 520.0, 48.0, true);
             }
             return self.foot(p, keys, &[(if keys { "SPACE" } else { "A" }, "NEXT SHOT")]);
         }
         let Some((c, k)) = self.hire.given.last().copied() else {
-            p.center(Face::Big, 60.0, "THE HIRINGS", mid, p.h * 0.42, BONE);
+            p.center(Face::Big, 60.0, "STAFF HIRING", mid, p.h * 0.42, BONE);
             return self.foot(p, keys, &[]);
         };
         let s: &Coach = &l.club(c).staff[k as usize];
@@ -432,7 +434,7 @@ impl Office {
         let x0 = mid - p.wide(Face::Big, size, &name_) * 0.5;
         p.t(Face::Big, size, &long, x0, y + r + 116.0, BONE);
         p.center(Face::Mono, 15.0, &format!("{} / {} / {}", if s.woman { "TYPE 2" } else { "TYPE 1" }, s.age, s.town.to_uppercase()), mid, y + r + 190.0, DIM);
-        let chips = [s.belief().name.to_string(), format!("{} YEARS IN THE GAME", s.years), format!("WAS {}", s.before.to_uppercase())];
+        let chips = [s.belief().name.to_string(), format!("{} YEARS OF EXPERIENCE", s.years), format!("WAS {}", s.before.to_uppercase())];
         let ws = chips.each_ref().map(|t| p.wide(Face::Bold, 13.0, t) + 36.0);
         let mut x = mid - (ws.iter().sum::<f32>() + 24.0) * 0.5;
         for (i, (t_, w)) in chips.iter().zip(ws).enumerate() {
@@ -458,7 +460,7 @@ impl Office {
             p.fit(Face::Bold, 13.0, &l.club(*c).staff[*k as usize].name(), x + 70.0, y + 56.0, one - 82.0, BONE);
         }
         if n >= all {
-            p.button(Do::Open(super::HOME), "EVERY CHAIR IS TAKEN: ON TO THE DRAFT", p.w - EDGE - 520.0, 30.0, 520.0, 48.0, true);
+            p.button(Do::Open(super::HOME), "ALL JOBS FILLED. CONTINUE TO THE DRAFT.", p.w - EDGE - 520.0, 30.0, 520.0, 48.0, true);
         }
         self.foot(p, keys, &[]);
     }
@@ -503,7 +505,7 @@ impl Office {
         self.ticker(p, l, 500.0, p.h - super::room::TICKER, p.w - 500.0);
         let y = p.h - 26.0;
         p.rect(0.0, y - 26.0, 500.0, 52.0, INK, 0.72);
-        let list = if keys { [("SPACE", "NEXT SHOT"), ("ESC", "THE DRAFT ROOM")] } else { [("A", "NEXT SHOT"), ("B", "THE DRAFT ROOM")] };
+        let list = if keys { [("SPACE", "NEXT SHOT"), ("ESC", "OPEN THE DRAFT ROOM")] } else { [("A", "NEXT SHOT"), ("B", "OPEN THE DRAFT ROOM")] };
         let mut x = EDGE;
         for (key, does) in list {
             x += crate::kit::does(p.out, key, does, x * k, y * k, 28.0 * k, 1.0) / k + 26.0;

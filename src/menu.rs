@@ -57,17 +57,17 @@ struct Mode {
 }
 
 const MODES: [Mode; 11] = [
-    Mode { name: "FRANCHISE", large: true, tiles: &[("YOUR LEAGUES", "8 to 32 clubs that run themselves: trades, contracts, sackings, the draft, the papers. Watch any game, let seasons go by, or take a club over.", Way::Franchise)] },
-    Mode { name: "QUICK PLAY", large: true, tiles: &[("11 ON 11", "Full teams, runs and passes.", Way::Match { eleven: true }), ("7 ON 7", "Open field, passes, seven a side.", Way::Match { eleven: false })] },
-    Mode { name: "SUPERSTAR", large: true, tiles: &[("ONE CAREER", "One pilot, one agon unit, from the draft to the last season.", Way::Soon)] },
-    Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PEOPLE", "One club each, on one screen or two.", Way::Soon)] },
-    Mode { name: "DREAM TEAM", large: true, tiles: &[("ANYBODY, TOGETHER", "The best of every league you have run, in one line-up.", Way::Soon)] },
-    Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Every move by itself, as often as you like.", Way::Soon)] },
-    Mode { name: "CREATION CENTER", large: false, tiles: &[("PLAYBOOKS", "Draw plays of your own: who stands where, who gets the ball, who runs which route. Put them into books, and play out of them.", Way::Books), ("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
-    Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
-    Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
-    Mode { name: "SETTINGS", large: false, tiles: &[("AS YOU LIKE IT", "Graphics, performance, sound, controls and the game itself: 50 settings on five pages. In a game: pause it and press O.", Way::Settings)] },
-    Mode { name: "ACCESSIBILITY", large: false, tiles: &[("EASIER TO SEE AND HOLD", "Colors, sizes, fewer keys.", Way::Soon)] },
+    Mode { name: "FRANCHISE", large: true, tiles: &[("PLAY FRANCHISE MODE", "Create or open a league of 8 to 32 teams, run by the computer. Watch or play any game, simulate seasons, or take control of a team.", Way::Franchise)] },
+    Mode { name: "QUICK PLAY", large: true, tiles: &[("11 ON 11", "A full game with 11 players on each team.", Way::Match { eleven: true }), ("7 ON 7", "A passing game with 7 players on each team.", Way::Match { eleven: false })] },
+    Mode { name: "SUPERSTAR", large: true, tiles: &[("SUPERSTAR MODE", "Play one player's whole career, from the draft to retirement.", Way::Soon)] },
+    Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PLAYERS", "Play against another person, on one PC or online.", Way::Soon)] },
+    Mode { name: "DREAM TEAM", large: true, tiles: &[("BUILD A DREAM TEAM", "Build a team from the best players of all your leagues.", Way::Soon)] },
+    Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Practice each move on its own.", Way::Soon)] },
+    Mode { name: "CREATION CENTER", large: false, tiles: &[("PLAYBOOKS", "Draw your own plays and put them into playbooks to use in games.", Way::Books), ("CUSTOM TEAMS", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
+    Mode { name: "NEWS", large: false, tiles: &[("PATCH NOTES", "What changed in each build.", Way::Soon)] },
+    Mode { name: "EXTRAS", large: false, tiles: &[("TROPHIES & RECORDS", "Your trophies, records and saved highlights.", Way::Soon)] },
+    Mode { name: "SETTINGS", large: false, tiles: &[("ALL SETTINGS", "Graphics, performance, sound, controls and gameplay. During a game you find them in the pause menu.", Way::Settings)] },
+    Mode { name: "ACCESSIBILITY", large: false, tiles: &[("ACCESSIBILITY OPTIONS", "Color options, text size and simpler controls.", Way::Soon)] },
 ];
 
 /// A club that comes in while the one before it goes.

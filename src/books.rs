@@ -25,7 +25,7 @@ pub struct Book {
 static GIVEN: LazyLock<(Vec<Call>, Vec<Book>)> = LazyLock::new(|| {
     let (mut plays, mut books) = (Vec::new(), Vec::new());
     let n = eleven::PLAYS.len() as u32;
-    books.push(Book { name: "CLASSIC", about: "The plays everybody knows", plays: (0..n).collect(), own: false });
+    books.push(Book { name: "CLASSIC", about: "A bit of everything", plays: (0..n).collect(), own: false });
     let mut by: HashMap<String, u32> = eleven::PLAYS.iter().enumerate().map(|(k, c)| (c.name.to_string(), k as u32)).collect();
     for l in include_str!("../plays/plays.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         if let Some(l) = l.strip_prefix("BOOK ") {
@@ -230,7 +230,7 @@ pub fn load() -> Kept {
     file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 pub fn save(k: &Kept) -> Result<(), String> {
-    let f = file().ok_or("NO FOLDER TO KEEP IT IN")?;
+    let f = file().ok_or("THE PLAYBOOK FOLDER IS MISSING")?;
     let _ = f.parent().map(std::fs::create_dir_all);
     // (Written beside it first: nothing is lost if the power goes.)
     let new = f.with_extension("new");

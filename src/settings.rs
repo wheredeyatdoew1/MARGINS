@@ -72,8 +72,10 @@ pub enum Is {
     Calls,
     Posts,
     Hints,
+    Ticker,
+    Cutaways,
 }
-const N: usize = Is::Hints as usize + 1;
+const N: usize = Is::Cutaways as usize + 1;
 
 enum Kind {
     /// One of these.
@@ -101,7 +103,7 @@ struct Row {
     usual: i32,
 }
 
-pub const TABS: [&str; 7] = ["GRAPHICS", "LIGHTING", "PERFORMANCE", "SOUND", "CONTROLS", "KEYS", "GAME"];
+pub const TABS: [&str; 8] = ["GRAPHICS", "LIGHTING", "PERFORMANCE", "SOUND", "CONTROLS", "KEYS", "CAMERA", "GAME"];
 /// The page that only says which key does what ([`KEYS`]).
 pub const KEYS_: usize = 5;
 const SWITCH: Kind = Pick(&["OFF", "ON"]);
@@ -112,64 +114,66 @@ const fn row(is: Is, tab: usize, name: &'static str, kind: Kind, usual: i32, wha
 }
 
 const ROWS: [Row; N] = [
-    row(Is::Quality, 0, "QUALITY", Pick(&["LOW", "MEDIUM", "HIGH", "ULTRA", "YOUR OWN"]), 2, "All of the picture at once. Change anything by itself and it says YOUR OWN."),
-    row(Is::Grass, 0, "GRASS", Pick(&["OFF", "LOW", "MEDIUM", "HIGH", "ULTRA"]), 3, "How many real blades there are, and how far they reach. The heaviest thing in the picture."),
-    row(Is::Crowd, 0, "CROWD", Pick(&["NOBODY", "THIN", "HALF", "FULL"]), 3, "How many seats are taken."),
-    row(Is::Shadows, 0, "SHADOWS", Pick(&["OFF", "LOW", "HIGH"]), 2, "The shadows that sun and floodlights throw. LOW has rougher edges."),
-    row(Is::Corners, 0, "AMBIENT OCCLUSION", SWITCH, 1, "Soft darkness where things meet: under helmets, between plates, at feet."),
+    row(Is::Quality, 0, "QUALITY", Pick(&["LOW", "MEDIUM", "HIGH", "ULTRA", "CUSTOM"]), 2, "Sets all graphics options at once. It shows CUSTOM when you change one of them yourself."),
+    row(Is::Grass, 0, "GRASS", Pick(&["OFF", "LOW", "MEDIUM", "HIGH", "ULTRA"]), 3, "How many grass blades are drawn, and how far away. Costs the most performance."),
+    row(Is::Crowd, 0, "CROWD", Pick(&["NOBODY", "THIN", "HALF", "FULL"]), 3, "How many people are in the stands."),
+    row(Is::Shadows, 0, "SHADOWS", Pick(&["OFF", "LOW", "HIGH"]), 2, "Quality of the shadows from the sun and floodlights."),
+    row(Is::Corners, 0, "AMBIENT OCCLUSION", SWITCH, 1, "Soft shading in corners and where objects touch."),
     row(Is::Clouds, 0, "CLOUDS", SWITCH, 1, "Clouds over the stadium, and their shadows on the grass."),
-    row(Is::Hours, 1, "TIME OF DAY", Pick(&["DAY", "DUSK", "NIGHT"]), 0, "Which light the rest of this page is about. A game that waits shows it at once."),
-    row(Is::Same, 1, "SAME AT ANY TIME", SWITCH, 0, "ON gives day, dusk and night what this time of day has now, and keeps them together."),
-    row(Is::Fog, 1, "HAZE", Slide(0, 200, 10, "%"), 100, "How thick the air is, and the beams of light in it."),
-    row(Is::Bloom, 1, "BLOOM", Slide(0, 200, 10, "%"), 100, "How much bright things glow."),
-    row(Is::Glare, 1, "GLARE", Slide(0, 200, 10, "%"), 100, "The rays round lamps and the sun."),
-    row(Is::Smears, 0, "MOTION BLUR", Slide(0, 150, 10, "%"), 100, "Fast things smear. Whoever you follow stays sharp. 0 turns it off."),
-    row(Is::Focus, 0, "DEPTH OF FIELD", Slide(0, 150, 10, "%"), 100, "Softens the stands far behind, and more in replays. 0 turns it off."),
+    row(Is::Hours, 1, "TIME OF DAY", Pick(&["DAY", "DUSK", "NIGHT"]), 0, "Which time of day the lighting options below change."),
+    row(Is::Same, 1, "SAME AT ANY TIME", SWITCH, 0, "ON uses the same lighting options for day, dusk and night."),
+    row(Is::Fog, 1, "HAZE", Slide(0, 200, 10, "%"), 100, "How thick the fog is, and the light beams in it."),
+    row(Is::Bloom, 1, "BLOOM", Slide(0, 200, 10, "%"), 100, "How much bright objects glow."),
+    row(Is::Glare, 1, "GLARE", Slide(0, 200, 10, "%"), 100, "The rays around floodlights and the sun."),
+    row(Is::Smears, 0, "MOTION BLUR", Slide(0, 150, 10, "%"), 100, "Blurs fast movement. The player you follow stays sharp. 0 turns it off."),
+    row(Is::Focus, 0, "DEPTH OF FIELD", Slide(0, 150, 10, "%"), 100, "Blurs the distant background, more in replays. 0 turns it off."),
     row(Is::Bright, 1, "BRIGHTNESS", Slide(-10, 10, 1, ""), 0, "How bright the field is."),
-    row(Is::Contrast, 1, "CONTRAST", Slide(-10, 10, 1, ""), 0, "How far light and dark are apart."),
+    row(Is::Contrast, 1, "CONTRAST", Slide(-10, 10, 1, ""), 0, "The difference between light and dark."),
     row(Is::Color, 1, "COLOR", Slide(0, 160, 10, "%"), 100, "How strong the colors are. 0 is black and white."),
-    row(Is::Edges, 1, "VIGNETTE", Slide(0, 200, 10, "%"), 100, "How much darker the picture gets towards its edges."),
-    row(Is::Full, 2, "FULL SCREEN", SWITCH, 0, "The whole screen or a window. F11 does it too."),
-    row(Is::Vsync, 2, "V-SYNC", Pick(&["OFF", "FAST", "ADAPTIVE", "ON"]), 3, "ON never tears. ADAPTIVE shows a late picture at once. FAST draws freely without tearing. OFF is quickest and tears."),
-    row(Is::Cap, 2, "FRAME LIMIT", Pick(&["NONE", "30", "60", "75", "90", "100", "120", "144", "165", "200", "240"]), 0, "The most pictures a second. Keeps a graphics card cool and quiet."),
-    row(Is::Quick, 2, "LOW LATENCY", SWITCH, 1, "Starts each picture as late as it can, so that it shows what your hands do right now."),
-    row(Is::Dlss, 2, "NVIDIA DLSS", Pick(&["OFF", "PERFORMANCE", "BALANCED", "QUALITY", "DLAA"]), 0, "A sharp picture for less work, on NVIDIA RTX cards."),
-    row(Is::Scale, 2, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "Draws the field smaller and makes it as large as the screen. Faster, and softer. What is written stays sharp."),
-    row(Is::Samples, 2, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "How closely the edges of things are looked at. More is smoother, and slower."),
-    row(Is::Sharp, 2, "SHARPNESS", Slide(0, 100, 10, "%"), 30, "How much the finished picture is sharpened."),
-    row(Is::Detail, 2, "DISTANT DETAIL", Pick(&["LOW", "MEDIUM", "HIGH"]), 2, "How closely things far away are made."),
-    row(Is::Cameras, 2, "STADIUM SCREENS", Pick(&["SCORE ONLY", "LIVE CAMERAS"]), 1, "Live cameras draw the field again for the screens over the stands."),
-    row(Is::Rate, 2, "SHOW FRAME RATE", SWITCH, 0, "Pictures a second, and how long one takes, at the upper edge."),
-    row(Is::Sound, 3, "SOUND", SWITCH, 1, "All of it, on or off. M does it too."),
-    row(Is::Loud, 3, "VOLUME", Slide(0, 100, 5, "%"), 80, "How loud all of it is."),
-    row(Is::Air, 3, "STADIUM", Slide(0, 200, 10, "%"), 100, "The sound of being outdoors."),
-    row(Is::Steps, 3, "FOOTSTEPS", Slide(0, 200, 10, "%"), 100, "The steps, each from the foot that lands."),
-    row(Is::Hits, 3, "HITS", Slide(0, 200, 10, "%"), 100, "Metal on metal, falls, slides and catches."),
-    row(Is::Rooms, 3, "INDOORS", Slide(0, 200, 10, "%"), 100, "The hum of garages and other rooms."),
-    row(Is::Clicks, 3, "BUTTONS", Slide(0, 200, 10, "%"), 100, "The click of everything you press on a page."),
-    row(Is::Ears, 3, "LISTENING ON", Pick(&["SPEAKERS", "HEADPHONES"]), 1, "Headphones hear above, below and behind."),
-    row(Is::Behind, 3, "BEHIND OTHER WINDOWS", Pick(&["QUIET", "GOES ON"]), 1, "What you hear while another window is in front."),
-    row(Is::Mouse, 4, "MOUSE SPEED", Slide(-9, 9, 1, ""), 0, "How quickly the mouse turns the view. [ and ] do it too."),
-    row(Is::Stick, 4, "RIGHT STICK SPEED", Slide(30, 200, 10, "%"), 100, "How quickly the right stick turns the view."),
-    row(Is::Loose, 4, "DEAD ZONE", Slide(4, 40, 2, "%"), 16, "How far a stick has to go before it counts. More, if yours drifts."),
-    row(Is::Upside, 4, "INVERT LOOK", SWITCH, 0, "Turns up and down round, for mouse and stick."),
-    row(Is::Rumble, 4, "RUMBLE", Slide(0, 100, 10, "%"), 100, "How hard a hit shakes the controller."),
-    row(Is::Hints, 4, "HELP LINE", SWITCH, 1, "Which key does what, along the lower edge. H does it too."),
-    row(Is::Plays, 6, "CAMERA WHEN YOU PLAY", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 0, "Where a game begins from. C changes it at any time."),
-    row(Is::Watches, 6, "CAMERA WHEN YOU WATCH", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 1, "The same, while the computer plays."),
-    row(Is::Cockpit, 6, "COCKPIT VIEW", Slide(80, 130, 5, ""), 120, "How wide you see out of the cockpit, across the screen, in degrees."),
-    row(Is::Sways, 6, "COCKPIT ROLL", Slide(0, 100, 10, "%"), 100, "How far your view leans and falls over with the unit's head."),
-    row(Is::Shakes, 6, "CAMERA SHAKE", Slide(0, 150, 10, "%"), 100, "How much a hit shakes the picture."),
-    row(Is::Back, 6, "CAMERA DISTANCE", Slide(70, 160, 5, "%"), 100, "How far behind your player the camera is."),
-    row(Is::Wide, 6, "FIELD OF VIEW", Slide(80, 140, 5, "%"), 100, "How wide you see from behind your player."),
-    row(Is::Size, 6, "INTERFACE SIZE", Slide(80, 130, 5, "%"), 100, "How large scores, cards and keys are in a game."),
-    row(Is::Cards, 6, "PLAYER CARDS", SWITCH, 1, "The cards in the lower right corner, and their lines."),
-    row(Is::Pilots, 6, "PILOTS IN THE CARDS", SWITCH, 1, "The live picture out of the cockpit in each card."),
-    row(Is::Named, 6, "NAMES WITH THE ART", SWITCH, 1, "Everybody's name, while SHIFT (RT) is held before the snap."),
-    row(Is::Worn, 6, "WEAR AND TEAR FIGURE", SWITCH, 1, "The figure in the lower left corner."),
-    row(Is::Routes, 6, "PLAY ART", SWITCH, 1, "What your side is about to do, drawn on the grass while SHIFT (RT) is held before the snap."),
-    row(Is::Calls, 6, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When all the plays come up to choose from. X opens and closes them at any time before the snap."),
-    row(Is::Posts, 6, "LIVE POSTS", SWITCH, 1, "The posts that come in while a league's game goes on."),
+    row(Is::Edges, 1, "VIGNETTE", Slide(0, 200, 10, "%"), 100, "Darkens the edges of the screen."),
+    row(Is::Full, 2, "FULL SCREEN", SWITCH, 0, "Full screen or a window. Key: F11."),
+    row(Is::Vsync, 2, "V-SYNC", Pick(&["OFF", "FAST", "ADAPTIVE", "ON"]), 3, "ON: no tearing. ADAPTIVE: no tearing unless the frame rate drops. FAST: no frame limit, no tearing. OFF: lowest delay, can tear."),
+    row(Is::Cap, 2, "FRAME LIMIT", Pick(&["NONE", "30", "60", "75", "90", "100", "120", "144", "165", "200", "240"]), 0, "The highest frame rate allowed. Lower keeps the graphics card cooler and quieter."),
+    row(Is::Quick, 2, "LOW LATENCY", SWITCH, 1, "Shortens the delay between your input and the screen."),
+    row(Is::Dlss, 2, "NVIDIA DLSS", Pick(&["OFF", "PERFORMANCE", "BALANCED", "QUALITY", "DLAA"]), 0, "Higher frame rate with a sharp image, on NVIDIA RTX cards."),
+    row(Is::Scale, 2, "RENDER SCALE", Pick(&["50%", "58%", "67%", "100%"]), 3, "The resolution the game world is drawn at. Lower is faster and blurrier. Menus stay sharp."),
+    row(Is::Samples, 2, "ANTI-ALIASING", Pick(&["OFF", "2X", "4X", "8X"]), 2, "Smooths jagged edges. Higher is smoother and slower."),
+    row(Is::Sharp, 2, "SHARPNESS", Slide(0, 100, 10, "%"), 30, "Sharpens the image."),
+    row(Is::Detail, 2, "DISTANT DETAIL", Pick(&["LOW", "MEDIUM", "HIGH"]), 2, "How detailed distant objects are."),
+    row(Is::Cameras, 2, "STADIUM SCREENS", Pick(&["SCORE ONLY", "LIVE CAMERAS"]), 1, "LIVE CAMERAS shows the game on the stadium screens and costs performance."),
+    row(Is::Rate, 2, "SHOW FRAME RATE", SWITCH, 0, "Shows frames per second and frame time at the top of the screen."),
+    row(Is::Sound, 3, "SOUND", SWITCH, 1, "Turns all sound on or off. Key: M."),
+    row(Is::Loud, 3, "VOLUME", Slide(0, 100, 5, "%"), 80, "The volume of all sound."),
+    row(Is::Air, 3, "STADIUM", Slide(0, 200, 10, "%"), 100, "Volume of the outdoor ambience in the stadium."),
+    row(Is::Steps, 3, "FOOTSTEPS", Slide(0, 200, 10, "%"), 100, "Volume of footsteps."),
+    row(Is::Hits, 3, "HITS", Slide(0, 200, 10, "%"), 100, "Volume of tackles, falls, slides and catches."),
+    row(Is::Rooms, 3, "INDOORS", Slide(0, 200, 10, "%"), 100, "Volume of the ambience in garages and other rooms."),
+    row(Is::Clicks, 3, "BUTTONS", Slide(0, 200, 10, "%"), 100, "Volume of menu clicks."),
+    row(Is::Ears, 3, "LISTENING ON", Pick(&["SPEAKERS", "HEADPHONES"]), 1, "HEADPHONES adds sound from above, below and behind."),
+    row(Is::Behind, 3, "SOUND IN BACKGROUND", Pick(&["OFF", "ON"]), 1, "Keep playing sound while another window is active."),
+    row(Is::Mouse, 4, "MOUSE SPEED", Slide(-9, 9, 1, ""), 0, "How fast the mouse turns the camera. Keys: [ and ]."),
+    row(Is::Stick, 4, "RIGHT STICK SPEED", Slide(30, 200, 10, "%"), 100, "How fast the right stick turns the camera."),
+    row(Is::Loose, 4, "DEAD ZONE", Slide(4, 40, 2, "%"), 16, "How far a stick must move before it counts. Raise it if your stick drifts."),
+    row(Is::Upside, 4, "INVERT LOOK", SWITCH, 0, "Reverses up and down for the mouse and the right stick."),
+    row(Is::Rumble, 4, "RUMBLE", Slide(0, 100, 10, "%"), 100, "How strongly the controller vibrates on hits."),
+    row(Is::Hints, 4, "CONTROL HINTS", SWITCH, 1, "Shows the controls at the bottom of the screen. Key: H."),
+    row(Is::Plays, 6, "CAMERA WHEN YOU PLAY", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 0, "The camera a game starts with when you play. C changes it during a game."),
+    row(Is::Watches, 6, "CAMERA WHEN YOU WATCH", Pick(&["BEHIND", "BROADCAST", "SIDELINE", "FIRST PERSON"]), 1, "The camera a game starts with when you only watch."),
+    row(Is::Cockpit, 6, "COCKPIT VIEW", Slide(80, 130, 5, ""), 120, "Field of view in first person, in degrees."),
+    row(Is::Sways, 6, "COCKPIT ROLL", Slide(0, 100, 10, "%"), 100, "How much the first person view tilts with the unit's head."),
+    row(Is::Shakes, 6, "CAMERA SHAKE", Slide(0, 150, 10, "%"), 100, "How much hits shake the camera."),
+    row(Is::Back, 6, "CAMERA DISTANCE", Slide(70, 160, 5, "%"), 100, "How far the camera is behind your player."),
+    row(Is::Wide, 6, "FIELD OF VIEW", Slide(80, 140, 5, "%"), 100, "Field of view in third person, in degrees."),
+    row(Is::Size, 7, "INTERFACE SIZE", Slide(80, 130, 5, "%"), 100, "Size of the score, cards and hints during a game."),
+    row(Is::Cards, 7, "PLAYER CARDS", SWITCH, 1, "Shows the player cards at the bottom right."),
+    row(Is::Pilots, 7, "PILOTS IN THE CARDS", SWITCH, 1, "Shows the pilot live in each player card."),
+    row(Is::Named, 7, "NAMES WITH PLAY ART", SWITCH, 1, "Shows player names while you hold SHIFT (RT) before the snap."),
+    row(Is::Worn, 7, "DAMAGE INDICATOR", SWITCH, 1, "Shows the ball carrier's wear and tear at the bottom left."),
+    row(Is::Routes, 7, "PLAY ART", SWITCH, 1, "Shows your play on the field while you hold SHIFT (RT) before the snap."),
+    row(Is::Calls, 7, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When the play menu opens by itself. X opens and closes it before the snap."),
+    row(Is::Posts, 7, "SOCIAL MEDIA POSTS", SWITCH, 1, "Shows fan posts at the top right during league games."),
+    row(Is::Ticker, 7, "SCORE TICKER", SWITCH, 1, "Shows scores of other live games at the bottom of the screen."),
+    row(Is::Cutaways, 7, "HIGHLIGHT CUTAWAYS", SWITCH, 1, "Shows big plays from other live games between two plays."),
 ];
 
 #[cfg(not(test))]
@@ -340,7 +344,7 @@ pub fn pacing() -> Pacing {
 /// The next one in the list or the next step; round again at the end if `round`.
 fn step(is: Is, by: i32, round: bool) {
     let (least, most, each) = match row_of(is).kind {
-        // (Nobody picks YOUR OWN: it comes by itself.)
+        // (Nobody picks CUSTOM: it comes by itself.)
         Pick(l) => (0, l.len() as i32 - 1 - (is == Is::Quality) as i32, 1),
         Slide(a, b, s, _) => (a, b, s),
     };
@@ -392,7 +396,8 @@ fn read(text: &str, does: fn(Is, i32)) {
         // (With a time of day behind it, or for all of them.)
         let (name, when) = name.trim().split_once(' ').map_or((name.trim(), None), |(n, h)| (n, HOURS.iter().position(|x| x.eq_ignore_ascii_case(h.trim()))));
         let Some(r) = ROWS.iter().find(|r| format!("{:?}", r.is).eq_ignore_ascii_case(name)) else { continue };
-        let v = v.trim();
+        // (As some of them were called before build 43.)
+        let v = match v.trim() { "QUIET" => "OFF", "GOES ON" => "ON", "YOUR OWN" => "CUSTOM", v => v };
         let v = match r.kind {
             Pick(l) => l.iter().position(|w| w.eq_ignore_ascii_case(v)).map(|k| k as i32),
             Slide(..) => v.parse().ok(),
@@ -577,16 +582,21 @@ impl Settings {
         let (x, w) = (band + 56.0 * k, 860.0 * k);
         // (Beside it the game can be seen, or whoever stands in the dark.)
         rect(out, 0.0, 0.0, x + w + 56.0 * k, size.1, see(INK, if self.over { 0.90 } else { 0.96 }));
-        banner(out, band, "SETTINGS", if self.over { "MARGINS / THE GAME WAITS" } else { "MARGINS / AS YOU LIKE IT" }, size, k, since);
+        banner(out, band, "SETTINGS", if self.over { "MARGINS / GAME PAUSED" } else { "MARGINS" }, size, k, since);
         // The pages.
-        let one = (w + 6.0 * k) / TABS.len() as f32;
+        // (Each as wide as its word, and the same air for all of them.)
+        let face = Face::Bold.at(13.0 * k);
+        let words = TABS.map(|t| crate::kit::wide(face, t));
+        let air = ((w - 6.0 * k * (TABS.len() - 1) as f32 - words.iter().sum::<f32>()) / TABS.len() as f32).max(0.0);
+        let mut tx = x;
         let (ty, th) = (38.0 * k, 42.0 * k);
         for (i, name) in TABS.into_iter().enumerate() {
-            let (tx, act) = (x + one * i as f32, Does::Tab(i));
+            let (one, act) = (words[i] + air, Does::Tab(i));
             let (own, over) = (i == self.tab, hot == Some(act));
-            rect(out, tx, ty, one - 6.0 * k, th, see(if own { LIT } else if over { ROW } else { PANEL }, 1.0));
-            center(out, crate::kit::fit(Face::Bold.at(13.0 * k), name, one - 16.0 * k), name, tx + (one - 6.0 * k) * 0.5, ty + th * 0.5, see(if own { INK } else { BONE }, 1.0));
-            self.places.push(([tx, ty, one - 6.0 * k, th], act));
+            rect(out, tx, ty, one, th, see(if own { LIT } else if over { ROW } else { PANEL }, 1.0));
+            center(out, face, name, tx + one * 0.5, ty + th * 0.5, see(if own { INK } else { BONE }, 1.0));
+            self.places.push(([tx, ty, one, th], act));
+            tx += one + 6.0 * k;
         }
         if self.tab == KEYS_ {
             let from = out.len();
@@ -721,7 +731,7 @@ const KEYS: [Keys; 7] = [
         ("B", "LS CLICK", "WEAR, SUBSTITUTES"),
         ("I", "PAD RIGHT", "AI PLAYS YOUR PLAYER"),
         ("O", "PAD LEFT", "TIME OUT"),
-        ("H", "PAD DOWN", "HELP LINE"),
+        ("H", "PAD DOWN", "CONTROL HINTS"),
         ("[ ]", "", "MOUSE SPEED"),
         ("M", "", "SOUND"),
         ("F11", "", "FULL SCREEN"),
@@ -737,7 +747,7 @@ const KEYS: [Keys; 7] = [
     ("REPLAYS", &[
         ("C", "RS CLICK", "CAMERA"),
         ("V", "Y", "THEATER"),
-        ("SPACE", "A", "GO ON"),
+        ("SPACE", "A", "CONTINUE"),
     ]),
     ("QUARTERBACK", &[
         ("1 TO 5", "A X Y B RB", "TAP BULLET, HOLD LOB"),

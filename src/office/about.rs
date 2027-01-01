@@ -28,7 +28,7 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k == super::maker::NAME { (super::setup::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.
@@ -91,7 +91,7 @@ impl Office {
                     l.clubs[c as usize].brand.sign = Sign::Picture(to);
                 }
                 self.branded();
-                self.say("SHARP AT ANY SIZE FROM NOW ON");
+                self.say("CONVERTED TO A VECTOR LOGO");
             }
             1 => self.untraced(),
             _ => {
@@ -106,11 +106,11 @@ impl Office {
     /// The picture and its shapes side by side, and which of them it is to be.
     fn both_ways(&mut self, p: &mut P, c: u8, x: f32, y: f32, w: f32, h: f32) {
         let Some((name, colors, to)) = &self.vector else { return };
-        p.head("TURN IT INTO A VECTOR?", x, y + 8.0, w);
+        p.head("CONVERT TO A VECTOR LOGO?", x, y + 8.0, w);
         let gap = 24.0;
         let one = ((w - gap) * 0.5).min(h - 230.0);
         let (y0, z) = (y + 32.0, p.k);
-        for (i, (word, n)) in [("THE PICTURE", name), ("THE VECTOR", to)].into_iter().enumerate() {
+        for (i, (word, n)) in [("ORIGINAL PICTURE", name), ("VECTOR VERSION", to)].into_iter().enumerate() {
             let cx = x + i as f32 * (one + gap);
             p.rect(cx, y0, one, one, color(c), 1.0);
             crate::kit::sign(p.out, &Sign::Picture(n.clone()), c, [color(c), second(c)], "", (cx + one * 0.5) * z, (y0 + one * 0.5) * z, (one - 30.0) * z);
@@ -120,13 +120,13 @@ impl Office {
         let ty = y0 + one + 54.0;
         let half = (one * 2.0 + gap - 12.0) * 0.5;
         p.rect(x, ty, half, 44.0, PANEL, 1.0);
-        p.center(Face::Bold, 13.0, &format!("AT MOST {colors} COLORS"), x + half * 0.5, ty + 22.0, BONE);
+        p.center(Face::Bold, 13.0, &format!("UP TO {colors} COLORS"), x + half * 0.5, ty + 22.0, BONE);
         for (k, bx) in [(2u8, x), (3, x + half - 48.0)] {
             let lit = p.place(Do::Vector(k), bx, ty, 48.0, 44.0);
             p.rect(bx, ty, 48.0, 44.0, if lit { LIT } else { ROW }, 1.0);
             p.center(Face::Big, 18.0, if k == 2 { "<" } else { ">" }, bx + 24.0, ty + 22.0, if lit { INK } else { BONE });
         }
-        p.para(Face::Mono, 11.0, "Shapes instead of dots: sharp at any size, on the units and on the big screens. Soft shading turns into flat colors.", x + half + 12.0, ty + 12.0, half, 3, DIM);
+        p.para(Face::Mono, 11.0, "A vector logo stays sharp at any size. Soft shading becomes flat colors.", x + half + 12.0, ty + 12.0, half, 3, DIM);
         p.button(Do::Vector(0), "USE THE VECTOR", x, ty + 60.0, half, 48.0, true);
         p.button(Do::Vector(1), "KEEP THE PICTURE", x + half + 12.0, ty + 60.0, half, 48.0, false);
     }
@@ -181,9 +181,9 @@ impl Office {
         let best = self.told.times.iter().filter(|t| !t.now).min_by_key(|t| (!t.champion, t.place));
         let facts = [
             ("FOUNDED", l.founded(c).to_uppercase()),
-            ("IN THE LEAGUE", format!("{}{}", l.called(l.half(c), Some(l.division(c))), if l.you == Some(c) { " / YOU RUN THEM" } else { "" })),
-            ("BEST SEASON", best.map_or("STILL TO COME".into(), |t| format!("SEASON {}: {}, {}", t.year, t.row.text(), about::ended(t)))),
-            ("AFTER THE SEASON", if sum.after == [0, 0] { "NEVER GOT THAT FAR".into() } else { format!("{} WON, {} LOST", sum.after[0], sum.after[1]) }),
+            ("IN THE LEAGUE", format!("{}{}", l.called(l.half(c), Some(l.division(c))), if l.you == Some(c) { " / YOUR TEAM" } else { "" })),
+            ("BEST SEASON", best.map_or("NONE YET".into(), |t| format!("SEASON {}: {}, {}", t.year, t.row.text(), about::ended(t)))),
+            ("AFTER THE SEASON", if sum.after == [0, 0] { "NEVER".into() } else { format!("{} WON, {} LOST", sum.after[0], sum.after[1]) }),
         ];
         let one = ((h - lw - 16.0) / facts.len() as f32).min(62.0);
         for (i, (word, v)) in facts.iter().enumerate() {
@@ -213,7 +213,7 @@ impl Office {
             p.fit(Face::Bold, 11.0, about::ended(t), cx + 16.0, y0 + 26.0 + ch * 0.82, cw - 28.0, if t.champion { LIT } else { DIM });
         }
         if self.told.times.is_empty() {
-            p.t(Face::Mono, 12.0, "NOT A GAME YET.", rx, y0 + 40.0, DIM);
+            p.t(Face::Mono, 12.0, "NO GAMES PLAYED YET.", rx, y0 + 40.0, DIM);
         }
     }
 
@@ -289,11 +289,11 @@ impl Office {
         // What there is to do about them.
         let ty = y + h - tools - dyes + 8.0;
         let bw = (rw - 30.0) / 4.0;
-        p.button(Do::Open(Page::Maker(c)), if matches!(&sign, Sign::Picture(n) if n.ends_with(".svg")) { "LOGO MAKER: CHANGE IT" } else { "LOGO MAKER" }, rx, ty, bw, 42.0, true);
+        p.button(Do::Open(Page::Maker(c)), if matches!(&sign, Sign::Picture(n) if n.ends_with(".svg")) { "EDIT IN LOGO MAKER" } else { "LOGO MAKER" }, rx, ty, bw, 42.0, true);
         p.button(Do::Import, "IMPORT A LOGO", rx + bw + 10.0, ty, bw, 42.0, false);
         p.button(Do::Folder, "OPEN THE FOLDER", rx + 2.0 * (bw + 10.0), ty, bw, 42.0, false);
         let d = Do::Restore;
-        p.button(d, if self.sure == Some(d) { "SURE? ALL OF IT" } else { "AS FROM THE START" }, rx + 3.0 * (bw + 10.0), ty, bw, 42.0, false);
+        p.button(d, if self.sure == Some(d) { "CLICK AGAIN TO CONFIRM" } else { "RESET TEAM INFO" }, rx + 3.0 * (bw + 10.0), ty, bw, 42.0, false);
         let bw = (rw - 20.0) / 3.0;
         if matches!(sign, Sign::Crest(_)) {
             let has = margins::marks::split(k);
@@ -308,10 +308,10 @@ impl Office {
                 }
             }
         } else if matches!(&sign, Sign::Picture(n) if n.ends_with(".png")) {
-            p.button(Do::Vector(4), "TURN INTO A VECTOR", rx, ty + 54.0, bw, 40.0, false);
-            p.para(Face::Mono, 11.0, "SHAPES INSTEAD OF DOTS: SHARP AT ANY SIZE. YOU SEE BOTH BEFORE YOU DECIDE.", rx + bw + 24.0, ty + 64.0, rw - bw - 24.0, 2, DIM);
+            p.button(Do::Vector(4), "CONVERT TO VECTOR", rx, ty + 54.0, bw, 40.0, false);
+            p.para(Face::Mono, 11.0, "MAKES THE LOGO SHARP AT ANY SIZE. YOU CAN COMPARE BOTH BEFORE SAVING.", rx + bw + 24.0, ty + 64.0, rw - bw - 24.0, 2, DIM);
         } else {
-            p.para(Face::Mono, 11.0, "A PNG OR JPEG, BEST 1080 BY 1080 WITH A TRANSPARENT OR PLAIN BACKGROUND. DROPPING ONE ON THE WINDOW WORKS TOO. IT GOES ON THE UNITS, THE MENUS AND THE BOARDS.", rx, ty + 64.0, rw, 2, DIM);
+            p.para(Face::Mono, 11.0, "PNG OR JPEG, BEST AT 1080 BY 1080 WITH A TRANSPARENT OR PLAIN BACKGROUND. YOU CAN ALSO DROP THE FILE ON THE WINDOW.", rx, ty + 64.0, rw, 2, DIM);
         }
         // The two colours it has on pages and boards.
         let y = y + h - dyes + 14.0;
@@ -418,7 +418,7 @@ impl Office {
                 if let Some(f) = brand::folder() {
                     let _ = std::fs::create_dir_all(&f);
                     crate::finder::opens(&f);
-                    self.say("PNG PICTURES PUT IN THERE CAN BE CHOSEN HERE");
+                    self.say("PNG FILES IN THIS FOLDER CAN BE CHOSEN HERE");
                 }
                 return Event::Nothing;
             }
@@ -468,7 +468,7 @@ impl Office {
                     l.clubs[c as usize].brand.sign = Sign::Picture(n.clone());
                 }
                 self.branded();
-                self.say(format!("THE LOGO OF THE {} NOW", name(c)));
+                self.say(format!("LOGO SET FOR THE {}", name(c)));
                 // (And would it rather be shapes?)
                 self.traced(n, 8);
             }
@@ -482,7 +482,7 @@ impl Office {
         let _ = l;
         let lw = w * 0.60;
         let at = [0.0, 0.20, 0.33, 0.47, 0.60, 0.72];
-        for (t, u) in ["SEASON", "RECORD", "PLACE", "POINTS", "AFTER IT", "HOW IT ENDED"].iter().zip(at) {
+        for (t, u) in ["SEASON", "RECORD", "PLACE", "POINTS", "AFTER IT", "RESULT"].iter().zip(at) {
             p.t(Face::Mono, 11.0, t, x + 18.0 + u * lw, y + 10.0, DIM);
         }
         let one = 44.0;
@@ -503,7 +503,7 @@ impl Office {
             p.fit(Face::Bold, 13.0, about::ended(t), x + 18.0 + at[5] * lw, m, lw * 0.26, c);
         }
         if self.told.times.is_empty() {
-            p.t(Face::Mono, 13.0, "THEY HAVEN'T PLAYED A GAME YET.", x, y + 40.0, DIM);
+            p.t(Face::Mono, 13.0, "NO GAMES PLAYED YET.", x, y + 40.0, DIM);
         }
         self.more_(p, self.told.times.len(), first, shown, x + lw + 12.0, y + 28.0, h - 28.0);
         // All of it together.
@@ -526,7 +526,7 @@ impl Office {
             ("AFTER THE SEASON", plain(format!("{}-{}", sum.after[0], sum.after[1]), format!("{} TITLE{}", sum.titles, if sum.titles == 1 { "" } else { "S" }))),
             ("POINTS", plain(format!("{}-{}", sum.row.made, sum.row.allowed), if n == 0 { String::new() } else { format!("{:.1} TO {:.1} A GAME", sum.row.made as f32 / n as f32, sum.row.allowed as f32 / n as f32) })),
             ("BIGGEST WIN", says(g.iter().filter(|g| by(g) > 0).max_by_key(|g| by(g)))),
-            ("WORST DAY", says(g.iter().filter(|g| by(g) < 0).min_by_key(|g| by(g)))),
+            ("BIGGEST LOSS", says(g.iter().filter(|g| by(g) < 0).min_by_key(|g| by(g)))),
             ("MOST POINTS", says(g.iter().max_by_key(|g| g.score[0]))),
             ("LONGEST RUN", plain(format!("{} WON", most[0]), "IN A ROW".into())),
             ("LONGEST DROUGHT", plain(format!("{} LOST", most[1]), "IN A ROW".into())),
@@ -580,13 +580,13 @@ impl Office {
     #[allow(clippy::too_many_arguments)]
     fn books(&mut self, p: &mut P, l: &League, c: u8, x: f32, y: f32, w: f32, h: f32) {
         let side = (self.side() as usize).min(2);
-        p.tabs(&[("IN A SEASON", Do::Side(0)), ("OVER A CAREER", Do::Side(1)), ("THE LONGEST", Do::Side(2))], side, x, y - 6.0, 34.0, 12.0);
+        p.tabs(&[("IN A SEASON", Do::Side(0)), ("OVER A CAREER", Do::Side(1)), ("LONGEST PLAYS", Do::Side(2))], side, x, y - 6.0, 34.0, 12.0);
         let holds = self.told.marks.iter().filter(|e| e.own.is_some() && e.own.map(|m| (m.uid, m.much)) == e.all.map(|m| (m.uid, m.much))).count();
-        p.right(Face::Mono, 12.0, &format!("{holds} OF {} LEAGUE RECORDS ARE THEIRS", self.told.marks.len()), x + w, y + 10.0, if holds > 0 { LIT } else { DIM });
+        p.right(Face::Mono, 12.0, &format!("HOLDS {holds} OF {} LEAGUE RECORDS", self.told.marks.len()), x + w, y + 10.0, if holds > 0 { LIT } else { DIM });
         let (nw, gap) = (w * 0.22, 16.0);
         let half = (w - nw - gap) * 0.5;
-        p.t(Face::Mono, 11.0, "THE CLUB'S BEST", x + nw + 18.0, y + 48.0, DIM);
-        p.t(Face::Mono, 11.0, "THE LEAGUE'S BEST", x + nw + half + gap + 18.0, y + 48.0, DIM);
+        p.t(Face::Mono, 11.0, "TEAM RECORD", x + nw + 18.0, y + 48.0, DIM);
+        p.t(Face::Mono, 11.0, "LEAGUE RECORD", x + nw + half + gap + 18.0, y + 48.0, DIM);
         let list: Vec<Entry> = self.told.marks.iter().filter(|e| e.kind == side as u8).cloned().collect();
         let one = ((h - 66.0) / list.len().max(9) as f32).min(70.0);
         for (i, e) in list.iter().enumerate() {
@@ -601,7 +601,7 @@ impl Office {
         }
         if list.iter().all(|e| e.all.is_none()) {
             let _ = c;
-            p.t(Face::Mono, 13.0, "THE BOOKS ARE EMPTY: NOBODY HAS PLAYED YET.", x, y + 90.0 + 9.0 * one, DIM);
+            p.t(Face::Mono, 13.0, "NO RECORDS YET. NO GAMES HAVE BEEN PLAYED.", x, y + 90.0 + 9.0 * one, DIM);
         }
     }
     #[allow(clippy::too_many_arguments)]
@@ -635,7 +635,7 @@ impl Office {
         let all: Vec<_> = l.hall.iter().rev().filter(|h| c.is_none_or(|c| h.club == c)).collect();
         let waits: Vec<_> = l.ballot.iter().filter(|b| mine(b.uid)).collect();
         let lw = w * 0.66;
-        p.head(&format!("IN THE HALL: {}", all.len()), x, y + 8.0, lw);
+        p.head(&format!("HALL OF FAME MEMBERS: {}", all.len()), x, y + 8.0, lw);
         let one = 126.0;
         let cols = 2;
         let cw = (lw - 14.0) / cols as f32;
@@ -655,11 +655,11 @@ impl Office {
             p.para(Face::Mono, 11.0, &about::deeds(q), tx, cy + 72.0, tw, 2, BONE);
         }
         if all.is_empty() {
-            p.para(Face::Mono, 13.0, "NOBODY YET. ONCE SOMEBODY HAS RETIRED, THE MANAGERS OF ALL CLUBS VOTE ON THEM EVERY YEAR AFTER THE FINAL. THREE OUT OF FOUR HAVE TO AGREE.", x, y + 46.0, lw * 0.8, 4, DIM);
+            p.para(Face::Mono, 13.0, "NOBODY YET. THE MANAGERS OF ALL TEAMS VOTE ON RETIRED PLAYERS EVERY YEAR AFTER THE FINAL. A PLAYER NEEDS 75% OF THE VOTES.", x, y + 46.0, lw * 0.8, 4, DIM);
         }
         self.more_(p, all.len().div_ceil(cols), first, rows, x + lw + 12.0, y + 30.0, h - 30.0);
         let (rx, rw) = (x + lw + 40.0, w - lw - 40.0);
-        p.head("UP FOR THE VOTE", rx, y + 8.0, rw);
+        p.head("HALL OF FAME CANDIDATES", rx, y + 8.0, rw);
         let one = 60.0;
         for (i, b) in waits.iter().take(((h - 60.0) / one) as usize).enumerate() {
             let y = y + 30.0 + i as f32 * one;
@@ -668,11 +668,11 @@ impl Office {
             p.rect(rx, y, rw, one - 8.0, if lit { LIT } else { PANEL }, 1.0);
             let (ink, dim) = if lit { (INK, INK) } else { (BONE, DIM) };
             p.fit(Face::Bold, 14.0, &format!("{} {}", q.pos.short(), q.name()), rx + 16.0, y + 17.0, rw - 32.0, ink);
-            let t = if b.tries == 0 { "FIRST VOTE AFTER THE NEXT FINAL".into() } else { format!("{} OF {} LAST TIME / TRY {} OF {TRIES}", b.last[0], b.last[1], b.tries) };
+            let t = if b.tries == 0 { "FIRST VOTE IS AFTER THE NEXT FINAL".into() } else { format!("{} OF {} LAST TIME / TRY {} OF {TRIES}", b.last[0], b.last[1], b.tries) };
             p.fit(Face::Mono, 11.0, &t, rx + 16.0, y + 36.0, rw - 32.0, dim);
         }
         if waits.is_empty() {
-            p.para(Face::Mono, 12.0, "NOBODY WHO HAS RETIRED IS IN QUESTION JUST NOW.", rx, y + 46.0, rw, 3, DIM);
+            p.para(Face::Mono, 12.0, "NO CANDIDATES RIGHT NOW.", rx, y + 46.0, rw, 3, DIM);
         }
     }
 }

@@ -142,11 +142,11 @@ impl Office {
             self.air.left -= dt;
             if self.at == Page::Night {
                 self.show(CLASS);
-                self.say("YOUR PICK: CHOOSE SOMEBODY");
+                self.say("YOUR PICK: CHOOSE A PLAYER");
             }
             if self.air.left <= 0.0 {
                 self.picks(l, None);
-                self.say("TIME IS UP: YOUR ROOM HAS CHOSEN");
+                self.say("TIME IS UP. YOUR STAFF MADE THE PICK.");
             }
         } else {
             self.air.left -= fast;
@@ -187,7 +187,7 @@ impl Office {
         }
         if let Some((pick, u)) = l.draft_pick(who) {
             let mut w = Who::of(l, speech::night(l, u, pick, n));
-            w.why = if l.you == Some(pick.owner) { "YOUR PICK" } else if first { "" } else if !board.contains(&u) { "NOBODY SAW THIS ONE COMING" } else if self.air.best.0 == u && self.air.best.1 >= FELL { "THE LONG WAIT IS OVER" } else { "" };
+            w.why = if l.you == Some(pick.owner) { "YOUR PICK" } else if first { "" } else if !board.contains(&u) { "SURPRISE PICK" } else if self.air.best.0 == u && self.air.best.1 >= FELL { "PICKED LATER THAN EXPECTED" } else { "" };
             w.special = !w.why.is_empty() || pick.round == 1;
             self.air.queue.push_back(w);
             // (That stops the clock; the next one begins when everybody has seen it.)
@@ -208,7 +208,7 @@ impl Office {
             if self.at == Page::Night {
                 self.show(CLASS);
             }
-            self.say(if self.at == CLASS { "YOUR PICK: CHOOSE SOMEBODY" } else { "YOU ARE ON THE CLOCK" });
+            self.say(if self.at == CLASS { "YOUR PICK: CHOOSE A PLAYER" } else { "YOU ARE ON THE CLOCK" });
         }
     }
 
@@ -226,7 +226,7 @@ impl Office {
                 self.show(CLASS);
             }
             if self.turn(l) {
-                self.say("YOUR PICK: CHOOSE SOMEBODY");
+                self.say("YOUR PICK: CHOOSE A PLAYER");
             } else {
                 self.brings(l);
             }
@@ -261,7 +261,7 @@ impl Office {
             // (That was a league's first one: it begins.)
             self.before.clear();
             self.show(HOME);
-            self.say("EVERY SQUAD IS FULL");
+            self.say("EVERY ROSTER IS FULL");
         }
     }
 
@@ -492,8 +492,8 @@ impl Office {
             }
             None => {
                 p.panel(x, TOP, left, h);
-                p.t(Face::Big, 40.0, if l.founding.is_some() { "SOON" } else if l.week == DRAFT { "IT IS DONE" } else { "NOT YET" }, x + 24.0, TOP + 70.0, BONE);
-                p.para(Face::Mono, 13.0, if l.founding.is_some() { "First the jobs are handed out. Then every club chooses its whole squad." } else if l.week == DRAFT { "Whoever wasn't chosen goes into the pool when camp begins." } else { "The draft is held after free agency. Here are those who will be in it." }, x + 24.0, TOP + 124.0, left - 48.0, 3, DIM);
+                p.t(Face::Big, 40.0, if l.founding.is_some() { "SOON" } else if l.week == DRAFT { "DRAFT FINISHED" } else { "NOT YET" }, x + 24.0, TOP + 70.0, BONE);
+                p.para(Face::Mono, 13.0, if l.founding.is_some() { "Teams hire their staff first. Then the draft fills every roster." } else if l.week == DRAFT { "Undrafted players become free agents when training camp begins." } else { "The draft takes place after free agency. These are the prospects." }, x + 24.0, TOP + 124.0, left - 48.0, 3, DIM);
             }
         }
         let mut y = TOP + h + 12.0;
@@ -522,7 +522,7 @@ impl Office {
         }
         // What the rooms say.
         let y = y + 30.0;
-        p.head("FROM THE ROOMS", x, y, left);
+        p.head("DRAFT NEWS", x, y, left);
         let mut yy = y + 30.0;
         for (c, t) in r.talk.iter().rev() {
             if yy + 40.0 > bottom {
@@ -545,7 +545,7 @@ impl Office {
         }
         // Everybody who can be chosen, as this club (or yours) sees them.
         let eyes = l.you.or(now.map(|k| k.owner));
-        p.head(if yours { "YOUR PICK: PRESS SOMEBODY TWICE" } else { "THE BOARD: WHAT THEY COULD BECOME" }, bx, y1 + 10.0, bw);
+        p.head(if yours { "YOUR PICK: CLICK A PLAYER TWICE" } else { "PROSPECTS BY POTENTIAL" }, bx, y1 + 10.0, bw);
         let board = l.board(eyes);
         let one = if live { 38.0 } else { 44.0 };
         let y0 = y1 + 32.0;
@@ -566,7 +566,7 @@ impl Office {
             p.right(Face::Mono, 12.0, &(i + 1).to_string(), bx + 32.0, m, dim);
             p.t(Face::Bold, 12.0, q.pos.short(), bx + 46.0, m, dim);
             p.fit(Face::Bold, 14.0, &q.name(), bx + 84.0, m, rw * 0.34, ink);
-            p.fit(Face::Mono, 11.0, &if sure { "PRESS AGAIN".into() } else { q.school.to_uppercase() }, bx + 84.0 + rw * 0.36, m, rw * 0.24, dim);
+            p.fit(Face::Mono, 11.0, &if sure { "CLICK AGAIN".into() } else { q.school.to_uppercase() }, bx + 84.0 + rw * 0.36, m, rw * 0.24, dim);
             p.t(Face::Mono, 12.0, &q.age.to_string(), bx + rw * 0.82, m, dim);
             p.right(Face::Big, 22.0, &format!("{v:.0}"), bx + rw - 14.0, m, if lit { INK } else { tint(*v) });
             if yours {
@@ -575,7 +575,7 @@ impl Office {
         }
         self.more_(p, board.len(), first, shown, bx + bw, y0, bottom - y0);
         if board.is_empty() {
-            p.t(Face::Mono, 13.0, "NOBODY IS LEFT.", bx, y0 + 20.0, DIM);
+            p.t(Face::Mono, 13.0, "NO PLAYERS LEFT.", bx, y0 + 20.0, DIM);
         }
         // What has been chosen, and what is to come.
         let (cx, cw) = (bx + bw + 28.0, w - left - bw - 56.0);

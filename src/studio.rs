@@ -195,10 +195,10 @@ pub fn words(d: &Design) -> String {
             });
         }
         if let Some(x) = d.steps.get(i + 1) {
-            does.push(format!("{} {}", if s.tosses { "TOSSES IT TO" } else { "HANDS IT TO" }, n(x.who)));
+            does.push(format!("{} {}", if s.tosses { "TOSSES TO" } else { "HANDS OFF TO" }, n(x.who)));
         }
         let fakes = s.fakes.map_or(String::new(), |f| format!(" FAKES TO {}, THEN", n(f)));
-        out += &format!(" {}{fakes} {}.", n(s.who), if does.is_empty() { "DOES NOTHING WITH IT".into() } else { does.join(" OR ") });
+        out += &format!(" {}{fakes} {}.", n(s.who), if does.is_empty() { "HAS NO ACTION YET".into() } else { does.join(" OR ") });
     }
     out
 }
@@ -293,7 +293,7 @@ impl Studio {
                     (self.draws, self.since, self.sure) = (false, 0.0, None);
                 } else {
                     self.sure = Some(Do::Back);
-                    self.say("IT ISN'T SAVED. ONCE MORE LEAVES IT.");
+                    self.say("NOT SAVED. PRESS AGAIN TO LEAVE WITHOUT SAVING.");
                 }
             }
             Do::Back => return Event::Leave,
@@ -307,10 +307,10 @@ impl Studio {
                 // (A copy of the one that is looked at: it is easier to take out than to begin with nothing.)
                 let plays: Vec<String> = self.plays_of(&self.book);
                 let name = self.free("MY PLAYBOOK");
-                self.kept.books.push(List { name: name.clone(), about: format!("LIKE {}, MADE OVER", self.book), plays });
+                self.kept.books.push(List { name: name.clone(), about: format!("COPY OF {}", self.book), plays });
                 (self.book, self.more, self.from) = (name, false, 0);
                 self.keeps();
-                self.say("A COPY TO CHANGE: PUT PLAYS IN, TAKE PLAYS OUT, GIVE IT A NAME");
+                self.say("COPY CREATED. YOU CAN ADD, REMOVE AND RENAME.");
             }
             Do::Name | Do::Title => match self.typing.take() {
                 Some((d, t)) => self.called(d, t),
@@ -357,11 +357,11 @@ impl Studio {
                 let mut said = None;
                 if let Some(b) = self.own() {
                     if let Some(i) = b.plays.iter().position(|n| *n == name) {
-                        if b.plays.len() > 1 { drop(b.plays.remove(i)) } else { said = Some("A BOOK NEEDS A PLAY") }
+                        if b.plays.len() > 1 { drop(b.plays.remove(i)) } else { said = Some("A PLAYBOOK NEEDS AT LEAST ONE PLAY") }
                     } else if b.plays.len() < books::MOST {
                         b.plays.push(name);
                     } else {
-                        said = Some("IT IS FULL");
+                        said = Some("THIS PLAYBOOK IS FULL");
                     }
                 }
                 said.into_iter().for_each(|s| self.say(s));
@@ -372,7 +372,7 @@ impl Studio {
                 let d = Design { name: self.free("MY PLAY"), from: NAMES[0].into(), men, snap: [8, 0], steps: vec![Step { who: 0, throws: true, ..Default::default() }], ..Default::default() };
                 self.open(d, None);
                 self.on = 1;
-                self.say("PRESS A PLAYER AND PULL: THAT IS THE WAY THEY RUN");
+                self.say("DRAG FROM A PLAYER TO DRAW THEIR ROUTE");
             }
             Do::From(k) => {
                 let Some(at) = NAMES.get(k).and_then(|n| design::formation(n)) else { return Event::Nothing };
@@ -530,7 +530,7 @@ impl Studio {
             return;
         }
         if books::find(&t).is_some() {
-            return self.say("THERE IS ONE CALLED THAT");
+            return self.say("THAT NAME IS ALREADY USED");
         }
         let old = self.book.clone();
         if let Some(b) = self.own() {
@@ -552,7 +552,7 @@ impl Studio {
         let name = self.d.name.clone();
         let taken = self.was.as_ref() != Some(&name) && (self.kept.plays.iter().any(|d| d.name == name) || books::named(&name).is_some_and(|k| k < books::given()));
         if taken {
-            return self.say("THERE IS A PLAY CALLED THAT: GIVE IT ANOTHER NAME");
+            return self.say("THAT NAME IS ALREADY USED. CHOOSE ANOTHER ONE.");
         }
         if self.kept.plays.len() >= books::MOST && self.was.is_none() {
             return self.say("THERE IS NO ROOM FOR MORE PLAYS");
@@ -570,7 +570,7 @@ impl Studio {
             let plays = self.plays_of(&self.book);
             let book = self.kept.books.first().map_or_else(|| { new = true; self.free("MY PLAYBOOK") }, |b| b.name.clone());
             if new {
-                self.kept.books.push(List { name: book.clone(), about: format!("LIKE {}, AND YOUR OWN", self.book), plays });
+                self.kept.books.push(List { name: book.clone(), about: format!("COPY OF {} WITH YOUR PLAYS", self.book), plays });
                 self.kept.quick = Some(book.clone());
             }
             self.book = book;
@@ -582,7 +582,7 @@ impl Studio {
         self.keeps();
         self.before.clear();
         let book = self.book.clone();
-        self.say(if new { format!("SAVED IN A NEW BOOK, {book}. QUICK PLAY USES IT FROM NOW ON.") } else { format!("SAVED IN {book}") });
+        self.say(if new { format!("SAVED IN A NEW PLAYBOOK, {book}. QUICK PLAY NOW USES IT.") } else { format!("SAVED IN {book}") });
     }
 
     /// The formation is called what it is, or nobody's.
@@ -628,7 +628,7 @@ impl Studio {
                         } else if i > 0 && d.steps.get(i - 1).is_some_and(|s| s.who != who) && d.steps.get(i + 1).is_none_or(|s| s.who != who) {
                             d.steps[i].who = who;
                         } else {
-                            self.say("NOBODY GIVES THE BALL TO THEMSELVES");
+                            self.say("A PLAYER CAN'T HAND THE BALL TO THEMSELVES");
                         }
                     }
                     Ask::Fakes(i) => {
@@ -856,7 +856,7 @@ impl Studio {
                     match t {
                         Some(t) if self.draws => self.trace = Some((t, 0.0)),
                         Some(_) => {}
-                        None => self.say("IT COULDN'T BE TRIED"),
+                        None => self.say("THE TEST COULDN'T START"),
                     }
                 }
                 Err(TryRecvError::Disconnected) => self.coming = None,
@@ -901,7 +901,7 @@ impl Studio {
         if on && lit {
             p.frame(x - 2.0, y - 2.0, w + 4.0, h + 4.0, 2.0, LIT);
         }
-        let word = if sure { "SURE?" } else { word };
+        let word = if sure { "CONFIRM?" } else { word };
         let long = p.wide(Face::Bold, 13.0, word).min(w - 12.0);
         p.fit(Face::Bold, 13.0, word, x + (w - long) * 0.5, y + h * 0.5, w - 12.0, if on || lit || sure { INK } else { BONE });
     }
@@ -957,8 +957,8 @@ impl Studio {
         let mut bx = x + w;
         let mut put = |s: &Studio, p: &mut Pen<Do>, d: Do, word: &str, bw: f32, on: bool| { bx -= bw; s.button(p, d, word, [bx, 138.0, bw - 8.0, 38.0], on) };
         match &self.club {
-            Some(c) => put(self, p, Do::Club, &if c.1 == self.book { format!("{} PLAY OUT OF THIS", c.0) } else { format!("USE IT FOR THE {}", c.0) }, 330.0, c.1 == self.book),
-            None => put(self, p, Do::Quick, if self.kept.quick.as_ref() == Some(&self.book) { "YOURS IN QUICK PLAY" } else { "USE IT IN QUICK PLAY" }, 270.0, self.kept.quick.as_ref() == Some(&self.book)),
+            Some(c) => put(self, p, Do::Club, &if c.1 == self.book { format!("{} USE THIS PLAYBOOK", c.0) } else { format!("USE IT FOR THE {}", c.0) }, 330.0, c.1 == self.book),
+            None => put(self, p, Do::Quick, if self.kept.quick.as_ref() == Some(&self.book) { "USED IN QUICK PLAY" } else { "USE IT IN QUICK PLAY" }, 270.0, self.kept.quick.as_ref() == Some(&self.book)),
         }
         if own {
             put(self, p, Do::Delete, "DELETE", 110.0, false);
@@ -967,9 +967,9 @@ impl Studio {
         let shown = self.shown();
         let y = 224.0;
         if own {
-            p.tabs(&[("IN THE BOOK", Do::More(false)), ("PUT MORE IN", Do::More(true))], self.more as usize, x, y, 38.0, 13.0);
+            p.tabs(&[("PLAYS IN THIS PLAYBOOK", Do::More(false)), ("ADD PLAYS", Do::More(true))], self.more as usize, x, y, 38.0, 13.0);
         } else {
-            p.t(Face::Mono, 12.0, "PRESS A PLAY TO DRAW YOUR OWN FROM IT. MAKE A COPY OF THE BOOK TO CHANGE WHAT IS IN IT.", x, y + 19.0, DIM);
+            p.t(Face::Mono, 12.0, "CLICK A PLAY TO EDIT A COPY OF IT. COPY THE PLAYBOOK TO CHANGE ITS PLAYS.", x, y + 19.0, DIM);
         }
         p.right(Face::Mono, 12.0, &format!("{} PLAYS", shown.len()), x + w, y + 19.0, DIM);
         let y = y + 50.0;
@@ -1002,7 +1002,7 @@ impl Studio {
                 let d = Do::Put(k);
                 let on = p.place(d, cx + cw - 84.0, cy + 8.0, 76.0, 26.0);
                 p.rect(cx + cw - 84.0, cy + 8.0, 76.0, 26.0, if on { LIT } else { LINE }, 1.0);
-                p.center(Face::Bold, 11.0, if self.more { "PUT IN" } else { "TAKE OUT" }, cx + cw - 46.0, cy + 21.0, if on { INK } else { BONE });
+                p.center(Face::Bold, 11.0, if self.more { "PUT IN" } else { "REMOVE" }, cx + cw - 46.0, cy + 21.0, if on { INK } else { BONE });
             }
         }
         if self.rows > 0 {
@@ -1022,7 +1022,7 @@ impl Studio {
         self.button(p, Do::Title, if self.typing.is_some() { "DONE" } else { "RENAME" }, [edge + 138.0 + if self.typing.is_some() { 720.0 } else { l + 24.0 }, top + 4.0, 100.0, 32.0], false);
         let x = p.w - edge;
         self.button(p, Do::Save, "SAVE", [x - 170.0, top, 170.0, 46.0], true);
-        self.button(p, Do::Try, if self.coming.is_some() { ["PLAYING IT", "PLAYING IT .", "PLAYING IT . .", "PLAYING IT . . ."][(self.clock * 3.0) as usize % 4] } else { "TRY IT" }, [x - 360.0, top, 180.0, 46.0], false);
+        self.button(p, Do::Try, if self.coming.is_some() { ["RUNNING THE PLAY", "RUNNING THE PLAY .", "RUNNING THE PLAY . .", "RUNNING THE PLAY . . ."][(self.clock * 3.0) as usize % 4] } else { "TRY IT" }, [x - 360.0, top, 180.0, 46.0], false);
         self.button(p, Do::Undo, "UNDO", [x - 470.0, top, 100.0, 46.0], false);
         if self.was.is_some() {
             self.button(p, Do::Scrap, "DELETE", [x - 580.0, top, 100.0, 46.0], false);
@@ -1038,12 +1038,12 @@ impl Studio {
         let foot = p.h - 84.0;
         let (say, c) = match (self.ask, self.d.wrong()) {
             (Some(a), _) => (match a {
-                Ask::Snaps => "WHO SNAPS IT? PRESS THEM ON THE FIELD.",
-                Ask::Has(0) => "WHO GETS THE SNAP? PRESS THEM ON THE FIELD.",
-                Ask::Has(_) | Ask::Gives => "WHO GETS IT? PRESS THEM ON THE FIELD.",
-                Ask::Fakes(_) => "WHO DO THEY FAKE IT TO? PRESS THEM ON THE FIELD.",
+                Ask::Snaps => "CLICK THE PLAYER WHO SNAPS THE BALL.",
+                Ask::Has(0) => "CLICK THE PLAYER WHO GETS THE SNAP.",
+                Ask::Has(_) | Ask::Gives => "CLICK THE PLAYER WHO GETS THE BALL.",
+                Ask::Fakes(_) => "CLICK THE PLAYER THEY FAKE THE HANDOFF TO.",
             }.to_string(), LIT),
-            (_, Some(w)) => (format!("NOT YET: {w}."), RED),
+            (_, Some(w)) => (format!("CAN'T SAVE YET: {w}."), RED),
             _ => (words(&self.d), BONE),
         };
         p.para(Face::Mono, 14.0, &say, cx, foot + 4.0, cw, 2, c);
@@ -1060,12 +1060,12 @@ impl Studio {
             at += 32.0;
         }
         if self.d.from == "CUSTOM" {
-            p.t(Face::Mono, 12.0, "NOW: ONE OF YOUR OWN", x, at + 14.0, LIT);
+            p.t(Face::Mono, 12.0, "CURRENT: CUSTOM FORMATION", x, at + 14.0, LIT);
         }
         at += 34.0;
-        self.button(p, Do::Flip, "FLIP IT", [x, at, w, 36.0], false);
-        let line = ["AS IT FITS", "STRAIGHT AHEAD", "TO THE SIDE", "POWER", "COUNTER"][self.d.line as usize % 5];
-        self.button(p, Do::Line, &format!("LINE: {line}"), [x, at + 42.0, w, 36.0], false);
+        self.button(p, Do::Flip, "FLIP THE PLAY", [x, at, w, 36.0], false);
+        let line = ["AUTOMATIC", "STRAIGHT AHEAD", "OUTSIDE", "POWER", "COUNTER"][self.d.line as usize % 5];
+        self.button(p, Do::Line, &format!("LINE BLOCKING: {line}"), [x, at + 42.0, w, 36.0], false);
     }
 
     /// Whoever is chosen, and what they do.
@@ -1077,14 +1077,14 @@ impl Studio {
         p.center(Face::Big, 30.0, SHORT[k], x + 32.0, y + 62.0, INK);
         p.fit(Face::Bold, 19.0, WHOLE[k], x + 80.0, y + 50.0, w - 80.0, LIT);
         let catches = self.d.catches(k);
-        let what = if has { "HAS THE BALL IN THIS PLAY" } else if self.d.snap[0] as usize == k && !catches { "SNAPS IT, THEN BLOCKS" } else if catches { "RUNS A ROUTE, CAN CATCH" } else if m.does == Does::Runs && m.way.is_empty() { "NO ROUTE YET: DRAW ONE" } else if m.way.is_empty() { "BLOCKS" } else { "GOES THERE, THEN BLOCKS" };
+        let what = if has { "HAS THE BALL IN THIS PLAY" } else if self.d.snap[0] as usize == k && !catches { "SNAPS IT, THEN BLOCKS" } else if catches { "RUNS A ROUTE, CAN CATCH" } else if m.does == Does::Runs && m.way.is_empty() { "NO ROUTE YET: DRAW ONE" } else if m.way.is_empty() { "BLOCKS" } else { "RUNS THE ROUTE, THEN BLOCKS" };
         p.fit(Face::Mono, 12.0, what, x + 80.0, y + 76.0, w - 80.0, DIM);
         let mut at = y + 110.0;
         let half = (w - 8.0) * 0.5;
         self.button(p, Do::Runs(false), "BLOCKS", [x, at, half, 40.0], m.does == Does::Blocks && !has);
         self.button(p, Do::Runs(true), "RUNS A ROUTE", [x + half + 8.0, at, half, 40.0], m.does == Does::Runs);
         at += 48.0;
-        self.button(p, Do::First, if self.d.first == Some(k as u8) { "FIRST READ" } else { "MAKE THEM THE FIRST READ" }, [x, at, w, 40.0], self.d.first == Some(k as u8));
+        self.button(p, Do::First, if self.d.first == Some(k as u8) { "FIRST READ" } else { "SET AS FIRST READ" }, [x, at, w, 40.0], self.d.first == Some(k as u8));
         at += 62.0;
         p.head("ROUTES", x, at + 4.0, w);
         at += 24.0;
@@ -1100,10 +1100,10 @@ impl Studio {
         if m.moves.is_some() {
             self.button(p, Do::Still, "NO MOTION", [x, at, w, 36.0], false);
         } else {
-            p.para(Face::Mono, 12.0, "CHOOSE MOTION ABOVE THE FIELD AND PULL THEM TO WHERE THEY GO BEFORE THE SNAP.", x, at + 10.0, w, 3, DIM);
+            p.para(Face::Mono, 12.0, "CHOOSE MOTION ABOVE THE FIELD, THEN DRAG THE PLAYER TO WHERE THEY MOVE BEFORE THE SNAP.", x, at + 10.0, w, 3, DIM);
         }
         at += 92.0;
-        let say = if m.does == Does::Blocks && !has { "THEY BLOCK: THE LINE YOU DRAW IS WHERE THEY GO TO DO IT. PRESS RUNS A ROUTE FIRST TO MAKE THEM A RECEIVER." } else { "PULL A CORNER OF A ROUTE TO MOVE IT. RIGHT CLICK SOMEBODY TO TAKE THEIR ROUTE AWAY." };
+        let say = if m.does == Does::Blocks && !has { "THIS PLAYER BLOCKS. THE LINE YOU DRAW IS THEIR PATH TO THE BLOCK. CHOOSE RUNS A ROUTE TO MAKE THEM A RECEIVER." } else { "DRAG A CORNER OF A ROUTE TO MOVE IT. RIGHT CLICK A PLAYER TO DELETE THEIR ROUTE." };
         p.para(Face::Mono, 12.0, say, x, at, w, 3, DIM);
     }
 
@@ -1139,7 +1139,7 @@ impl Studio {
             self.played(p, &t, at, &to, [x, y, w, h], s);
             self.trace = Some((t, at));
             self.button(p, Do::Back, "BACK TO DRAWING", [x + w - 190.0, y + 12.0, 178.0, 34.0], false);
-            self.button(p, Do::Try, "ONCE MORE", [x + w - 320.0, y + 12.0, 122.0, 34.0], false);
+            self.button(p, Do::Try, "RUN AGAIN", [x + w - 320.0, y + 12.0, 122.0, 34.0], false);
             return;
         }
         let from = p.out.len();
@@ -1267,20 +1267,20 @@ impl Studio {
             }
             let half = (iw - 6.0) * 0.5;
             let (r1, r2) = (top + 46.0, top + 88.0);
-            let (run, throw) = if next.is_some() { ("MAY RUN", "MAY THROW") } else { ("RUNS", "THROWS") };
+            let (run, throw) = if next.is_some() { ("CAN RUN", "CAN THROW") } else { ("RUNS", "THROWS") };
             self.button(p, Do::Step(i, Part::Runs), run, [at + 8.0, r1, half, 36.0], s.runs);
             self.button(p, Do::Step(i, Part::Throws), throw, [at + 14.0 + half, r1, half, 36.0], s.throws);
             match next {
                 Some(_) => {
-                    self.button(p, Do::Step(i, Part::Tosses), if s.tosses { "TOSSES IT TO" } else { "HANDS IT TO" }, [at + 8.0, r2, half + 20.0, 36.0], false);
-                    self.button(p, Do::Step(i, Part::Late), &if s.after < 0.05 { "AT ONCE".into() } else { format!("{:.1} S", s.after) }, [at + 34.0 + half, r2, half - 20.0, 36.0], false);
+                    self.button(p, Do::Step(i, Part::Tosses), if s.tosses { "TOSSES TO" } else { "HANDS OFF TO" }, [at + 8.0, r2, half + 20.0, 36.0], false);
+                    self.button(p, Do::Step(i, Part::Late), &if s.after < 0.05 { "RIGHT AWAY".into() } else { format!("{:.1} S", s.after) }, [at + 34.0 + half, r2, half - 20.0, 36.0], false);
                 }
-                None => self.button(p, Do::Step(i, Part::Fakes), &s.fakes.map_or("FAKE IT FIRST".into(), |f| format!("FAKES TO {}", SHORT[f as usize % 11])), [at + 8.0, r2, iw, 36.0], s.fakes.is_some() || ask(Ask::Fakes(i))),
+                None => self.button(p, Do::Step(i, Part::Fakes), &s.fakes.map_or("FAKE A HANDOFF FIRST".into(), |f| format!("FAKES TO {}", SHORT[f as usize % 11])), [at + 8.0, r2, iw, 36.0], s.fakes.is_some() || ask(Ask::Fakes(i))),
             }
             at += one + gap;
         }
         if n < MOST_STEPS {
-            self.button(p, Do::Gives, "GIVE IT ON", [at, top, more, h], ask(Ask::Gives));
+            self.button(p, Do::Gives, "HAND IT OFF", [at, top, more, h], ask(Ask::Gives));
         }
     }
 }
@@ -1366,7 +1366,7 @@ mod tests {
         s.act(Do::Man(2));
         s.act(Do::First);
         assert_eq!((s.d.wrong(), s.d.kind(), s.d.from.as_str()), (None, Kind::Rpo, "RB UNDER CENTER"));
-        assert_eq!(words(&s.d), "C SNAPS IT TO RB. RB RUNS WITH IT OR TOSSES IT TO QB. QB THROWS, FIRST LOOK Z.");
+        assert_eq!(words(&s.d), "C SNAPS IT TO RB. RB RUNS WITH IT OR TOSSES TO QB. QB THROWS, FIRST LOOK Z.");
         s.act(Do::Title);
         s.typed("\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}odd one\r");
         s.act(Do::Save);

@@ -1671,3 +1671,37 @@ fn a_dive_is_aimed_and_a_low_one_finds_the_ball() {
     assert!(dive.0 > 0.97 && dive.2 != 0, "{dive:?}");
     assert!(low.1 > 0.85 && low.3 >= 0.0, "{low:?}");
 }
+
+/// Somebody who runs with the ball next to a sideline, with a tackler on the inside: along it, and seldom over it.
+#[test]
+fn a_runner_knows_where_the_sideline_is() {
+    use rayon::prelude::*;
+    let all: Vec<(bool, f32, f32)> = (1..=48u64).into_par_iter().map(|seed| {
+        let mut app = field(seed, OPEN_FIELD, 0, 1);
+        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < 0.5 { frames(&mut app, 1); }
+        let me = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|x| [x.0.index, x.0.generation]).unwrap();
+        let side = if seed % 2 == 0 { 1.0 } else { -1.0 };
+        let by = side * (play::WIDE - 1.2 - 0.05 * seed as f32) - hips(&app, me).0.z;
+        let fast = (seed % 4) as f32 * 1.5;
+        for (_, t, v) in app.world.query::<(&Limb, &mut Transform, &mut Velocity)>().filter(|x| x.0.of == me || seed % 3 == 0) {
+            (t.pos.z, v.lin.z) = (t.pos.z + by, v.lin.z + side * fast);
+        }
+        for a in app.world.query::<&mut Athlete>() {
+            a.spot.iter_mut().for_each(|s| s[1] += by);
+            (a.top[margins::traits::AWARENESS], a.gap[margins::traits::AWARENESS]) = (55.0 + (seed % 3) as f32 * 15.0, 0.0);
+        }
+        let from = hips(&app, me).0.x;
+        let mut most = -9.0f32;
+        for _ in 0..240 {
+            frames(&mut app, 1);
+            if seat(&app).1.phase != play::LIVE {
+                break;
+            }
+            most = most.max(hips(&app, me).0.z * side - play::WIDE);
+        }
+        (most > 0.0, hips(&app, me).0.x - from, most)
+    }).collect();
+    let (out, far) = (all.iter().filter(|a| a.0).count(), all.iter().map(|a| a.1).sum::<f32>() / 48.0);
+    println!("{out} of 48 went out, {far:.1} m on average");
+    assert!(out <= 9 && far > 8.0, "{out} of 48 went out, {far:.1} m on average");
+}

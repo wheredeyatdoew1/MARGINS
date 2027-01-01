@@ -10,6 +10,7 @@
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 
 pub mod actor;
+pub mod arena;
 pub mod ahead;
 pub mod body;
 pub mod brink;
@@ -42,6 +43,7 @@ pub mod league;
 pub mod lines;
 pub mod logos;
 pub mod marks;
+pub mod compose;
 pub mod low;
 #[allow(clippy::approx_constant)]
 pub mod unit;

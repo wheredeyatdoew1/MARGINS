@@ -423,9 +423,9 @@ impl Office {
             }
             self.paint_box(p, l, club, &kit, from);
         }
-        self.foot(p, keys, if about == About::Unit { &[("CLICK", "A PART"), ("DRAG", "TURN IT")] } else { &[("DRAG", "TURN THEM")] });
+        self.foot(p, keys, if about == About::Unit { &[("CLICK", "A PART"), ("DRAG", "ROTATE")] } else { &[("DRAG", "ROTATE")] });
         if let Some(t) = self.wardrobe.loads {
-            self.card(p, club, name(club), "UNIFORM", &["THE COLORS", "THE UNIT", "THE PILOT"], self.wardrobe.done, t);
+            self.card(p, club, name(club), "UNIFORM", &["COLORS", "AGON UNIT", "PILOT"], self.wardrobe.done, t);
         }
     }
 
@@ -526,9 +526,9 @@ impl Office {
         p.rect(x, y, 5.0, 92.0, LIT, 1.0);
         let (ix, iw) = (x + 26.0, w - 52.0);
         let (title, small) = match about {
-            About::Pilot => ("PILOT".to_string(), "WHAT ALL OF THEM WEAR".to_string()),
+            About::Pilot => ("PILOT".to_string(), "CLOTHES FOR THE WHOLE TEAM".to_string()),
             About::Part(i) => (PARTS[i as usize % PARTS.len()].to_string(), format!("PART {} OF {}", i + 1, PARTS.len())),
-            _ => ("ALL OF THE UNIT".into(), "PRESS A PART TO PAINT JUST THAT".into()),
+            _ => ("WHOLE UNIT".into(), "CLICK A PART TO PAINT ONLY THAT PART".into()),
         };
         p.t(Face::Mono, 11.0, &small, ix, y + 26.0, DIM);
         p.fit(Face::Big, 34.0, &title, ix, y + 58.0, iw - 70.0, BONE);
@@ -583,7 +583,7 @@ impl Office {
                     let can = slots[it].2;
                     let lit = can && p.place(Do::Part(PLAIN, 0), ix, at, iw, 32.0);
                     p.rect(ix, at, iw, 32.0, if lit { LIT } else { ROW }, if can { 1.0 } else { 0.45 });
-                    p.center(Face::Bold, 11.0, if can { "SAME AS THE REST OF THE UNIT" } else { "THE REST OF THE UNIT HAS IT TOO" }, ix + iw * 0.5, at + 16.0, if lit { INK } else if can { BONE } else { DIM });
+                    p.center(Face::Bold, 11.0, if can { "USE THE WHOLE UNIT'S COLORS" } else { "ALREADY THE SAME AS THE WHOLE UNIT" }, ix + iw * 0.5, at + 16.0, if lit { INK } else if can { BONE } else { DIM });
                     at += 46.0;
                 }
                 self.inks(p, slots[it].1, ix, at, iw, y + tall - 22.0 - at);
@@ -594,7 +594,7 @@ impl Office {
                 if let Some(i) = part {
                     let mut q = paint;
                     q.parts[i].pattern = None;
-                    list.push((Do::Part(PATTERN, -1), "AS THE REST", now.is_none(), want(q)));
+                    list.push((Do::Part(PATTERN, -1), "SAME AS UNIT", now.is_none(), want(q)));
                 }
                 list.extend(PATTERNS.iter().enumerate().map(|(k, n)| {
                     let mut q = paint;
@@ -617,7 +617,7 @@ impl Office {
                         (Do::Part(SIGN, k as i8), *n, has, want(q).map(|w| match w { Want::Unit { spec, paint, tag, .. } => Want::Unit { spec, paint, tag, bones, dot: 0.0035, yaw }, w => w }))
                     }).collect();
                     let end = self.shown(p, SIGN, &list, ix, at, iw, bottom - 66.0 - at, 3);
-                    p.para(Face::Mono, 12.0, "PRESS WHERE YOU WANT IT, AND AGAIN TO TAKE IT OFF. CLICK A PART OF THE UNIT TO MOVE ITS CREST, SIZE IT, OR HAVE IT ON ONE SIDE ONLY.", ix, end + 16.0, iw, 3, DIM);
+                    p.para(Face::Mono, 12.0, "CLICK A SPOT TO ADD OR REMOVE THE CREST. CLICK A PART OF THE UNIT TO MOVE OR RESIZE ITS CREST.", ix, end + 16.0, iw, 3, DIM);
                     self.comes_in(p, first, [x, y, w, tall]);
                     return;
                 };
@@ -637,7 +637,7 @@ impl Office {
                         p.button(Do::Part(MOVE, k as i8), word, ix + (k % 3) as f32 * (one + 8.0), at + (k / 3) as f32 * 44.0, one, 36.0, false);
                     }
                     if m != [0; 3] {
-                        p.button(Do::Part(MOVE, 6), "WHERE IT WAS", ix, at + 88.0, iw, 32.0, false);
+                        p.button(Do::Part(MOVE, 6), "RESET POSITION", ix, at + 88.0, iw, 32.0, false);
                     }
                 }
             }

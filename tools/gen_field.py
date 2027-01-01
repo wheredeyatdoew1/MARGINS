@@ -27,7 +27,7 @@ SQUAD = {
         (66, W("brute", "maul", legs="stock", feet="stock")), (18, W("raptor", "fang")), (55, W("stock", "drum", shoulders="slab", arms="slab")),
     ],
     "herons": [
-        (77, W("slab", "drum")), (18, W("blade", "visor")), (5, W("curve", "visor", shoulders="stock")), (22, W("diva", "pony")),
+        (77, W("slab", "drum")), (18, W("blade", "visor")), (5, W("curve", "mantis", shoulders="stock")), (22, W("diva", "pony")),
         (60, W("brute", "maul")), (83, W("blade", "fang", core="raptor", arms="raptor")), (44, W("stock", "visor", legs="curve", feet="curve")),
     ],
     "moths": [
@@ -43,15 +43,15 @@ SQUAD = {
         (67, W("brute", "maul", legs="stock", feet="stock")), (84, W("raptor", "fang")), (56, W("guard", "swept", legs="stock", feet="stock")),
     ],
     "lanterns": [
-        (71, W("slab", "block")), (17, W("blade", "drum")), (8, W("ace", "cage", legs="stock")), (33, W("curve", "pony", hips="diva", legs="diva", feet="diva")),
+        (71, W("slab", "block")), (17, W("blade", "lance")), (8, W("ace", "cage", legs="stock")), (33, W("curve", "pony", hips="diva", legs="diva", feet="diva")),
         (55, W("slab", "cage", legs="stock", feet="stock", hips="stock")), (87, W("raptor", "drum", legs="blade")), (48, W("guard", "bastion", core="slab")),
     ],
     "salamanders": [
         (74, W("slab", "block")), (80, W("blade", "hare")), (9, W("stock", "ram")), (3, W("raptor", "fang")),
-        (90, W("brute", "maul", legs="stock", feet="stock")), (21, W("siren", "crest")), (34, W("guard", "drum", feet="stock")),
+        (90, W("brute", "maul", legs="stock", feet="stock")), (21, W("siren", "crest")), (34, W("guard", "fork", feet="stock")),
     ],
     "yaks": [
-        (76, W("slab", "ram")), (19, W("blade", "crest")), (12, W("ace", "ram", shoulders="guard")), (30, W("diva", "cage")),
+        (76, W("slab", "ram")), (19, W("blade", "crest")), (12, W("ace", "ram", shoulders="guard")), (30, W("diva", "intake")),
         (68, W("brute", "ram", legs="stock")), (86, W("raptor", "swept")), (54, W("stock", "block", legs="slab", feet="slab")),
     ],
 }
@@ -59,13 +59,13 @@ SQUAD = {
 
 # Four more to a club for eleven on eleven: three for the line and one who blocks and catches.
 MORE = {
-    "kites": [(78, W("slab", "cage")), (64, W("slab", "bastion", arms="guard")), (59, W("stock", "block", core="slab", shoulders="slab", hips="slab")), (85, W("stock", "swept", legs="curve", feet="curve"))],
+    "kites": [(78, W("slab", "cage")), (64, W("slab", "bastion", arms="guard")), (59, W("stock", "block", core="slab", shoulders="slab", hips="slab")), (85, W("stock", "anvil", legs="curve", feet="curve"))],
     "herons": [(71, W("slab", "block")), (65, W("slab", "visor", legs="stock", feet="stock")), (56, W("stock", "crest", core="slab", arms="slab")), (87, W("guard", "bastion"))],
-    "moths": [(76, W("slab", "swept", feet="stock")), (67, W("slab", "block", arms="stock")), (58, W("stock", "ram", shoulders="slab", hips="slab")), (82, W("stock", "visor", arms="curve"))],
+    "moths": [(76, W("slab", "swept", feet="stock")), (67, W("slab", "block", arms="stock")), (58, W("stock", "ram", shoulders="slab", hips="slab")), (82, W("stock", "prism", arms="curve"))],
     "hares": [(79, W("slab", "hare", legs="stock")), (68, W("slab", "hare", arms="stock", feet="stock")), (57, W("stock", "hare", core="slab", shoulders="slab")), (86, W("stock", "hare", legs="blade", feet="blade"))],
-    "mantas": [(74, W("slab", "crest")), (62, W("slab", "ram", hips="stock")), (53, W("stock", "visor", core="slab", arms="slab")), (89, W("stock", "crest", legs="curve"))],
+    "mantas": [(74, W("slab", "crest")), (62, W("slab", "ram", hips="stock")), (53, W("stock", "anvil", core="slab", arms="slab")), (89, W("stock", "crest", legs="curve"))],
     "lanterns": [(77, W("slab", "drum")), (63, W("brute", "maul", hips="slab")), (52, W("stock", "cage", core="slab", hips="slab")), (81, W("stock", "drum", shoulders="curve", arms="curve"))],
-    "salamanders": [(70, W("slab", "ram")), (66, W("slab", "visor", shoulders="guard", arms="guard")), (51, W("stock", "drum", shoulders="slab", arms="slab")), (88, W("stock", "swept", core="curve"))],
+    "salamanders": [(70, W("slab", "ram")), (66, W("slab", "intake", shoulders="guard", arms="guard")), (51, W("stock", "drum", shoulders="slab", arms="slab")), (88, W("stock", "swept", core="curve"))],
     "yaks": [(73, W("slab", "block", shoulders="stock")), (61, W("brute", "maul", arms="slab")), (50, W("stock", "ram", core="slab", hips="slab")), (84, W("stock", "crest", arms="curve", legs="curve"))],
 }
 

@@ -12,12 +12,14 @@ pub mod coaches;
 pub mod crowd;
 pub mod fixture;
 pub mod founding;
+pub mod live;
 pub mod market;
 pub mod names;
 pub mod notebook;
 pub mod people;
 pub mod press;
 pub mod record;
+pub mod restage;
 pub mod shape;
 pub mod speech;
 pub mod sim;
@@ -204,7 +206,14 @@ pub struct Game {
     /// What the two wear, if somebody has chosen that ([`closet`]).
     #[serde(default)]
     pub wears: [Option<u8>; 2],
+    /// When it kicks off (minutes into its day; 0: whenever somebody wants it to).
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub at: u16,
     pub played: Option<Played>,
+}
+
+fn nothing(x: &u16) -> bool {
+    *x == 0
 }
 
 impl Game {
@@ -272,7 +281,7 @@ pub enum Kind {
 }
 impl Kind {
     pub fn name(self) -> &'static str {
-        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME", "THE OFFICE"][self as usize]
+        ["SIGNED", "RELEASED", "TRADE", "HIRED", "FIRED", "RETIRED", "INJURY", "RETURNS", "HONOR", "RULE CHANGE", "DRAFTED", "RESULT", "CALLED UP", "HALL OF FAME", "STAFF"][self as usize]
     }
 }
 
@@ -374,6 +383,9 @@ pub struct League {
     /// What was settled about the last game somebody watched or played.
     #[serde(default)]
     pub rule: closet::Rule,
+    /// What time it is there, and which games are on, where it has a clock of its own.
+    #[serde(default)]
+    pub live: live::Live,
     /// It is only being built.
     #[serde(default)]
     pub founding: Option<founding::Founding>,
@@ -472,7 +484,7 @@ impl League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
             rules,
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
-            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), rule: Default::default(), founding: None, hall: Vec::new(), ballot: Vec::new(),
+            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), live: live::Live::default(), rule: Default::default(), founding: None, hall: Vec::new(), ballot: Vec::new(),
         };
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..l.rules.clubs as u8 {
@@ -629,10 +641,10 @@ impl League {
         }
     }
 
-    fn new_game(&mut self, week: u32, day: u32, stage: Stage, clubs: [u8; 2]) {
+    fn new_game(&mut self, week: u32, (day, at): (u32, u16), stage: Stage, clubs: [u8; 2]) {
         let id = self.next_game;
         self.next_game += 1;
-        self.games.push(Game { id, year: self.year, week, day, stage, home: clubs[0], away: clubs[1], wears: [None; 2], played: None });
+        self.games.push(Game { id, year: self.year, week, day, stage, home: clubs[0], away: clubs[1], wears: [None; 2], at, played: None });
     }
 
     // ---- Who plays ----
@@ -740,10 +752,8 @@ impl League {
         let snaps: Vec<Snap> = before.into_iter().chain(rest).collect();
         let mut hurt = Vec::new();
         for u in who.iter().flatten() {
-            // (Half of it for those who only attack or defend, little for those who kick, and next to nothing on the bench.)
             let place = who.iter().find_map(|w| w.iter().position(|x| x == u)).unwrap_or(DRESSED);
-            let much = if place < wear::LEADS { 0.62 } else if place < STARTS { 0.12 } else { 0.16 };
-            if let Some(z) = sim::wears(self.p_mut(*u), much, &mut rng) {
+            if let Some(z) = sim::wears(self.p_mut(*u), sim::share(place), &mut rng) {
                 hurt.push((*u, z as u8));
             }
         }
@@ -984,8 +994,10 @@ impl League {
                 let stage = [Stage::Opening, Stage::Quarter, Stage::Semi, Stage::Final][(self.week - OPENING) as usize];
                 let list = self.meets(self.week);
                 let n = list.len();
+                let slots = if self.is_live() { live::slots(n) } else { Vec::new() };
                 for (k, g) in list.into_iter().enumerate() {
-                    self.new_game(self.week, if n > 2 { [THURSDAY, SATURDAY, SUNDAY, MONDAY][k % 4] } else { SUNDAY }, stage, g);
+                    let day = if n > 2 { [THURSDAY, SATURDAY, SUNDAY, MONDAY][k % 4] } else { SUNDAY };
+                    self.new_game(self.week, slots.get(k).copied().unwrap_or((day, 0)), stage, g);
                 }
             }
             DRAMA => self.drama(),
@@ -1307,6 +1319,7 @@ impl League {
     fn read(kept: &[u8]) -> Option<League> {
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(kept).ok()?;
         let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| (1..=VERSION).contains(&l.version) && (8..=CLUBS.len()).contains(&l.clubs.len()) && l.clubs.len() == l.rules.clubs as usize && !l.people.is_empty())?;
+        l.lets_go();
         if l.moves.is_empty() {
             // (Kept before there was a list of these.)
             l.moves = l.wire.iter().filter(|w| matches!(w.kind, Kind::Cut | Kind::Signed | Kind::Drafted) && w.uid != 0).map(|w| {

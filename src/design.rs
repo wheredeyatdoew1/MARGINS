@@ -111,7 +111,7 @@ impl Design {
     pub fn wrong(&self) -> Option<String> {
         let n = |k: u8| SHORT.get(k as usize).copied().unwrap_or("NOBODY");
         if self.men.len() != 11 || self.snap.iter().chain(self.steps.iter().map(|s| &s.who)).any(|k| *k > 10) || self.steps.iter().any(|s| s.fakes.is_some_and(|k| k > 10)) {
-            return Some("IT TAKES ELEVEN".into());
+            return Some("A PLAY NEEDS ELEVEN PLAYERS".into());
         }
         if self.snap[0] == self.snap[1] {
             return Some(format!("{} CAN'T SNAP IT TO THEMSELVES", n(self.snap[0])));
@@ -122,17 +122,17 @@ impl Design {
         }
         match self.steps.first() {
             None => return Some("NOBODY HAS THE BALL AFTER THE SNAP".into()),
-            Some(s) if s.who != self.snap[1] => return Some(format!("THE SNAP GOES TO {}, SO THEY COME FIRST", n(self.snap[1]))),
+            Some(s) if s.who != self.snap[1] => return Some(format!("THE SNAP GOES TO {}, SO THEIR STEP COMES FIRST", n(self.snap[1]))),
             _ => {}
         }
         if self.steps.len() > MOST_STEPS {
-            return Some("THE BALL CHANGES HANDS TOO OFTEN".into());
+            return Some("TOO MANY HANDOFFS IN ONE PLAY".into());
         }
         if self.steps.windows(2).any(|w| w[0].who == w[1].who) {
-            return Some("NOBODY GIVES THE BALL TO THEMSELVES".into());
+            return Some("A PLAYER CAN'T HAND THE BALL TO THEMSELVES".into());
         }
         if let Some(s) = self.steps.last().filter(|s| !s.runs && !s.throws) {
-            return Some(format!("{} HAS THE BALL AND NOTHING TO DO WITH IT", n(s.who)));
+            return Some(format!("{} HAS THE BALL BUT NO ACTION", n(s.who)));
         }
         if self.steps.iter().any(|s| s.throws) && !(0..11).any(|k| self.catches(k)) {
             return Some("SOMEBODY THROWS, BUT NOBODY RUNS A ROUTE".into());
@@ -145,7 +145,7 @@ impl Design {
                 return Some(format!("{}'S ROUTE HAS TOO MANY CORNERS", SHORT[i]));
             }
             if let Some(j) = (0..i).find(|j| apart(a.at, self.men[*j].at) < NEXT) {
-                return Some(format!("{} AND {} STAND IN EACH OTHER", SHORT[j], SHORT[i]));
+                return Some(format!("{} AND {} ARE TOO CLOSE TOGETHER", SHORT[j], SHORT[i]));
             }
         }
         None

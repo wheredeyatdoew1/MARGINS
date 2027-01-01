@@ -178,7 +178,7 @@ impl Bench {
                     (None, Some(place)) => shop.swap(club, place, a.k),
                     _ => false,
                 };
-                self.said = if done { "IN FROM THE NEXT PLAY ON" } else if a.place.is_none() && b.place.is_none() { "BOTH SIT ON THE BENCH" } else { "TOO BROKEN TO PLAY" };
+                self.said = if done { "COMES IN ON THE NEXT PLAY" } else if a.place.is_none() && b.place.is_none() { "BOTH ARE ON THE BENCH" } else { "TOO DAMAGED TO PLAY" };
                 self.taken = None;
                 return done.then_some(shop);
             }
@@ -280,7 +280,7 @@ impl Bench {
         let y = size.1 - bar;
         rect(out, band, y, size.0 - band, bar, see(PANEL, 1.0));
         rect(out, band, y, size.0 - band, fine(k), see(LINE, 1.0));
-        let said = if !self.said.is_empty() { self.said } else if self.taken.is_some() { "NOW WHOM IT CHANGES PLACES WITH" } else { "CHOOSE TWO TO CHANGE PLACES" };
+        let said = if !self.said.is_empty() { self.said } else if self.taken.is_some() { "NOW CHOOSE THE PLAYER TO SWAP WITH" } else { "CHOOSE TWO PLAYERS TO SWAP" };
         let spoke = self.watch.since("said", said.len() as u64);
         rect(out, x, y + bar * 0.5 - 5.0 * k, 10.0 * k, 10.0 * k, see(LIT, 1.0));
         mid(out, bold, &decode(said, spoke), x + 26.0 * k, y + bar * 0.5, see(LIT, 1.0));

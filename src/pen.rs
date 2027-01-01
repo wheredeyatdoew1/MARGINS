@@ -62,10 +62,16 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
         let k = self.k;
         let t = kit::fit(f.at(high * k), text, room * k);
         // (The smallest letters there are may still be too wide for a small window: then the end of it is left out.)
+        let whole = text;
+        let small = t.high / f.at(high * k).high;
+        if small < 0.72 {
+            kit::tight("SMALL", whole, small);
+        }
         let mut text = std::borrow::Cow::from(text);
         while text.len() > 3 && kit::wide(t, &text) > room * k + 1.0 {
             let cut: String = text.trim_end_matches('.').chars().rev().skip(1).collect::<Vec<_>>().into_iter().rev().collect();
             text = format!("{}..", cut.trim_end()).into();
+            kit::tight("CUT", whole, small);
         }
         let text = &text;
         kit::mid(self.out, t, text, x * k, y * k, see(c, 1.0)) / k
@@ -82,6 +88,7 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
         let mut y = y;
         for (i, l) in lines.into_iter().take(most).enumerate() {
             let l = if i + 1 == most && n > most {
+                kit::tight("LINES", text, 1.0);
                 let mut l = l;
                 while l.len() > 4 && self.wide(f, high, &l) + self.wide(f, high, "...") > room {
                     l.pop();
@@ -141,6 +148,10 @@ impl<D: Copy + PartialEq> Pen<'_, D> {
         let room = w - 24.0;
         let k = self.k;
         let t = kit::fit(Face::Bold.at(high * k), word, room * k);
+        let small = t.high / Face::Bold.at(high * k).high;
+        if small < 0.75 {
+            kit::tight("BUTTON", word, small);
+        }
         kit::center(self.out, t, word, (x + w * 0.5) * k, (y + h * 0.5) * k, see(c, 1.0));
         lit
     }

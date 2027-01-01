@@ -38,6 +38,7 @@ mod outlook;
 mod pads;
 mod pen;
 mod pilot;
+mod recap;
 mod replay;
 mod seat;
 mod settings;
@@ -52,6 +53,7 @@ mod catches;
 mod throws;
 mod studio;
 mod trying;
+mod ticker;
 mod ui;
 mod versus;
 mod window;
@@ -98,7 +100,7 @@ margins heads [--clubs C,0] [--on NUMBER] [--size 2400x900] [--out D]
 margins film [--drill 0|1] [--side 0|1] [--seed S] --at 100,120,... [--beside 1] [--hand 1] [--menu 1]
                                            [--size 1280x720] [--out shots]
                                            pictures of those frames, as the window shows them (--beside 1: from the sideline; --on 0: only the one in that slot, 50 to 52 a referee;
-                                           --hand 1: as if a person played, who does nothing; --menu 1: paused, 2: wear and tear, 3 to 7: a page of the settings; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive); --worn 0,0,100,0,0,0: that much gone of head, body, arms and legs once the play is on)";
+                                           --hand 1: as if a person played, who does nothing; --menu 1: paused, 2: wear and tear, 3 to 10: a page of the settings, 20 and 21: the cards before a snap; --cam 1 broadcast, 2 sideline, 3 first person; --theater 1: the replay as a theater; with --drill 3 one robot alone: --agility 45, --moves 1 turns, 2 jukes, 3 hurdles; with --drill 0 --moves 10 a shoulder high, 11 low, 12 a stiff arm, 13 a dive); --worn 0,0,100,0,0,0: that much gone of head, body, arms and legs once the play is on)";
 
 struct Args {
     what: String,
@@ -1068,6 +1070,7 @@ fn main() -> ExitCode {
             "desks" => film::desks(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "bay" => film::bay(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
+            "recap" => film::recap(a.seed, a.plays as usize, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "front" => film::front(&a.at, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "" => window::open(a.asked.then_some((a.drill, a.side)), a.seeded.then_some(a.seed), a.fault),
             _ => Err(HELP.into()),
