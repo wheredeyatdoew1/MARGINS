@@ -1650,6 +1650,13 @@ mod tests {
             assert!(now < live::clock() + 400_000_000, "never two at once");
         }
         l.live.paused = true;
+        // (Whatever is large in one of them can be shown in another: it is found among what has been told.)
+        for a in &l.live.air {
+            for s in a.told().iter().filter(|s| s.weight() >= 2 && crate::recap::seen(s)) {
+                let ask = crate::recap::Ask::about(&l, a.game, s).expect("nothing to play again");
+                assert!((ask.want.quarter, ask.want.end, ask.want.ball, ask.want.yards) == (s.quarter, s.end, s.ball, s.yards) && !ask.says.is_empty());
+            }
+        }
         let (id, other) = (l.live.air[0].game, l.live.air[1].game);
         let next = l.games.iter().find(|g| g.week == l.week && g.played.is_none() && l.on_air(g.id).is_none()).map(|g| g.id);
         o.l = Some(l);

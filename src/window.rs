@@ -1645,9 +1645,7 @@ impl Game {
             return;
         }
         let Some(l) = &self.office.l else { return };
-        let plays = match l.on_air(game) { Some(a) => a.told(), None => l.game(game).and_then(|g| g.played.as_ref()).map_or(&[][..], |p| &p.snaps) };
-        let Some(k) = plays.iter().rposition(|x| (x.quarter, x.left, x.end, x.ball) == (s.quarter, s.left, s.end, s.ball)) else { return };
-        if let Some(a) = crate::recap::Ask::of(l, game, k, crate::office::tells(l, s)) {
+        if let Some(a) = crate::recap::Ask::about(l, game, s) {
             logbook::note(format!("a play of game {game} is played again for a cutaway"));
             (self.cut_at, self.cut_for) = (Some(Instant::now()), 0.0);
             self.cut.asks(a, self.scenes.clone(), false);

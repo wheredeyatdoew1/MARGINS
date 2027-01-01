@@ -47,6 +47,12 @@ impl Ask {
         }).collect();
         Some(Ask { from: restage::before(snaps, number)?, want, says, gone, f: Arc::new(f) })
     }
+    /// One that has just been heard of.
+    pub fn about(l: &League, game: u32, s: &Snap) -> Option<Ask> {
+        let plays = match l.on_air(game) { Some(a) => a.told(), None => &l.game(game)?.played.as_ref()?.snaps };
+        let k = plays.iter().rposition(|x| (x.quarter, x.left, x.end, x.ball) == (s.quarter, s.left, s.end, s.ball))?;
+        Ask::of(l, game, k, crate::office::tells(l, s))
+    }
     fn who(&self, u: Uid) -> Option<&Dressed> {
         self.f.who.iter().flatten().chain(&self.gone).find(|d| d.uid == u)
     }
