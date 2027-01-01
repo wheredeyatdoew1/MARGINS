@@ -188,6 +188,12 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         } else {
             // (MARGINS_READS=1: with the play art asked for before every snap; 2: both sides' of it.)
             let reads = std::env::var("MARGINS_READS").unwrap_or_default();
+            // (MARGINS_CALL=12: the offense goes to this one of its book.)
+            if let Some(k) = std::env::var("MARGINS_CALL").ok().and_then(|k| k.parse::<u32>().ok()).filter(|k| p.phase == margins::play::SET && p.call != margins::books::nth(&p, *k)) {
+                let (e, mut p) = crate::game(app);
+                p.asks = margins::seven::asks(k, false, false);
+                app.world.insert(e, p);
+            }
             eye.reads = !reads.is_empty() && p.phase == margins::play::SET;
             ui.watches |= reads == "2";
             eye.follow(&app.world, &p, dt);
