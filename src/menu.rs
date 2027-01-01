@@ -16,6 +16,8 @@ pub enum Screen {
     Versus,
     /// Franchise mode ([`crate::office`]).
     Office,
+    /// Playbooks, and plays of one's own ([`crate::studio`]).
+    Books,
     /// The game itself.
     Field,
 }
@@ -41,6 +43,7 @@ enum Way {
     Franchise,
     Match { eleven: bool },
     Settings,
+    Books,
     /// Nothing yet.
     Soon,
 }
@@ -60,7 +63,7 @@ const MODES: [Mode; 11] = [
     Mode { name: "HEAD TO HEAD", large: true, tiles: &[("TWO PEOPLE", "One club each, on one screen or two.", Way::Soon)] },
     Mode { name: "DREAM TEAM", large: true, tiles: &[("ANYBODY, TOGETHER", "The best of every league you have run, in one line-up.", Way::Soon)] },
     Mode { name: "TRAINING CAMP", large: false, tiles: &[("DRILLS", "Every move by itself, as often as you like.", Way::Soon)] },
-    Mode { name: "CREATION CENTER", large: false, tiles: &[("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
+    Mode { name: "CREATION CENTER", large: false, tiles: &[("PLAYBOOKS", "Draw plays of your own: who stands where, who gets the ball, who runs which route. Put them into books, and play out of them.", Way::Books), ("CLUBS OF YOUR OWN", "Names, colors, logos, a garage. For now every pilot, unit and uniform in a franchise can be made over.", Way::Soon)] },
     Mode { name: "NEWS", large: false, tiles: &[("NOTHING NEW", "What has changed, build by build.", Way::Soon)] },
     Mode { name: "EXTRAS", large: false, tiles: &[("THE SHELF", "Trophies, records, the best plays.", Way::Soon)] },
     Mode { name: "SETTINGS", large: false, tiles: &[("AS YOU LIKE IT", "Graphics, performance, sound, controls and the game itself: 50 settings on five pages. In a game: pause it and press O.", Way::Settings)] },
@@ -215,7 +218,7 @@ impl Menu {
                     out.push(Act::Row((self.line as i32 - by).rem_euclid(self.lines() as i32 + 1) as usize));
                 }
             }
-            Screen::Office | Screen::Field => {}
+            Screen::Office | Screen::Books | Screen::Field => {}
         }
         if fresh & (SNAP | A | AGAIN) != 0 {
             out.push(Act::Go);
@@ -244,6 +247,7 @@ impl Menu {
                     self.step(0.0);
                 }
                 Way::Franchise => self.show(Screen::Office),
+                Way::Books => self.show(Screen::Books),
                 _ => {}
             },
             (Screen::Versus, Act::Back) => self.show(Screen::Hub),
@@ -306,6 +310,7 @@ impl Menu {
         match (self.at, a) {
             (Screen::Hub, Act::Go) => match self.way() {
                 Way::Franchise => Some("FRANCHISE"),
+                Way::Books => Some("PLAYBOOKS"),
                 Way::Match { eleven } => Some(if eleven { "11 ON 11" } else { "7 ON 7" }),
                 _ => None,
             },
@@ -334,7 +339,7 @@ impl Menu {
         match self.at {
             Screen::Hub => self.hub(&mut out, size, k, hot, keys),
             Screen::Versus => self.versus(&mut out, size, k, hot, keys),
-            Screen::Office | Screen::Field => {}
+            Screen::Office | Screen::Books | Screen::Field => {}
         }
         out
     }

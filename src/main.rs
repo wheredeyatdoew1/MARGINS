@@ -49,6 +49,7 @@ mod sounds;
 mod steps;
 mod theater;
 mod throws;
+mod studio;
 mod trying;
 mod ui;
 mod versus;
@@ -1042,6 +1043,7 @@ fn main() -> ExitCode {
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "sheet" => sheet(),
+            "studio" => film::studio(a.seed, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "desks" => film::desks(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "bay" => film::bay(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),

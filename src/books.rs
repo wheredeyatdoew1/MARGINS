@@ -47,8 +47,10 @@ static GIVEN: LazyLock<(Vec<Call>, Vec<Book>)> = LazyLock::new(|| {
 struct Own {
     plays: Vec<&'static Call>,
     books: Vec<&'static Book>,
+    /// Books somebody threw away: whoever plays out of one goes on with it, and nobody finds it any more.
+    gone: Vec<String>,
 }
-static OWN: RwLock<Own> = RwLock::new(Own { plays: Vec::new(), books: Vec::new() });
+static OWN: RwLock<Own> = RwLock::new(Own { plays: Vec::new(), books: Vec::new(), gone: Vec::new() });
 fn own<T>(f: impl FnOnce(&Own) -> T) -> T {
     f(&OWN.read().unwrap_or_else(|e| e.into_inner()))
 }
@@ -87,7 +89,7 @@ pub fn usual() -> u32 {
 /// All there are now, each once: of one's own that were changed only the newest.
 pub fn list() -> Vec<u32> {
     let n = usual() + own(|o| o.books.len()) as u32;
-    (0..n).filter(|k| find(book(*k).name) == Some(*k)).collect()
+    (0..n).filter(|k| !book(*k).name.starts_with('~') && find(book(*k).name) == Some(*k)).collect()
 }
 /// Everything of one's own since the game runs, in its order, so that somebody else can count it the same way (the log).
 pub fn kept() -> Kept {
@@ -98,7 +100,7 @@ pub fn kept() -> Kept {
     })
 }
 pub fn find(name: &str) -> Option<u32> {
-    let own = own(|o| o.books.iter().rposition(|b| b.name == name)).map(|k| usual() + k as u32);
+    let own = own(|o| o.books.iter().rposition(|b| b.name == name && !o.gone.iter().any(|g| g == name))).map(|k| usual() + k as u32);
     own.or_else(|| GIVEN.1.iter().position(|b| b.name == name).map(|k| k as u32))
 }
 
@@ -178,8 +180,19 @@ pub struct List {
 /// So many plays one book can have, and so many of one's own there can be.
 pub const MOST: usize = 200;
 
+/// Where else it is kept, for whoever only tries this out.
+pub static PLACE: RwLock<Option<PathBuf>> = RwLock::new(None);
+
 pub fn file() -> Option<PathBuf> {
+    if let Some(p) = PLACE.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Some(p);
+    }
     russet_core::cache::folder().map(|f| f.with_file_name("margins-playbooks.json"))
+}
+
+/// Nobody finds the book with this name any more.
+pub fn drops(name: &str) {
+    OWN.write().unwrap_or_else(|e| e.into_inner()).gone.push(name.into());
 }
 
 /// Puts what was kept among the others. Of what can't be played there is nothing to see but in the list of it.
@@ -191,6 +204,7 @@ pub fn takes(k: &Kept) {
     }).collect();
     {
         let mut o = OWN.write().unwrap_or_else(|e| e.into_inner());
+        o.gone.retain(|g| !k.books.iter().any(|b| b.name == *g));
         for c in plays {
             if !o.plays.iter().any(|x| std::ptr::eq(*x, c)) {
                 o.plays.push(c);

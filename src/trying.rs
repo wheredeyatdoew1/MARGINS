@@ -105,3 +105,83 @@ pub fn tries(a: &Args) -> Result<Value, String> {
     let _ = eleven::PLAYS.len();
     Ok(json!({ "plays": each.len(), "as_drawn": mean("as_drawn"), "off": mean("off"), "lost": mean("lost"), "yards": mean("yards"), "thrown": mean("thrown"), "caught": mean("caught"), "picked": mean("picked") }))
 }
+
+// ---- For whoever draws one and wants to see it.
+
+/// Somebody at one moment: where (from the ball, up the field and across), whether he is theirs, whether he has it, and
+/// which of the eleven he is.
+pub struct Dot {
+    pub at: [f32; 2],
+    pub theirs: bool,
+    pub has: bool,
+    pub who: usize,
+}
+pub struct Frame {
+    pub men: Vec<Dot>,
+    pub ball: [f32; 2],
+}
+/// A play from above: so many pictures a second, from a moment before the snap to the whistle, and what came of it.
+pub struct Trace {
+    pub frames: Vec<Frame>,
+    /// When the ball is snapped (s).
+    pub snap: f32,
+    pub end: String,
+}
+const RATE: f32 = 30.0;
+impl Trace {
+    pub fn long(&self) -> f32 {
+        self.frames.len() as f32 / RATE
+    }
+    pub fn at(&self, t: f32) -> Option<&Frame> {
+        self.frames.get(((t * RATE) as usize).min(self.frames.len().max(1) - 1))
+    }
+    /// Where the ball has been by then.
+    pub fn ball(&self, t: f32) -> Vec<[f32; 2]> {
+        let (a, b) = ((self.snap * RATE) as usize, ((t * RATE) as usize).min(self.frames.len()));
+        self.frames.iter().take(b).skip(a).step_by(2).map(|f| f.ball).collect()
+    }
+}
+
+/// Plays it out once.
+pub fn watch(app: &mut russet_core::app::App, d: design::Design) -> Option<Trace> {
+    // (By a name nobody gives a play of their own, so that it is never taken for the one that is kept.)
+    let name = format!("~{}", d.name);
+    books::takes(&books::Kept { plays: vec![design::Design { name: name.clone(), ..d }], books: vec![books::List { name: "~".into(), about: String::new(), plays: vec![name.clone()] }], quick: None });
+    let (call, book) = (books::named(&name)?, books::find("~")?);
+    app.frame(app.cfg.frame_ns);
+    next(app, call, book, None);
+    let mut out = Trace { frames: Vec::new(), snap: 0.0, end: String::new() };
+    let mut live = false;
+    for n in 0..60 * 50u32 {
+        app.frame(app.cfg.frame_ns);
+        let p = game(app).1;
+        // (A second of it while they still stand there, or somebody is in motion.)
+        if n % 2 == 0 && p.call == call && (p.phase == play::SET || p.phase == play::LIVE || p.phase == play::OVER) {
+            let side = if p.flip == 0 { 1.0 } else { -1.0 };
+            let at: std::collections::HashMap<[u32; 2], Vec3> = app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().filter(|x| x.0.limb == 0).map(|(l, t)| (l.of, t.pos)).collect();
+            let men: Vec<Dot> = app.world.query_ref::<(Entity, &Athlete)>().filter_map(|(e, a)| {
+                let q = at.get(&[e.index, e.generation])?;
+                Some(Dot { at: [q.x - p.line, side * q.z], theirs: a.team == 1, has: a.carries != 0, who: design::who(a.slot).unwrap_or(99) })
+            }).collect();
+            let ball = app.world.query_ref::<(&margins::flight::Ball, &russet_core::components::Transform)>().next().map_or(Vec3::ZERO, |b| b.1.pos);
+            out.frames.push(Frame { men, ball: [ball.x - p.line, side * ball.z] });
+            if p.phase == play::SET && p.moved == 0 && out.frames.len() > RATE as usize {
+                out.frames.remove(0);
+            }
+            if p.phase == play::LIVE && !live {
+                (live, out.snap) = (true, out.frames.len() as f32 / RATE);
+            }
+        }
+        if p.phase == play::OVER && live && p.clock > 0.7 {
+            let yards = (p.gain / margins::seven::YARD).round() as i32;
+            let much = format!("{yards:+} YARD{}", if yards.abs() == 1 { "" } else { "S" });
+            out.end = match ENDED[p.result.min(16) as usize] {
+                _ if p.flag != 0 => "A FLAG".into(),
+                "tackled" | "out" => much,
+                e => e.to_uppercase(),
+            };
+            return Some(out);
+        }
+    }
+    None
+}

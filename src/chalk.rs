@@ -26,11 +26,14 @@ pub struct Art {
 /// What the play `k` of theirs looks like.
 pub fn art(p: &Play, k: u32, flip: bool, defends: bool) -> Art {
     let mut q = *p;
+    if defends { q.cover = k } else { q.call = books::nth(&q, k) }
+    of(q, flip, defends)
+}
+fn of(mut q: Play, flip: bool, defends: bool) -> Art {
     (q.kick, q.tries) = (0, 0);
     // (In the middle of the field: the same picture wherever they are.)
     (q.line, q.first) = (-10.0 * YARD, 0.0);
     q.flip = (q.flip ^ flip as u32) & 1;
-    if defends { q.cover = k } else { q.call = books::nth(&q, k) }
     let at = |x: f32, z: f32| [z, x - q.line];
     let mut a = Art::default();
     if q.eleven == 0 {
@@ -80,6 +83,11 @@ pub fn art(p: &Play, k: u32, flip: bool, defends: bool) -> Art {
         }
     }
     a
+}
+
+/// The one that is called, as it is.
+pub fn called(p: &Play) -> Art {
+    of(*p, false, false)
 }
 
 /// A play that was drawn, as it was.

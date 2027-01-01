@@ -825,6 +825,77 @@ pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64])
     Ok(written)
 }
 
+/// Pictures of the playbooks: the books, a play that is drawn by hand from nothing (the ball snapped to the runner, who runs
+/// it or tosses it to the passer), and how it goes when it is tried.
+pub fn studio(seed: u64, size: (u32, u32), out: &str) -> Result<Vec<String>, String> {
+    use crate::studio::{Do, Event, Part, Studio, Tool};
+    margins::plug_in();
+    let place = std::env::temp_dir().join(format!("margins-books-{}.json", std::process::id()));
+    *margins::books::PLACE.write().map_err(|e| e.to_string())? = Some(place.clone());
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+    let px = (size.0 as f32, size.1 as f32);
+    let view = View { eye: glam::Vec3::new(0.0, 30.0, 0.0), target: glam::Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
+    let (mut s, mut written) = (Studio::default(), Vec::new());
+    let mut take = |s: &mut Studio, n: u64| -> Result<(), String> {
+        s.step(None, 0.4);
+        s.draw(px);
+        let shapes = s.draw(px);
+        written.push(shot(&mut r, &mut field, &f, n, &view, shapes, &[], None, Vec::new())?);
+        Ok(())
+    };
+    s.opens(None);
+    s.act(Do::Book(2));
+    take(&mut s, 1)?;
+    s.act(Do::New);
+    take(&mut s, 2)?;
+    s.act(Do::More(true));
+    take(&mut s, 3)?;
+    s.act(Do::Draw);
+    take(&mut s, 4)?;
+    let under = margins::design::NAMES.iter().position(|n| *n == "RB UNDER CENTER").unwrap_or(0);
+    for d in [Do::From(under), Do::Step(0, Part::Who), Do::Man(4), Do::Gives] {
+        s.act(d);
+    }
+    take(&mut s, 5)?;
+    for d in [Do::Man(0), Do::Step(0, Part::Runs), Do::Step(0, Part::Tosses), Do::Step(0, Part::Late)] {
+        s.act(d);
+    }
+    // (By hand: press somebody, pull, let go.)
+    for (k, way) in [(1, vec![[11.0, 0.0], [18.0, 6.0]]), (2, vec![[9.0, 0.0], [7.5, -1.5]]), (3, vec![[6.0, -1.0], [9.0, -12.0]]), (4, vec![[-3.4, 3.4], [2.5, 5.0]])] {
+        s.draws(k, &way);
+    }
+    s.act(Do::Man(2));
+    s.act(Do::First);
+    s.act(Do::Tool(Tool::Motion));
+    take(&mut s, 6)?;
+    s.act(Do::Save);
+    take(&mut s, 7)?;
+    if let Event::Try(d) = s.act(Do::Try) {
+        let (to, coming) = std::sync::mpsc::channel();
+        let mut app = crate::alone(seed, crate::ELEVEN, [0; 2], margins::stage::FIRST)?;
+        let t = std::time::Instant::now();
+        let trace = crate::trying::watch(&mut app, d);
+        eprintln!("[margins] tried in {:?}: {:?}", t.elapsed(), trace.as_ref().map(|t| (t.long(), t.snap, t.end.clone())));
+        drop(to.send(trace));
+        s.waits(coming);
+        for n in 0..6 {
+            s.step(None, 0.9);
+            take(&mut s, 10 + n)?;
+        }
+    }
+    s.act(Do::Back);
+    s.act(Do::Back);
+    take(&mut s, 20)?;
+    let _ = std::fs::remove_file(place);
+    Ok(written)
+}
+
 /// Pictures of somebody at their desk: `1000 + club * 10 + role`, the day they sign; below that `office * 100 + pose`.
 pub fn desks(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
     use crate::desk::{Desk, Sitter};

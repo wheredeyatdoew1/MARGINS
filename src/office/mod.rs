@@ -74,6 +74,8 @@ pub enum Page {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Do {
     Open(Page),
+    /// What a club plays out of.
+    Books(u8),
     /// Within a page: which of its tabs, and of the second row of them.
     Sub(u8),
     Side(u8),
@@ -194,6 +196,8 @@ pub enum Event {
     /// A game is to be played: which, and whether the person plays for a club or only watches.
     Match { game: u32, plays: Option<u32> },
     Quit,
+    /// The playbooks, for this club.
+    Books(u8),
 }
 
 /// An exchange somebody could make: with whom, what they give, and a pick on top.
@@ -687,6 +691,7 @@ impl Office {
             Do::Pace(k) => self.pace = k,
             Do::Rest => self.rest = !self.rest,
             Do::WeekOf(w) => self.week = w,
+            Do::Books(c) => return Event::Books(c),
             Do::Story(k) => self.story = if self.story == Some(k) { None } else { Some(k) },
             Do::Old(k) => self.old = k as usize,
             Do::New(k) => {
@@ -1188,6 +1193,7 @@ impl Office {
             Do::Back if self.at == Page::Start => Some("MARGINS"),
             Do::Back if self.at == HOME && self.before.is_empty() => Some("FRANCHISE"),
             Do::Open(CLASS) => Some("THE DRAFT"),
+            Do::Books(_) => Some("PLAYBOOKS"),
             _ => None,
         }
     }
