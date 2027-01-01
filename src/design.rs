@@ -583,14 +583,19 @@ pub fn moves(men: &[Man], p: &mut Play) -> bool {
         left.length() > 0.8 && left.dot(to - from) > 0.0 && x.a.mode == UP
     })
 }
-/// And how he goes there.
-pub fn trots(m: &Man, p: &Play) -> Option<[Vec3; 2]> {
+/// And how he goes there: round the others. (Once he is there he waits for the ball, should it not come yet.)
+pub fn trots(men: &[Man], i: usize, p: &Play) -> Option<[Vec3; 2]> {
+    let m = &men[i];
     if p.moved == 0 || m.a.team != 0 {
         return None;
     }
-    let left = motion(p, m.a.slot)? - level(m.com);
+    let to = motion(p, m.a.slot)?;
+    let (left, course) = (to - level(m.com), to - Vec3::new(m.a.post[0], 0.0, m.a.post[1]));
+    if left.dot(course) <= 0.0 || left.length() < 0.35 {
+        return Some([(left * 2.4).clamp_length_max(2.0), Vec3::X]);
+    }
     let way = left.normalize_or(Vec3::Z);
-    Some([way * (2.6 * left.length() + 2.6).min(5.6), way])
+    Some([crate::traffic::steers(men, i, way * (2.6 * left.length() + 2.6).min(5.6), 0.80, |x| x.a.mode == UP), way])
 }
 
 /// Follows whose ball it is, step by step, before anybody thinks.

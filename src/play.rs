@@ -452,7 +452,7 @@ pub fn step(w: &mut World, f: &mut Field) {
         let o = if men[i].is(person) && p.auto == 0 { mind::by_hand(men, i, &pig, &mut p, &pad, fresh, dt) } else { mind::think(men, i, &pig, &mut p, &mut rng, dt) };
         let mut o = mind::eyes(men, i, &pig, &p, o);
         if !(men[i].is(person) && p.auto == 0) && p.kick == 0 {
-            o = mind::makes_way(men, i, &pig, &p, o);
+            o = crate::traffic::behind(men, i, &p, mind::makes_way(men, i, &pig, &p, o));
         }
         if p.phase == LIVE {
             o.go = lines::holds_back(&men[i], o.go);

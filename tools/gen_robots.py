@@ -9,6 +9,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -557,7 +558,7 @@ def mixed(c, to, k):
     return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(a, b))
 
 
-# Each club's paint job: where the second colour (`b`) and the third (`c`) go, 0 to 1. `h` is the
+# (For the page; the game has them in `robots/coat.txt`.) Each club's paint job: where the second colour (`b`) and the third (`c`) go, 0 to 1. `h` is the
 # height as a share of the shoulder's, `u` ahead, `v` out to its right, `o` = |v|, all of the
 # robot as it stands with its arms down, so a stripe runs on from plate to plate.
 LIVERIES = {
@@ -590,67 +591,34 @@ def scheme(club, away=False):
 
 
 def material(name, k, club, number, away=False):
-    """`k`: the built robot; its joints say where numbers and stripes sit."""
+    """`k`: the built robot; its joints say where numbers and stripes sit. The formulas are `robots/coat.txt`, which the
+    game (`src/forge.rs`) fills in the same way; here only what the clubs began with."""
     s, j = scheme(club, away), k.j
-    f = "%.4f"
     ci = list(CLUBS).index(club)
-    livery = LIVERIES[club]
-    d = [int(x) for x in "%02d" % number] if number > 9 else [number]
-    vars_ = [
-        ("role", "floor(base.r * 10.0)"), ("arm", "step(0.5, base.b)"), ("sg", "select(-1.0, 1.0, p.z > 0.0)"),
-        ("y0", "p.y + %s" % (f % (k.tall / 2))), ("dy", "y0 - %s" % (f % j["shoulder"])), ("dz", "abs(p.z) - %s" % (f % j["shoulder_z"])),
-        # Arms down: where a point is, and which way it faces.
-        ("q", "vec3<f32>(p.x, mix(y0, %s + 0.70711 * (dy - dz), arm), sg * mix(abs(p.z), %s + 0.70711 * (dy + dz), arm))" % (f % j["shoulder"], f % j["shoulder_z"])),
-        ("m", "vec3<f32>(n.x, mix(n.y, 0.70711 * (n.y - n.z * sg), arm), mix(n.z, sg * 0.70711 * (n.y + n.z * sg), arm))"),
-        ("h", "q.y / %s" % (f % j["shoulder"])), ("u", "q.x"), ("v", "q.z"), ("o", "abs(q.z)"),
-        ("k", livery[0]), ("lb", "sat(%s)" % livery[1]), ("lc", "sat(%s) * (1.0 - lb)" % livery[2]),
-        ("body", "mix(mix(%s, %s, lb), %s, lc)" % (s["a"], s["b"], s["c"])),
-    ]
-    # Numbers: chest and back, both shoulders. A logo on each side of the head's back half and a short name on the thigh.
-    marks = []
-
-    def digits(tag, uvx, uvy, high, when, bone=""):
-        wide = 0.62 * high
-        for i, dig in enumerate(d):
-            off = (i - (len(d) - 1) / 2) * wide
-            vars_.append(("%s%d" % (tag, i), "sheet(vec2<f32>(0.5 + (%s - (%s)) / %s, 0.5 + (%s) / %s), vec2<f32>(8.0, 8.0), %d.0)" % (uvx, f % off, f % high, uvy, f % high, dig)))
-            marks.append(("%s%d" % (tag, i), when, "mix(%s, %s, %s%d.r)" % (s["edge"], s["num"], tag, i)))
-
-    big = {"slab": 0.250, "stock": 0.205, "blade": 0.150, "curve": 0.150}[k.spec["core"]]
-    yc = j["shoulder"] - {"slab": 0.060, "stock": 0.064, "blade": 0.066, "curve": 0.060}[k.spec["core"]]
-    digits("nc", "-p.z * sign(n.x)", "y0 - %s" % (f % yc), big, "step(0.45, abs(n.x)) * (1.0 - arm) * step(%s, y0) * step(y0, %s)" % (f % (j["waist"] + 0.05), f % (j["neck"] + 0.02)))
+    big, yc = {"slab": (0.250, 0.060), "stock": (0.205, 0.064), "blade": (0.150, 0.066), "curve": (0.150, 0.060)}[k.spec["core"]]
     ss, sy, sx = {"slab": (0.170, -0.105, 0.0), "stock": (0.128, -0.070, 0.0), "blade": (0.084, -0.010, -0.030), "curve": (0.068, 0.006, 0.0)}[k.spec["shoulders"]]
-    # (The Moths wear their eyespots there.)
-    if club != "moths":
-        digits("ns", "(q.x - (%s)) * sg" % (f % sx), "q.y - %s" % (f % (j["shoulder"] + sy)), ss, "step(0.6, abs(m.z)) * arm * step(%s, q.y)" % (f % (j["shoulder"] - 0.24)))
     hy, hx, hs = {"ram": (0.170, -0.040, 0.085), "cage": (0.178, -0.036, 0.105), "drum": (0.150, -0.02, 0.001), "crest": (0.150, -0.030, 0.085), "hare": (0.156, -0.055, 0.060), "swept": (0.150, -0.030, 0.075), "block": (0.140, -0.030, 0.078), "visor": (0.186, -0.022, 0.064)}[k.spec["head"]]
-    vars_.append(("lo", "sheet(vec2<f32>(0.5 + (p.x - (%s)) * sg / %s, 0.5 + (y0 - %s) / %s), vec2<f32>(8.0, 8.0), %d.0)" % (f % hx, f % hs, f % (j["neck"] + 0.012 + hy), f % hs, 10 + ci)))
-    marks.append(("lo", "step(0.45, abs(n.z)) * (1.0 - arm) * step(%s, y0)" % (f % (j["neck"] + 0.06)), "lo.rgb"))
-    # (Written up the shin's outer side, as on the side of a car.)
-    ty = j["ankle"] + 0.52 * j["shin"]
-    vars_.append(("wo", "sheet(vec2<f32>(0.5 + (y0 - %s) / 0.17, 0.5 - (p.x - 0.006) * sg / 0.17), vec2<f32>(8.0, 8.0), %d.0)" % (f % ty, 18 + ci)))
-    marks.append(("wo", "step(0.6, n.z * sg) * (1.0 - arm) * step(y0, %s) * step(%s, y0)" % (f % j["knee"], f % j["ankle"]), "mix(%s, %s, wo.r)" % (s["edge"], s["num"])))
-    skin = "body"
-    for v, when, c in marks:
-        skin = "mix(%s, %s, %s.a * %s)" % (skin, c, v, when)
-    # Trim plates take the second colour, or the third where the pattern has put the second.
-    lamp = "mix(%s, #ffffff, step(0.5, eyes))" % mixed(s["frame"], "#ffffff", 0.16)
-    pick = "select(select(select(select(select(%s, %s, role < 4.5), %s, role < 3.5), %s, role < 2.5), %s, role < 1.5), skin, role < 0.5)" % ("select(%s, %s, role > 5.5)" % (s["sole"], lamp), "mix(mix(%s, %s, 0.0), %s, lb)" % (s["b"], s["b"], s["c"]), "mix(%s, #ffffff, 0.34 * step(fract((p.y + 0.9 * p.z * sg) / 0.21 + 0.1), 0.16))" % s["glass"], s["metal"], s["frame"])
-    vars_ += [("skin", skin), ("sound", pick),
-              # What hits have left on it: cuts with a bright lip first, then paint that flakes off down to the metal, then soot.
-              ("cut", "gouged(p + 3.0, m, 0.105) * smoothstep(0.02, 0.30, battered) + gouged(p + 9.0, m, 0.062) * smoothstep(0.35, 0.70, battered)"),
-              ("come", "battered * 0.60 - flaked(p + 1.7, 0.046)"),
-              ("soot", "smoothstep(0.10, 0.55, battered * 1.15 - 0.35 - 0.75 * noise((p + 5.3) / 0.17)) * step(0.4, battered)"),
-              ("cut0", "mix(mix(sound, sound * 0.30 + vec3<f32>(0.05, 0.04, 0.08), 0.85 * sat(cut.x)), mix(sound, vec3<f32>(1.0), 0.55), 0.7 * sat(cut.y) * step(0.01, battered))"),
-              ("rim", "mix(cut0, mix(sound, mix(#3a3550, #f4f5fa, step(lum(sound), 0.45)), 0.55), step(0.0, come))"),
-              ("flat0", "mix(rim, #8b8fa0 * (0.84 + 0.24 * noise(p * vec3<f32>(9.0, 140.0, 9.0))), step(0.055, come)) * mix(vec3<f32>(1.0), vec3<f32>(0.34, 0.30, 0.40), soot)"),
-              # What looks up is a little lighter, what looks down darker: three tones, still flat.
-              ("up", "step(0.55, m.y)"), ("dn", "step(m.y, -0.45)")]
-    # (A lamp that is on is as bright in the shade.)
-    vars_.append(("on", "step(5.5, role) * step(0.5, eyes)"))
-    lit = "mix(mix(mix(flat0, #ffffff, 0.26 * up), mix(flat0, %s, 0.30), dn), #ffffff, on)" % "#4a3a6e"
-    shade = "mix(mix(flat0 * 0.62, #4a3a6e, 0.30) + 0.04 * up, #ffffff, on)"
-    return '(name: "%s", image: "tex/robots.png", vars: [%s], color: "%s", glow: "0.9 * on", cel: Some((shade: "%s", ink: "1.0 + floor(base.g * 60.0 + 0.5)"))),' % (name, ", ".join('("%s", "%s")' % x for x in vars_), lit, shade)
+    two = number > 9
+    own = dict(dict.fromkeys("tx ta tm tz sa sb s_body sz sz0 xu ya s_figures s_cell s_picture t0 front sx sy on_trim bared m0 m1 m2 h0 hy ux vz vp fa mb mc ra rb".split(), 0.0),
+               sc=-1.0, rc=1.0, s_from=-9.0, xa=1.0, yu=1.0, cx=8.0, cy=8.0, us=1.0,
+               half=k.tall / 2, shoulder=j["shoulder"], shoulder_z=j["shoulder_z"], hs=1 / j["shoulder"], pattern=ci,
+               two=two, d0=number // 10 % 10 if two else number % 10, d1=number % 10, sign=10 + ci, letters=18 + ci,
+               chest_i=1 / big, chest_y=j["shoulder"] - yc, chest_from=j["waist"] + 0.05, chest_to=j["neck"] + 0.02,
+               # (The Moths wear their eyespots there.)
+               sleeve_i=1 / ss, sleeve_x=sx, sleeve_y=j["shoulder"] + sy, sleeve_from=99.0 if club == "moths" else j["shoulder"] - 0.24,
+               sign_i=1 / hs, sign_x=hx, sign_y=j["neck"] + 0.012 + hy, sign_from=j["neck"] + 0.06,
+               name_y=j["ankle"] + 0.52 * j["shin"], name_from=j["ankle"], name_to=j["knee"])
+    own = {n: "%.4f" % x for n, x in own.items()}
+    own.update({n: s[n] for n in ("a", "b", "c", "num", "edge", "glass", "metal", "sole")}, bare=s["frame"], lamp=mixed(s["frame"], "#ffffff", 0.16))
+    vars_, more = [], {}
+    for l in (HERE / "robots/coat.txt").read_text().splitlines():
+        if l and not l.startswith("//"):
+            l = re.sub(r"\{(\w+)\}", lambda m: own[m[1]], l)
+            if l.startswith("= "):
+                n, more[n] = l[2:].split(": ", 1)[0], l[2:].split(": ", 1)[1]
+            else:
+                vars_.append(l.split(" = ", 1))
+    return '(name: "%s", image: "tex/robots.png", vars: [%s], color: "%s", glow: "%s", cel: Some((shade: "%s", ink: "%s"))),' % (name, ", ".join('("%s", "%s")' % tuple(x) for x in vars_), more["color"], more["glow"], more["shade"], more["ink"])
 
 
 # ---- The sheet: digits, logos, short names -----------------------------------------------------
