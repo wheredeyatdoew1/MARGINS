@@ -1738,7 +1738,14 @@ impl Game {
         let r = &self.renderer;
         self.log.frame(&self.app, seat.as_ref().filter(|_| self.menu.at == Screen::Field), self.load.as_ref().is_none_or(|l| l.over()), || r.as_ref().map_or(String::new(), |r| {
             let b = r.memory();
-            format!("the graphics card {:.1} ms, its memory {} of {} MB", r.pass_times().iter().map(|t| t.1).sum::<u64>() as f32 / 1e6, b.held >> 20, b.limit >> 20)
+            // (What of it costs the most: names come more than once.)
+            let mut by: Vec<(&str, u64)> = Vec::new();
+            for (n, t) in r.pass_times() {
+                match by.iter_mut().find(|x| x.0 == *n) { Some(x) => x.1 += t, None => by.push((n, *t)) }
+            }
+            by.sort_by_key(|x| std::cmp::Reverse(x.1));
+            let most: Vec<String> = by.iter().take(7).map(|(n, t)| format!("{n} {:.1}", *t as f32 / 1e6)).collect();
+            format!("the graphics card {:.1} ms ({}), its memory {} of {} MB", by.iter().map(|t| t.1).sum::<u64>() as f32 / 1e6, most.join(", "), b.held >> 20, b.limit >> 20)
         }));
         logbook::at(At::Input);
         let mut asks = Vec::new();

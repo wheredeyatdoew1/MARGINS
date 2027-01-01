@@ -117,7 +117,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     }
     eprintln!("[margins] the stadium: {:?}", t.elapsed());
     if !bare {
-        crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+        // (MARGINS_HOUR: 1 day, 2 dusk, 3 night.)
+        crate::light::falls(&mut app.world, crate::light::Hour::by(std::env::var("MARGINS_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(0), 0));
     }
     let (mut eye, mut ui) = (Eye::new(), Ui::new());
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));

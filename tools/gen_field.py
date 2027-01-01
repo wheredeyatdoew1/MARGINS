@@ -147,7 +147,7 @@ def scene():
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
     # (src/bowl.rs grows its blades in the same greens, and src/stage.rs changes the end zones.)
     # Between the blades: crumb and old thatch, dark. Farther off, where they are too small to see, what they look like from there.
-    turf = "mix(mix(#26331c, #3d3a27, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.80, 0.80), zone) * mix(mix(#437f2f, #356d28, %s), @%s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)), max(1.0 - grown(w), 0.25))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
+    turf = "mix(mix(#26331c, #3d3a27, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.80, 0.80), zone) * mix(mix(#4b8b33, #3c782c, %s), @%s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)), max(1.0 - grown(w), 0.55))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
     zone = "step(%.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)" % (50 * YARD, WIDE, LONG)
     posts = []
     for s in (1, -1):
@@ -167,7 +167,7 @@ def scene():
     sound: Some((wild: Some(0.3), crowd: Some(0.25))),
     materials: [
         %s
-        (name: "turf", vars: [("zone", "%s")], color: "%s", spec: "0.12", gloss: "9", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
+        (name: "turf", vars: [("zone", "%s")], color: "%s", spec: "0.0", gloss: "-1", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
         (name: "chalk", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "mark", color: "base", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),
