@@ -678,16 +678,17 @@ fn a_person_jumps_before_the_throw() {
     assert!(jumped >= 2, "{jumped}");
 }
 
-/// Behind the line a passer jukes to either side, jumps where he stands, and can throw from up there.
+/// Behind the line a passer jukes to either side, jumps where he stands (not in the first two seconds: there the button
+/// keeps the ball), and can throw from up there.
 #[test]
 fn a_passer_jukes_and_jumps() {
-    let start = |seed| {
+    let start = |seed, from: f32| {
         let mut app = field(seed, PASSING, 0, 0);
         frames(&mut app, 60);
         hold(&mut app, Pad { buttons: SNAP, ..Default::default() });
         frames(&mut app, 4);
         hold(&mut app, Pad::default());
-        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < 0.35 {
+        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < from {
             frames(&mut app, 1);
         }
         let me = seat(&app).1.human;
@@ -695,7 +696,7 @@ fn a_passer_jukes_and_jumps() {
         (app, me)
     };
     for (seed, button, way) in [(3, margins::JUKE_LEFT, -1.0f32), (4, margins::JUKE_RIGHT, 1.0)] {
-        let (mut app, me) = start(seed);
+        let (mut app, me) = start(seed, 0.35);
         let from = hips(&app, me).0;
         hold(&mut app, Pad { buttons: button, ..Default::default() });
         frames(&mut app, 2);
@@ -706,7 +707,7 @@ fn a_passer_jukes_and_jumps() {
     }
     let mut thrown = 0;
     for seed in [3, 4, 5] {
-        let (mut app, me) = start(seed);
+        let (mut app, me) = start(seed, margins::mind::STAYS + 0.02);
         let stood = hips(&app, me).0.y;
         hold(&mut app, Pad { buttons: JUMP, ..Default::default() });
         frames(&mut app, 4);
