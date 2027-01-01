@@ -1138,8 +1138,10 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
             } else {
                 // (Thrown back and on the ground: a loose one like any.)
                 (pig.b.state, pig.b.clock) = (LOOSE, 0.0);
-                p.tally[FUMBLES] += (p.lost == 0) as u32;
-                p.lost = 1;
+                if p.kick == 0 || p.fielded != 0 {
+                    p.tally[FUMBLES] += (p.lost == 0) as u32;
+                    p.lost = 1;
+                }
             }
         }
         if p.phase == LIVE && pig.b.state == LOOSE {
@@ -1575,7 +1577,7 @@ fn hands(w: &mut World, men: &mut [Man], grips: &mut Vec<Held>, pig: &mut Pig, p
             grip::cradle(w, (m.e, &m.a, shape(m), &m.b), side as usize, (pig.e, &pig.t));
             let handed = p.given != 0 && p.lost == 0 && m.a.slot == seven::RUNNER;
             // (Thrown back, it is no pass: whoever of the others picks it out of the air has a loose ball.)
-            let back = pig.b.state == THROWN && pig.b.live != 0;
+            let back = pig.b.state == THROWN && pig.b.live != 0 && (p.kick == 0 || p.fielded != 0);
             p.lost |= (back && teams.iter().any(|x| x.0 == pig.b.from && x.1 != m.a.team)) as u32;
             p.tally[HANDED] += handed as u32;
             p.tally[SCOOPS] += (pig.b.state == LOOSE && m.a.mode == UP && !handed) as u32;

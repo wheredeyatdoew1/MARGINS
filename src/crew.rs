@@ -2121,7 +2121,7 @@ mod tests {
             for i in 0..50 {
                 let mut p = pose(Stance::Stands(i % 5));
                 p.hip.y -= 0.001 * i as f32;
-                n = body(&look, &Suit([[200; 3]; 3]), &p, false, false, &[]).clay.points.len();
+                n = body(&look, &Suit([[200; 3]; 3]), &p, false, &[]).clay.points.len();
             }
             println!("{}: {:?} each, {n} points", CUTS[cut as usize], t.elapsed() / 50);
         }

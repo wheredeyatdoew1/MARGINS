@@ -83,7 +83,7 @@ the score and the clock, and three large screens, each with a camera of its own 
 | Keep the ball instead of handing it over, on a run | LB | Space |
 | Stiff arm (at the nearest tackler, with the free hand) | X | right click, R |
 | Tuck the ball with both hands; wrap up, or a hand on a pass | RB | F |
-| Toss the ball underarm to the nearest ally who isn't ahead of you | LB | X |
+| Toss the ball underarm to the nearest ally who isn't ahead of you (it flies, and can be dropped), or to whoever has it next in a drawn play | LB | X |
 | Punch at the ball, next to whoever has it | B | X |
 | Dive, where you look | A with the ball, X without | T |
 | Hurdle, with the ball | Y | Space |
@@ -112,9 +112,9 @@ play and go for two from the two yard line. On a kickoff Q and E change between 
 still in your own end zone with a kick for a touchback.
 
 PLAYBOOKS (in the menu under CREATION CENTER) is where books are put together and plays are drawn. Press somebody on the field from
-above and pull: that is the way they run. MOVE PLAYERS changes where they stand, MOTION where they go before the snap, a right click takes
+above and pull: that is the way they run, or where they go to block if they are set to BLOCKS. MOVE PLAYERS changes where they stand, MOTION where they go before the snap, a right click takes
 a route away. Under the field stands whose ball it is: who snaps it to whom, and for everybody who has it after that whether they
-run, throw, fake, or hand or toss it on to somebody else. Whoever RUNS A ROUTE may be thrown to, linemen too; whoever BLOCKS never is.
+run, throw, fake, or hand or toss it on to somebody else. You play as whoever the snap goes to, and go on as whoever gets it next. Whoever RUNS A ROUTE may be thrown to, linemen too; whoever BLOCKS never is.
 TRY IT plays it out with everybody in it and shows it from above. What you save lies in `margins-playbooks.json` in the game's own folder.
 
 Those who defend have nineteen calls, man, zone and blitzes. Kicks are called too (X): deep, squib, sky or onside, and on the other side a
@@ -246,7 +246,8 @@ Fame, which the general managers vote on every year after the final. CUSTOMIZE c
 pages (of every page, for the club you run) and logo:
 the first one, a crest in its colors (six shields, seven patterns), or a square PNG with a transparent background, best 1080 by
 1080. IMPORT A LOGO asks for one, dropping it on the window works too, and so does putting it into `.russet/margins-franchise/logos`.
-It goes on the units as well.
+It goes on the units as well: CREST, on a uniform's page, says where (head, chest, back, waist, shoulders, arms, thighs, shins), and with
+one part picked also on which side, how large, and a little higher, lower or further over.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -288,8 +289,8 @@ touches them, with poor ones it takes half a second, and longer with somebody on
 knocked out easily, less so with good ball security, and that is an incomplete pass, not a fumble.
 
 Passes are caught in many ways, judged from how the ball flies: with both hands in front of it, off to one side, clapped between
-them from above and below, in a basket, against the body, or with one hand. The trunk turns and bends with it, and how far
-somebody reaches depends on how they are built. Teammates see who is about to catch it, go round them and leave the ball alone. Better hands judge it better. A ball that is knocked off its way tumbles and is hard to hold for anybody.
+them from above and below, in a basket, against the body, or with one hand. The trunk turns and bends with it, in a dive too, and how far
+somebody reaches depends on how they are built. Teammates see who is about to catch it, go round them and leave the ball alone. Everybody knows which way is the right one; whether it stays in their hands is up to those, and to who is near. A ball that is knocked off its way tumbles and is hard to hold for anybody.
 
 Before a break a receiver may give away where he is going (ROUTE RUNNING); whether the one who covers him reads that right is up
 to COVERAGE, and the wrong way costs him steps. Whoever runs with the ball finds holes by BALL CARRIER VISION; what they do about

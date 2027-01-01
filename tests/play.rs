@@ -1117,10 +1117,12 @@ fn they_go_down_for_a_low_one() {
 }
 
 /// Where a ball comes by decides how it is taken: in front of the face with both hands, low against the body, wide with
-/// both and the shoulders round to it, or with one if that is all that gets there; and good hands hold on to more of all of them.
+/// both and the shoulders round to it, or with one if that is all that gets there. Everybody knows which; good hands hold on to
+/// more of them.
 #[test]
 fn the_way_it_flies_decides_the_catch() {
     use margins::catch::{BODY, ONE_HAND, SIDE, TRIANGLE};
+    let mut held = [0; 2];
     for (what, up, right, how) in [("high", 0.42, 0.0, TRIANGLE), ("belt", -0.25, 0.0, BODY), ("right", 0.15, 0.72, ONE_HAND), ("left", 0.15, -0.72, ONE_HAND)] {
         let all: Vec<(u32, bool)> = std::thread::scope(|s| (0..4u64).map(|k| s.spawn(move || (0..4).flat_map(|n| [92.0, 58.0].map(|g| thrown_at(4 * n + k, up, right, g))).collect::<Vec<_>>())).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
         let of = |good: usize| all.iter().skip(good).step_by(2).copied().collect::<Vec<_>>();
@@ -1131,8 +1133,10 @@ fn the_way_it_flies_decides_the_catch() {
         println!("{what}: good hands {} of 16 the right way, {} caught; bad ones {} and {}", share(&good, &right_one), share(&good, &has), share(&bad, &right_one), share(&bad, &has));
         assert!(share(&good, &right_one) >= 13, "{what} {good:?}");
         assert!(share(&good, &has) >= if how == ONE_HAND { 6 } else { 12 }, "{what} {good:?}");
-        assert!(how == ONE_HAND || share(&bad, &right_one) < share(&good, &right_one), "{what}: bad hands judge it as well");
+        assert!(share(&bad, &right_one) >= 13, "{what}: bad hands don't know how {bad:?}");
+        (held[0], held[1]) = (held[0] + share(&good, &has), held[1] + share(&bad, &has));
     }
+    assert!(held[0] > held[1], "{held:?}: hands make no difference");
 }
 
 /// Somebody at a full run (`angle` off straight away from the passer, in degrees) is thrown a ball a little in front of

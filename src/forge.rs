@@ -786,12 +786,12 @@ fn body(k: &Kit) -> String {
         let (a, b) = if s != 0.0 { ends } else { (ends.1, ends.0) };
         (a, b, half[0].min(half[1]), format!(", block: Some(({}, {}))", num(half[0]), num(half[1])))
     };
-    for (i, more) in [(0, ""), (1, ", swing: 34, twist: 32, rub: 5"), (2, ", swing: 46, twist: 78, rub: 2")] {
+    for (i, more) in [(0, ""), (1, ", swing: 46, twist: 62, rub: 5"), (2, ", swing: 46, twist: 78, rub: 2")] {
         let (p, q, w, block) = upright(i, 0.0);
         limb(i, "", p, q, w, &format!("{block}{more}"));
     }
     for (n, s) in [("r", 1.0), ("l", -1.0)] {
-        for (i, more) in [(3, format!(", cone: Some((0.62, -0.30, {:.2})), swing: 108, twist: 80, rub: 1.2", 0.72 * s)), (4, format!(", hinge: Some((0, {:.5}, {:.5})), least: -4, most: 148, rub: 0.6, apart: true", R * s, R)), (5, ", swing: 62, twist: 100, rub: 0.2, apart: true".into())] {
+        for (i, more) in [(3, format!(", cone: Some((0.62, -0.30, {:.2})), swing: 124, twist: 80, rub: 1.2", 0.72 * s)), (4, format!(", hinge: Some((0, {:.5}, {:.5})), least: -4, most: 148, rub: 0.6, apart: true", R * s, R)), (5, ", swing: 62, twist: 100, rub: 0.2, apart: true".into())] {
             let (lo, hi, _) = b[i];
             let (x, o) = ((lo[0] + hi[0]) / 2.0, (lo[2] + hi[2]) / 2.0);
             let at = |t: f64| [x, j.shoulder + R * (t + o), s * (j.shoulder_z + R * (o - t))];

@@ -355,7 +355,7 @@ pub fn pose(kind: u32, t: f32) -> Pose {
         }
         WILD => {
             // Here and there, at the sky with both fists, and off the ground every time.
-            let hit = |s: f32| { let u = 0.5 + 0.5 * s * wave(t * 2.2); Some((v(0.20, 0.02, 0.16).lerp(v(0.12, 0.54, 0.20), u), Shape::Fist)) };
+            let hit = |s: f32| { let u = 0.5 + 0.5 * s * wave(t * 2.2); Some((v(0.20, 0.02, 0.16).lerp(v(0.24, 0.46, 0.20), u), Shape::Fist)) };
             Pose { hands: [hit(1.0), hit(-1.0)], go: [3.0 * from(t, 0.1, 0.5) * (1.0 - from(t, 5.0, 5.5)), 0.0], yaw: 1.0 * wave(t * 0.36), twist: 0.30 * wave(t * 1.1), leap: springs(kind, t), look: Some(1.4 + 1.6 * wave(t * 1.1)), ..o }
         }
         BULL => {
