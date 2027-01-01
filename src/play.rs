@@ -2064,7 +2064,12 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             Arm { at: Some(first.lerp(from + r * p, u * u * (3.0 - 2.0 * u))), tone: 0.9, firm: 1.6 }
         } else if m.a.carries != 0 && (o.protect || covers || m.a.secure < 0.5) {
             palm = Some((ball, up(ahead)));
-            Arm { at: Some(pig.t.pos + r * Vec3::new(0.10, 0.02, 0.05 * z)), tone: 0.8, firm: 1.0 }
+            // (Right away when it has only just been caught: no arm stays up there by itself.)
+            let quick = (1.0 - m.a.secure / 0.40).clamp(0.0, 1.0);
+            let at = pig.t.pos + pig.v.lin * 0.03 * quick + r * Vec3::new(0.10, 0.02, 0.05 * z);
+            let at = if quick > 0.0 { round_to(from, m.b[body::hand(k)].x.pos, at, ahead) } else { at };
+            n.fingers[k] = if quick > 0.0 { fingers::Shape::Wide } else { n.fingers[k] };
+            Arm { at: Some(at), tone: 0.8 + 0.8 * quick, firm: 1.0 + 1.2 * quick }
         } else if let Some(x) = on_man {
             // Pulls in what it has, to its own chest.
             n.hangs += x.h.load;
@@ -2079,7 +2084,7 @@ fn bear(men: &mut [Man], i: usize, grips: &[Held], pig: &Pig, p: &mut Play, part
             Arm { at: Some(to), tone: if prone { 1.7 } else if falls { 1.2 } else { 0.9 }, firm: if prone { 2.2 } else if falls { 1.5 } else { 1.0 } }
         } else if mine_on[1 - k] && free[k] && m.a.carries == 0 {
             // (Over the top of it from the other side.)
-            let at = pig.t.pos + pig.v.lin * 0.03 + r * Vec3::new(0.02, 0.03, 0.075 * z);
+            let at = round_to(from, m.b[body::hand(k)].x.pos, pig.t.pos + pig.v.lin * 0.03 + r * Vec3::new(0.02, 0.03, 0.075 * z), ahead);
             (palm, n.fingers[k]) = (Some(((pig.t.pos - at).normalize_or(ahead), up(ahead))), fingers::Shape::Wide);
             Arm { at: Some(at), tone: 1.3, firm: 1.8 }
         } else if let Some(at) = o.tees.filter(|at| (at - m.chest()).dot(right) * z > 0.0) {
@@ -2310,6 +2315,18 @@ fn throwing(a: &Athlete, it: bool, from: Vec3, out: Vec3, way: Vec3, hand: Vec3,
         &[(0.0, -0.06), (0.18, 0.08), (0.38, 0.24), (0.60, 0.22), (1.0, 0.08), (1.18, -0.06), (1.6, -0.30), (2.0, -0.32)],
     ]);
     (Arm { at: Some(at), tone: if u > 1.0 { 1.0 } else { 1.9 }, firm: if u > 1.0 { 1.4 } else { 2.6 } }, face)
+}
+
+/// Where a hand goes next on its way to `at`, if that is far round the shoulder: in front of whoever it is, never behind
+/// the head, which is as short a way for an arm that is straight up.
+fn round_to(from: Vec3, hand: Vec3, at: Vec3, ahead: Vec3) -> Vec3 {
+    let (a, b) = ((hand - from).normalize_or(ahead), (at - from).normalize_or(ahead));
+    let far = libm::acosf(a.dot(b).clamp(-1.0, 1.0));
+    if far < 0.9 {
+        return at;
+    }
+    let by = (a.lerp(b, 0.8 / far) + ahead * 0.35 * (far - 0.9).min(1.0)).normalize_or(ahead);
+    from + by * ((hand - from).length() * 0.5 + (at - from).length() * 0.5).clamp(0.25, 0.50)
 }
 
 /// A hand whose arm only hangs there holds nothing (with the other one gone too, what is laid in it stays).
