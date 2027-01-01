@@ -58,14 +58,14 @@ impl Office {
             let mut y = TOP;
             p.button(Do::Shape, "CUSTOMIZE", EDGE, y, menu, 56.0, true);
             y += 62.0;
-            p.button(Do::Open(Page::Team(club)), "VIEW THE CLUB", EDGE, y, menu, 44.0, false);
+            p.button(Do::Open(Page::Team(club)), "VIEW TEAM", EDGE, y, menu, 44.0, false);
             y += 50.0;
             if l.you == Some(club) && k > 0 {
-                p.button(Do::Fire(k), if self.sure == Some(Do::Fire(k)) { "SURE?" } else { "LET THEM GO" }, EDGE, y, menu, 44.0, false);
+                p.button(Do::Fire(k), if self.sure == Some(Do::Fire(k)) { "CONFIRM?" } else { "FIRE" }, EDGE, y, menu, 44.0, false);
                 y += 50.0;
             }
             y += 26.0;
-            p.head("THE STAFF", EDGE, y, menu);
+            p.head("STAFF", EDGE, y, menu);
             y += 18.0;
             for (i, r) in ROLES.into_iter().enumerate() {
                 let own = i == k as usize;
@@ -85,7 +85,7 @@ impl Office {
                 _ => self.coach_works(p, l, &s, x, TOP, w, h),
             }
         }
-        self.foot(p, keys, &[("MOUSE", if changes { "TURN THEM" } else { "LOOK ROUND" })]);
+        self.foot(p, keys, &[("MOUSE", if changes { "ROTATE" } else { "LOOK AROUND" })]);
         if let Some(t) = self.desk.loads {
             self.card(p, club, &s.name(), &format!("{} / {}", role.name(), name(club)), &["OFFICE", "SIGN", "COACH"], self.desk.done, t);
         }
@@ -94,7 +94,7 @@ impl Office {
     /// Who they are.
     #[allow(clippy::too_many_arguments)]
     fn coach_is(&mut self, p: &mut P, l: &League, club: u8, s: &Coach, x: f32, y: f32, w: f32, h: f32) {
-        let facts = [("AGE", s.age.to_string()), ("IN THE GAME", format!("{} YEARS", s.years)), ("HERE SINCE", format!("SEASON {}", s.since)), ("BEFORE", s.before.clone())];
+        let facts = [("AGE", s.age.to_string()), ("EXPERIENCE", format!("{} YEARS", s.years)), ("JOINED", format!("SEASON {}", s.since)), ("BEFORE", s.before.clone())];
         let one = w / 4.0;
         for (i, (word, v)) in facts.iter().enumerate() {
             p.t(Face::Mono, 11.0, word, x + i as f32 * one, y + 6.0, DIM);
@@ -104,7 +104,7 @@ impl Office {
         let mut yy = p.para(Face::Mono, 13.0, &coaches::bio(s), x, y + 104.0, w, 7, BONE) + 22.0;
         // What they believe in, and what they are like.
         let half = (w - 12.0) * 0.5;
-        for (i, (word, v)) in [("BELIEVES IN", s.belief().name), ("TEMPERAMENT", s.temperament().name)].into_iter().enumerate() {
+        for (i, (word, v)) in [("PHILOSOPHY", s.belief().name), ("TEMPERAMENT", s.temperament().name)].into_iter().enumerate() {
             let cx = x + i as f32 * (half + 12.0);
             p.rect(cx, yy, half, 74.0, if i == 0 { BONE } else { PANEL }, 1.0);
             p.t(Face::Mono, 11.0, word, cx + 16.0, yy + 20.0, if i == 0 { INK } else { DIM });
@@ -126,13 +126,13 @@ impl Office {
             r => (SPINE.iter().copied().zip(s.is).collect(), dials(r).iter().copied().zip(s.dials).chain(if r == Role::Head { UNITS.iter().copied().zip(s.hands_on).collect::<Vec<_>>() } else { Vec::new() }).collect()),
         };
         p.head(if s.role == Role::Manager { "AS A MANAGER" } else { "AS A COACH" }, x, yy, half);
-        p.head(match s.role { Role::Manager => "WHAT A POSITION IS WORTH TO THEM", _ => "HOW THEY CALL A GAME" }, x + half + 12.0, yy, half);
+        p.head(match s.role { Role::Manager => "HOW MUCH THEY VALUE EACH POSITION", _ => "PLAY CALLING" }, x + half + 12.0, yy, half);
         bars(p, x, yy + 28.0, half, &a);
         bars(p, x + half + 12.0, yy + 28.0, half, &b);
         if s.role != Role::Manager {
             let my = yy + 28.0 + 34.0 * a.len() as f32 + 14.0;
             if my + 40.0 < end {
-                p.head("WITH THE MANAGER", x, my, half);
+                p.head("MANAGER RELATIONSHIP", x, my, half);
                 p.t(Face::Big, 28.0, bond(s.stands), x, my + 36.0, if s.stands < BREAKING_POINT || s.at_risk() { RED } else if s.stands > 0.68 { LIT } else { BONE });
             }
         }
@@ -156,7 +156,7 @@ impl Office {
             p.fit(Face::Big, 44.0, v, cx + 16.0, y + 62.0, one - 28.0, if some { INK } else { BONE });
         }
         let (y, h) = (y + 126.0, h - 126.0);
-        p.head("ON THE WALL", x, y, w);
+        p.head("CAREER HISTORY", x, y, w);
         let (y, h) = (y + 20.0, h - 20.0);
         let one = 42.0;
         let shown = (h / one) as usize;
@@ -176,7 +176,7 @@ impl Office {
     fn coach_writes(&mut self, p: &mut P, l: &League, club: u8, k: u8, x: f32, y: f32, w: f32, h: f32) {
         let all = coaches::notes(l, club, k as usize);
         if all.is_empty() {
-            p.t(Face::Mono, 13.0, "NOTHING IS WRITTEN IN IT YET.", x, y + 20.0, DIM);
+            p.t(Face::Mono, 13.0, "NO ENTRIES YET.", x, y + 20.0, DIM);
             return;
         }
         // (The last page is open first.)
@@ -199,7 +199,7 @@ impl Office {
     /// Whom they work with, and on what.
     #[allow(clippy::too_many_arguments)]
     fn coach_works(&mut self, p: &mut P, l: &League, s: &Coach, x: f32, y: f32, w: f32, h: f32) {
-        let what = match s.role { Role::Manager => "PAYS FOR FIRST", Role::Head => "BUILDS AROUND", _ => "PUTS FIRST" };
+        let what = match s.role { Role::Manager => "SPENDS FIRST ON", Role::Head => "BUILDS AROUND", _ => "FOCUSES ON" };
         p.head(what, x, y, w);
         let mut yy = p.para(Face::Big, 26.0, &coaches::puts_first(s), x, y + 34.0, w, 3, BONE) + 24.0;
         let Some(club) = l.clubs.iter().position(|c| c.staff.iter().any(|x| x.number() == s.number())) else { return };
@@ -210,7 +210,7 @@ impl Office {
         p.head(&if own { format!("WORKS WITH {} OF {}", s.projects.len(), s.at_once) } else { format!("THE COORDINATORS WORK WITH {}", theirs.len()) }, x, yy, w);
         yy += 22.0;
         if theirs.is_empty() {
-            p.para(Face::Mono, 13.0, if l.founding.is_some() { "Nobody yet: there is nobody on the roster." } else { "Nobody just now. They look for somebody at the end of every week." }, x, yy + 8.0, w, 2, DIM);
+            p.para(Face::Mono, 13.0, if l.founding.is_some() { "Nobody yet. The roster is empty." } else { "Nobody right now. They choose players to work with at the end of every week." }, x, yy + 8.0, w, 2, DIM);
             return;
         }
         let one = 62.0;
@@ -244,12 +244,12 @@ impl Office {
             MOODS_ => self.expressions(p, &look, suit, s.temper(), club as usize, x, y, w, low),
             POSE | OFFICE => {
                 let (what, names, own, slot, text): (&str, &[&str], usize, u8, String) = if sub == POSE {
-                    ("HOW THEY STAND AT THEIR DESK", &POSES, s.pose as usize, POSE_, format!("By temperament it is: {}. Whoever has nearly lost the manager looks it, unless you say otherwise.", POSES[Coach { pose: 0, ..s.clone() }.stands_like()]))
+                    ("OFFICE POSE", &POSES, s.pose as usize, POSE_, format!("Based on temperament it is: {}. Coaches close to being fired look worried, unless you choose a pose.", POSES[Coach { pose: 0, ..s.clone() }.stands_like()]))
                 } else {
-                    ("WHERE THEY WORK", &OFFICES, s.office as usize, OFFICE_, format!("By temperament it is: {}. The club's sign and colors are in all of them.", OFFICES[Coach { office: 0, ..s.clone() }.sits_in()]))
+                    ("OFFICE", &OFFICES, s.office as usize, OFFICE_, format!("Based on temperament it is: {}. Every office shows the team's logo and colors.", OFFICES[Coach { office: 0, ..s.clone() }.sits_in()]))
                 };
                 p.head(what, x, y, w);
-                let mut list = vec!["by temperament"];
+                let mut list = vec!["based on temperament"];
                 list.extend(names);
                 let y = self.options(p, slot, &list, own as u8, x, y + 22.0, w, 3, 62.0) + 14.0;
                 p.para(Face::Mono, 12.0, &text, x, y, w, 3, DIM);
@@ -376,7 +376,7 @@ impl Office {
         p.t(Face::Mono, 12.0, &t, EDGE + 82.0, 73.0, DIM);
         // Who they are, along the lower edge.
         let y = p.h - 72.0 - 74.0;
-        let facts = [("BELIEVES IN", s.belief().name.to_string()), ("TEMPERAMENT", s.temperament().name.into()), ("IN THE GAME", format!("{} YEARS", s.years)), ("BEFORE", s.before.clone())];
+        let facts = [("PHILOSOPHY", s.belief().name.to_string()), ("TEMPERAMENT", s.temperament().name.into()), ("EXPERIENCE", format!("{} YEARS", s.years)), ("BEFORE", s.before.clone())];
         let mut x = EDGE;
         for (i, (word, v)) in facts.iter().enumerate() {
             let w = p.wide(Face::Bold, 14.0, v).max(p.wide(Face::Mono, 10.0, word)) + 32.0;

@@ -57,7 +57,7 @@ pub enum When {
 }
 impl When {
     pub fn name(self) -> &'static str {
-        ["SETTLED FOR GOOD", "BETWEEN SEASONS", "ANY TIME"][self as usize]
+        ["PERMANENT", "OFFSEASON ONLY", "ANY TIME"][self as usize]
     }
 }
 
@@ -83,23 +83,23 @@ fn yes(b: bool) -> String {
 }
 
 pub const DIALS: [Dial; 18] = [
-    Dial { name: "CLUBS", about: "How many clubs play. The rest is set to fit when it changes.", when: When::Never, head: Some(("THE LEAGUE", "How many clubs, and how they are divided.")), get: |r| r.clubs.to_string(), turn: |r, by| r.grows(by), yes: false },
-    Dial { name: "HALVES", about: "Two halves with a table each, or one table for everybody.", when: When::Never, head: None, get: |r| r.halves.to_string(), turn: |r, by| r.halves = step(r.halves, by, 1, 2), yes: false },
-    Dial { name: "DIVISIONS", about: "In each half. Whoever wins one is sure to play on.", when: When::Never, head: None, get: |r| if r.divisions < 2 { "NONE".into() } else { r.divisions.to_string() }, turn: |r, by| r.divides(by), yes: false },
-    Dial { name: "GAMES EACH", about: "How often a club plays before it counts for everything.", when: When::Never, head: Some(("THE SEASON", "How long it runs, and how the games fall.")), get: |r| r.games.to_string(), turn: |r, by| r.games = step(r.games, by, 3, 21), yes: false },
-    Dial { name: "BYE WEEKS", about: "Weeks off for each club, spread through the middle of the year.", when: When::Never, head: None, get: |r| r.byes.to_string(), turn: |r, by| r.byes = step(r.byes, by, 0, 3.min(r.games / 2)), yes: false },
-    Dial { name: "LIVE CLOCK", about: "Days go by on their own, also while MARGINS is closed. Games keep their pace.", when: When::Never, head: None, get: |r| live::called(r.live), turn: |r, by| { let k = live::RATES.iter().position(|x| *x == r.live).unwrap_or(0); r.live = live::RATES[step(k as u32, by, 0, live::RATES.len() as u32 - 1) as usize] }, yes: false },
-    Dial { name: "QUARTER LENGTH", about: "Longer means more plays and points, on the field and in a quick sim.", when: When::Always, head: Some(("A GAME", "The clock, and whether a tie can stand.")), get: |r| format!("{}:00", r.minutes), turn: |r, by| r.minutes = step(r.minutes, by, 1, 15), yes: false },
-    Dial { name: "TIES CAN STAND", about: "Regular season only. After it, somebody always wins.", when: When::Always, head: None, get: |r| yes(r.ties), turn: |r, _| r.ties = !r.ties, yes: true },
-    Dial { name: "CLUBS THAT PLAY ON", about: "As many from each half. The best wait a round if there is no foe for them.", when: When::Between, head: Some(("AFTER THE SEASON", "Who goes on when the season is over.")), get: |r| r.places.to_string(), turn: |r, by| r.places = step(r.places, by * 2, 2, 16), yes: false },
-    Dial { name: "TRADE DEADLINE", about: "The last week of the season in which clubs may trade.", when: When::Between, head: None, get: |r| format!("WEEK {}", r.deadline), turn: |r, by| r.deadline = step(r.deadline, by, 1, r.weeks()), yes: false },
-    Dial { name: "CONTRACTS AND A CAP", about: "Without them money never matters and no contract runs out.", when: When::Never, head: Some(("MONEY AND SQUADS", "What a club can spend, and how many it may keep.")), get: |r| yes(r.money), turn: |r, _| r.money = !r.money, yes: true },
-    Dial { name: "SALARY CAP", about: "What a club may spend on its squad.", when: When::Between, head: None, get: |r| if r.cap <= 0.0 { "FITS ALL".into() } else { format!("{:.0}M", r.cap) }, turn: |r, by| r.cap = if r.cap <= 0.0 { if by > 0 { 200.0 } else { 0.0 } } else { let c = r.cap + 5.0 * by as f32; if c < 160.0 { 160.0 } else { c.min(600.0) } }, yes: false },
-    Dial { name: "SQUAD LIMIT", about: "How many a club may keep. Enforced at training camp.", when: When::Between, head: None, get: |r| r.roster.to_string(), turn: |r, by| r.roster = step(r.roster, by, SQUADS[0], SQUADS[1]), yes: false },
-    Dial { name: "PRACTICE SQUAD", about: "How many more train with a club, to be called up when somebody is missing.", when: When::Between, head: None, get: |r| r.practice.to_string(), turn: |r, by| r.practice = step(r.practice, by, 0, 10), yes: false },
-    Dial { name: "DRAFT ROUNDS", about: "Picks are dealt three years ahead, so this can't change later.", when: When::Never, head: None, get: |r| r.rounds.to_string(), turn: |r, by| r.rounds = step(r.rounds, by, 1, 7), yes: false },
-    Dial { name: "LONGEST DEAL", about: "The most years a club may offer at once.", when: When::Between, head: None, get: |r| r.longest.to_string(), turn: |r, by| r.longest = step(r.longest, by, 1, 6), yes: false },
-    Dial { name: "MINIMUM WAGE", about: "What somebody at the end of a bench costs.", when: When::Between, head: None, get: |r| format!("{:.1}M", r.least), turn: |r, by| r.least = ((r.least * 10.0).round() + by as f32).clamp(1.0, 20.0) / 10.0, yes: false },
+    Dial { name: "TEAMS", about: "How many teams play in the league.", when: When::Never, head: Some(("LEAGUE", "Number of teams, conferences and divisions.")), get: |r| r.clubs.to_string(), turn: |r, by| r.grows(by), yes: false },
+    Dial { name: "CONFERENCES", about: "How many separate standings there are.", when: When::Never, head: None, get: |r| r.halves.to_string(), turn: |r, by| r.halves = step(r.halves, by, 1, 2), yes: false },
+    Dial { name: "DIVISIONS", about: "Per conference. Winners make playoffs.", when: When::Never, head: None, get: |r| if r.divisions < 2 { "NONE".into() } else { r.divisions.to_string() }, turn: |r, by| r.divides(by), yes: false },
+    Dial { name: "GAMES PER TEAM", about: "Regular season games for each team.", when: When::Never, head: Some(("SEASON", "Season length, game rules and schedule.")), get: |r| r.games.to_string(), turn: |r, by| r.games = step(r.games, by, 3, 21), yes: false },
+    Dial { name: "BYE WEEKS", about: "Weeks without a game for each team.", when: When::Never, head: None, get: |r| r.byes.to_string(), turn: |r, by| r.byes = step(r.byes, by, 0, 3.min(r.games / 2)), yes: false },
+    Dial { name: "LIVE CLOCK", about: "Time passes even while MARGINS is off.", when: When::Never, head: None, get: |r| live::called(r.live), turn: |r, by| { let k = live::RATES.iter().position(|x| *x == r.live).unwrap_or(0); r.live = live::RATES[step(k as u32, by, 0, live::RATES.len() as u32 - 1) as usize] }, yes: false },
+    Dial { name: "QUARTER LENGTH", about: "Also changes simulated games.", when: When::Always, head: Some(("GAMES", "Quarter length and overtime.")), get: |r| format!("{}:00", r.minutes), turn: |r, by| r.minutes = step(r.minutes, by, 1, 15), yes: false },
+    Dial { name: "ALLOW TIES", about: "Regular season games only.", when: When::Always, head: None, get: |r| yes(r.ties), turn: |r, _| r.ties = !r.ties, yes: true },
+    Dial { name: "PLAYOFF TEAMS", about: "Split evenly between the conferences.", when: When::Between, head: Some(("PLAYOFFS", "How many teams make the playoffs.")), get: |r| r.places.to_string(), turn: |r, by| r.places = step(r.places, by * 2, 2, 16), yes: false },
+    Dial { name: "TRADE DEADLINE", about: "The last week in which teams can trade.", when: When::Between, head: None, get: |r| format!("WEEK {}", r.deadline), turn: |r, by| r.deadline = step(r.deadline, by, 1, r.weeks()), yes: false },
+    Dial { name: "CONTRACTS", about: "NO: no salaries and no salary cap.", when: When::Never, head: Some(("CONTRACTS AND ROSTERS", "Salary cap, roster size and contract limits.")), get: |r| yes(r.money), turn: |r, _| r.money = !r.money, yes: true },
+    Dial { name: "SALARY CAP", about: "The most a team can pay its players.", when: When::Between, head: None, get: |r| if r.cap <= 0.0 { "AUTO".into() } else { format!("{:.0}M", r.cap) }, turn: |r, by| r.cap = if r.cap <= 0.0 { if by > 0 { 200.0 } else { 0.0 } } else { let c = r.cap + 5.0 * by as f32; if c < 160.0 { 160.0 } else { c.min(600.0) } }, yes: false },
+    Dial { name: "ROSTER LIMIT", about: "The most players a team can have.", when: When::Between, head: None, get: |r| r.roster.to_string(), turn: |r, by| r.roster = step(r.roster, by, SQUADS[0], SQUADS[1]), yes: false },
+    Dial { name: "PRACTICE SQUAD", about: "Extra players who can be called up.", when: When::Between, head: None, get: |r| r.practice.to_string(), turn: |r, by| r.practice = step(r.practice, by, 0, 10), yes: false },
+    Dial { name: "DRAFT ROUNDS", about: "How many rounds the yearly draft has.", when: When::Never, head: None, get: |r| r.rounds.to_string(), turn: |r, by| r.rounds = step(r.rounds, by, 1, 7), yes: false },
+    Dial { name: "LONGEST CONTRACT", about: "The most years a contract can last.", when: When::Between, head: None, get: |r| r.longest.to_string(), turn: |r, by| r.longest = step(r.longest, by, 1, 6), yes: false },
+    Dial { name: "MINIMUM SALARY", about: "The lowest salary a player can have.", when: When::Between, head: None, get: |r| format!("{:.1}M", r.least), turn: |r, by| r.least = ((r.least * 10.0).round() + by as f32).clamp(1.0, 20.0) / 10.0, yes: false },
     Dial { name: "", about: "", when: When::Never, head: None, get: |_| String::new(), turn: |_, _| {}, yes: false },
 ];
 /// The fewest and the most a squad may be limited to.
@@ -112,10 +112,10 @@ pub const PLAYS: usize = 8;
 
 /// Leagues to start from.
 pub const SHAPES: [(&str, &str); 4] = [
-    ("THE FAMILIAR SHAPE", "Two halves of four, ten games each, and the best two of each half play on."),
-    ("ONE TABLE", "No halves. Everybody twice in fourteen weeks, and the best four play on."),
-    ("THE FULL THING", "All 32 clubs in eight divisions, 17 games and a week off. 14 play on."),
-    ("SOMETHING SMALLER", "Everybody once in seven weeks, short quarters, and straight to the final."),
+    ("STANDARD", "8 teams in 2 conferences, 10 games each. 4 teams make the playoffs."),
+    ("SINGLE TABLE", "8 teams in 1 table, 14 games each. 4 teams make the playoffs."),
+    ("FULL LEAGUE", "32 teams in 8 divisions, 17 games each. 14 teams make the playoffs."),
+    ("SHORT SEASON", "8 teams, 7 games each, short quarters. The top 2 play the final."),
 ];
 pub fn shaped(k: usize) -> Rules {
     let r = Rules { cap: 0.0, ..Default::default() };
@@ -200,12 +200,12 @@ impl Rules {
     pub fn says(&self) -> String {
         let quarter = if self.minutes == 1 { "a minute".to_string() } else { format!("{} minutes", self.minutes) };
         let how = match (self.halves, self.divisions) {
-            (2, 1) => "two halves".to_string(),
+            (2, 1) => "two conferences".to_string(),
             (2, d) => format!("{} divisions", 2 * d),
             (_, 1) => "one table".into(),
             (_, d) => format!("{d} divisions"),
         };
-        format!("{} clubs in {how}, {} weeks, {} games each, quarters of {quarter}. {} play on.{}", self.clubs, self.weeks(), self.games, self.places, match self.live { 0 => String::new(), 1 => " Live, in real time.".into(), r => format!(" Live, {r}X.") })
+        format!("{} teams in {how}, {} weeks, {} games each, {quarter} per quarter. {} make the playoffs.{}", self.clubs, self.weeks(), self.games, self.places, match self.live { 0 => String::new(), 1 => " Live, in real time.".into(), r => format!(" Live, {r}X.") })
     }
     /// Everything in its bounds.
     pub fn sane(&self) -> Rules {

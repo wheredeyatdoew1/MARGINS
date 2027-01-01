@@ -709,6 +709,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
                 eprintln!("[margins] page {n}, picture {i}: {:?}", t.elapsed());
             }
             let t = std::time::Instant::now();
+            crate::kit::listens(true);
             shapes = o.draw(px, true);
             if i > 0 {
                 drawn = drawn.max(t.elapsed().as_secs_f32());
@@ -725,6 +726,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
         eye.about(&field.world, &p, 1.0 / 60.0);
         r.covered = std::env::var_os("MARGINS_SCENE").is_none();
+        // (MARGINS_FITS: what doesn't fit on it.)
+        if std::env::var_os("MARGINS_FITS").is_some() {
+            crate::kit::clashes(px).iter().for_each(|c| println!("FITS {n} {c}"));
+        }
         written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None, Vec::new())?);
     }
     Ok(written)

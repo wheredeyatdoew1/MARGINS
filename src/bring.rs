@@ -26,7 +26,7 @@ pub const BLOCK: u32 = 4;
 /// Nothing is risked: a hand up.
 pub const SAFE: u32 = 5;
 pub const BACK: [(&str, &str); 6] = [
-    ("WEDGE", "STRAIGHT UP THE MIDDLE"), ("WALL LEFT", "ALONG THE LEFT SIDELINE"), ("WALL RIGHT", "ALONG THE RIGHT SIDELINE"), ("REVERSE", "ONE WAY, THEN THE OTHER"), ("BLOCK IT", "EVERYBODY COMES"), ("FAIR CATCH", "HAND UP, NO RISK"),
+    ("WEDGE", "STRAIGHT UP THE MIDDLE"), ("WALL LEFT", "ALONG THE LEFT SIDELINE"), ("WALL RIGHT", "ALONG THE RIGHT SIDELINE"), ("REVERSE", "HANDOFF GOING THE OTHER WAY"), ("BLOCK IT", "EVERYBODY RUSHES THE KICKER"), ("FAIR CATCH", "CATCH WITH NO RETURN"),
 ];
 /// Those there are for a kick.
 pub fn backs(kick: u32) -> &'static [u32] {
@@ -41,7 +41,7 @@ pub const TO_RIGHT: u32 = 2;
 pub const SQUIB: u32 = 3;
 /// High and short: everybody is there when it comes down.
 pub const SKY: u32 = 4;
-pub const AWAY: [(&str, &str); 5] = [("KICK DEEP", "AS FAR AS IT GOES"), ("KICK LEFT", "INTO THE LEFT CORNER"), ("KICK RIGHT", "INTO THE RIGHT CORNER"), ("SQUIB KICK", "LOW, AND IT BOUNCES"), ("SKY KICK", "HIGH AND SHORT")];
+pub const AWAY: [(&str, &str); 5] = [("KICK DEEP", "FULL POWER, MIDDLE OF THE FIELD"), ("KICK LEFT", "INTO THE LEFT CORNER"), ("KICK RIGHT", "INTO THE RIGHT CORNER"), ("SQUIB KICK", "LOW KICK THAT BOUNCES"), ("SKY KICK", "HIGH AND SHORT")];
 
 /// What the two of them have called, by themselves.
 pub fn choose(p: &mut Play) {

@@ -599,7 +599,8 @@ fn viral(c: &Ctx, who: usize) -> Option<String> {
 
 /// Everything there is about a game: what was written before it, or after.
 pub fn about(l: &League, g: &Game, after: bool) -> Vec<Story> {
-    if after && g.played.is_none() {
+    // (Before the first draft there is nobody to write about.)
+    if after && g.played.is_none() || g.clubs().iter().any(|c| l.club(*c).sheet.is_empty()) {
         return Vec::new();
     }
     let mut c = Ctx::new(l, g);

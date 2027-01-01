@@ -169,16 +169,16 @@ fn lines(r: &Rule, league: u32, plays: bool, hour: Hour) -> [Vec<Line>; 2] {
     let view = if r.view > 0 { r.view } else if plays { 1 } else { 2 };
     [
         vec![
-            line("CLOCK", ["THE NEXT PLAY COMES AT ONCE", "IT RUNS AHEAD BETWEEN PLAYS", "FORTY SECONDS FROM PLAY TO PLAY"][r.pace as usize % 3], 7, &[("FAST", 0), ("BROADCAST", 1), ("FULL", 2)], r.pace),
-            Line { what: "QUARTERS", says: "MINUTES, FOUR TIMES", k: 0, list: all.iter().map(|m| (m.to_string(), *m as u8)).collect(), own: long as u8 },
-            line("REPLAYS", "WHAT IS SHOWN ONCE MORE", 1, &[("EVERY PLAY", EVERY), ("BIG PLAYS", LARGE), ("NONE", NONE)], r.replays),
-            line("CAMERA", "C CHANGES IT DURING THE GAME", 2, &[("BROADCAST", 2), ("SIDELINE", 3), ("BEHIND", 1), ("FIRST PERSON", 4)], view),
-            line("KICKOFF", "BY DAY OR UNDER THE LAMPS", 6, &[("DAY", 1), ("DUSK", 2), ("NIGHT", 3)], hour as u8 + 1),
+            line("CLOCK", ["THE NEXT PLAY STARTS RIGHT AWAY", "THE CLOCK SKIPS AHEAD BETWEEN PLAYS", "A REAL 40 SECOND PLAY CLOCK"][r.pace as usize % 3], 7, &[("FAST", 0), ("BROADCAST", 1), ("FULL", 2)], r.pace),
+            Line { what: "QUARTERS", says: "MINUTES PER QUARTER", k: 0, list: all.iter().map(|m| (m.to_string(), *m as u8)).collect(), own: long as u8 },
+            line("REPLAYS", "WHICH PLAYS GET A REPLAY", 1, &[("EVERY PLAY", EVERY), ("BIG PLAYS", LARGE), ("NONE", NONE)], r.replays),
+            line("CAMERA", "PRESS C TO CHANGE IT DURING THE GAME", 2, &[("BROADCAST", 2), ("SIDELINE", 3), ("BEHIND", 1), ("FIRST PERSON", 4)], view),
+            line("KICKOFF", "DAY, DUSK OR NIGHT GAME", 6, &[("DAY", 1), ("DUSK", 2), ("NIGHT", 3)], hour as u8 + 1),
         ],
         vec![
-            line("WHO CONTROLS THEM", "I SWITCHES BETWEEN YOU AND AI DURING THE GAME", 3, &[("YOU", PLAYS), ("AI OR YOU", ANYTIME), ("ONLY AI", NEVER)], r.hands),
-            line("SUBSTITUTIONS", "WHOEVER CAN'T GO ON COMES OUT EITHER WAY", 4, &[("COACHES", closet::COACHES), ("YOU", YOURS)], if r.hands == NEVER { closet::COACHES } else { r.subs }),
-            line("TIME OUTS", "THE COACHES KEEP THEM FOR THE END OF A HALF", 5, &[("COACHES", closet::COACHES), ("YOU", YOURS)], if r.hands == NEVER { closet::COACHES } else { r.outs }),
+            line("WHO CONTROLS THE TEAM", "PRESS I TO SWITCH DURING THE GAME", 3, &[("YOU", PLAYS), ("AI OR YOU", ANYTIME), ("ONLY AI", NEVER)], r.hands),
+            line("SUBSTITUTIONS", "INJURED PLAYERS ALWAYS COME OUT", 4, &[("COACHES", closet::COACHES), ("YOU", YOURS)], if r.hands == NEVER { closet::COACHES } else { r.subs }),
+            line("TIME OUTS", "COACHES SAVE THEM FOR THE END OF A HALF", 5, &[("COACHES", closet::COACHES), ("YOU", YOURS)], if r.hands == NEVER { closet::COACHES } else { r.outs }),
         ],
     ]
 }
@@ -218,7 +218,7 @@ impl Office {
 
     pub(super) fn before_it(&mut self, p: &mut P, l: &League, id: u32, keys: bool) {
         if l.game(id).is_none_or(|g| g.played.is_some()) {
-            p.t(Face::Mono, 14.0, "THAT ONE IS OVER.", EDGE, 80.0, DIM);
+            p.t(Face::Mono, 14.0, "THIS GAME IS OVER.", EDGE, 80.0, DIM);
             return self.foot(p, keys, &[]);
         }
         if self.sub() == 3 {
@@ -272,7 +272,7 @@ impl Office {
         if sub == 1 {
             // (Whether they can be told apart.)
             let d = closet::apart(&l.wears(two[0], worn[0]).paint, &l.wears(two[1], worn[1]).paint);
-            let (word, says, c) = if d < APART { ("CLASH", "THEY LOOK ALIKE", RED) } else { ("CLEAR", "EASY TO TELL APART", LIT) };
+            let (word, says, c) = if d < APART { ("CLASH", "COLORS ARE TOO SIMILAR", RED) } else { ("CLEAR", "COLORS ARE EASY TO TELL APART", LIT) };
             p.rect(mid - 110.0, 36.0, 220.0, 84.0, INK, 1.0);
             p.frame(mid - 110.0, 36.0, 220.0, 84.0, 2.0, c);
             p.center(Face::Big, 40.0, word, mid, 68.0, c);
@@ -351,8 +351,8 @@ impl Office {
             for (j, r) in list.into_iter().enumerate() {
                 let m = at + one * 0.5 - 4.0;
                 if shut && j == 0 {
-                    p.t(Face::Bold, 15.0, "YOU RUN NEITHER OF THESE TWO.", x + 28.0, m - 9.0, BONE);
-                    p.t(Face::Mono, 12.0, "THEIR COACHES CALL THE PLAYS, CHANGE THE PLAYERS AND TAKE THE TIME OUTS.", x + 28.0, m + 13.0, DIM);
+                    p.t(Face::Bold, 15.0, "YOU DON'T CONTROL EITHER TEAM.", x + 28.0, m - 9.0, BONE);
+                    p.t(Face::Mono, 12.0, "THE COACHES HANDLE PLAYS, SUBSTITUTIONS AND TIME OUTS.", x + 28.0, m + 13.0, DIM);
                 }
                 if !shut {
                     p.t(Face::Bold, 15.0, r.what, x + 28.0, m - 9.0, BONE);
@@ -379,7 +379,7 @@ impl Office {
     fn lineups(&mut self, p: &mut P, l: &League, id: u32, keys: bool) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let Some(g) = l.game(id).filter(|g| g.played.is_none()) else {
-            p.t(Face::Mono, 14.0, "THAT ONE IS OVER.", x, 80.0, DIM);
+            p.t(Face::Mono, 14.0, "THIS GAME IS OVER.", x, 80.0, DIM);
             return self.foot(p, keys, &[]);
         };
         let two = g.clubs();
@@ -450,7 +450,7 @@ impl Office {
             p.right(Face::Big, 18.0, &worth(l, q).to_string(), fx + fw - 8.0, y + fh + 32.0, ink);
         }
         let y = y + fh + 74.0;
-        p.head("THEY START", x, y, w);
+        p.head("STARTERS", x, y, w);
         // The attack on the left, the defense on the right, the kickers below.
         let (mut a, d): (Vec<Uid>, Vec<Uid>) = sheet.iter().copied().filter(|u| !matches!(l.p(*u).pos, Pos::Kicker | Pos::Punter)).partition(|u| l.p(*u).pos.attacks());
         let mut d = d;
@@ -511,13 +511,13 @@ impl Office {
             return;
         }
         y += 12.0;
-        p.head("WHEN THEY MET", x, y, w);
+        p.head("PREVIOUS GAMES", x, y, w);
         y += 18.0;
         let mut met: Vec<(String, [u8; 2], [u32; 2])> = l.games.iter().rev().filter(|g| g.has(two[0]) && g.has(two[1])).filter_map(|g| g.played.as_ref().map(|q| (week_name(g.week), g.clubs(), q.score))).collect();
         met.extend(l.past.iter().rev().filter(|s| s.year < l.year).flat_map(|s| s.games.iter().rev().filter(|g| g.0.contains(&two[0]) && g.0.contains(&two[1])).map(|g| (format!("SEASON {} / {}", s.year, week_short(g.2)), g.0, g.1))));
         let none = met.is_empty();
         if none {
-            p.t(Face::Mono, 12.0, "NEVER BEFORE.", x, y + 14.0, DIM);
+            p.t(Face::Mono, 12.0, "THEY HAVE NEVER PLAYED EACH OTHER.", x, y + 14.0, DIM);
         }
         // (Room is left for whoever is out.)
         for (when, c, s) in met.into_iter().take(3) {

@@ -350,7 +350,7 @@ impl Ui {
         let u = ((r.at() - r.from) / (r.to - r.from).max(0.1)).clamp(0.0, 1.0);
         ruler(&mut out, 0.0, size.1 - bar - 9.0 * k, size.0, 9.0 * k, 60, fine(k), see(BONE, 0.45));
         rect(&mut out, 0.0, size.1 - bar, size.0 * u, 4.0 * k, see(LIT, 1.0));
-        let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "GO ON")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "GO ON")] };
+        let list = if self.keys { [("C", "CAMERA"), ("V", "THEATER"), ("SPACE", "CONTINUE")] } else { [("RS", "CAMERA"), ("Y", "THEATER"), ("A", "CONTINUE")] };
         let (y, high) = (size.1 - bar * 0.5 + 2.0 * k, 30.0 * k);
         let mut x = 34.0 * k;
         for (key, does) in list {
@@ -933,16 +933,16 @@ impl Ui {
             seven::SAFETY => ("SAFETY", true),
             _ if p.news == seven::FLAGGED && p.drill == MATCH => (if p.flag == margins::craft::FORWARD { "ILLEGAL FORWARD PASS" } else { "PASS INTERFERENCE" }, false),
             _ if p.news == seven::STOPPED && p.drill == MATCH => ("TURNOVER ON DOWNS", true),
-            kicks::GOOD => (if p.tries != 0 { "EXTRA POINT" } else { "IT IS GOOD" }, p.tries == 0),
+            kicks::GOOD => (if p.tries != 0 { "EXTRA POINT" } else { "GOOD" }, p.tries == 0),
             kicks::MISSED => (match p.how { kicks::BLOCKED => "BLOCKED", kicks::POST => "OFF THE POST", kicks::SHORT => "SHORT", _ => "WIDE" }, p.tries == 0),
             kicks::KEPT => (if kicks::off(p) { "THEY GOT IT BACK" } else { "MUFFED" }, true),
             kicks::TOUCHBACK => ("TOUCHBACK", false),
             kicks::ASTRAY => ("KICKED OUT OF BOUNDS", false),
-            kicks::RETURN => (match p.how { kicks::FAIR => "FAIR CATCH", kicks::DEAD_THERE => "DOWNED", _ if p.fielded != 0 => "RETURNED", _ => "DOWN THERE" }, false),
+            kicks::RETURN => (match p.how { kicks::FAIR => "FAIR CATCH", kicks::DEAD_THERE => "DOWNED", _ if p.fielded != 0 => "RETURNED", _ => "DOWNED" }, false),
             _ if p.how == kicks::BLOCKED => ("BLOCKED", true),
             _ if p.news == seven::NEW_SET && p.drill == MATCH => ("FIRST DOWN", false),
             play::TACKLED => ("TACKLED", false),
-            play::AWAY_CLEAN => ("CLEAN AWAY", false),
+            play::AWAY_CLEAN => ("NOT TOUCHED", false),
             play::OUT => ("OUT OF BOUNDS", false),
             play::INCOMPLETE => ("INCOMPLETE", false),
             play::FUMBLE => ("FUMBLE", true),

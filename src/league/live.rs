@@ -17,7 +17,7 @@ pub const RATES: [u32; 7] = [0, 1, 2, 4, 12, 24, 60];
 
 pub fn called(rate: u32) -> String {
     match rate {
-        0 => "NO CLOCK".into(),
+        0 => "OFF".into(),
         1 => "REAL TIME".into(),
         r => format!("{r}X"),
     }

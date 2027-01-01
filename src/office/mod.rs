@@ -38,7 +38,7 @@ pub use maker::{Hand, Make};
 use wardrobe::Wardrobe;
 
 /// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
-pub const TABS: [&str; 13] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "THE LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "THE STAFF", "DRAFT CLASS", "FREE AGENCY", "PICTURE", "MEDIA"];
+pub const TABS: [&str; 13] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "PLAYOFFS", "MEDIA"];
 pub const HOME: Page = Page::Tab(0);
 pub const SCHEDULE: Page = Page::Tab(2);
 pub const HISTORY: Page = Page::Tab(5);
@@ -319,7 +319,7 @@ pub struct Office {
     asks: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
 }
 
-const PACES: [(&str, f32); 4] = [("SLOW", 0.8), ("STEADY", 2.5), ("FAST", 8.0), ("FLAT OUT", 40.0)];
+const PACES: [(&str, f32); 4] = [("SLOW", 0.8), ("STEADY", 2.5), ("FAST", 8.0), ("FASTEST", 40.0)];
 
 impl Office {
     pub fn new() -> Office {
@@ -650,7 +650,7 @@ impl Office {
         match d {
             // (What was made there would be gone.)
             Do::Back | Do::Open(_) if self.unkept() && !self.mixer.over() && !self.asked(d) => {
-                self.say("NOT KEPT YET: ONCE MORE TO LEAVE IT");
+                self.say("NOT SAVED. CLICK AGAIN TO LEAVE WITHOUT SAVING.");
                 return Event::Nothing;
             }
             Do::Open(p) => {
@@ -888,7 +888,7 @@ impl Office {
             }
             Do::Take(c) => {
                 l.you = Some(c);
-                self.say(format!("YOU RUN THE {} NOW", margins::stage::CLUBS[c as usize].name));
+                self.say(format!("YOU NOW CONTROL THE {}", margins::stage::CLUBS[c as usize].name));
                 self.save_of(l);
                 return Event::Nothing;
             }
@@ -897,24 +897,24 @@ impl Office {
                     l.you = None;
                     l.bids.clear();
                     l.offers.clear();
-                    self.say("THE LEAGUE RUNS EVERY CLUB AGAIN");
+                    self.say("THE COMPUTER NOW RUNS EVERY TEAM");
                     self.save_of(l);
                 }
             }
             Do::Captain(u) => {
                 l.captain(u);
-                self.say(format!("{} IS THE CAPTAIN", l.p(u).name()));
+                self.say(format!("{} IS NOW A CAPTAIN", l.p(u).name()));
             }
             Do::Block(u) => {
                 let b = !l.p(u).block;
                 l.p_mut(u).block = b;
-                self.say(if b { "ON THE TRADE BLOCK" } else { "OFF THE TRADE BLOCK" });
+                self.say(if b { "ADDED TO THE TRADE BLOCK" } else { "REMOVED FROM THE TRADE BLOCK" });
             }
             Do::Release(u) => {
                 if l.week <= FINAL && !l.trains(u) && l.p(u).club.is_some_and(|c| l.club(c).men.len() <= margins::league::DRESSED) {
-                    self.say(format!("{} HAVE TO BE LEFT: SIGN SOMEBODY FIRST", margins::league::DRESSED));
+                    self.say(format!("YOU NEED AT LEAST {} PLAYERS. SIGN SOMEBODY FIRST.", margins::league::DRESSED));
                 } else if self.asked(d) {
-                    l.release(u, "NOT IN THE PLANS ANY LONGER.");
+                    l.release(u, "RELEASED BY THE TEAM.");
                     self.say("RELEASED");
                 }
             }
@@ -925,23 +925,23 @@ impl Office {
                     // (It is an offer: they answer when the day is over.)
                     if let Some(k) = l.bids.iter().position(|b| b.0 == u) {
                         l.bids.remove(k);
-                        self.say("THE OFFER IS OFF THE TABLE");
+                        self.say("OFFER WITHDRAWN");
                     } else {
                         l.bids.push((u, Deal { pay: (pay * 11.0).round() / 10.0, years: l.term(if l.p(u).age < 29 { 3 } else { 1 }) }));
-                        self.say("OFFERED: THEY ANSWER WHEN THE DAY IS OVER");
+                        self.say("OFFER SENT. THEY ANSWER AT THE END OF THE DAY.");
                     }
                 } else if l.sign(u, c, Deal { pay, years: 1 }) {
                     l.set_sheet(c);
                     self.say("SIGNED");
                 } else {
-                    self.say(if l.space(c) < pay { "NOT ENOUGH ROOM UNDER THE CAP" } else { "THE ROSTER IS FULL" });
+                    self.say(if l.space(c) < pay { "NOT ENOUGH SALARY CAP SPACE" } else { "THE ROSTER IS FULL" });
                 }
             }
             Do::Longer(u, years) => {
                 let Some(c) = you else { return Event::Nothing };
                 let pay = l.asks(u, c);
                 if pay - l.p(u).deal.pay > l.space(c) + 0.05 {
-                    self.say("NOT ENOUGH ROOM UNDER THE CAP");
+                    self.say("NOT ENOUGH SALARY CAP SPACE");
                 } else {
                     l.p_mut(u).deal = Deal { pay, years: years as u32 };
                     let (y, w) = (l.year, l.week);
@@ -953,14 +953,14 @@ impl Office {
                 self.swaps = if you.is_none() { Vec::new() } else { shops(l, u) };
                 self.shopped = u;
                 if self.swaps.is_empty() {
-                    self.say(if l.week > l.rules.deadline && l.week <= FINAL { "TRADES ARE CLOSED UNTIL THE SEASON IS OVER" } else { "NOBODY HAS ANYTHING TO OFFER" });
+                    self.say(if l.week > l.rules.deadline && l.week <= FINAL { "TRADES ARE CLOSED UNTIL THE SEASON IS OVER" } else { "NO TEAM HAS A TRADE TO OFFER" });
                 }
             }
             Do::Deal(k) => {
                 let (Some(c), Some(s)) = (you, self.swaps.get(k as usize).cloned()) else { return Event::Nothing };
                 l.trade(c, s.with, &s.gives, &s.gets, &[], &s.picks);
                 self.swaps.clear();
-                self.say("IT IS DONE");
+                self.say("TRADE COMPLETED");
                 return Event::Nothing;
             }
             Do::Offer(k, yes) => {
@@ -969,9 +969,9 @@ impl Office {
                 let there = o.wants.iter().all(|u| l.p(*u).club == Some(c)) && o.gives.iter().all(|u| l.p(*u).club == Some(o.from));
                 if yes && there {
                     l.trade(c, o.from, &o.wants, &o.gives, &[], &[]);
-                    self.say("IT IS DONE");
+                    self.say("TRADE COMPLETED");
                 } else {
-                    self.say(if yes { "TOO LATE: SOMEBODY IS GONE ALREADY" } else { "TURNED DOWN" });
+                    self.say(if yes { "THIS TRADE IS NO LONGER POSSIBLE" } else { "TRADE REJECTED" });
                 }
             }
             Do::Place(k) => {
@@ -993,31 +993,31 @@ impl Office {
                 if let Some(c) = you {
                     l.clubs[c as usize].own = false;
                     l.set_sheet(c);
-                    self.say("THE COACHES SET THE CHART AGAIN");
+                    self.say("THE COACHES NOW SET THE DEPTH CHART");
                 }
             }
             Do::Call(u) => {
                 if l.p(u).club.is_some_and(|c| l.club(c).called.contains(&u)) {
                     l.sends_back(u);
-                    self.say("BACK TO THE PRACTICE SQUAD");
+                    self.say("SENT BACK TO THE PRACTICE SQUAD");
                 } else if l.call(u) {
                     self.say(format!("{} IS CALLED UP FOR THE NEXT GAME", l.p(u).name()));
                 } else {
-                    self.say(format!("NO MORE THAN {} FOR ONE GAME", margins::league::CALLS));
+                    self.say(format!("YOU CAN ONLY CALL UP {} PLAYERS PER GAME", margins::league::CALLS));
                 }
             }
             Do::Promote(u) => {
                 let done = l.promotes(u);
-                self.say(if done { format!("{} IS ON THE ROSTER NOW", l.p(u).name()) } else { "NO PLACE ON THE ROSTER, OR NO ROOM UNDER THE CAP".into() });
+                self.say(if done { format!("{} WAS ADDED TO THE ROSTER", l.p(u).name()) } else { "NO ROSTER SPOT OR NOT ENOUGH SALARY CAP SPACE".into() });
             }
             Do::Trains(u) => {
                 let done = you.is_some_and(|c| (l.p(u).club != Some(c) || l.club(c).men.len() > margins::league::DRESSED) && l.practices(u, c));
-                self.say(if done { format!("{} TRAINS WITH YOU FROM NOW ON", l.p(u).name()) } else if you.is_some_and(|c| l.club(c).practice.len() < l.rules.practice as usize) { "NO ROOM FOR THAT: THE CAP, OR TOO FEW LEFT ON THE ROSTER".into() } else { format!("THE PRACTICE SQUAD IS FULL: {}", l.rules.practice) });
+                self.say(if done { format!("{} JOINED THE PRACTICE SQUAD", l.p(u).name()) } else if you.is_some_and(|c| l.club(c).practice.len() < l.rules.practice as usize) { "NOT ENOUGH CAP SPACE OR TOO FEW PLAYERS LEFT".into() } else { format!("THE PRACTICE SQUAD IS FULL: {}", l.rules.practice) });
             }
             Do::Fire(k) => {
                 if self.asked(d) && let Some(c) = you {
                     let mut rng = l.dice("fires", k as u64);
-                    l.fires(c, k as usize, "A CHANGE WAS NEEDED", &mut rng);
+                    l.fires(c, k as usize, "THE TEAM WANTED A CHANGE", &mut rng);
                 }
             }
             Do::Focus(k, t) => {
@@ -1177,7 +1177,7 @@ impl Office {
                 // (It stops for whoever runs a club when their game is on, or their pick.)
                 if l.you.is_some_and(|c| l.today().iter().any(|id| l.game(*id).is_some_and(|g| g.has(c)))) || l.you.is_some() && l.week >= FREE && l.day == 0 {
                     self.runs = false;
-                    self.say("IT IS YOUR MOVE");
+                    self.say("YOU NEED TO MAKE A DECISION");
                     break;
                 }
                 self.league(Do::Day);
@@ -1246,7 +1246,7 @@ impl Office {
     /// What takes one to another screen, and the word for the way there.
     pub fn leads(&self, d: Do) -> Option<&'static str> {
         match d {
-            Do::Watch(id) | Do::Play(id) if self.l.as_ref().is_some_and(|l| l.is_live()) => if self.l.as_ref().is_some_and(|l| l.on_air(id).is_some()) { Some("TUNING IN") } else if self.at != Page::Before(id) { Some("NEXT GAME") } else { None },
+            Do::Watch(id) | Do::Play(id) if self.l.as_ref().is_some_and(|l| l.is_live()) => if self.l.as_ref().is_some_and(|l| l.on_air(id).is_some()) { Some("JOINING LIVE GAME") } else if self.at != Page::Before(id) { Some("NEXT GAME") } else { None },
             Do::Watch(id) | Do::Play(id) if self.at != Page::Before(id) => Some("NEXT GAME"),
             Do::Watch(_) | Do::Play(_) => Some("KICK OFF"),
             Do::Load(_) => Some("FRANCHISE"),
@@ -1898,7 +1898,9 @@ mod tests {
                 let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| matches!(d, Do::Dial(..) | Do::Shaped(_) | Do::Build(_))).collect();
                 let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
             }
-            o.l = Some(League::with(seed + 40, o.plan.rules.clone(), true));
+            // (With a clock of its own nobody can hurry it: half of them have none, and get through a few years.)
+            let live = if seed % 2 == 0 { 0 } else { o.plan.rules.live.max(1) };
+            o.l = Some(League::with(seed + 40, margins::league::shape::Rules { live, ..o.plan.rules.clone() }, true));
         }
         o.show(HOME);
         let mut seen = std::collections::HashSet::new();
@@ -1933,11 +1935,11 @@ mod tests {
                 let l = o.l.as_ref().unwrap();
                 // (Between two seasons they may be short of some.)
                 for c in l.clubs.iter().filter(|_| l.week <= FINAL && l.founding.is_none()) {
-                    assert!(c.sheet.len() == margins::league::DRESSED && c.sheet.iter().all(|u| l.p(*u).club == Some(c.id)), "club {} at {i}: {:?}", c.id, c.sheet);
+                    assert!(c.sheet.len() == margins::league::DRESSED && c.sheet.iter().all(|u| l.p(*u).club == Some(c.id)), "team {} at {i}: {:?}", c.id, c.sheet);
                 }
             }
         }
         let l = o.l.as_ref().unwrap();
-        assert!(l.year > if build { 2 } else { 6 } && l.founding.is_none() && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
+        assert!((l.year > if build { 2 } else { 6 } || l.rules.live > 0) && l.founding.is_none() && seen.len() >= 5, "year {}, {} kinds of pages", l.year, seen.len());
     }
 }

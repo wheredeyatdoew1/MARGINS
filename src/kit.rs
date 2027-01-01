@@ -132,6 +132,43 @@ struct Sheet {
     fresh: bool,
 }
 
+thread_local!(static TEXTS: RefCell<Option<Vec<(String, [f32; 4], f32)>>> = const { RefCell::new(None) });
+/// From now on what is written where is kept, for a look at whether anything lies over something else.
+pub fn listens(on: bool) {
+    TEXTS.with_borrow_mut(|t| *t = on.then(Vec::new));
+}
+/// How much has been written since [`listens`], and everything after the first `n` of it further right.
+pub fn written() -> usize {
+    TEXTS.with_borrow(|t| t.as_ref().map_or(0, |t| t.len()))
+}
+pub fn shifted(n: usize, by: f32) {
+    TEXTS.with_borrow_mut(|t| if let Some(t) = t { t.iter_mut().skip(n).for_each(|t| t.1[0] += by) });
+}
+/// What didn't fit: the end of it was left out, or it got smaller than it was meant to be.
+pub fn tight(what: &str, text: &str, by: f32) {
+    TEXTS.with_borrow_mut(|t| if let Some(t) = t { t.push((format!("{what}: {text}"), [0.0; 4], by)) });
+}
+/// What is wrong with the page that was drawn since [`listens`].
+pub fn clashes(size: (f32, f32)) -> Vec<String> {
+    let t = TEXTS.with_borrow_mut(|t| t.take()).unwrap_or_default();
+    let mut out: Vec<String> = t.iter().filter(|t| t.1[3] == 0.0).map(|t| t.0.clone()).collect();
+    let all: Vec<_> = t.iter().filter(|t| t.1[3] > 0.0 && t.0.trim().len() > 1).collect();
+    for (i, (a, r, _)) in all.iter().enumerate() {
+        if r[0] < -1.0 || r[0] + r[2] > size.0 + 1.0 || r[1] < -1.0 || r[1] + r[3] > size.1 + 1.0 {
+            out.push(format!("OUTSIDE: {a}"));
+        }
+        for (b, q, _) in &all[i + 1..] {
+            let (w, h) = ((r[0] + r[2]).min(q[0] + q[2]) - r[0].max(q[0]), (r[1] + r[3]).min(q[1] + q[3]) - r[1].max(q[1]));
+            if w > 1.5 && h > 1.5 && a != b {
+                out.push(format!("OVER: {a} / {b}"));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 thread_local!(static SHEET: RefCell<Sheet> = RefCell::new(Sheet::new()));
 
 impl Sheet {
@@ -319,7 +356,11 @@ pub fn write(out: &mut Out, t: Type, text: &str, x: f32, y: f32, rgba: [u8; 4]) 
             }
             at += l.step + t.track;
         }
-        (at - x - t.track).max(0.0)
+        let long = (at - x - t.track).max(0.0);
+        if rgba[3] > 60 {
+            TEXTS.with_borrow_mut(|k| if let Some(k) = k { k.push((text.into(), [x, y, long, t.high], 1.0)) });
+        }
+        long
     })
 }
 

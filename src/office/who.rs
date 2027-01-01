@@ -80,7 +80,7 @@ impl Office {
         p.head("BIOGRAPHY", x, y, w);
         y += 18.0;
         let bio = margins::league::coaches::bio(s);
-        self.writes(p, BIO, if s.bio.is_empty() { "AS IT IS TOLD" } else { "IN YOUR WORDS" }, &bio, x, y, w, (low - y).max(96.0));
+        self.writes(p, BIO, if s.bio.is_empty() { "AUTOMATIC BIOGRAPHY" } else { "CUSTOM BIOGRAPHY" }, &bio, x, y, w, (low - y).max(96.0));
     }
 
     /// The page of it, below its tabs.
@@ -105,7 +105,7 @@ impl Office {
         row(p, y, &[(PREFIX, "PREFIX", 0.7), (FIRST, "FIRST NAME", 1.5), (SECOND, "SECOND NAME", 1.4)]);
         row(p, y + 70.0, &[(MIDDLE, "MIDDLE NAME", 1.4), (LAST, "LAST NAME", 1.5), (SUFFIX, "SUFFIX", 0.7)]);
         y += 156.0;
-        p.head("WHERE THEY ARE FROM", x, y, w);
+        p.head("HOMETOWN", x, y, w);
         y += 28.0;
         row(p, y, &[(BORN, "BIRTHDAY", 1.0), (TOWN, "HOMETOWN", 1.4), (SCHOOL, "COLLEGE", 1.5)]);
         y += 86.0;
@@ -120,7 +120,7 @@ impl Office {
         y += 18.0;
         let room = (low - y).max(96.0);
         let bio = q.bio();
-        self.writes(p, BIO, if q.own.bio.is_empty() { "AS IT IS TOLD" } else { "IN YOUR WORDS" }, &bio, x, y, w, room);
+        self.writes(p, BIO, if q.own.bio.is_empty() { "AUTOMATIC BIOGRAPHY" } else { "CUSTOM BIOGRAPHY" }, &bio, x, y, w, room);
     }
 
     /// A line somebody can write in, without a word of its own.
@@ -132,7 +132,7 @@ impl Office {
         p.frame(x, y, w, h, 1.4, if lit || writes.is_some() { LIT } else { crate::kit::LINE });
         let t = writes.map_or(what, |t| t.1.as_str());
         let empty = t.is_empty() && writes.is_none();
-        let long = p.fit(if empty { Face::Mono } else { Face::Bold }, if empty { 11.0 } else { 14.0 }, if empty { if k == SAYS { "YOUR OWN" } else { "NONE" } } else { t }, x + 12.0, y + h * 0.5, w - 24.0, if empty { DIM } else { BONE });
+        let long = p.fit(if empty { Face::Mono } else { Face::Bold }, if empty { 11.0 } else { 14.0 }, if empty { if k == SAYS { "CUSTOM" } else { "NONE" } } else { t }, x + 12.0, y + h * 0.5, w - 24.0, if empty { DIM } else { BONE });
         if writes.is_some() && (self.clock * 2.0) as u32 % 2 == 0 {
             p.rect(x + 14.0 + if t.is_empty() { 0.0 } else { long }, y + 9.0, 3.0, h - 18.0, LIT, 1.0);
         }
@@ -158,7 +158,7 @@ impl Office {
                 (s.look, s.pose, s.office) = (s.looks(), s.stands_like() as u8 + 1, s.sits_in() as u8 + 1);
             }
             match k {
-                FIRST if t.is_empty() => return self.say("EVERYBODY NEEDS A FIRST NAME"),
+                FIRST if t.is_empty() => return self.say("ENTER A FIRST NAME"),
                 FIRST => s.first = t,
                 LAST => s.last = t,
                 TOWN => s.town = t,
@@ -180,7 +180,7 @@ impl Office {
             q.own.born = q.born_on();
         }
         match k {
-            FIRST if t.is_empty() => return self.say("EVERYBODY NEEDS A FIRST NAME"),
+            FIRST if t.is_empty() => return self.say("ENTER A FIRST NAME"),
             FIRST => q.first = t,
             LAST => q.last = t,
             SECOND => q.own.second = t.trim_start_matches('-').into(),
@@ -189,7 +189,7 @@ impl Office {
             SUFFIX => q.own.suffix = t,
             BORN => match names::read_day(&t) {
                 Some(d) => q.own.born = d,
-                None => return self.say("A MONTH AND A DAY, LIKE MARCH 14 OR 3/14"),
+                None => return self.say("ENTER A MONTH AND DAY, LIKE MARCH 14 OR 3/14"),
             },
             TOWN => q.town = t,
             SCHOOL => q.school = t,

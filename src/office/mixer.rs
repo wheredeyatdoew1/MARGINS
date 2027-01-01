@@ -160,9 +160,9 @@ impl Office {
             p.frame(wx, fy, 54.0, 46.0, 1.4, LINE);
             self.field(p, HEX, &palette::hex(now), wx + 62.0, fy, d - 62.0, 46.0);
             let there = palette::all().contains(&now);
-            p.button(Do::Add, if there { "IS IN THE PALETTE" } else { "ADD TO THE PALETTE" }, wx, fy + 56.0, d, 44.0, !there);
+            p.button(Do::Add, if there { "ALREADY SAVED" } else { "SAVE THIS COLOR" }, wx, fy + 56.0, d, 44.0, !there);
             let lit = p.place(Do::Afresh, wx, fy + 106.0, d, 26.0);
-            p.center(Face::Mono, 11.0, if self.sure == Some(Do::Afresh) { "SURE? YOUR OWN COLORS GO" } else { "THE PALETTE AS IT CAME" }, x + WIDE * 0.5, fy + 120.0, if lit { LIT } else { DIM });
+            p.center(Face::Mono, 11.0, if self.sure == Some(Do::Afresh) { "CLICK AGAIN TO DELETE YOUR COLORS" } else { "RESET SAVED COLORS" }, x + WIDE * 0.5, fy + 120.0, if lit { LIT } else { DIM });
         }
         if let Some((i, [x, y])) = self.mixer.doom {
             let (w, h) = (188.0, 98.0);
@@ -268,9 +268,9 @@ impl Office {
             Do::Add => {
                 let c = self.mixer.color();
                 if palette::add(c) {
-                    self.say(format!("{} IS IN THE PALETTE", palette::hex(c)));
+                    self.say(format!("{} SAVED", palette::hex(c)));
                 } else if palette::all().len() >= palette::MOST {
-                    self.say("THE PALETTE IS FULL");
+                    self.say("NO ROOM FOR MORE COLORS");
                 }
                 self.dyes(c);
             }
@@ -293,7 +293,7 @@ impl Office {
                 self.mixer.now = palette::apart(c);
                 self.dyes(c);
             }
-            None => self.say("SIX DIGITS AND LETTERS UP TO F, LIKE #1A2B3C"),
+            None => self.say("ENTER A HEX COLOR, LIKE #1A2B3C"),
         }
     }
 }

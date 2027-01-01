@@ -65,25 +65,25 @@ pub struct Pause {
 fn tells<'a>(d: Does, g: &Game<'a>, sure: bool) -> (&'a str, String, &'static str) {
     let outs = g.p.outs[g.p.mine.min(1) as usize];
     match d {
-        Does::Resume => ("RESUME", String::new(), "On with the game."),
-        Does::Players => ("PLAYERS", String::new(), "Wear and tear of everybody on your team, and who comes in for whom."),
-        Does::Camera(_) => ("CAMERA", g.camera.into(), "How the game is seen while you play."),
-        Does::Auto => ("YOUR PLAYER", if g.p.auto != 0 { "AI" } else { "YOU" }.into(), "Who plays your player: you, or the computer."),
+        Does::Resume => ("RESUME", String::new(), "Continue the game."),
+        Does::Players => ("PLAYERS", String::new(), "See the damage on your players and make substitutions."),
+        Does::Camera(_) => ("CAMERA", g.camera.into(), "Change the camera used during plays."),
+        Does::Auto => ("YOUR PLAYER", if g.p.auto != 0 { "AI" } else { "YOU" }.into(), "Switch your player between you and the computer."),
         Does::TimeOut => ("TIME OUT", format!("{outs} LEFT"), "Stops the clock until the next snap."),
-        Does::Sims => ("SIM TO", if ahead::can(g.p) { "" } else if g.p.phase == LIVE { "AFTER THIS PLAY" } else { "NOT NOW" }.into(), "The plays from here to where you want to go on, worked out in a moment."),
-        Does::Sim(To::Drive) => ("NEXT DRIVE", String::new(), "Until somebody begins a new drive, whoever that is."),
-        Does::Sim(To::Ball(c)) => ("NEXT POSSESSION", club_of(g.p, c).0.to_string(), if g.watches { "Until this team has the ball." } else { "Until your team has the ball the next time." }),
-        Does::Sim(To::Big) => ("NEXT BIG PLAY", String::new(), "Until a touchdown, a turnover, or 20 yards at once. It tells you what it was."),
-        Does::Sim(To::End) if sure => ("END THE GAME: PRESS AGAIN", String::new(), "The rest of the game is worked out, and counts."),
-        Does::Sim(To::End) => ("END OF THE GAME", String::new(), "All the rest of it."),
-        Does::Back => ("BACK", String::new(), "To everything else."),
-        Does::Settings => ("SETTINGS", String::new(), "Graphics, sound, controls and everything else."),
-        Does::Keys => ("CONTROLS", String::new(), "Which key and which button does what."),
-        Does::Report => ("SAVE A REPORT", String::new(), "One file with what the game has written down, to send when something went wrong."),
-        Does::Leave if sure => ("LEAVE: PRESS AGAIN", String::new(), if g.league { if g.live { "The game goes on without you. You can come back to it." } else { "The rest of the game is simulated, and counts." } } else { "This game ends." }),
-        Does::Leave => ("LEAVE THE GAME", String::new(), if g.league { if g.live { "Back to your franchise. The game goes on, and you can come back to it." } else { "Back to your franchise. The rest of the game is simulated." } } else { "Back to the main menu." }),
-        Does::Others => ("OTHER LIVE GAMES", format!("{} ON", g.others.len()), "Switch to another game that is being played right now. This one goes on."),
-        Does::Switch(id) => g.others.iter().find(|o| o.0 == id).map_or(("", String::new(), ""), |o| (o.1.as_str(), o.2.clone(), "Leave this game and watch that one from where it is now.")),
+        Does::Sims => ("SIM TO", if ahead::can(g.p) { "" } else if g.p.phase == LIVE { "AFTER THIS PLAY" } else { "NOT AVAILABLE" }.into(), "Skip ahead. The plays in between are simulated."),
+        Does::Sim(To::Drive) => ("NEXT DRIVE", String::new(), "Simulate until the next drive starts, for either team."),
+        Does::Sim(To::Ball(c)) => ("NEXT POSSESSION", club_of(g.p, c).0.to_string(), if g.watches { "Simulate until this team has the ball." } else { "Simulate until your team gets the ball again." }),
+        Does::Sim(To::Big) => ("NEXT BIG PLAY", String::new(), "Simulate until a touchdown, a turnover or a gain of 20 yards or more."),
+        Does::Sim(To::End) if sure => ("PRESS AGAIN TO CONFIRM", String::new(), "The rest of the game is simulated, and the result counts."),
+        Does::Sim(To::End) => ("END OF THE GAME", String::new(), "Simulate the rest of the game."),
+        Does::Back => ("BACK", String::new(), "Back to the pause menu."),
+        Does::Settings => ("SETTINGS", String::new(), "Graphics, performance, sound, controls and gameplay."),
+        Does::Keys => ("CONTROLS", String::new(), "See what every key and button does."),
+        Does::Report => ("SAVE A BUG REPORT", String::new(), "Saves one file with the game's log, to send when something went wrong."),
+        Does::Leave if sure => ("PRESS AGAIN TO LEAVE", String::new(), if g.league { if g.live { "The game keeps going without you. You can rejoin it." } else { "The rest of the game is simulated, and the result counts." } } else { "This game ends without a result." }),
+        Does::Leave => ("LEAVE THE GAME", String::new(), if g.league { if g.live { "Go back to your franchise. The game keeps going, and you can rejoin it." } else { "Go back to your franchise. The rest of the game is simulated." } } else { "Go to the main menu." }),
+        Does::Others => ("OTHER LIVE GAMES", format!("{} ON", g.others.len()), "Switch to another game that is live right now. This one keeps going."),
+        Does::Switch(id) => g.others.iter().find(|o| o.0 == id).map_or(("", String::new(), ""), |o| (o.1.as_str(), o.2.clone(), "Leave this game and join that one where it is now.")),
         Does::Row(_) => ("", String::new(), ""),
     }
 }
@@ -196,7 +196,7 @@ impl Pause {
         let band = 172.0 * k;
         let (x, w) = (band + 56.0 * k, 620.0 * k);
         rect(out, 0.0, 0.0, x + w + 56.0 * k, size.1, see(INK, 0.86));
-        banner(out, band, "PAUSED", "MARGINS / THE GAME WAITS", size, k, since);
+        banner(out, band, "PAUSED", "MARGINS / GAME PAUSED", size, k, since);
         // ---- How it stands.
         let top = 74.0 * k;
         if p.drill == MATCH {

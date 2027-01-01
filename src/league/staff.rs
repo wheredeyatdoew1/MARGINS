@@ -61,14 +61,14 @@ pub fn bond(x: f32) -> &'static str {
 pub const BREAKING_POINT: f32 = 0.20;
 
 /// What the four coaches have in common, and then what is only asked of each job.
-pub const SPINE: [&str; 5] = ["HOW GOOD THEY ARE", "JUDGE OF A PLAYER", "DEVELOPS PLAYERS", "SHRINKS A POTENTIAL GAP", "STICKS WITH A PROJECT"];
+pub const SPINE: [&str; 5] = ["OVERALL RATING", "SCOUTING", "PLAYER DEVELOPMENT", "IMPROVES CONSISTENCY", "PATIENCE WITH PROJECTS"];
 pub const QUALITY: usize = 0;
 pub const JUDGE: usize = 1;
 pub const DEVELOPS: usize = 2;
 pub const SHRINKS: usize = 3;
 pub const STICKS: usize = 4;
 /// Of a general manager, in the same places.
-pub const MANAGER: [&str; 6] = ["JUDGE OF A PLAYER", "PATIENCE WITH A COACH", "APPETITE FOR A DEAL", "LISTENS TO THE ROOM", "HOLDS A GRUDGE", "CHANGES THEIR MIND"];
+pub const MANAGER: [&str; 6] = ["SCOUTING", "PATIENCE WITH COACHES", "TRADE ACTIVITY", "LISTENS TO STAFF", "HOLDS GRUDGES", "OPEN TO CHANGE"];
 pub const EYE: usize = 0;
 pub const PATIENCE: usize = 1;
 pub const DEALS: usize = 2;
@@ -80,10 +80,10 @@ pub const CHANGES: usize = 5;
 pub fn dials(r: Role) -> &'static [&'static str] {
     match r {
         Role::Manager => &[],
-        Role::Head => &["LETS COORDINATORS RUN IT", "AGGRESSION ON FOURTH DOWN", "PASS OR RUN", "TAKES SHOTS DEEP"],
-        Role::Offense => &["AGGRESSION", "PASS OR RUN", "TAKES SHOTS DEEP"],
+        Role::Head => &["DELEGATES TO COORDINATORS", "AGGRESSION ON FOURTH DOWN", "PASS / RUN BALANCE", "DEEP PASSES"],
+        Role::Offense => &["AGGRESSION", "PASS / RUN BALANCE", "DEEP PASSES"],
         Role::Defense => &["BLITZ", "PRESS"],
-        Role::Special => &["TRIES A FAKE", "TRIES AN ONSIDE", "GOES FOR TWO", "BRINGS IT OUT"],
+        Role::Special => &["FAKE KICKS", "ONSIDE KICKS", "TWO POINT TRIES", "KICK RETURNS"],
     }
 }
 
@@ -421,7 +421,7 @@ impl Coach {
         let faith = if self.stands < BREAKING_POINT { 0.75 } else if self.stands < 0.35 { 0.35 } else { 0.0 };
         let season = if self.role != Role::Head { 0.0 } else if won < 0.30 { 0.45 } else if won < 0.42 { 0.22 } else if won > 0.60 { -0.40 } else { 0.0 };
         let danger = faith + season + (0.5 - gm.is[PATIENCE]) * 0.5;
-        (danger > 0.25).then(|| if season > faith { "THE RESULTS WEREN'T THERE" } else if self.overruled > 2 { "THEY COULDN'T AGREE ON ANYTHING" } else if faith > 0.0 { "THE MANAGER HAD LOST FAITH" } else { "THE MANAGER RAN OUT OF PATIENCE" })
+        (danger > 0.25).then(|| if season > faith { "POOR RESULTS" } else if self.overruled > 2 { "THEY COULDN'T AGREE ON ANYTHING" } else if faith > 0.0 { "THE MANAGER HAD LOST FAITH" } else { "THE MANAGER RAN OUT OF PATIENCE" })
     }
 
     /// Another trait of theirs to put first, or one less; the oldest makes room.

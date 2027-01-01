@@ -344,7 +344,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     g.menu.scene = seed.unwrap_or_else(chance);
     g.menu.ready = true;
     if let Some(f) = fell.and_then(|p| logbook::report(Some(&p))) {
-        g.menu.news = Some(("THE GAME STOPPED BY ITSELF LAST TIME", "SHOWS THE REPORT TO SEND"));
+        g.menu.news = Some(("THE GAME CRASHED LAST TIME", "OPEN THE BUG REPORT"));
         g.fell = Some(f);
     }
     let el = EventLoop::new().map_err(|e| e.to_string())?;
@@ -536,7 +536,7 @@ impl Game {
     /// this one, marked where it is now.
     fn report(&mut self) {
         let old = self.fell.take().filter(|_| self.menu.at != Screen::Field);
-        self.menu.news = Some(("THE REPORT IS SAVED", "MAKES ANOTHER ONE"));
+        self.menu.news = Some(("BUG REPORT SAVED", "SAVE ANOTHER ONE"));
         if old.is_none() {
             logbook::note("MARKED by whoever plays");
         }
@@ -547,7 +547,7 @@ impl Game {
                 logbook::show(&f);
             }
         });
-        self.ui.say("REPORT SAVED");
+        self.ui.say("BUG REPORT SAVED");
     }
 
     /// The game goes on by what has gone by.
@@ -701,7 +701,7 @@ impl Game {
     /// A game of the league, on the field: with those who play for the clubs now, in their own units.
     fn league_night(&mut self, game: u32, plays: Option<u32>, from: Option<(margins::league::sim::From, Vec<margins::league::record::Snap>)>) {
         let Some(f) = self.office.l.as_ref().and_then(|l| margins::league::fixture::Fixture::new(l, game)) else {
-            self.office.say("ONE OF THE CLUBS DOESN'T HAVE ENOUGH PLAYERS");
+            self.office.say("ONE OF THE TEAMS DOESN'T HAVE ENOUGH PLAYERS");
             return;
         };
         // (By which rules: whether a person plays from the start, and what the coaches do for them.)
@@ -1180,7 +1180,7 @@ impl Game {
     fn home(&mut self) {
         if self.then.is_none() {
             let over = self.app.world.get::<Play>(self.seat).is_some_and(|p| p.over != 0);
-            let word = if self.night.is_none() { "MARGINS" } else if over { "FINAL" } else { "ON WITH THE WEEK" };
+            let word = if self.night.is_none() { "MARGINS" } else if over { "FINAL" } else { "CONTINUING THE WEEK" };
             (self.wipe, self.then) = (Wipe::over(word), Some(Then::Leaves));
         }
     }
@@ -1787,7 +1787,7 @@ impl Game {
         let Some(p) = self.app.world.get::<Play>(self.seat).copied() else { return };
         // (Nobody changes players in a game they only watch.)
         if self.ui.watches && d == Does::Take {
-            self.ui.say("THE COACHES DECIDE");
+            self.ui.say("DECIDED BY THE COACHES");
             return;
         }
         let shop = self.bench.act(d, &self.app.world, &p);

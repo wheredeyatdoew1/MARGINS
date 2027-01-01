@@ -21,7 +21,7 @@ pub const SHINS: usize = 9;
 const FEET: usize = 10;
 
 /// What can stand on a part.
-pub const TEXTS: [&str; 5] = ["AS IT COMES", "NOTHING", "PLAYER'S NAME", "TEAM'S NAME", "NUMBER"];
+pub const TEXTS: [&str; 5] = ["DEFAULT", "NOTHING", "PLAYER'S NAME", "TEAM'S NAME", "NUMBER"];
 pub const AS_IT_COMES: u8 = 0;
 pub const NAME: u8 = 2;
 pub const TEAM: u8 = 3;

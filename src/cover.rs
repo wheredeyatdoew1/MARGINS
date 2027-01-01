@@ -61,14 +61,14 @@ pub const HOUSE: u32 = 16;
 pub const SPY: u32 = 17;
 pub const GOAL_LINE: u32 = 18;
 pub const CALLS: [&str; 19] = [
-    "MAN FREE", "COVER 2", "COVER 3", "BLITZ", "QUARTERS", "COVER 0", "TAMPA 2", "TWO MAN", "ROBBER", "COVER 6", "DROP EIGHT", "PREVENT", "FIRE ZONE", "NICKEL BLITZ", "CORNER BLITZ", "SAFETY BLITZ", "SEND THE HOUSE",
+    "MAN FREE", "COVER 2", "COVER 3", "BLITZ", "QUARTERS", "COVER 0", "TAMPA 2", "TWO MAN", "ROBBER", "COVER 6", "DROP EIGHT", "PREVENT", "FIRE ZONE", "NICKEL BLITZ", "CORNER BLITZ", "SAFETY BLITZ", "ALL OUT BLITZ",
     "QB SPY", "GOAL LINE",
 ];
 /// Each in two or three words, and what it is above all.
 pub const ABOUT: [(&str, &str); 19] = [
     ("ONE DEEP", "MAN"), ("TWO DEEP", "ZONE"), ("THREE DEEP", "ZONE"), ("SIX RUSH", "BLITZ"), ("FOUR DEEP", "ZONE"), ("NOBODY DEEP, SIX RUSH", "BLITZ"), ("MIKE DEEP MIDDLE", "ZONE"), ("TWO DEEP OVER MAN", "MAN"),
-    ("ONE JUMPS THE MIDDLE", "MAN"), ("HALF QUARTERS, HALF 2", "ZONE"), ("THREE RUSH", "ZONE"), ("NOTHING LONG", "ZONE"), ("FIVE RUSH, END DROPS", "BLITZ"), ("SLOT CORNER COMES", "BLITZ"), ("WIDE CORNER COMES", "BLITZ"),
-    ("STRONG SAFETY COMES", "BLITZ"), ("SEVEN RUSH", "BLITZ"), ("ONE ON THE QB", "MAN"), ("EVERYBODY UP", "MAN"),
+    ("ONE JUMPS THE MIDDLE", "MAN"), ("HALF QUARTERS, HALF 2", "ZONE"), ("THREE RUSH", "ZONE"), ("EVERYBODY DEEP", "ZONE"), ("FIVE RUSH, END DROPS", "BLITZ"), ("SLOT CORNER COMES", "BLITZ"), ("WIDE CORNER COMES", "BLITZ"),
+    ("STRONG SAFETY COMES", "BLITZ"), ("SEVEN RUSH", "BLITZ"), ("ONE ON THE QB", "MAN"), ("ALL DEFENDERS CLOSE", "MAN"),
 ];
 /// Whether they stand close to those they have to themselves.
 pub fn presses(k: u32) -> bool {

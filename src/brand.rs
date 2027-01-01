@@ -98,7 +98,7 @@ pub fn pictures() -> Vec<String> {
 /// A PNG or a JPEG as dots, in a square.
 fn dots(from: &Path) -> Result<(usize, Vec<u8>), String> {
     let end = from.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let bad = || "THAT PICTURE CAN'T BE READ".to_string();
+    let bad = || "THIS PICTURE CAN'T BE OPENED".to_string();
     let (w, h, px) = match end.as_str() {
         "png" => russet_render::read_png(from).map_err(|_| bad())?,
         "jpg" | "jpeg" => {
@@ -131,7 +131,7 @@ fn dots(from: &Path) -> Result<(usize, Vec<u8>), String> {
         (x0, x1, y0, y1) = (x0.min(i % w), x1.max(i % w + 1), y0.min(i / w), y1.max(i / w + 1));
     }
     if x1 <= x0 {
-        return Err("THERE IS NOTHING ON IT".into());
+        return Err("THE PICTURE IS EMPTY".into());
     }
     let (cw, ch) = (x1 - x0, y1 - y0);
     let n = cw.max(ch) + cw.max(ch) / 40 * 2;
@@ -190,12 +190,12 @@ pub fn imports(from: &Path) -> Result<String, String> {
     let (n, px) = dots(from)?;
     let clear = px.as_chunks::<4>().0.iter().filter(|p| p[3] < 128).count();
     if clear < px.len() / 4 / 50 {
-        return Err("IT HAS NO TRANSPARENT OR PLAIN BACKGROUND: IT WOULD BE A FULL SQUARE".into());
+        return Err("THE PICTURE NEEDS A TRANSPARENT OR PLAIN BACKGROUND".into());
     }
     if clear + 200 > px.len() / 4 {
-        return Err("THERE IS NOTHING ON IT".into());
+        return Err("THE PICTURE IS EMPTY".into());
     }
-    let dir = folder().ok_or("NO FOLDER TO KEEP IT IN")?;
+    let dir = folder().ok_or("THE LOGO FOLDER IS MISSING")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stem: String = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).take(24).collect();
     let stem = stem.trim_matches('-');
@@ -217,16 +217,16 @@ pub fn imports(from: &Path) -> Result<String, String> {
             Err(_) => return std::fs::rename(&png, &to).map(|_| name).map_err(|e| e.to_string()),
         }
     }
-    Err("TOO MANY OF THAT NAME".into())
+    Err("TOO MANY LOGOS WITH THAT NAME".into())
 }
 
 /// One of the pictures as shapes of so many colours, beside it in the folder: what that is called.
 pub fn vector(name: &str, colors: u8) -> Result<String, String> {
-    let dir = folder().ok_or("NO FOLDER TO KEEP IT IN")?;
+    let dir = folder().ok_or("THE LOGO FOLDER IS MISSING")?;
     let (n, px) = dots(&dir.join(name))?;
     let drawn = crate::trace::traces(n, &px, colors);
     if drawn.layers.is_empty() {
-        return Err("THERE IS NOTHING ON IT".into());
+        return Err("THE PICTURE IS EMPTY".into());
     }
     let to = format!("{}-{colors}.svg", name.trim_end_matches(".png"));
     // (One that is there already may be somebody's logo: another beside it.)
@@ -488,11 +488,11 @@ pub fn inks(club: usize, two: [Rgb; 2]) -> crate::marks::Inks {
 
 /// Keeps what somebody has made beside the other pictures, under a name nobody has yet: which one.
 pub fn makes(short: &str, svg: &str) -> Result<String, String> {
-    let dir = folder().ok_or("THERE IS NO FOLDER FOR LOGOS")?;
-    std::fs::create_dir_all(&dir).map_err(|_| "THE FOLDER FOR LOGOS CAN'T BE MADE")?;
+    let dir = folder().ok_or("THE LOGO FOLDER IS MISSING")?;
+    std::fs::create_dir_all(&dir).map_err(|_| "THE LOGO FOLDER CAN'T BE CREATED")?;
     let short: String = short.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
     let name = (1..10_000).map(|n| format!("own {short} {n}.svg")).find(|n| !dir.join(n).exists()).ok_or("THERE ARE TOO MANY LOGOS")?;
-    std::fs::write(dir.join(&name), svg).map_err(|_| "THE LOGO CAN'T BE KEPT")?;
+    std::fs::write(dir.join(&name), svg).map_err(|_| "THE LOGO COULDN'T BE SAVED")?;
     Ok(name)
 }
 
@@ -756,7 +756,7 @@ mod tests {
         let (n, wide) = dots(&made("wide.png", 400, 300, true)).unwrap();
         assert!(n < 320 && wide[(n / 2 * n + n / 2) * 4 + 3] == 255 && wide[(2 * n + n / 2) * 4 + 3] == 0, "{n}");
         assert!(imports(&made("tiny.png", 60, 60, true)).unwrap_err().contains("TOO SMALL"));
-        assert!(imports(&made("solid.png", 300, 300, false)).unwrap_err().contains("THERE IS NOTHING ON IT"));
+        assert!(imports(&made("solid.png", 300, 300, false)).unwrap_err().contains("THE PICTURE IS EMPTY"));
         assert!(imports(&dir.join("not there.png")).is_err() && imports(Path::new("a.bmp")).unwrap_err().contains("ONLY PNG"));
         // A plain background goes, and what is of its colour inside the sign stays.
         let on: Vec<u8> = (0..300 * 300).flat_map(|i| { let r = (((i % 300) as f32 - 150.0).powi(2) + ((i / 300) as f32 - 150.0).powi(2)).sqrt(); if r > 100.0 || r < 30.0 { [250, 251, 250, 255] } else { [30, 60, 160, 255] } }).collect();

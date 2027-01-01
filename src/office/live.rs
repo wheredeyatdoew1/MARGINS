@@ -85,7 +85,7 @@ impl Office {
         }
         if !w.more && self.going.behind == 0.0 && let Some(g) = w.began.first().and_then(|id| l.game(*id)) {
             let more = w.began.len() - 1;
-            let word = format!("{} AT {} {}", name(g.away), name(g.home), if more > 0 { format!("AND {more} MORE KICK OFF") } else { "KICKS OFF NOW".into() });
+            let word = format!("{} AT {} {}", name(g.away), name(g.home), if more > 0 { format!("AND {more} MORE KICK OFF") } else { "KICKING OFF".into() });
             self.said = (0.0, word);
         }
         self.going.stale |= w.days > 0 || !w.over.is_empty() || !w.began.is_empty();
@@ -106,7 +106,7 @@ impl Office {
         p.rect(0.0, 0.0, p.w, p.h, INK, 1.0);
         let mid = p.w * 0.5;
         let y = p.h * 0.42;
-        p.center(Face::Wide, 16.0, "SIMULATING THE TIME YOU WERE AWAY", mid, y - 84.0, DIM);
+        p.center(Face::Wide, 16.0, "CATCHING UP ON THE TIME YOU WERE AWAY", mid, y - 84.0, DIM);
         p.center(Face::Big, 96.0, &margins::league::week_name(l.week), mid, y, BONE);
         p.center(Face::Bold, 20.0, &format!("SEASON {} / {}", l.year, margins::league::DAYS[l.day as usize % 7]), mid, y + 78.0, LIT);
         let u = (self.going.behind * 0.8).fract();
