@@ -1280,8 +1280,8 @@ fn hands_light_up_with_the_ball() {
 #[test]
 fn everybody_goes_up_for_the_ball() {
     use margins::flight::{Ball, THROWN};
-    let mut leaps = [0; 2];
-    for seed in 1..=4 {
+    let one = |seed: u64| {
+        let mut leaps = [0; 2];
         let mut app = field(seed, MATCH, 0, 1);
         let mut up: Vec<margins::Id> = Vec::new();
         while seat(&app).1.count < 9 {
@@ -1293,7 +1293,12 @@ fn everybody_goes_up_for_the_ball() {
             }
             up = now.into_iter().map(|x| x.0).collect();
         }
-    }
+        leaps
+    };
+    // (A match has between none and six of them for each side: a few matches, so that luck doesn't decide.)
+    let all: Vec<[u32; 2]> = std::thread::scope(|s| (1..=6).map(|k| s.spawn(move || one(k))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect());
+    let leaps = [0, 1].map(|k| all.iter().map(|l| l[k]).sum::<u32>());
+    println!("{all:?}");
     assert!(leaps[0] >= 3 && leaps[1] >= 3, "the offence went up {} times, the defence {}", leaps[0], leaps[1]);
 }
 

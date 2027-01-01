@@ -162,7 +162,7 @@ fn a_match_of_eleven_plays_on() {
                 s.spawn(move || {
                     let mut app = field(40 + k, 1);
                     let (mut n, mut last, mut gains) = (0u32, 0, Vec::new());
-                    while n < 6 {
+                    while n < 9 {
                         frames(&mut app, 1);
                         let (e, mut p) = seat(&app);
                         if p.phase == play::LIVE {
