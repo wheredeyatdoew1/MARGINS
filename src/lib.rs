@@ -42,6 +42,7 @@ pub mod league;
 pub mod lines;
 pub mod logos;
 pub mod marks;
+pub mod compose;
 pub mod low;
 #[allow(clippy::approx_constant)]
 pub mod unit;

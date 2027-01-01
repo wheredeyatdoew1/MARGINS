@@ -645,7 +645,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         "maker" => {
             use crate::office::Make;
             let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
-            all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo])];
+            all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo]), make(&[Make::Shape(44), Make::Step(0, 30), Make::Shape(40), Make::Step(0, -30), Make::Step(5, 4), Make::All(true), Make::Group, Make::Tab(3), Make::Near(1)])];
         }
         // (A league with a clock of its own, with games on.)
         "live" => {

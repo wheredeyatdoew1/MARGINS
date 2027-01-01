@@ -10,7 +10,7 @@ use crate::duel::Duel;
 use crate::menu::{Act, Menu, Screen};
 use crate::settings::{self, Is, Settings};
 use crate::night::Night;
-use crate::office::{Do, Event, Office};
+use crate::office::{Do, Event, Hand, Office};
 use crate::pause::{self, Pause};
 use crate::pilot::Sitter;
 use crate::replay::Replay;
@@ -93,6 +93,8 @@ struct Game {
     night: Option<Night>,
     /// How many of its plays the league knows of.
     reported: usize,
+    /// The picture of the mouse where it turns something.
+    turner: Option<Option<winit::window::CustomCursor>>,
     kept_at: Instant,
     /// What is behind the menu.
     aura: Aura,
@@ -279,6 +281,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         ctrl: false,
         night: None,
         reported: 0,
+        turner: None,
         kept_at: Instant::now(),
         aura: Aura::new(chance() as usize % 100_003),
         pane: None,
@@ -1994,6 +1997,7 @@ impl ApplicationHandler for Game {
             }
             WindowEvent::Focused(false) => {
                 self.focused = false;
+                *self.office.held_keys() = [false; 3];
                 self.loud();
                 logbook::note("behind other windows");
                 self.keys.let_go();
@@ -2011,7 +2015,16 @@ impl ApplicationHandler for Game {
                 self.settings.drags(self.ui.mouse);
                 if let Some(w) = &self.window {
                     let on = if self.settings.open { self.settings.under(self.ui.mouse).is_some() } else if let Some(t) = &self.replay.theater { t.over(self.ui.mouse) } else if self.bench.open { self.bench.under(self.ui.mouse).is_some() } else if self.paused && self.menu.at == Screen::Field { self.pause.under(self.ui.mouse).is_some() } else if self.calls.open { self.calls.under(self.ui.mouse).is_some() } else if self.menu.at == Screen::Field { self.ui.over() } else if self.menu.at == Screen::Office { self.office.mouse = self.ui.mouse; self.office.drags(self.ui.mouse); self.office.under(self.ui.mouse).is_some() } else { self.menu.under(self.ui.mouse).is_some() };
-                    w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default });
+                    let hand = (self.menu.at == Screen::Office && !self.settings.open).then(|| self.office.hand()).flatten();
+                    match hand {
+                        Some(Hand::Icon(i)) if i != CursorIcon::Default || !on => w.set_cursor(i),
+                        // (There is none that says it turns: that is one of our own.)
+                        Some(Hand::Turns) => {
+                            let own = self.turner.get_or_insert_with(|| crate::kit::turner().ok().map(|c| el.create_custom_cursor(c)));
+                            match own { Some(c) => w.set_cursor(c.clone()), None => w.set_cursor(CursorIcon::Grab) }
+                        }
+                        _ => w.set_cursor(if on { CursorIcon::Pointer } else { CursorIcon::Default }),
+                    }
                 }
             }
             WindowEvent::CursorLeft { .. } => (self.ui.mouse, self.office.mouse) = (None, None),
@@ -2095,7 +2108,13 @@ impl ApplicationHandler for Game {
                     None => self.office.holds(self.ui.mouse),
                 }
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.at == Screen::Office => self.office.right(self.ui.mouse),
+            WindowEvent::MouseInput { state, button: MouseButton::Right | MouseButton::Middle, .. } if self.menu.at == Screen::Office => {
+                if state == ElementState::Released {
+                    self.office.lets_go();
+                } else if !self.office.pans(self.ui.mouse) {
+                    self.office.right(self.ui.mouse);
+                }
+            }
             WindowEvent::MouseInput { state, button, .. } if self.menu.at == Screen::Books => {
                 self.ui.keys = true;
                 match (button, state == ElementState::Pressed) {
@@ -2156,6 +2175,12 @@ impl ApplicationHandler for Game {
                     let down = event.state == ElementState::Pressed;
                     if matches!(k, KeyCode::ControlLeft | KeyCode::ControlRight) {
                         self.ctrl = down;
+                    }
+                    match k {
+                        KeyCode::ShiftLeft | KeyCode::ShiftRight => self.office.held_keys()[0] = down,
+                        KeyCode::ControlLeft | KeyCode::ControlRight => self.office.held_keys()[1] = down,
+                        KeyCode::AltLeft | KeyCode::AltRight => self.office.held_keys()[2] = down,
+                        _ => {}
                     }
                     if down && self.menu.at == Screen::Office && self.office.key_of_it(k, self.ctrl) {
                         return;

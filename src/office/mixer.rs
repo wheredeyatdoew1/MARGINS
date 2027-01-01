@@ -92,7 +92,7 @@ impl Office {
         }
         p.t(Face::Bold, 12.0, "COLOR WHEEL", x + 98.0, by + foot * 0.5, if lit || it { INK } else { BONE });
         p.right(Face::Mono, 9.0, "RIGHT CLICK: DELETE", x + w - 12.0, by + foot * 0.5, if lit || it { INK } else { DIM });
-        self.mixer.from = [x, by, w, foot];
+        self.mixer.from = [x + self.aside / p.k, by, w, foot];
     }
 
     /// What lies over the page: the wheel, and what is asked about a colour.

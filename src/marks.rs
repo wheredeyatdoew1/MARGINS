@@ -414,14 +414,40 @@ pub struct Piece {
     pub twin: bool,
     /// Only what lies on the first one shows.
     pub inside: bool,
+    /// What somebody calls it (nothing: what it is), that it stays where it is, that it isn't to be seen, and which group it
+    /// belongs to ([`Group::id`]; 0: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "no")]
+    pub lock: bool,
+    #[serde(default, skip_serializing_if = "no")]
+    pub hide: bool,
+    #[serde(default, skip_serializing_if = "none")]
+    pub group: u16,
+}
+fn no(b: &bool) -> bool {
+    !*b
+}
+fn none(k: &u16) -> bool {
+    *k == 0
+}
+/// Some of them that go together. They lie right over each other.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: u16,
+    pub name: String,
+    /// Its pieces aren't listed.
+    #[serde(default)]
+    pub shut: bool,
 }
 impl Piece {
     pub fn new(what: What, ink: Ink) -> Piece {
         let over = matches!(what, What::Shape(k) if k as usize >= OVER);
-        Piece { what, ink, line: 0.0, line_ink: Ink::Dark, hollow: false, at: [0.0; 2], size: [1.0; 2], turn: 0.0, flip: false, twin: false, inside: over }
+        Piece { what, ink, line: 0.0, line_ink: Ink::Dark, hollow: false, at: [0.0; 2], size: [1.0; 2], turn: 0.0, flip: false, twin: false, inside: over, name: String::new(), lock: false, hide: false, group: 0 }
     }
     pub fn name(&self) -> String {
         match &self.what {
+            _ if !self.name.is_empty() => self.name.clone(),
             What::Shape(k) => SHAPES[*k as usize % SHAPES.len()].name.into(),
             What::Word(_, t) => format!("\"{t}\""),
         }
@@ -447,9 +473,20 @@ impl Piece {
         }
         all
     }
-    /// Whether this place is on it.
+    /// Whether something of it is to be seen right there, its line and its holes as they are drawn; `near`: or no further away
+    /// than that.
+    pub fn touches(&self, q: Vec2, near: f32) -> bool {
+        let ways = self.ways();
+        let reach = self.line.max(0.0) * 0.5 + near;
+        let far = |r: &Ring| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); let d = b - a; q.distance(a + d * ((q - a).dot(d) / d.length_squared().max(1e-12)).clamp(0.0, 1.0)) }).fold(f32::MAX, f32::min);
+        if reach > 0.0 && ways.iter().any(|r| far(r) <= reach) {
+            return true;
+        }
+        let round: i32 = ways.iter().map(|r| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); if (a.y <= q.y) != (b.y <= q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) { if b.y > a.y { 1 } else { -1 } } else { 0 } }).sum::<i32>()).sum();
+        !self.hollow && round != 0
+    }
+    /// Whether this place is within what it goes round, holes or not.
     pub fn hit(&self, q: Vec2) -> bool {
-        // (Within what it goes round, holes or not: small things would be hard to find otherwise.)
         self.ways().iter().any(|r| (0..r.len()).filter(|i| { let (a, b) = (r[*i], r[(i + 1) % r.len()]); (a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x) }).count() % 2 == 1)
     }
 }
@@ -459,9 +496,11 @@ impl Piece {
 pub struct Mark {
     pub pieces: Vec<Piece>,
     pub halo: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
 }
 /// The most there can be on one.
-pub const MOST: usize = 24;
+pub const MOST: usize = 64;
 const HALO: [f32; 2] = [0.20, 0.10];
 
 /// One layer of it: its colour, its lines from -1 to 1, a line that wide round them, and whether it stays on the first.
@@ -475,7 +514,7 @@ struct Laid {
 
 impl Mark {
     fn laid(&self, c: &Inks) -> Vec<Laid> {
-        let all: Vec<(&Piece, Vec<Ring>)> = self.pieces.iter().map(|q| (q, q.ways())).filter(|q| !q.1.is_empty()).collect();
+        let all: Vec<(&Piece, Vec<Ring>)> = self.pieces.iter().filter(|q| !q.hide).map(|q| (q, q.ways())).filter(|q| !q.1.is_empty()).collect();
         let mut out = Vec::new();
         if self.halo {
             for (k, wide) in HALO.iter().enumerate() {
@@ -493,9 +532,14 @@ impl Mark {
         out
     }
 
+    /// What the others can be kept to ([`Piece::inside`]): the first one that is to be seen.
+    pub fn lowest(&self) -> Option<&Piece> {
+        self.pieces.iter().find(|q| !q.hide)
+    }
+
     /// As it is drawn.
     pub fn drawn(&self, c: &Inks) -> Drawn {
-        let first = self.pieces.first().map(|q| q.ways()).unwrap_or_default();
+        let first = self.lowest().map(|q| q.ways()).unwrap_or_default();
         let out = |w: &[Ring]| -> Vec<Ring> { w.iter().map(|r| r.iter().map(|q| (*q * if self.halo { 0.90 } else { 1.0 } + 1.0) * 0.5 * crate::trace::N as f32).collect()).collect() };
         let k = if self.halo { 0.90 } else { 1.0 } * 0.5 * crate::trace::N as f32;
         let (layers, how) = self.laid(c).into_iter().map(|l| ((l.color, out(&l.ways)), How { line: l.line * k, inside: l.inside, hollow: l.hollow })).unzip();
@@ -563,7 +607,7 @@ pub fn crest(text: &str, k: u16) -> Mark {
         }
     }
     all.push(best);
-    Mark { pieces: all, halo: false }
+    Mark { pieces: all, halo: false, groups: Vec::new() }
 }
 /// How far its letters stay from its edge: the rim, their own line and a little air.
 const EDGE: f32 = 0.065 + 0.05 + 0.02;
@@ -625,11 +669,11 @@ mod tests {
     #[test]
     fn a_mark_is_kept_as_an_svg() {
         let mut all = vec![Mark { halo: true, ..crest("RUN", 23) }, crest("GO", 444)];
-        let mut own = Mark { pieces: vec![], halo: true };
+        let mut own = Mark { halo: true, ..Default::default() };
         for k in 0..SHAPES.len() as u8 {
             own.pieces.push(Piece { at: [0.1, -0.2], size: [0.4, 0.7], turn: 31.0, flip: k % 2 == 0, twin: k % 3 == 0, hollow: k % 7 == 1, line: (k % 4) as f32 * 0.03, ..Piece::new(What::Shape(k), Ink::Own([k, 90, 200])) });
             if own.pieces.len() == MOST || k as usize + 1 == SHAPES.len() {
-                all.push(std::mem::replace(&mut own, Mark { pieces: vec![], halo: false }));
+                all.push(std::mem::take(&mut own));
             }
         }
         all[0].pieces.push(Piece::new(What::Word(1, "A -- B".into()), Ink::Second));

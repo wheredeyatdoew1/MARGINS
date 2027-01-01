@@ -505,6 +505,42 @@ pub fn plate(out: &mut Out, x: f32, y: f32, w: f32, h: f32, k: f32, show: f32) {
     frame(out, x, y, w, h, fine(k), see(LINE, 0.75 * show));
 }
 
+/// The mouse where it turns something: most of a ring with a point at both ends.
+pub fn turner() -> Result<winit::window::CustomCursorSource, winit::window::BadImage> {
+    const N: usize = 24;
+    let mid = (N as f32 - 1.0) * 0.5;
+    let mut px = vec![0u8; N * N * 4];
+    let shade = |x: f32, y: f32, grow: f32| {
+        let (dx, dy) = (x - mid, y - mid);
+        let (r, a) = (dx.hypot(dy), dy.atan2(dx).to_degrees());
+        // (Open at the lower left, the points at both ends of it.)
+        let ring = (r - 7.0).abs() < 1.1 + grow && !(70.0..200.0).contains(&a.rem_euclid(360.0));
+        let tip = |deg: f32, way: f32| {
+            let t = deg.to_radians();
+            let (cx, cy) = (mid + 7.0 * t.cos(), mid + 7.0 * t.sin());
+            let (ux, uy) = (-t.sin() * way, t.cos() * way);
+            let (px, py) = (x - cx, y - cy);
+            let (on, off) = (px * ux + py * uy, (px * uy - py * ux).abs());
+            on > -1.0 - grow && on < 4.4 + grow && off < (4.4 - on) * 0.85 + grow
+        };
+        ring || tip(66.0, 1.0) || tip(204.0, -1.0)
+    };
+    for y in 0..N {
+        for x in 0..N {
+            let (mut full, mut white) = (0u32, 0u32);
+            for k in 0..16 {
+                let (sx, sy) = (x as f32 - 0.375 + (k % 4) as f32 * 0.25, y as f32 - 0.375 + (k / 4) as f32 * 0.25);
+                full += shade(sx, sy, 1.3) as u32;
+                white += shade(sx, sy, 0.0) as u32;
+            }
+            let i = (y * N + x) * 4;
+            let light = if full > 0 { (255 * white / full.max(1)) as u8 } else { 0 };
+            px[i..i + 4].copy_from_slice(&[light, light, light, (full * 255 / 16) as u8]);
+        }
+    }
+    winit::window::CustomCursor::from_rgba(px, N as u16, N as u16, N as u16 / 2, N as u16 / 2)
+}
+
 /// A cross to line things up by, its arms `r` long.
 pub fn plus(out: &mut Out, x: f32, y: f32, r: f32, t: f32, rgba: [u8; 4]) {
     let (x, y, r, t) = (x.round(), y.round(), r.round(), t.round().max(1.0));

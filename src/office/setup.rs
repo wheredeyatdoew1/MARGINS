@@ -122,6 +122,8 @@ impl Office {
             self.hexed(&t);
         } else if k == super::maker::WORD {
             self.words_it(t);
+        } else if k == super::maker::NAME {
+            self.names_it(t);
         } else if k >= super::who::WHO {
             self.who_is(k, t);
         } else if k >= about::WRITES {

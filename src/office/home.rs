@@ -96,9 +96,12 @@ impl Office {
     pub(super) fn beside(&mut self, p: &mut P, draw: impl FnOnce(&mut Office, &mut P)) {
         let (out, places, faces) = (p.out.len(), p.places.len(), self.faces.len());
         p.w -= SIDE;
-        draw(self, p);
-        p.w += SIDE;
         let by = (SIDE * p.k).round();
+        // (Whoever looks at the mouse by themselves has to know it, too.)
+        self.aside = by;
+        draw(self, p);
+        self.aside = 0.0;
+        p.w += SIDE;
         p.out[out..].iter_mut().for_each(|s| s.at[0] += by);
         p.places[places..].iter_mut().for_each(|x| x.0[0] += by);
         self.faces[faces..].iter_mut().for_each(|f| f.0[0] += by);

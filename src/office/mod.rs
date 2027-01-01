@@ -34,7 +34,7 @@ use russet_render::UiShape;
 use std::collections::HashMap;
 
 use bay::Bay;
-pub use maker::Make;
+pub use maker::{Hand, Make};
 use wardrobe::Wardrobe;
 
 /// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
@@ -299,6 +299,8 @@ pub struct Office {
     wardrobe: Wardrobe,
     /// What goes on in a league with a clock.
     pub going: live::Going,
+    /// How far to the right the page that is drawn just now will lie (pixels).
+    aside: f32,
     mixer: mixer::Mixer,
     maker: maker::Maker,
     shelf: crate::shelf::Shelf,
@@ -323,7 +325,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), mixer: Default::default(), maker: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
         }
     }
 
@@ -547,6 +549,11 @@ impl Office {
         *s != was
     }
 
+    /// Shift, control and alt, for whoever draws.
+    pub fn held_keys(&mut self) -> &mut [bool; 3] {
+        &mut self.maker.keys
+    }
+
     /// What is new in the hands.
     pub fn asks(&mut self, h: Hands, dt: f32) -> Vec<Do> {
         use margins::{A, AGAIN, B, JUKE_LEFT, JUKE_RIGHT, LB, RB, SNAP, X, Y};
@@ -730,7 +737,7 @@ impl Office {
                 return Event::Nothing;
             }
             Do::Named(k) => {
-                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it(if let Page::Maker(c) = self.at { c } else { 0 }) } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it(if let Page::Maker(c) = self.at { c } else { 0 }) } else if k == maker::NAME { self.name_of_it() } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
@@ -1767,6 +1774,8 @@ mod tests {
         let on = |o: &Office, x: f32, y: f32| { let f = o.maker.field; Some([f[0] + (x + 1.0) * 0.5 * f[2], f[1] + (y + 1.0) * 0.5 * f[3]]) };
         let drag = |o: &mut Office, a: (f32, f32), b: (f32, f32)| {
             assert!(o.grabs(on(o, a.0, a.1)));
+            // (With control nothing is lined up with anything.)
+            o.held_keys()[1] = true;
             for i in 1..=8 {
                 let t = i as f32 / 8.0;
                 o.drags(on(o, a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
@@ -1774,17 +1783,81 @@ mod tests {
             }
             o.holds(None);
             o.lets_go();
+            o.held_keys()[1] = false;
         };
         drag(&mut o, (0.0, 0.2), (0.3, 0.5));
         let p = o.maker.mark.pieces[n - 1].clone();
         assert!((p.at[0] - 0.3).abs() < 0.02 && (p.at[1] - 0.3).abs() < 0.02, "{:?}", p.at);
+        // (A side goes along with the mouse, and the one across from it stays.)
         let side = (p.at[0] + 0.8 * p.size[0], p.at[1]);
-        drag(&mut o, side, (side.0 + 0.1, side.1));
+        drag(&mut o, side, (side.0 + 0.2, side.1));
+        let q = o.maker.mark.pieces[n - 1].clone();
+        assert!(((q.at[0] - 0.8 * q.size[0]) - (p.at[0] - 0.8 * p.size[0])).abs() < 0.01 && ((q.at[0] + 0.8 * q.size[0]) - side.0 - 0.2).abs() < 0.03 && q.size[1] == p.size[1], "{q:?}");
         let _ = o.act(Do::Make(Make::Undo));
         let _ = o.act(Do::Make(Make::Undo));
         assert!(o.maker.mark.pieces[n - 1].at == [0.0; 2]);
         let _ = o.act(Do::Make(Make::Redo));
         assert!(o.maker.mark.pieces[n - 1] == p);
+        // What the mouse would do there can be seen before it does.
+        o.mouse = on(&o, p.at[0], p.at[1]);
+        assert_eq!(o.hand(), Some(Hand::Icon(winit::window::CursorIcon::Move)));
+        o.mouse = on(&o, p.at[0] + 0.8 * p.size[0], p.at[1]);
+        assert_eq!(o.hand(), Some(Hand::Icon(winit::window::CursorIcon::EwResize)));
+        o.mouse = on(&o, p.at[0] + 0.8 * p.size[0], p.at[1] + 0.8 * p.size[1]);
+        assert_eq!(o.hand(), Some(Hand::Icon(winit::window::CursorIcon::NwseResize)));
+        // A press on a row chooses that layer, also of those that lie in the same place; with shift and control more of them.
+        let row = |o: &Office, i: usize| { let r = o.maker.rows.iter().find(|r| r.1 == i && r.2 == 0).unwrap().0; Some([r[0] + r[2] * 0.4, r[1] + r[3] * 0.5]) };
+        for i in (0..n).rev() {
+            see(&mut o, 0.6);
+            let at = row(&o, i);
+            assert!(o.grabs(at), "row {i} at {at:?}: {:?}, {:?}", o.under(at), o.maker.rows);
+            o.lets_go();
+            assert_eq!(o.maker.sel, [i]);
+        }
+        see(&mut o, 0.6);
+        o.held_keys()[1] = true;
+        assert!(o.grabs(row(&o, n - 1)));
+        o.lets_go();
+        o.held_keys()[1] = false;
+        assert_eq!(o.maker.sel, [0, n - 1]);
+        // Together in a group they are one: pressed on the picture all of it is chosen, and pressed twice only that one.
+        let _ = o.act(Do::Make(Make::Group));
+        see(&mut o, 1.0);
+        let own = o.maker.sel.clone();
+        assert!(own.len() == 2 && o.maker.mark.groups.len() == 1);
+        let _ = o.act(Do::Make(Make::All(false)));
+        let last = o.maker.mark.pieces[own[1]].clone();
+        let m = on(&o, last.at[0], last.at[1]);
+        assert!(o.grabs(m));
+        o.lets_go();
+        assert_eq!(o.maker.sel, own);
+        assert!(o.grabs(m));
+        o.lets_go();
+        assert_eq!(o.maker.sel, [own[1]]);
+        // What is locked isn't taken hold of there, and doesn't move.
+        let _ = o.act(Do::Make(Make::Pick(own[1] as u8)));
+        let _ = o.act(Do::Make(Make::Lock(own[1] as u8)));
+        let _ = o.act(Do::Make(Make::Step(0, 5)));
+        assert_eq!(o.maker.mark.pieces[own[1]].at, last.at);
+        let _ = o.act(Do::Make(Make::All(false)));
+        o.grabs(m);
+        o.lets_go();
+        assert!(!o.maker.sel.contains(&own[1]));
+        let _ = o.act(Do::Make(Make::Lock(own[1] as u8)));
+        // A row that is dragged to the foot of the list lies below all others.
+        see(&mut o, 1.0);
+        let top = o.maker.mark.pieces.len() - 1;
+        let (a, b) = (o.maker.rows[0].0, o.maker.rows[o.maker.rows.len() - 1].0);
+        let _ = o.act(Do::Make(Make::All(false)));
+        let whose = (o.maker.rows[0].1, o.maker.rows[0].2);
+        let names: Vec<_> = if whose.1 == 0 { vec![o.maker.mark.pieces[top].clone()] } else { own.iter().map(|i| o.maker.mark.pieces[*i].clone()).collect() };
+        assert!(o.grabs(Some([a[0] + a[2] * 0.4, a[1] + a[3] * 0.5])));
+        o.drags(Some([a[0] + a[2] * 0.4, a[1] + a[3] * 2.5]));
+        see(&mut o, 0.02);
+        o.drags(Some([b[0] + b[2] * 0.4, b[1] + b[3] * 1.6]));
+        see(&mut o, 0.02);
+        o.lets_go();
+        assert!(o.maker.mark.pieces[..names.len()] == names[..], "{:?}", o.maker.mark.pieces.iter().map(|q| q.name()).collect::<Vec<_>>());
         // A word of one's own, and everything there is to press, as it comes.
         let _ = o.act(Do::Make(Make::Pick(255)));
         let _ = o.act(Do::Make(Make::Tab(1)));
@@ -1795,7 +1868,7 @@ mod tests {
         for i in 0..900 {
             see(&mut o, if i % 7 == 0 { 0.5 } else { 0.02 });
             assert!(o.at == Page::Maker(5) && o.maker.mark.pieces.len() <= margins::marks::MOST);
-            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| matches!(d, Do::Make(m) if *m != Make::Done) || matches!(d, Do::Tint(_) | Do::Hue(_) | Do::Light(_) | Do::Wheel)).collect();
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| matches!(d, Do::Make(m) if *m != Make::Done && (i % 3 == 0 || *m != Make::Gone)) || matches!(d, Do::Tint(_) | Do::Hue(_) | Do::Light(_) | Do::Wheel)).collect();
             let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
         }
         // (Whoever goes is asked first.)
