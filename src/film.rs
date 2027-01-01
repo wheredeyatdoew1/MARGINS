@@ -188,8 +188,16 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         } else {
             // (MARGINS_READS=1: with the play art asked for before every snap; 2: both sides' of it.)
             let reads = std::env::var("MARGINS_READS").unwrap_or_default();
+            // (MARGINS_HUDDLE=4: somebody calls their own plays, and takes so long (s) over the first one, on first down.)
+            let talks = std::env::var("MARGINS_HUDDLE").ok().and_then(|s| s.parse::<f32>().ok());
+            if talks.is_some() && p.chooses == 0 {
+                let (e, mut p) = crate::game(app);
+                let y = margins::seven::YARD;
+                (p.auto, p.chooses, p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.phase) = (0, 1, p.then_club, 0, 1, -25.0 * y, -15.0 * y, margins::play::FRESH);
+                app.world.insert(e, p);
+            }
             // (MARGINS_CALL=12: the offense goes to this one of its book.)
-            if let Some(k) = std::env::var("MARGINS_CALL").ok().and_then(|k| k.parse::<u32>().ok()).filter(|k| p.phase == margins::play::SET && p.call != margins::books::nth(&p, *k)) {
+            if let Some(k) = std::env::var("MARGINS_CALL").ok().and_then(|k| k.parse::<u32>().ok()).filter(|k| p.phase == margins::play::SET && talks.is_none_or(|t| p.clock > t && p.talks != 0) && p.call != margins::books::nth(&p, *k)) {
                 let (e, mut p) = crate::game(app);
                 p.asks = margins::seven::asks(k, false, false);
                 app.world.insert(e, p);

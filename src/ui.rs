@@ -6,7 +6,7 @@
 use crate::settings::{self, Is};
 use crate::eye::{Eye, limb};
 use crate::figure;
-use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, chevron, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
 use crate::pilot::{Crew, Mood};
 use crate::replay::Replay;
 use glam::Vec3;
@@ -1052,8 +1052,11 @@ impl Ui {
         for side in [-1.0f32, 1.0] {
             for i in 0..3 {
                 let u = (since * 2.2 - 0.33 * i as f32).rem_euclid(1.0);
-                let at = size.0 * 0.5 + side * (long * 0.5 - arrows + (14.0 + 24.0 * i as f32) * k);
-                chevron(out, at, y + high * 0.5, 15.0 * k, side, see(INK, if u < 0.45 { 1.0 } else { 0.22 }));
+                let at = size.0 * 0.5 + side * (long * 0.5 - arrows + (10.0 + 26.0 * i as f32) * k);
+                let (mid, c) = (y + high * 0.5, see(INK, if u < 0.45 { 1.0 } else { 0.16 }));
+                for up in [-1.0f32, 1.0] {
+                    crate::chalk::line(out, [at, mid + up * 20.0 * k], [at + side * 16.0 * k, mid], 7.0 * k, c);
+                }
             }
         }
         comes(out, from, [x, y, long, high], since, stays, k, LIT);
