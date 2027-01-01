@@ -91,7 +91,7 @@ impl Rivals {
             let (paint, suit, spec, tag, look, temper) = (kit.paint.on(q.skeleton()), kit.suit(), q.spec, q.tag(), q.look, q.temper);
             let worn = stand::steps(&q.worn);
             s.bot.ask(key((spec, &tag, paint, worn)), move || stand::bot_worn(spec, &paint, tag, 0.0022, worn));
-            s.man.ask(key((look, suit, temper, c)), move || {
+            s.man.ask(key((look, suit, temper, c, margins::brand::turn())), move || {
                 let (m, man) = stand::man(&look, &Suit(suit.0), temper, c as usize, &[0]);
                 (m, (man, [HIP, STAND, PROUD, PROUD][temper as usize % 4]))
             });

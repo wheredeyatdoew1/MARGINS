@@ -3,7 +3,7 @@
 //! if it runs, and the play itself.
 
 use crate::cast;
-use crate::eleven::{self, Kind};
+use crate::eleven::Kind;
 use crate::kicks;
 use crate::league::people::Uid;
 use crate::league::record::{End, Kick, Snap};
@@ -58,7 +58,7 @@ fn takes(s: &Snap, rng: &mut Rng) -> f32 {
 /// What is called already: whatever they stand there for. `looks`: what somebody just looks at among all the plays, by its
 /// number there, if they are to pick one.
 fn called(p: &Play, looks: Option<u32>) -> Wants {
-    let runs = |k: u32| match eleven::PLAYS[k as usize % eleven::PLAYS.len()].kind {
+    let runs = |k: u32| match crate::books::play(k).kind {
         _ if p.eleven == 0 => Wants::Pass,
         Kind::Run | Kind::Read => Wants::Run,
         Kind::Rpo => Wants::Any,
@@ -68,9 +68,9 @@ fn called(p: &Play, looks: Option<u32>) -> Wants {
         return Wants::Any;
     }
     if let Some(k) = looks.filter(|_| p.then_kick == 0) {
-        let n = if p.eleven != 0 { eleven::PLAYS.len() } else { seven::PLAYS.len() } as u32;
+        let n = crate::books::many(p);
         return match k {
-            k if k < n => match runs(k) { Wants::Any => Wants::Pass, w => w },
+            k if k < n => match runs(crate::books::nth(p, k)) { Wants::Any => Wants::Pass, w => w },
             k if k == n && p.tries == 0 => Wants::Kick(kicks::PUNT),
             _ => Wants::Kick(kicks::GOAL),
         };
@@ -88,9 +88,71 @@ fn called(p: &Play, looks: Option<u32>) -> Wants {
 /// The next play. `who`: everybody there is of each club, by their number; `looks`: see [`called`]. How the match stands
 /// after it, and what it was; no play, if the quarter was over before that.
 pub fn plays(w: &World, who: &[Vec<Uid>; 2], looks: Option<u32>) -> Option<(Play, Option<Snap>)> {
-    let mut p = *w.query_ref::<&Play>().next()?;
-    if !can(&p) {
-        return None;
+    let p = *w.query_ref::<&Play>().next()?;
+    can(&p).then(|| one(w, p, who, looks))
+}
+
+/// How far [`far`] goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum To {
+    /// Until somebody begins with the ball anew: the others after this drive, or whoever gets the next kick off.
+    Drive,
+    /// Until this club has the ball the next time.
+    Ball(u32),
+    /// Until something large has happened.
+    Big,
+    End,
+}
+
+/// Something that everybody talks about: a touchdown, the ball lost, a safety, a kick blocked or brought all the way
+/// back, or twenty yards at once.
+pub fn big(s: &Snap) -> bool {
+    match s.kick {
+        Kick::Point | Kick::Two => false,
+        Kick::No => matches!(s.end, End::Touchdown | End::Picked | End::PickSix | End::Lost | End::Safety) || s.yards >= 20 && !matches!(s.end, End::Incomplete | End::Dropped | End::Wide | End::Flag),
+        _ => matches!(s.end, End::Blocked | End::House | End::Ours | End::Lost),
+    }
+}
+
+/// As many plays as it takes to get there: how the match stood after each of them, the last one as it stands then. At the
+/// end of the match it is over, wherever that was to go.
+pub fn far(w: &World, who: &[Vec<Uid>; 2], to: To) -> Vec<(Play, Option<Snap>)> {
+    let Some(mut p) = w.query_ref::<&Play>().next().copied().filter(can) else { return Vec::new() };
+    let mut out = Vec::new();
+    // (Who has it, whether a kick off comes, and whether somebody has begun anew since.)
+    let (mut has, mut off, mut anew) = if p.phase == SET { (p.club, kicks::off(&p), false) } else { (p.then_club, p.then_kick != 0, false) };
+    while out.len() < 600 {
+        let (mut q, s) = one(w, p, who, None);
+        // (Another one each time, whatever it begins from.)
+        q.count = q.count.max(p.count + 1);
+        out.push((q, s.clone()));
+        if q.over != 0 {
+            break;
+        }
+        let clean = q.then_kick == 0 && q.then_try == 0;
+        off |= q.then_kick != 0;
+        if clean {
+            anew |= off || q.then_club != has;
+            (has, off) = (q.then_club, false);
+        }
+        let there = match to {
+            To::Drive => clean && anew,
+            To::Ball(club) => clean && anew && q.then_club == club,
+            To::Big => s.as_ref().is_some_and(big),
+            To::End => false,
+        };
+        if there {
+            break;
+        }
+        p = q;
+    }
+    out
+}
+
+/// The next play of a match that stands like this: between two plays, at the line, or right after another one of these.
+fn one(w: &World, mut p: Play, who: &[Vec<Uid>; 2], looks: Option<u32>) -> (Play, Option<Snap>) {
+    if p.phase == FRESH {
+        (p.phase, p.clock) = (OVER, play::after(&p));
     }
     let mut rng = Rng::stream(((p.seed as u64) << 24) ^ ((p.count as u64) << 3) ^ p.phase as u64, "ahead");
     let ready = p.phase == SET;
@@ -100,7 +162,7 @@ pub fn plays(w: &World, who: &[Vec<Uid>; 2], looks: Option<u32>) -> Option<(Play
     if p.left <= 0.0 && p.runs != 0 {
         seven::quarter(&mut p);
         goes(&mut p);
-        return Some((p, None));
+        return (p, None);
     }
     // ---- Where it begins.
     let yards = |x: f32| (x / YARD).round() as i32;
@@ -166,7 +228,7 @@ pub fn plays(w: &World, who: &[Vec<Uid>; 2], looks: Option<u32>) -> Option<(Play
         seven::quarter(&mut p);
     }
     goes(&mut p);
-    Some((p, Some(s)))
+    (p, Some(s))
 }
 
 /// They line up for the next one at once; or it is over.

@@ -34,10 +34,86 @@ pub const COVER_3: u32 = 2;
 pub const BLITZ: u32 = 3;
 /// Four of them deep, and only with eleven.
 pub const QUARTERS: u32 = 4;
-pub const CALLS: [&str; 5] = ["MAN FREE", "COVER 2", "COVER 3", "BLITZ", "QUARTERS"];
+// (What follows is made of the same things: somebody else comes, somebody from the line drops back, or they share it out
+// another way. All of it only with eleven.)
+/// Nobody deep, and six come.
+pub const COVER_0: u32 = 5;
+/// Like cover 2, but the one in the middle goes all the way back between the two.
+pub const TAMPA_2: u32 = 6;
+/// Man to man under two deep ones.
+pub const TWO_MAN: u32 = 7;
+/// Man to man, one deep, and one who waits for whatever comes across the middle.
+pub const ROBBER: u32 = 8;
+/// Quarters on the strong side, cover 2 on the other.
+pub const COVER_6: u32 = 9;
+/// Three come and eight stay.
+pub const DROP_EIGHT: u32 = 10;
+/// Nobody gets behind them, whatever it costs.
+pub const PREVENT: u32 = 11;
+/// Five come, but not the five one thinks.
+pub const FIRE_ZONE: u32 = 12;
+pub const NICKEL: u32 = 13;
+pub const CORNER: u32 = 14;
+pub const SAFETY: u32 = 15;
+/// Everybody comes who isn't on somebody wide.
+pub const HOUSE: u32 = 16;
+/// One of them only looks after the passer.
+pub const SPY: u32 = 17;
+pub const GOAL_LINE: u32 = 18;
+pub const CALLS: [&str; 19] = [
+    "MAN FREE", "COVER 2", "COVER 3", "BLITZ", "QUARTERS", "COVER 0", "TAMPA 2", "TWO MAN", "ROBBER", "COVER 6", "DROP EIGHT", "PREVENT", "FIRE ZONE", "NICKEL BLITZ", "CORNER BLITZ", "SAFETY BLITZ", "SEND THE HOUSE",
+    "QB SPY", "GOAL LINE",
+];
+/// Each in two or three words, and what it is above all.
+pub const ABOUT: [(&str, &str); 19] = [
+    ("ONE DEEP", "MAN"), ("TWO DEEP", "ZONE"), ("THREE DEEP", "ZONE"), ("SIX RUSH", "BLITZ"), ("FOUR DEEP", "ZONE"), ("NOBODY DEEP, SIX RUSH", "BLITZ"), ("MIKE DEEP MIDDLE", "ZONE"), ("TWO DEEP OVER MAN", "MAN"),
+    ("ONE JUMPS THE MIDDLE", "MAN"), ("HALF QUARTERS, HALF 2", "ZONE"), ("THREE RUSH", "ZONE"), ("NOTHING LONG", "ZONE"), ("FIVE RUSH, END DROPS", "BLITZ"), ("SLOT CORNER COMES", "BLITZ"), ("WIDE CORNER COMES", "BLITZ"),
+    ("STRONG SAFETY COMES", "BLITZ"), ("SEVEN RUSH", "BLITZ"), ("ONE ON THE QB", "MAN"), ("EVERYBODY UP", "MAN"),
+];
+/// Whether they stand close to those they have to themselves.
+pub fn presses(k: u32) -> bool {
+    matches!(k, MAN_FREE | BLITZ | COVER_0 | ROBBER | TWO_MAN | HOUSE | GOAL_LINE)
+}
+
+/// Which of those that are played much the same it is this time.
+fn kin(p: &Play, k: u32) -> u32 {
+    let mut rng = Rng::stream(((p.seed as u64) << 18) ^ ((p.count as u64) << 3), "front");
+    let (need, goal) = (p.first - p.line, seven::GOAL - p.line);
+    if (need < 1.6 && p.down >= 3 || goal < 2.8) && rng.f32() < 0.55 {
+        return GOAL_LINE;
+    }
+    let last = crate::pace::late(p) && p.left < 30.0 || need > 16.0;
+    let bold = p.likes(1 - p.club.min(1))[crate::cast::BLITZ];
+    let odds: &[(u32, f32)] = match k {
+        MAN_FREE if need > 6.5 => &[(MAN_FREE, 0.34), (ROBBER, 0.26), (TWO_MAN, 0.30), (SPY, 0.10)],
+        MAN_FREE => &[(MAN_FREE, 0.55), (ROBBER, 0.25), (TWO_MAN, 0.10), (SPY, 0.10)],
+        COVER_2 => &[(COVER_2, 0.50), (TAMPA_2, 0.50)],
+        COVER_3 if need > 8.0 => &[(COVER_3, 0.60), (DROP_EIGHT, 0.40)],
+        COVER_3 => &[(COVER_3, 0.92), (DROP_EIGHT, 0.08)],
+        QUARTERS => &[(QUARTERS, 0.55), (COVER_6, 0.45)],
+        BLITZ if bold > 0.6 => &[(BLITZ, 0.22), (COVER_0, 0.16), (FIRE_ZONE, 0.16), (NICKEL, 0.14), (CORNER, 0.10), (SAFETY, 0.12), (HOUSE, 0.10)],
+        BLITZ => &[(BLITZ, 0.30), (COVER_0, 0.06), (FIRE_ZONE, 0.28), (NICKEL, 0.14), (CORNER, 0.08), (SAFETY, 0.12), (HOUSE, 0.02)],
+        _ => return k,
+    };
+    if last && matches!(k, QUARTERS | COVER_3 | COVER_2) && rng.f32() < 0.5 {
+        return PREVENT;
+    }
+    let mut u = rng.f32();
+    for (k, o) in odds {
+        if u < *o {
+            return *k;
+        }
+        u -= o;
+    }
+    k
+}
 
 /// What they call: more to be safe the further the others have to go, and more against the short one near the line.
 pub fn pick(p: &Play, rng: &mut Rng) -> u32 {
+    let k = family(p, rng);
+    if p.eleven != 0 { kin(p, k) } else { k }
+}
+fn family(p: &Play, rng: &mut Rng) -> u32 {
     let need = p.first - p.line;
     let odds = if p.down >= 3 && need > 6.5 { [0.30, 0.20, 0.34, 0.16] } else if need < 3.5 { [0.45, 0.10, 0.20, 0.25] } else { [0.40, 0.14, 0.28, 0.18] };
     // (How often somebody more comes is up to whoever calls it; the rest is shared out as it was.)
@@ -153,6 +229,13 @@ fn betrays<'a>(men: &'a [Man], m: &Man) -> Option<&'a Man> {
 pub fn man(men: &[Man], i: usize, p: &Play) -> Order {
     let m = &men[i];
     let Some(r) = men.iter().find(|x| x.is(m.a.mark)) else { return if m.a.zone[0] > 0.0 { zone(men, i, p) } else { Order::default() } };
+    if r.a.job == Job::Passer as u32 && r.a.carries != 0 && r.a.team == 0 {
+        // The passer is his: a few steps behind the line, wherever that one goes along it, and up to him once he runs.
+        let soon = level(r.com + r.vel * (0.15 + 0.25 * of(m, INTELLIGENCE)));
+        let runs = r.vel.x > 2.0 || soon.x > p.line - 2.0;
+        let to = if runs { soon + Vec3::X * 0.6 } else { Vec3::new(p.line + 4.2, 0.0, soon.z) };
+        return heads(m, to, Vec3::new(0.0, 0.0, r.vel.z * 0.7), top_speed(&m.a));
+    }
     let (good, smart) = (of(m, COVERAGE), of(m, INTELLIGENCE));
     let tells = ((smart - 0.55) / 0.40).clamp(0.0, 1.0);
     let pace = top_speed(&m.a);

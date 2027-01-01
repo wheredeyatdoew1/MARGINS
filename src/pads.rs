@@ -1,6 +1,6 @@
 //! What the person's hands do: an Xbox controller, or the keyboard, whichever was touched last.
 
-use margins::{A, AGAIN, ARM, AUTO, B, BOOM, DIVE, FIFTH, JUKE_LEFT, JUKE_RIGHT, JUMP, LOW, RB, SNAP, SWITCH, TIME_OUT, X, Y};
+use margins::{A, AGAIN, AIMS, ARM, AUTO, B, BOOM, DIVE, FIFTH, JUKE_LEFT, JUKE_RIGHT, JUMP, LATERAL, LOW, RB, SNAP, SWITCH, TIME_OUT, X, Y};
 use std::collections::BTreeSet;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -72,13 +72,14 @@ pub struct Keys {
     tapped: u32,
 }
 
-const BUTTONS: [(KeyCode, u32); 16] = [
+const BUTTONS: [(KeyCode, u32); 17] = [
     (KeyCode::Space, SNAP | JUMP),
-    (KeyCode::Digit1, A),
-    (KeyCode::Digit2, X),
-    (KeyCode::Digit3, Y),
-    (KeyCode::Digit4, B),
-    (KeyCode::Digit5, FIFTH),
+    (KeyCode::Digit1, A | AIMS),
+    (KeyCode::Digit2, X | AIMS),
+    (KeyCode::Digit3, Y | AIMS),
+    (KeyCode::Digit4, B | AIMS),
+    (KeyCode::Digit5, FIFTH | AIMS),
+    (KeyCode::KeyX, LATERAL),
     (KeyCode::KeyR, ARM),
     (KeyCode::KeyT, DIVE),
     (KeyCode::KeyQ, JUKE_LEFT),

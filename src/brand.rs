@@ -359,19 +359,36 @@ impl Picture {
 
 /// The two colours of each club on a page, one after the other (0: as it has always been).
 static HUES: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
+/// The same for what it plays in, whatever its pages look like.
+static WORN: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
 
 /// Which two colours a club has on pages and boards.
 pub fn hues(club: usize) -> [Rgb; 2] {
+    hues_of(&HUES, club)
+}
+/// The colours a club's people, stands and tents have: its two, and a dark one that goes with them.
+pub fn dress(club: usize) -> [Rgb; 3] {
+    with_dark(club, hues_of(&WORN, club))
+}
+/// The same for its rooms, which look like its pages.
+pub fn rooms(club: usize) -> [Rgb; 3] {
+    with_dark(club, hues(club))
+}
+fn with_dark(club: usize, [a, b]: [Rgb; 2]) -> [Rgb; 3] {
+    let c = &CLUBS[club % CLUBS.len()];
+    [a, b, if a == c.color { c.dark } else { crate::clay::mix(a, [14, 15, 24], 0.74) }]
+}
+fn hues_of(from: &[AtomicU32; 64], club: usize) -> [Rgb; 2] {
     let c = club % CLUBS.len();
-    let get = |k: usize, or: Rgb| match HUES[(c * 2 + k) % 64].load(Relaxed) {
+    let get = |k: usize, or: Rgb| match from[(c * 2 + k) % 64].load(Relaxed) {
         0 => or,
         x => [(x >> 16) as u8, (x >> 8) as u8, x as u8],
     };
     [get(0, CLUBS[c].color), get(1, CLUBS[c].second)]
 }
-fn dyes(all: impl Iterator<Item = Option<[Rgb; 2]>>) {
+fn dyes(to: &[AtomicU32; 64], all: impl Iterator<Item = Option<[Rgb; 2]>>) {
     let mut all = all.fuse();
-    for h in HUES.as_chunks::<2>().0 {
+    for h in to.as_chunks::<2>().0 {
         let two = all.next().flatten();
         (0..2).for_each(|k| h[k].store(two.map_or(0, |t| 1 << 24 | (t[k][0] as u32) << 16 | (t[k][1] as u32) << 8 | t[k][2] as u32), Relaxed));
     }
@@ -379,11 +396,13 @@ fn dyes(all: impl Iterator<Item = Option<[Rgb; 2]>>) {
 
 /// From now on the clubs are called and look as they do in this league.
 pub fn wears(l: &League) {
-    dyes((0..CLUBS.len()).map(|c| l.clubs.get(c).and_then(|k| k.brand.ui.or_else(|| {
-        // (Pages know the colours of those that are always the same.)
+    // (Pages know the colours of those that are always the same.)
+    let kits: Vec<_> = (0..CLUBS.len().min(l.clubs.len())).map(|c| {
         let (now, first) = (l.kit(Some(c as u8)).paint, Kit::first(c as u8).paint);
         ([now.base, now.second] != [first.base, first.second]).then_some([now.base, now.second])
-    }))));
+    }).collect();
+    dyes(&HUES, kits.iter().zip(&l.clubs).map(|(k, c)| c.brand.ui.or(*k)));
+    dyes(&WORN, kits.iter().copied());
     puts((0..CLUBS.len()).map(|c| match l.clubs.get(c) {
         Some(_) => {
             let brand = l.shows(c as u8);
@@ -403,12 +422,14 @@ pub fn wears(l: &League) {
 /// Everybody is who they always were.
 pub fn nobody() {
     let Some(all) = DEALT.read().ok().and_then(|d| d.clone()) else {
-        dyes(std::iter::empty());
+        dyes(&HUES, std::iter::empty());
+        dyes(&WORN, std::iter::empty());
         puts(vec![Default::default(); CLUBS.len()]);
         return;
     };
     let two = |x: &Came| [x.paint.base, x.paint.second];
-    dyes(all.iter().map(|x| Some(two(x))));
+    dyes(&HUES, all.iter().map(|x| Some(two(x))));
+    dyes(&WORN, all.iter().map(|x| Some(two(x))));
     puts(all.iter().map(|x| (Brand { town: x.town.clone(), name: x.name.clone(), short: x.short.clone(), sign: Sign::Crest(x.crest), ui: None }, Some(two(x)))).collect());
 }
 
@@ -576,6 +597,12 @@ fn sheets() {
 mod tests {
     use super::*;
 
+    /// (What clubs look like is the same for all: one of these at a time.)
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        ALONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// A picture in layers is the picture, whatever is on it.
     #[test]
     fn a_picture_in_layers_looks_the_same() {
@@ -606,6 +633,7 @@ mod tests {
     /// A club with a sign of its own has it on its units, too: in an image of its own, until it is as it was.
     #[test]
     fn a_sign_goes_on_the_units() {
+        let _alone = alone();
         let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
         crate::unit::reads(&scenes);
         let mut l = League::found(8);
@@ -628,6 +656,75 @@ mod tests {
         nobody();
         assert!(cells(5).is_none() && CLUBS[5].short == stage::first(5).short && logos::flat(5, 60) == was);
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// A club that changes its colours has other rooms, stands and people's clothes from then on, and its old ones once it is
+    /// as it was; colours for its pages alone change only what looks like those.
+    #[test]
+    fn its_colors_go_everywhere() {
+        let _alone = alone();
+        let mut l = League::found(8);
+        wears(&l);
+        let c = &CLUBS[3];
+        let was = [c.color, c.second, c.dark];
+        assert_eq!((dress(3), rooms(3)), (was, was));
+        let mut kit = l.wears(3, 0);
+        (kit.paint.base, kit.paint.second) = ([222, 178, 40], [30, 26, 20]);
+        l.sews(3, 0, kit);
+        wears(&l);
+        let gold = dress(3);
+        assert!(gold[..2] == [[222, 178, 40], [30, 26, 20]] && rooms(3) == gold && gold[2] != was[2] && dress(4) == [CLUBS[4].color, CLUBS[4].second, CLUBS[4].dark]);
+        assert_eq!(crate::decor::garage(Some(3), &kit.paint, crate::forge::Spec::whole(0, 0)).0.color, gold[0]);
+        l.clubs[3].brand.ui = Some([[200, 30, 60], [240, 240, 240]]);
+        wears(&l);
+        assert!(dress(3) == gold && rooms(3)[..2] == [[200, 30, 60], [240, 240, 240]]);
+        nobody();
+        assert_eq!((dress(3), rooms(3)), (was, was));
+    }
+
+    /// A league of thirty two whose clubs all have signs of their own, one of them traced from a picture: their images are
+    /// there soon, also for many who ask at once from hands that help each other out.
+    #[test]
+    fn signs_are_there_soon() {
+        let _alone = alone();
+        let scenes = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+        crate::unit::reads(&scenes);
+        let mut l = League::with(8, crate::league::shape::shaped(2), false);
+        // (One with a great many corners.)
+        let n = 300usize;
+        let px: Vec<u8> = (0..n * n).flat_map(|i| {
+            let (u, v) = ((i % n) as f32 / n as f32 - 0.5, (i / n) as f32 / n as f32 - 0.5);
+            let k = (9.0 * v.atan2(u) + 40.0 * u.hypot(v)).sin() + (60.0 * u).sin() * (70.0 * v).cos();
+            [(128.0 + 60.0 * k) as u8, (120.0 + 60.0 * (25.0 * v + k).sin()) as u8, (140.0 + 90.0 * (17.0 * u - k).cos()) as u8, if u.hypot(v) < 0.46 { 255 } else { 0 }]
+        }).collect();
+        let dir = folder().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = format!("busy-{}.svg", std::process::id());
+        std::fs::write(dir.join(&name), crate::trace::traces(n, &px, 16).svg()).unwrap();
+        for (k, c) in l.clubs.iter_mut().enumerate() {
+            c.brand = Brand { short: format!("Q{k}"), sign: if k % 8 == 0 { Sign::Picture(name.clone()) } else { Sign::Crest(k as u8 % 9) }, ..Default::default() };
+        }
+        wears(&l);
+        let _ = std::fs::remove_file(dir.join(&name));
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let t = std::time::Instant::now();
+        let (to, from) = std::sync::mpsc::channel();
+        for k in 0..6 {
+            let to = to.clone();
+            pool.spawn(move || {
+                use rayon::prelude::*;
+                let n = (0..8usize).into_par_iter().map(|_| cells(k).is_some() as usize).sum::<usize>();
+                let _ = to.send(n);
+            });
+        }
+        for _ in 0..6 {
+            assert_eq!(from.recv_timeout(std::time::Duration::from_secs(60)).expect("they wait for each other"), 8);
+        }
+        println!("{} clubs: all there after {:?}", l.clubs.len(), t.elapsed());
+        let t = std::time::Instant::now();
+        assert!(cells(5).is_some());
+        println!("and again after {:?}", t.elapsed());
+        nobody();
     }
 
     #[test]

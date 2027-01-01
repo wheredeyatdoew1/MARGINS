@@ -6,7 +6,6 @@
 use glam::{Quat, Vec3};
 use margins::play::WIDE;
 use margins::seats::{CORNER, HIGH, IN, LONG, LOW, SIT, Stands};
-use margins::stage::CLUBS;
 use russet_core::App;
 use russet_core::components::{Material, Transform};
 use russet_core::fx::{Fx, Tuft};
@@ -353,11 +352,11 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
     if shader(w, "ribbon") == 0 {
         return;
     }
-    let (home, away) = (&CLUBS[clubs[0] as usize], &CLUBS[clubs[1] as usize]);
+    let (home, away) = (margins::brand::dress(clubs[0] as usize), margins::brand::dress(clubs[1] as usize));
     let color = |i: Ink| match i {
         Ink::Plain(c) => rgb(c),
-        Ink::Home => rgb(home.color),
-        Ink::HomeDark => rgb(home.dark),
+        Ink::Home => rgb(home[0]),
+        Ink::HomeDark => rgb(home[2]),
     };
     let had = w.try_resource::<Meshes>().cloned().unwrap_or_default().0;
     let first = had.len();
@@ -394,12 +393,12 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
     }
     // What stands beside the grass: a bench for each club.
     for s in [-1.0f32, 1.0] {
-        let c = rgb(if s > 0.0 { home.color } else { away.color });
+        let c = rgb(if s > 0.0 { home[0] } else { away[0] });
         for (off, half, col) in [(Vec3::new(0.0, 0.42, 0.0), Vec3::new(7.5, 0.05, 0.24), Vec3::new(0.75, 0.77, 0.80)), (Vec3::new(0.0, 0.80, 0.26), Vec3::new(7.5, 0.26, 0.04), c), (Vec3::new(-6.8, 0.2, 0.0), Vec3::new(0.06, 0.2, 0.2), Vec3::splat(0.3)), (Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.06, 0.2, 0.2), Vec3::splat(0.3)), (Vec3::new(6.8, 0.2, 0.0), Vec3::new(0.06, 0.2, 0.2), Vec3::splat(0.3))] {
             put(w, Vec3::new(0.0, 0.0, s * (WIDE + 6.6)) + Vec3::new(off.x, off.y, off.z * s), Quat::IDENTITY, Shape::cuboid(half), col, "steel");
         }
     }
-    let painted = zone(w).unwrap_or(rgb(home.color));
+    let painted = zone(w).unwrap_or(rgb(home[0]));
     if let Some(f) = w.try_resource_mut::<Fx>() {
         f.grass = grass(painted);
     }

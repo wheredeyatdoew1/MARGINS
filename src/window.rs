@@ -65,6 +65,8 @@ enum Then {
     /// Something in the franchise.
     Office(Do),
     Leaves,
+    /// Out of the playbooks.
+    Shelves,
 }
 
 /// From where there is only sky: quick to draw, for screens that hide the field.
@@ -80,6 +82,9 @@ struct Game {
     ui: Ui,
     menu: Menu,
     office: Office,
+    studio: crate::studio::Studio,
+    /// For which club the playbooks are open, if it is one of the franchise's.
+    books_of: Option<u8>,
     /// The game of a league that is on the field.
     night: Option<Night>,
     /// What is behind the menu.
@@ -230,6 +235,8 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
     settings::load();
     // (Whoever plays without a league gets clubs nobody has seen before.)
     margins::brand::deals(chance());
+    let own = margins::books::load();
+    margins::books::takes(&own);
     let fell = logbook::open();
     let path = field()?;
     let scenes = path.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -260,6 +267,8 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         duel: Duel::default(),
         standing: 0.0,
         office: Office::new(),
+        studio: Default::default(),
+        books_of: None,
         night: None,
         aura: Aura::new(chance() as usize % 100_003),
         pane: None,
@@ -317,6 +326,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         fell: None,
         fault: (fault, Instant::now()),
     };
+    g.menu.book = own.quick;
     // (What isn't there yet has a loading screen, so a choice in the menu goes through at once.)
     g.menu.scene = seed.unwrap_or_else(chance);
     g.menu.ready = true;
@@ -385,6 +395,7 @@ impl Game {
                 self.wipe = Wipe::opens();
             }
             Ask::Pause if self.menu.at == Screen::Office => self.officed(Do::Back),
+            Ask::Pause if self.menu.at == Screen::Books => self.booked(crate::studio::Do::Back),
             Ask::Pause if self.menu.at != Screen::Field => self.does(Act::Back),
             Ask::Pause | Ask::Bench if self.bench.open => {
                 self.bench.shut();
@@ -396,6 +407,7 @@ impl Game {
             Ask::Calls => {
                 if self.menu.at == Screen::Field && !self.paused && !self.bench.open && !self.replay.on() && let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
                     let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+                    self.calls.names = self.ui.called(&self.app.world);
                     self.calls.turn(&p, hands);
                 }
             }
@@ -478,6 +490,11 @@ impl Game {
             pause::Does::Keys => {
                 self.sets(hands);
                 self.settings.keys();
+            }
+            pause::Does::Sims | pause::Does::Back => {}
+            pause::Does::Sim(to) => {
+                self.ask(el, Ask::Pause);
+                self.far(to);
             }
             pause::Does::Report => self.report(),
             pause::Does::Leave => self.home(),
@@ -652,6 +669,13 @@ impl Game {
             Event::Nothing => {}
             Event::Quit => self.menu.show(Screen::Hub),
             Event::Match { game, plays } => self.league_night(game, plays),
+            Event::Books(c) => {
+                let Some(l) = &self.office.l else { return };
+                let now = margins::books::book(l.book(c)).name.to_string();
+                self.studio.opens(Some((margins::stage::CLUBS[c as usize % margins::stage::CLUBS.len()].name.to_uppercase(), now)));
+                self.books_of = Some(c);
+                self.menu.show(Screen::Books);
+            }
         }
     }
 
@@ -677,12 +701,13 @@ impl Game {
         (self.ui.crew.names, self.ui.crew.full) = (night.names(), night.full());
         self.ui.watches = plays.is_none();
         self.night = Some(night);
-        let clubs = f.clubs;
+        let (clubs, books) = (f.clubs, f.books);
         let (seed, scenes) = (self.seed.unwrap_or_else(chance), self.scenes.clone());
         let (to, coming) = channel();
         std::thread::spawn(move || {
             let made = f.text(&scenes).and_then(|t| stage_of(&scenes, &t, clubs, true, seed, hour, |p| {
                 (p.drill, p.auto, p.mine, p.long, p.coached) = (MATCH, auto as u32, plays.unwrap_or(0), long, coached);
+                p.books = books;
                 p.winds(rule.pace as u32, 0.0);
             })).map(|mut app| {
                 let seat = app.world.query_ref::<(Entity, &Play)>().next().map(|x| x.0);
@@ -727,6 +752,59 @@ impl Game {
         self.draw(&SKY, shapes);
     }
 
+    /// A frame of the playbooks.
+    fn show_books(&mut self, gone: Duration) {
+        let dt = gone.as_secs_f32();
+        let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
+        self.keys.seen();
+        self.pad.seen();
+        for d in self.studio.asks(hands) {
+            self.booked(d);
+        }
+        self.studio.step(self.ui.mouse, dt);
+        let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else {
+            std::thread::sleep(Duration::from_millis(30));
+            return;
+        };
+        let size = (size.width as f32, size.height as f32);
+        let mut shapes = self.studio.draw(size);
+        self.ui.insets.clear();
+        self.lift(&mut shapes, size, dt);
+        self.draw(&SKY, shapes);
+    }
+
+    /// Something chosen there.
+    fn booked(&mut self, d: crate::studio::Do) {
+        if self.then.is_some() {
+            return;
+        }
+        crate::sounds::click();
+        match self.studio.act(d) {
+            crate::studio::Event::Nothing => {}
+            crate::studio::Event::Leave => {
+                let word = if self.books_of.is_some() { "FRANCHISE" } else { "MARGINS" };
+                (self.wipe, self.then) = (Wipe::over(word), Some(Then::Shelves));
+            }
+            crate::studio::Event::Club(name) => {
+                if let Some((c, l)) = self.books_of.zip(self.office.l.as_mut()) {
+                    if let Some(k) = l.clubs.iter_mut().find(|k| k.id == c) {
+                        k.book = Some(name);
+                    }
+                    self.office.save();
+                }
+            }
+            crate::studio::Event::Try(d) => {
+                let (to, coming) = channel();
+                let (scenes, seed) = (self.scenes.clone(), 1000 + self.studio.tries() * 7 + chance() % 1000);
+                std::thread::spawn(move || {
+                    let made = stage(&scenes, margins::stage::FIRST, true, seed, None, |p| (p.drill, p.auto) = (MATCH, 1));
+                    drop(to.send(made.ok().and_then(|mut app| crate::trying::watch(&mut app, d))));
+                });
+                self.studio.waits(coming);
+            }
+        }
+    }
+
     /// Nothing of the old screen is seen any longer: on to the next one.
     fn turns_over(&mut self) {
         match self.then.take() {
@@ -737,9 +815,17 @@ impl Game {
                 if self.menu.at == Screen::Office {
                     self.office.opens();
                 }
+                if self.menu.at == Screen::Books {
+                    self.books_of = None;
+                    self.studio.opens(None);
+                }
             }
             Some(Then::Office(d)) => self.office_does(d),
             Some(Then::Leaves) => self.leave(),
+            Some(Then::Shelves) => {
+                self.menu.book = self.studio.kept.quick.clone();
+                self.menu.show(if self.books_of.take().is_some() { Screen::Office } else { Screen::Hub });
+            }
             None => {}
         }
     }
@@ -877,6 +963,27 @@ impl Game {
         self.orders(p);
     }
 
+    /// All the plays from here to there, in a moment: how many they were and what the last one came to is said.
+    fn far(&mut self, to: margins::ahead::To) {
+        let all = margins::ahead::far(&self.app.world, &self.written().1, to);
+        let Some((p, _)) = all.last().cloned() else { return };
+        self.calls.shut();
+        self.orders(p);
+        self.replay.skip();
+        let who = self.written().1.clone();
+        let of = |u: Uid| (0..2).find_map(|c| who[c].iter().position(|x| *x == u && u != 0).and_then(|k| self.named(&p, c, k))).map(|x| x.1);
+        let plays: Vec<_> = all.into_iter().filter_map(|(p, s)| Some((p, s?))).collect();
+        let last = plays.last().map(|x| crate::show::told(&x.1, of)).unwrap_or_default();
+        logbook::note(format!("{} plays forward ({to:?}): {last}", plays.len()));
+        self.ui.say(match plays.len() { 0 => last, 1 => last, n => format!("{n} PLAYS LATER: {last}") });
+        for (p, s) in plays {
+            match &mut self.night {
+                Some(n) => n.adds(s, &p, self.office.l.as_ref()),
+                None => self.book.adds(s),
+            }
+        }
+    }
+
     /// One play forward, in a moment: what it came to is said, and they line up for the one after it.
     fn forward(&mut self) {
         let looks = self.calls.looks();
@@ -1012,12 +1119,13 @@ impl Game {
     fn kick_off(&mut self) {
         let clubs = self.menu.clubs();
         (self.night, self.ui.watches, self.takes) = (None, false, self.menu.rule.replays);
+        let books = self.menu.books();
         let (long, pace) = (self.menu.minutes() as f32 * 60.0, self.menu.rule.pace as u32);
         // (MARGINS_LONG: quarters of so many seconds, to see all of a match soon.)
         let long = std::env::var("MARGINS_LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
         // (What it begins from was settled when the two came up: they show who is the best in it.)
         self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| {
-            (p.drill, p.auto, p.long) = (MATCH, 0, long);
+            (p.drill, p.auto, p.long, p.books) = (MATCH, 0, long, books);
             p.winds(pace, 0.0);
         }));
         self.menu.scene = self.seed.unwrap_or_else(chance);
@@ -1218,6 +1326,9 @@ impl Game {
     fn front(&mut self, gone: Duration) {
         if self.menu.at == Screen::Office {
             return self.show_office(gone);
+        }
+        if self.menu.at == Screen::Books {
+            return self.show_books(gone);
         }
         let dt = gone.as_secs_f32();
         let hands = if self.ui.keys { self.keys.hands() } else { self.pad.hands() };
@@ -1496,7 +1607,7 @@ impl Game {
         let field = self.menu.at == Screen::Field && self.load.is_some();
         // (On the field there is something to hear whatever is shown of it.)
         logbook::at(At::Sound);
-        let there = if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus => Where::Nowhere } };
+        let there = if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus | Screen::Books => Where::Nowhere } };
         if let Some(b) = self.sounds.hear(there, Listener::looking(view.eye, view.target), gone) {
             self.player.play(b);
         }
@@ -1688,6 +1799,9 @@ impl Game {
                 self.eye.turn(x * x.abs() * 3.6 * k, y * y.abs() * if settings::on(Is::Upside) { -2.0 } else { 2.0 } * k);
             }
             if let Some(p) = self.app.world.get::<Play>(self.seat).copied() {
+                if self.calls.fresh(&p) {
+                    self.calls.names = self.ui.called(&self.app.world);
+                }
                 self.calls.step(&p, hands, if self.cuts.is_none() { dt } else { 0.0 });
             }
             if self.calls.open {
@@ -1820,6 +1934,13 @@ impl ApplicationHandler for Game {
                 };
                 self.office.rolls(-(by * 2.0).round() as i32);
             }
+            WindowEvent::MouseWheel { delta, .. } if self.menu.at == Screen::Books => {
+                let by = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+                self.studio.rolls(-by.signum() as i32);
+            }
             // On the field it is the camera's.
             WindowEvent::MouseWheel { delta, .. } if self.menu.at == Screen::Field && !self.settings.open && !self.bench.open => {
                 let by = match delta {
@@ -1887,6 +2008,19 @@ impl ApplicationHandler for Game {
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.at == Screen::Office => self.office.right(self.ui.mouse),
+            WindowEvent::MouseInput { state, button, .. } if self.menu.at == Screen::Books => {
+                self.ui.keys = true;
+                match (button, state == ElementState::Pressed) {
+                    (MouseButton::Left, true) => {
+                        if !self.studio.grabs(self.ui.mouse) && let Some(d) = self.studio.under(self.ui.mouse) {
+                            self.booked(d);
+                        }
+                    }
+                    (MouseButton::Left, false) => self.studio.lets_go(),
+                    (MouseButton::Right, true) => self.studio.right(self.ui.mouse),
+                    _ => {}
+                }
+            }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.menu.at != Screen::Field => {
                 if let Some(a) = self.menu.under(self.ui.mouse) {
                     self.does(a);
@@ -1916,7 +2050,7 @@ impl ApplicationHandler for Game {
                 }
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.ui.over() => self.clicked |= AUTO,
-            WindowEvent::KeyboardInput { event, .. } if self.menu.at == Screen::Office && self.office.types() => {
+            WindowEvent::KeyboardInput { event, .. } if self.menu.at == Screen::Office && self.office.types() || self.menu.at == Screen::Books && self.studio.types() => {
                 if event.state == ElementState::Pressed {
                     self.ui.keys = true;
                     // (Not every system calls these two text.)
@@ -1926,7 +2060,7 @@ impl ApplicationHandler for Game {
                         PhysicalKey::Code(KeyCode::Escape) => "\u{1b}".into(),
                         _ => event.text.as_ref().map_or(String::new(), |t| t.to_string()),
                     };
-                    self.office.typed(&text);
+                    if self.menu.at == Screen::Books { self.studio.typed(&text) } else { self.office.typed(&text) }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {

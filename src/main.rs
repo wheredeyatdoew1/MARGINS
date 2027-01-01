@@ -7,6 +7,7 @@ mod acting;
 mod aura;
 mod bay;
 mod calls;
+mod chalk;
 mod cockpit;
 mod bench;
 mod draft;
@@ -48,6 +49,8 @@ mod sounds;
 mod steps;
 mod theater;
 mod throws;
+mod studio;
+mod trying;
 mod ui;
 mod versus;
 mod window;
@@ -78,6 +81,8 @@ margins stick [--plays N]                  twenty seconds of a stick thrown abou
 margins turns [--plays N]                  what agility makes of a juke and of turns by 45, 90 and 170 degrees
 margins hurdles [--plays N]                and of a hurdle: how high, how long, and whether it comes down on its feet
 margins monkey [--plays N] [--seed S]      N times four minutes of a match with somebody who presses anything: what took long
+margins tries [--name TEXT] [--plays N]     drawn plays, each so many times: whether they go as they are drawn (@: the usual ones)
+margins studio [--size W,H]                pictures of the playbooks, a play drawn by hand, and how it goes
 margins again TAPE                         plays a match again from what the log kept of it, and says where it was slow
 margins trace [--drill 0|1] [--seed S]     one play, told ten times a second
 margins teams [--seed S] [--size W,H]       the clubs of a new league, twelve to a picture: a unit, a crest, a name
@@ -134,14 +139,20 @@ struct Args {
     kick: [u32; 2],
     /// What went into a match, from the log.
     tape: String,
+    /// Only plays with this in their name.
+    name: Option<String>,
     /// To see that the log tells of it: ten seconds in, 1 a panic, 2 a bad address, 3 a freeze.
     fault: u32,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, sets: None, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), fault: 0 };
+    let mut a = Args { what: String::new(), drill: u32::MAX, asked: false, plays: 100, seed: 1, seeded: false, threads: 0, side: 0, at: vec![120], size: (1280, 720), out: "shots".into(), runner: None, tackler: None, tap: None, robots: [0; 2], clubs: margins::stage::FIRST, beside: false, on: None, hand: false, menu: false, bench: false, sets: None, cam: 0, theater: false, agility: 80.0, moves: 0, worn: Vec::new(), tell: false, kick: [0; 2], tape: String::new(), name: None, fault: 0 };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
+        if x == "--name" {
+            a.name = it.next();
+            continue;
+        }
         if let "--at" | "--worn" | "--size" | "--out" | "--robots" | "--clubs" | "--kick" = x.as_str() {
             let v = it.next().ok_or(format!("{x}: something has to follow"))?;
             let numbers = |by: char| v.split(by).map(|n| n.parse().map_err(|_| format!("{x}: {v}?"))).collect::<Result<Vec<u64>, String>>();
@@ -203,7 +214,7 @@ fn asks(app: &mut App, kind: u32, at: u32) {
     let (e, mut p) = game(app);
     p.then_spot = (at as f32 - 50.0) * margins::seven::YARD;
     (p.then_down, p.then_first, p.then_try, p.phase, p.left, p.quarter) = (4, p.then_spot + 9.0, 0, play::FRESH, 200.0, 1);
-    let plays = if p.eleven != 0 { margins::eleven::PLAYS.len() } else { margins::seven::PLAYS.len() } as u32;
+    let plays = margins::books::many(&p);
     (p.then_kick, p.wants) = if kind >= 3 { (margins::kicks::OFF, kind - 2) } else { (0, plays + kind) };
     app.world.insert(e, p);
 }
@@ -214,6 +225,7 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
     use margins::kicks;
     use rayon::prelude::*;
     let runs: Vec<u64> = (0..a.plays.div_ceil(6) as u64).collect();
+    let unit: Option<Vec<u32>> = std::env::var("MARGINS_UNIT").ok().map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).filter(|u: &Vec<u32>| u.len() == 2);
     let all: Vec<Vec<serde_json::Value>> = runs.par_iter().map(|r| -> Result<Vec<_>, String> {
         let mut app = alone(a.seed + r, if a.drill == play::MATCH { play::MATCH } else { ELEVEN }, [0; 2], a.clubs)?;
         let mut out = Vec::new();
@@ -223,10 +235,20 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
             let (mut struck, mut top, mut landed, mut foot, mut near) = (0.0f32, 0.0f32, None, 0.0f32, 9.0f32);
             let mut frames = 0;
             let (mut was, mut bent) = (None::<glam::Vec3>, serde_json::Value::Null);
+            let (dots, mut seen) = (std::env::var("MARGINS_DOTS").ok(), Vec::new());
             loop {
                 app.frame(app.cfg.frame_ns);
                 frames += 1;
+                // (MARGINS_UNIT=A,B: what both sides call, where it isn't up to them.)
+                if let (4, Some(u)) = (frames, &unit) {
+                    let (e, mut p) = game(&app);
+                    p.unit = [u[0], u[1]];
+                    app.world.insert(e, p);
+                }
                 let (_, p) = game(&app);
+                if dots.is_some() && frames % 4 == 0 && (p.phase == play::LIVE && p.struck != 0) {
+                    seen.push(trying::seen(&app, &p));
+                }
                 let ball = app.world.query_ref::<(&Ball, &Transform)>().next().map(|b| (*b.0, b.1.pos)).unwrap_or_default();
                 let limb = |slot: u32, k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &Transform, &russet_core::components::Velocity)>().find(|(l, _, _)| l.limb == k as u32 && app.world.get::<Athlete>(Entity { index: l.of[0], generation: l.of[1] }).is_some_and(|a| a.slot == slot)).map(|(_, t, v)| (t.pos, v.lin));
                 if p.struck == 0 && p.swing > 0.05 && let Some((x, v)) = limb(0, body::foot(app.world.query_ref::<&Athlete>().any(|m| m.team == 0 && m.slot == 0 && m.left != 0) as usize)) {
@@ -253,9 +275,12 @@ fn kicks(a: &Args) -> Result<serde_json::Value, String> {
                 if p.phase == play::OVER || frames > 60 * 40 {
                     let (t, x, z) = landed.unwrap_or_default();
                     let (end, how) = (ENDED[p.result.min(16) as usize], ["", "downed", "fair", "BLOCKED", "post", "short", "wide"][p.how.min(6) as usize]);
-                    let v = json!({ "end": end, "how": how, "struck_at": struck, "foot_speed": foot, "foot_gap": near, "clean": p.clean, "top": top, "hang": t, "landed": x, "z": z, "back": kicks::back(&p), "at": (p.start + p.gain) / margins::seven::YARD + 50.0, "power": p.legs[p.club as usize & 1], "hands": p.hands_on, "clock": p.clock, "spoilt": p.spoilt, "bent": bent });
+                    let v = json!({ "unit": p.unit, "ran": p.ran, "end": end, "how": how, "struck_at": struck, "foot_speed": foot, "foot_gap": near, "clean": p.clean, "top": top, "hang": t, "landed": x, "z": z, "back": kicks::back(&p), "at": (p.start + p.gain) / margins::seven::YARD + 50.0, "power": p.legs[p.club as usize & 1], "hands": p.hands_on, "clock": p.clock, "spoilt": p.spoilt, "bent": bent });
                     if a.tell {
                         eprintln!("{r} {v}");
+                    }
+                    if let Some(d) = &dots {
+                        let _ = std::fs::write(format!("{d}/kick_{r}_{}.json", p.count), json!({ "what": v, "frames": seen }).to_string());
                     }
                     out.push(v);
                     break;
@@ -531,7 +556,7 @@ fn trials(a: &Args) -> Result<serde_json::Value, String> {
     let n: u32 = ends.iter().sum();
     let bad: Vec<String> = all.iter().flat_map(|x| x.3.iter().map(|b| format!("seed {} play {}: {}", b.0, b.1, b.2))).collect();
     let names = ["", "tackled", "away", "out", "incomplete", "fumble", "intercepted", "no_time", "touchdown", "safety", "returned"];
-    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "c_side", "c_clap", "c_basket", "slides", "scoops", "handed", "toes", "breaks", "c_triangle", "c_body", "c_one_hand", "c_high", "c_back", "c_shoe", "c_layout"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
+    let per: serde_json::Map<_, _> = ["grabs", "shed", "torn", "touches", "catches", "throws", "jukes", "fooled", "stumbles", "swats", "hurdles", "fumbles", "hits", "arms", "flags", "c_side", "c_clap", "c_basket", "slides", "scoops", "handed", "toes", "breaks", "c_triangle", "c_body", "c_one_hand", "c_high", "c_back", "c_shoe", "c_layout", "laterals", "punches"].iter().zip(tally).map(|(k, v)| (k.to_string(), json!(v as f64 / n.max(1) as f64))).collect();
     let ended: serde_json::Map<_, _> = names.iter().zip(ends).skip(1).map(|(k, v)| (k.to_string(), json!(v))).collect();
     // How often a runner gets away with less, and with more, than the tackler has.
     let odds: Vec<([f32; 3], bool)> = all.iter().flat_map(|x| x.9.iter().copied()).collect();
@@ -999,6 +1024,7 @@ fn main() -> ExitCode {
         match a.what.as_str() {
             "trials" => trials(&a).map(|v| println!("{v:#}")),
             "kicks" => kicks(&a).map(|v| println!("{v:#}")),
+            "tries" => trying::tries(&a).map(|v| println!("{v:#}")),
             "throws" => throws(&a).map(|v| println!("{v:#}")),
             "league" => years(&a).map(|v| println!("{v:#}")),
             "books" => books(&a).map(|v| println!("{v:#}")),
@@ -1033,6 +1059,7 @@ fn main() -> ExitCode {
             "pages" => film::pages(a.plays, a.seed, a.size, &a.out, if a.at == [120] { &[] } else { &a.at }).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "night" => film::night(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "sheet" => sheet(),
+            "studio" => film::studio(a.seed, a.size, &a.out).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "desks" => film::desks(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "draft" => film::draft(a.seed, a.side == 1, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),
             "bay" => film::bay(a.seed, a.size, &a.out, &a.at).map(|w| w.iter().for_each(|p| println!("{p}"))),

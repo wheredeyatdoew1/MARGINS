@@ -113,12 +113,17 @@ impl Eye {
         }
     }
 
-    /// The wheel: nearer or further, by so many notches. None: this one stays where it is.
+    /// The wheel: nearer or further, by so many notches; what to say of it.
     pub fn zooms(&mut self, notches: f32) -> Option<String> {
-        if self.cam == Cam::First {
-            return None;
-        }
         let z = &mut self.zoom[self.cam as usize][0];
+        if self.cam == Cam::First {
+            // (Out of a head it is how wide one sees; five degrees at a time, and no further than there is anything to it.)
+            let now = crate::lens::opened(*z);
+            let one = crate::lens::opened(1.0);
+            let next = (((now - 5.0 * notches) / 5.0).round() * 5.0).clamp(45.0, 150.0);
+            *z = next / one;
+            return Some(format!("FIELD OF VIEW {next:.0}"));
+        }
         *z = zoomed(*z, notches);
         Some(format!("ZOOM {:.0}%", 100.0 / *z))
     }
@@ -234,7 +239,9 @@ impl Eye {
                 if fresh {
                     self.ride.cut();
                 }
-                let v = self.ride.see(w, p.human, [0.0, self.pitch], widest(), dt);
+                crate::lens::opens(zoom);
+                // (Nobody steers: then only the head says it, up and down as well.)
+                let v = self.ride.see(w, p.human, [0.0, if p.auto != 0 { 0.0 } else { self.pitch }], widest(), dt);
                 self.rides = v.is_some();
                 v
             }
@@ -242,7 +249,7 @@ impl Eye {
         };
         if let Some(v) = seen {
             let shake = if self.cam == Cam::First { shake * 0.5 } else { shake };
-            self.view = View { eye: v.eye + shake * 0.6, target: v.target + shake * 0.3, fov_y_deg: v.fov_y_deg * zoom, ..v };
+            self.view = View { eye: v.eye + shake * 0.6, target: v.target + shake * 0.3, fov_y_deg: v.fov_y_deg * if self.cam == Cam::First { 1.0 } else { zoom }, ..v };
             (self.at, self.back) = (level(hips), 4.3);
             return;
         }
@@ -414,5 +421,43 @@ mod tests {
             let me = limb(&app.world, p.human, body::PELVIS).unwrap().0;
             assert!(cam == Cam::First || (me - v.eye).dot(v.target - v.eye) > 0.0, "{cam:?}");
         }
+    }
+
+    /// Out of the head of somebody the computer plays one looks where that head looks, up and down as well, whatever the
+    /// mouse did before; and the wheel opens it further.
+    #[test]
+    fn the_head_says_where_it_looks() {
+        let mut app = crate::alone(5, MATCH, [0; 2], margins::stage::FIRST).unwrap();
+        let dt = 1.0 / 60.0;
+        let (e, _) = crate::game(&app);
+        app.world.get_mut::<Play>(e).unwrap().auto = 1;
+        let mut eye = Eye::new();
+        eye.swap(Cam::First);
+        let mut off = Vec::new();
+        for n in 0..400 {
+            app.frame(app.cfg.frame_ns);
+            let p = crate::game(&app).1;
+            eye.follow(&app.world, &p, dt);
+            eye.pitch = 0.9;
+            if n > 30 && p.clock > 0.5 {
+                let i = app.world.query_ref::<(&russet_core::doll::Limb, &Transform)>().find(|(l, _)| l.of == p.human && l.limb == body::HEAD as u32).map(|x| x.1.rot * Vec3::X).unwrap();
+                off.push((eye.view.target - eye.view.eye).normalize().y - i.y);
+            }
+        }
+        // (A head that is knocked about is followed a moment later.)
+        let mean = off.iter().sum::<f32>() / off.len() as f32;
+        let far = off.iter().filter(|x| x.abs() > 0.12).count();
+        assert!(off.len() > 100 && mean.abs() < 0.04 && far * 6 < off.len(), "{mean} {far} {}", off.len());
+        let was = eye.view.fov_y_deg;
+        assert_eq!(eye.zooms(-2.0), Some("FIELD OF VIEW 130".into()));
+        for _ in 0..60 {
+            app.frame(app.cfg.frame_ns);
+            let p = crate::game(&app).1;
+            eye.follow(&app.world, &p, dt);
+        }
+        assert!(eye.view.fov_y_deg > was + 8.0, "{was} {}", eye.view.fov_y_deg);
+        assert_eq!(eye.zooms(-20.0), Some("FIELD OF VIEW 150".into()));
+        assert_eq!(eye.zooms(90.0), Some("FIELD OF VIEW 45".into()));
+        crate::lens::opens(1.0);
     }
 }

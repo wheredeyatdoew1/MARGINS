@@ -195,8 +195,11 @@ const BOOM: f32 = 0.36;
 /// whoever it misses is gone while its owner is still on the way. `half`: half as deep as each man's chest is.
 pub fn boom(men: &mut [Man], i: usize, grips: &mut [Held], p: &mut Play, half: &[f32], rng: &mut Rng, dt: f32) {
     // While they still come at each other it can put itself right a little, as quick as its feet are.
+    let to = |f: &Man| level(f.com + (f.vel - men[i].vel) * 0.08 - men[i].com);
+    // (A low one is for whoever has the ball, a high one for whoever is nearest.)
+    let prey = |f: &Man| men[i].a.boom_low > 0.5 && f.a.carries != 0;
     let foe = men.iter().filter(|f| f.a.team != men[i].a.team && f.a.mode == UP && men[i].a.boom >= 0.0 && men[i].a.boom < 0.24 && men[i].a.boomed == 0)
-        .map(|f| level(f.com + (f.vel - men[i].vel) * 0.08 - men[i].com)).filter(|d| d.length() < 2.4).min_by(|a, b| a.length().total_cmp(&b.length()));
+        .map(|f| (to(f), prey(f))).filter(|x| x.0.length() < 2.4 + x.1 as u32 as f32).min_by(|a, b| b.1.cmp(&a.1).then(a.0.length().total_cmp(&b.0.length()))).map(|x| x.0);
     let m = &mut men[i];
     if let Some(d) = foe {
         let (d, way) = (d.normalize_or_zero(), Vec3::new(m.a.boom_way[0], 0.0, m.a.boom_way[1]));

@@ -91,7 +91,7 @@ impl Office {
             p.rect(x + 12.0 + k as f32 * 6.0, by + 11.0, 6.0, foot - 22.0, palette::mixed([k as f32 / 12.0, 0.85, 1.0]), 1.0);
         }
         p.t(Face::Bold, 12.0, "COLOR WHEEL", x + 98.0, by + foot * 0.5, if lit || it { INK } else { BONE });
-        p.right(Face::Mono, 9.0, "RIGHT CLICK ONE TO DELETE", x + w - 12.0, by + foot * 0.5, if lit || it { INK } else { DIM });
+        p.right(Face::Mono, 9.0, "RIGHT CLICK: DELETE", x + w - 12.0, by + foot * 0.5, if lit || it { INK } else { DIM });
         self.mixer.from = [x, by, w, foot];
     }
 

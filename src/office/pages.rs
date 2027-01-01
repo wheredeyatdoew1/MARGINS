@@ -702,6 +702,7 @@ impl Office {
         }
         p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 138.0, y, 130.0, 34.0, false);
         p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
+        p.button(Do::Books(c), "PLAYBOOK", x + w - 290.0 - 414.0, y, 130.0, 34.0, false);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
             0 => {

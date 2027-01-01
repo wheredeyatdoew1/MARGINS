@@ -34,7 +34,7 @@ pub fn went(p: &Play) -> f32 {
         kicks::MISSED => -0.7,
         kicks::KEPT => 0.9,
         _ if p.how == kicks::BLOCKED => -0.9,
-        _ if p.news == FLAGGED => if p.flag == 1 { -0.35 } else { 0.35 },
+        _ if p.news == FLAGGED => if p.flag != 2 { -0.35 } else { 0.35 },
         _ if p.tries != 0 => -0.6,
         // (Kicked away: a long way back is good for the others.)
         kicks::RETURN | kicks::TOUCHBACK | kicks::ASTRAY => if p.result == kicks::ASTRAY { -0.4 } else { kicks::back(p).map_or(0.05, |b| (0.25 - b as f32 / 60.0).clamp(-0.6, 0.25)) },

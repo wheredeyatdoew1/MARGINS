@@ -1,0 +1,116 @@
+# The plays that come with the game, one a line: NAME | FORMATION | who snaps it to whom, and what happens to it | what the
+# others do (whoever isn't there blocks). How each part is written: src/design.rs, `read`.
+# Places are metres from the line (behind it below 0) and across (right above 0). "hands" gives it to whoever comes next.
+
+# ---- On the ground.
+GUN ZONE | GUN SPREAD | C>QB; QB hands; RB runs | RB way 3 1.3; line inside
+GUN SPLIT ZONE | GUN TWINS | C>QB; QB hands; RB runs | RB way 3 -1.0; Y way -1.8 0, 0.2 -3.4; line inside
+GUN STRETCH | GUN DOUBLES | C>QB; QB hands; RB runs | RB way -3.6 -3.2, 2 -5.6; line outside
+DRAW | GUN SPREAD | C>QB; QB hands 0.75; RB runs | RB way 3 0.7; X go; Z go; H seam; line inside
+DELAY | GUN TRIPS | C>QB; QB hands 0.9; RB runs | RB way 3 -1.2; X post; Z go; H out; line inside
+TOSS SWEEP | ACE | C>QB; QB tosses 0.12; RB runs | RB way -6.0 5.4, -2.6 8.8, 3 10.4; RG way -1.6 5.2, 1.0 8.0; line outside
+TOSS CRACK | ACE TIGHT | C>QB; QB tosses 0.12; RB runs | RB way -6.0 5.4, -2.4 9.4, 3 11.0; Z way 0.4 5.4; line outside
+WING SWEEP | PISTOL WING | C>QB; QB hands; RB runs | RB way -4.4 4.4, 2 6.6; LG way -2.3 2.0, 0.4 5.8; RG way -1.8 4.0, 0.8 6.8; line outside
+FULLBACK DIVE | WISHBONE | C>QB; QB hands; RB runs | RB way 3 0.9; line inside
+BONE SWEEP | WISHBONE | C>QB; QB tosses 0.15; H runs | H way -5.6 5.0, -1.6 8.4, 3 9.8; Z way -4.2 5.6, 0.6 7.6; line outside
+HOUSE POWER | FULL HOUSE | C>QB; QB hands; RB runs | RB way 3 2.4; Z way -1.6 4.0; H way -2.6 2.4, 0.4 2.6; line power
+GOAL LINE PLUNGE | GOAL LINE | C>QB; QB hands; RB runs | RB way 3 0.8; line inside
+GOAL LINE OFF TACKLE | GOAL LINE | C>QB; QB hands; RB runs | RB way 3 3.0; line power
+QB SNEAK | GOAL LINE | C>QB; QB runs | QB way 0.8 0.5, 4 0.5; line inside
+QB DRAW | GUN EMPTY | C>QB; QB runs | QB way -5.8 0.2, 3 0.9; X go; Z go; H out; RB out; line inside
+QB SWEEP | GUN SPREAD | C>QB; QB runs | QB way -4.8 4.2, 2 6.2; RB way -3.4 3.4, 0.8 5.2; RG way -1.8 4.2, 0.8 6.4; line outside
+QB POWER | GUN TWINS | C>QB; QB runs | QB way 3 2.6; RB way -2.4 3.0, 0.4 3.4; line power
+JET SWEEP | GUN SPREAD | C>QB; QB hands; H runs | H motion -4.1 1.7; H way -4.4 -6.0, 2 -10.6; line outside
+JET TOUCH | GUN DOUBLES | C>QB; QB tosses 0.1; Y runs | Y motion -4.0 -1.6; Y way -4.0 5.8, 2 10.4; line outside
+END AROUND | ACE | C>QB; QB fakes RB hands; Z runs | RB way -2 -1.6; Z motion -1.8 6.4; Z way -6.6 -5.4, -1.4 -10.2, 3 -11.6; line outside
+REVERSE | GUN SPREAD | C>QB; QB hands; H hands; X runs | H motion -4.1 1.7; H way -5.0 -7.4; X at -1.4 -10.6; X way -6.6 3.0, -2.2 9.6, 3 11.4; QB way -4.0 4.0, -0.6 8.4; line inside
+DOUBLE REVERSE | GUN DOUBLES | C>QB; QB hands; H hands; Y hands; Z runs | H motion -4.1 1.7; H way -5.2 -5.6; Y way -6.6 5.0; Z way -7.0 -4.0, -2.0 -9.8, 3 -11.6; line inside
+STATUE | GUN SPREAD | C>QB; QB hands 0.85; H runs | H way -4.4 -5.8, 2 -9.6; X go; Z post; Y seam; RB flat right; line inside
+
+# ---- With a choice in it.
+SPEED OPTION | GUN DOUBLES | C>QB; QB runs tosses 0.45; RB runs | QB way -4.0 4.0, 2 5.4; line outside
+OPTION WEAK | GUN TRIPS | C>QB; QB runs tosses 0.45; RB runs | QB way -4.0 -4.0, 2 -5.4; line outside
+TRIPLE OPTION | FLEXBONE | C>QB; QB fakes RB runs tosses 0.5; Y runs | Y motion -5.4 -1.8; QB way -3.2 3.6, 2 5.2; RB way 1.0 1.0; line outside
+BONE OPTION | WISHBONE | C>QB; QB fakes RB runs tosses 0.5; H runs | QB way -3.2 3.6, 2 5.2; RB way 1.0 1.0; Z way -3.4 5.0, 0.6 7.0; line outside
+QB READ KEEP | PISTOL WING | C>QB; QB hands runs; RB runs | QB way -3.4 -3.8, 2 -5.2; RB way 3 1.4; H way -2.2 -2.6, 0.8 -4.6; line inside
+RPO GLANCE | GUN TWINS | C>QB; QB hands throws; RB runs | X slant; Z in 6; H bubble; RB way 1.0 -1.2; first Z; line inside
+RPO STICK | GUN TRIPS | C>QB; QB hands throws; RB runs | Y sit; H flat; Z slant; X slant; RB way 1.0 1.2; first Y; line inside
+RPO SEAM | GUN DOUBLES | C>QB; QB hands throws; RB runs | H seam; Y seam; X hitch; Z hitch; RB way 1.0 -1.0; first H; line inside
+SPRINT OPTION | GUN SPREAD | C>QB; QB runs throws | QB way -5.4 5.0, -3.6 7.4; H flat; Z curl; Y cross; X post; RB way -3.8 3.4, -1.6 5.0; first H; line outside
+REVERSE RPO | RB UNDER CENTER | C>RB; RB runs tosses 0.45; QB throws | RB way -3.6 3.0, 2 4.8; X post; Z curl; H cross; Y drag; first Z; line outside
+RB DIRECT OPTION | WILDCAT | C>RB; RB runs tosses 0.5; H runs | H motion -5.8 0.8; RB way -4.0 4.0, 2 5.2; line outside
+
+# ---- Quick.
+STICK | GUN TRIPS | C>QB; QB throws | Y sit; H flat; Z go; X slant; RB swing left; first Y
+SLANT FLAT | GUN DOUBLES | C>QB; QB throws | X slant; Y flat; Z slant; H flat; first X
+SPACING | GUN BUNCH | C>QB; QB throws | X hitch; Z sit; Y runs 4.2 2.6, 3.6 1.8; H flat; RB swing left; first Y
+SNAG | GUN BUNCH | C>QB; QB throws | Z runs 4.5 5.4, 4.0 4.6; Y corner; H flat; X post; RB angle left; first Z
+HITCHES | GUN SPREAD | C>QB; QB throws | X hitch; Z hitch; H seam; Y hitch 6; first X
+QUICK OUTS | GUN EMPTY | C>QB; QB throws | X out 5; Z out 5; H out 6; RB out 6; Y seam; first X
+FADES | GUN DOUBLES | C>QB; QB throws | X fade; Z fade; H hitch; Y hitch; RB sit; first X
+ALL SLANTS | GUN EMPTY | C>QB; QB throws | X slant; Z slant; H slant; RB slant; Y sit; first Z
+DOUBLE ARROW | GUN TWINS | C>QB; QB throws | Z slant; X go; Y flat; H drag; RB flat right; first Z
+
+# ---- Further.
+SMASH | GUN DOUBLES | C>QB; QB throws | X hitch; Y corner; Z hitch; H corner; RB sit; first H
+LEVELS | GUN TRIPS | C>QB; QB throws | Z in 5; H in 11; Y go; X curl; RB flat left; first H
+DAGGER | GUN SPREAD | C>QB; QB throws | H seam; Z in 13; X comeback; Y drag; RB flat right; first Z
+DRIVE | GUN SPREAD | C>QB; QB throws | Z drag 3; H in 10; X post; Y flat; first H
+SHALLOW | GUN DOUBLES | C>QB; QB throws | X drag; H in 9; Z post; Y wheel; RB angle; first X
+Y CROSS | GUN SPREAD | C>QB; QB throws | Y cross 8; H seam; X in 10; Z go; RB swing right; first Y
+SAIL | GUN TRIPS | C>QB; QB throws | Z go; H out 11; Y flat; X post; RB angle; first H
+YANKEE | ACE | C>QB; QB fakes RB throws | X post 13; Z cross 13; Y flat; first X
+MILLS | GUN TRIPS | C>QB; QB throws | X post 14; H in 11; Z curl; Y flat; first H
+SCISSORS | GUN TWINS | C>QB; QB throws | X post 9; Z corner 8; H go; Y drag; RB flat right; first Z
+POST WHEEL | GUN DOUBLES | C>QB; QB throws | Z post 9; H wheel; X in 12; Y drag; first H
+TEXAS | GUN SPREAD | C>QB; QB throws | RB angle left; H seam; X go; Z in 12; Y out 7; first RB
+BACK WHEEL | GUN SPREAD | C>QB; QB throws | RB wheel left; X slant; Y drag; Z in 11; H seam; first RB
+CURL FLAT | GUN DOUBLES | C>QB; QB throws | X curl; Y flat; Z curl; H flat; RB sit; first X
+COMEBACKS | GUN SPREAD | C>QB; QB throws | X comeback; Z comeback; H seam; Y cross; first Z
+DEEP OUTS | GUN DOUBLES | C>QB; QB throws | X out 12; Z out 12; H seam; Y drag; RB flat right; first Z
+OUT AND UP | GUN SPREAD | C>QB; QB throws | X runs 5 -15, 6 -18, 24 -19; Z in 12; H drag; Y flat; first X
+FIVE OUT | GUN EMPTY | C>QB; QB throws | X go; Z go; H seam; RB seam; Y cross; first H
+BUNCH VERTS | GUN BUNCH | C>QB; QB throws | X go; Z go; Y seam; H corner 12; RB flat left; first Y
+HOLE SHOT | GUN TRIPS | C>QB; QB throws | X out 14; Z go; H post 12; Y sit; RB wheel left; first X
+
+# ---- Behind the line, and with a wall in front.
+BUBBLE SCREEN | GUN TRIPS | C>QB; QB throws | H bubble; X slant; first H
+TUNNEL SCREEN | GUN DOUBLES | C>QB; QB throws | X runs 0.6 -15, -1.6 -10.6; LT way 0.6 -6.5; LG way 0.6 -5.0; Z go; H seam; first X
+BACK SCREEN | GUN SPREAD | C>QB; QB throws | RB screen left; LG way -0.4 -5.4; C way 0.2 -4.2; X go; Z go; H seam; first RB
+TIGHT END SCREEN | ACE | C>QB; QB fakes RB throws | Y runs -1.6 5.2, -1.2 8.0; RT way 0.6 7.0; X go; Z post; first Y
+
+# ---- It looks like a run.
+BOOTLEG | ACE | C>QB; QB fakes RB throws | QB way -5.4 6.0, -4.2 8.4; Y flat; Z curl; X cross 9; H way -1.6 -2.8; RB way 1.0 -1.8; first Y
+WAGGLE | I FORM | C>QB; QB fakes RB throws | QB way -5.6 -6.0, -4.4 -8.2; H flat left; X comeback; Y cross 7; Z post; RB way 1.0 1.8; first Y
+NAKED | PISTOL WING | C>QB; QB fakes RB throws | QB way -5.6 6.0, -4.4 8.6; H flat; Z out 10; Y cross 7; X post; RB way 1.0 -1.8; first H
+ACTION SHOT | PISTOL WING | C>QB; QB fakes RB throws | X post 14; Z go; Y drag; RB way 1.0 1.2; first X
+ACTION LEAK | GOAL LINE | C>QB; QB fakes RB throws | Y corner 6; Z flat; X drag; RB way 1.0 0.8; first Y
+ACTION SEAMS | GUN TWINS | C>QB; QB fakes RB throws | Z seam; Y seam; X curl; H go; RB way 1.0 -1.0; first Z
+BONE SHOT | WISHBONE | C>QB; QB fakes RB throws | X go; Y corner; Z wheel right; RB way 1.0 0.8; first X
+
+# ---- Nobody sees these coming.
+FLEA FLICKER | GUN SPREAD | C>QB; QB hands; RB tosses 0.6; QB throws | X go; Z post 13; H cross 8; first X; line inside
+QB SPECIAL | WILDCAT | C>RB; RB tosses 0.35; H throws | QB runs 1.0 -14.6, 9 -15.6; H way -5.4 -3.0; X way 0.6 -5.0; Z post; RB way -3.4 3.0; first QB; line inside
+RUNNER PASS | ACE | C>QB; QB tosses 0.12; RB throws | RB way -6.2 5.0, -5.4 7.4; Z runs 2.4 13.6, 24 13.0; Y corner 8; X cross 10; first Z; line outside
+WIDEOUT PASS | GUN TRIPS | C>QB; QB tosses 0.1; H throws | H way -4.6 9.8; Z runs 1.6 15.2, 24 15.6; X post; RB flat left; first Z
+REVERSE PASS | GUN SPREAD | C>QB; QB hands; H hands; X throws | H motion -4.1 1.7; H way -5.0 -7.4; X at -1.4 -10.6; X way -6.6 2.0, -6.0 6.4; Z runs 2.0 14.4, 24 13.4; Y cross 9; QB runs -3.0 -6.4, 6 -11.0; first Z; line inside
+WILDCAT ZONE | WILDCAT | C>RB; RB runs | RB way 3 1.4; line inside
+WILDCAT JET | WILDCAT | C>RB; RB hands; X runs | X motion -4.2 -1.6; X way -4.4 5.4, 2 8.8; line outside
+WILDCAT PASS | WILDCAT | C>RB; RB throws | Y seam; H flat; Z post; X cross 6; QB sit; first Y
+RUNNER SNEAK | RB UNDER CENTER | C>RB; RB runs | RB way 0.8 0.6, 4 0.8; line inside
+RUNNER BOOT | RB UNDER CENTER | C>RB; RB runs throws | RB way -4.6 5.2, -3.2 7.6; Y flat; H corner; Z curl; X cross; first Y; line outside
+GATE SCREEN | SWINGING GATE | C>QB; QB throws | H runs -4.2 -13.6, -3.6 -12.8; Z slant; RB flat right; first H
+GATE KEEP | SWINGING GATE | C>QB; QB runs | QB way -4.0 4.0, 2 6.0; RB way -2.4 4.4, 0.6 6.0; line outside
+BIG MAN SEAM | TACKLE OVER | C>QB; QB throws | LT seam; X post; Z curl; H flat; first LT
+CENTER SNEAKS OUT | GUN EMPTY | C>QB; QB tosses 0.35; RB throws | RB motion -5.6 -3.4; RB way -6.0 -4.6; C runs 1.0 -0.6, 5 2.6, 12 4.0; X go; Z go; H in 9; Y flat; first C
+THREE HANDS | FLEXBONE | C>QB; QB hands; RB tosses 0.25; Y throws | RB way -3.4 1.6; Y motion -5.6 -2.4; Y way -6.0 4.4; X go; Z in 10; H flat; first H; line inside
+
+# ---- The books: BOOK NAME | what it is | the plays, also those of the first book.
+BOOK PRO STYLE | A bit of everything from under center | INSIDE ZONE; OUTSIDE ZONE; POWER; STRETCH WEAK; DIVE; LEAD; POWER I; TOSS SWEEP; DRAW; QB SNEAK; GOAL LINE PLUNGE; SLANT FLAT; STICK; SMASH; DAGGER; DRIVE; Y CROSS; CURL FLAT; COMEBACKS; YANKEE; BOOTLEG; WAGGLE; ACTION POST; ACTION CROSS; ACTION LEAK; RPO GLANCE; BACK SCREEN; TIGHT END SCREEN; FLEA FLICKER; RUNNER PASS
+BOOK SPREAD AIR | Everybody out, and the ball in the air | GUN ZONE; DRAW; QB DRAW; ZONE READ; RPO SLANT; RPO BUBBLE; RPO SEAM; FOUR VERTS; FIVE OUT; MESH; Y CROSS; SHALLOW; ALL SLANTS; QUICK OUTS; HITCHES; FADES; LEVELS; MILLS; SCISSORS; POST WHEEL; HOLE SHOT; OUT AND UP; DEEP OUTS; CORNERS; BUBBLE SCREEN; TUNNEL SCREEN; ACTION SEAMS; STATUE; WIDEOUT PASS; QB SNEAK
+BOOK GROUND AND POUND | Two backs, a big line, and patience | INSIDE ZONE; POWER; COUNTER; DIVE; LEAD; LEAD WEAK; POWER I; LEAD TOSS; HOUSE POWER; FULLBACK DIVE; BONE SWEEP; TOSS SWEEP; TOSS CRACK; WING SWEEP; GOAL LINE PLUNGE; GOAL LINE OFF TACKLE; QB SNEAK; END AROUND; QB READ KEEP; RPO GLANCE; SLANT FLAT; CURL FLAT; DRIVE; SMASH; YANKEE; ACTION FLAT; ACTION LEAK; ACTION SHOT; WAGGLE; BONE SHOT; RUNNER PASS
+BOOK OPTION | Somebody always has a choice | ZONE READ; SPEED OPTION; OPTION WEAK; TRIPLE OPTION; BONE OPTION; QB READ KEEP; SPRINT OPTION; RB DIRECT OPTION; FULLBACK DIVE; BONE SWEEP; GUN ZONE; GUN STRETCH; QB POWER; QB SWEEP; QB SNEAK; JET SWEEP; REVERSE; RPO SLANT; RPO BUBBLE; RPO STICK; RPO GLANCE; REVERSE RPO; FOUR VERTS; SLANTS; CURLS; POST WHEEL; NAKED; ACTION CROSS; BONE SHOT; THREE HANDS
+BOOK QUICK GAME | Short throws, one after the other | GUN ZONE; GUN STRETCH; DRAW; DELAY; JET TOUCH; QB SNEAK; RPO STICK; RPO GLANCE; RPO BUBBLE; STICK; SLANT FLAT; SPACING; SNAG; HITCHES; QUICK OUTS; ALL SLANTS; DOUBLE ARROW; SHALLOW; DRIVE; TEXAS; MESH; SLANTS; CURL FLAT; SAIL; BUBBLE SCREEN; TUNNEL SCREEN; BACK SCREEN; SCREEN; BOOTLEG; FADES
+BOOK DEEP SHOTS | Run, run, and then all the way down the field | INSIDE ZONE; OUTSIDE ZONE; GUN STRETCH; DRAW; COUNTER; QB SNEAK; TOSS SWEEP; RPO SEAM; FOUR VERTS; BUNCH VERTS; FIVE OUT; DAGGER; MILLS; SCISSORS; HOLE SHOT; OUT AND UP; COMEBACKS; DEEP OUTS; SAIL; CORNERS; YANKEE; ACTION SHOT; ACTION POST; ACTION SEAMS; NAKED; SCREEN; BACK WHEEL; FLEA FLICKER; REVERSE PASS
+BOOK MOTION | Somebody is always moving | GUN SPLIT ZONE; WING SWEEP; JET SWEEP; JET TOUCH; END AROUND; REVERSE; QB READ KEEP; TRIPLE OPTION; GUN STRETCH; QB SNEAK; RPO GLANCE; RPO BUBBLE; SPRINT OPTION; MESH; SNAG; SPACING; SHALLOW; POST WHEEL; BACK WHEEL; TEXAS; LEVELS; SAIL; BOOTLEG; NAKED; ACTION SEAMS; ACTION SHOT; TUNNEL SCREEN; TIGHT END SCREEN; STATUE; WILDCAT JET; DOUBLE REVERSE
+BOOK MAD SCIENCE | Nobody knows who has the ball, them included | GUN ZONE; COUNTER; QB SWEEP; JET SWEEP; END AROUND; REVERSE; DOUBLE REVERSE; STATUE; SPEED OPTION; REVERSE RPO; RB DIRECT OPTION; RUNNER SNEAK; RUNNER BOOT; WILDCAT ZONE; WILDCAT JET; WILDCAT PASS; QB SPECIAL; FLEA FLICKER; RUNNER PASS; WIDEOUT PASS; REVERSE PASS; THREE HANDS; CENTER SNEAKS OUT; BIG MAN SEAM; GATE SCREEN; GATE KEEP; MESH; FOUR VERTS; SMASH; Y CROSS; RPO STICK; ACTION SHOT

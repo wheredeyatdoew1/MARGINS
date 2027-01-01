@@ -52,6 +52,8 @@ pub struct Fixture {
     pub clubs: [u32; 2],
     pub who: [Vec<Dressed>; 2],
     pub cast: Cast,
+    /// Out of which book each of them plays.
+    pub books: [u32; 2],
 }
 
 impl Fixture {
@@ -70,7 +72,7 @@ impl Fixture {
                 Dressed { paint: kit.paint.on(p.skeleton()), suit: kit.suit(), ..Dressed::of(l, *u) }
             }).collect::<Vec<_>>()
         });
-        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: l.rule.long(l.rules.minutes) as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast })
+        who.iter().all(|w| w.len() == DRESSED).then_some(Fixture { long: l.rule.long(l.rules.minutes) as f32 * 60.0, game: id, clubs: clubs.map(|c| c as u32), who, cast, books: clubs.map(|c| l.book(c)) })
     }
 
     pub fn uids(&self) -> [Vec<Uid>; 2] {

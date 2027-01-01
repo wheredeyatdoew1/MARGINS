@@ -5,7 +5,7 @@ use margins::play::{self, CATCHES, GRABS, MATCH, OPEN_FIELD, PASSING, Play, SWAT
 use margins::seven;
 use margins::traits::Job;
 use margins::{kicks, runner, traits};
-use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
+use margins::{A, ARM, Athlete, BOOM, DIVE, JUKE_RIGHT, JUMP, LATERAL, LOW, Pad, RB, SNAP, SWITCH, X, body, grip};
 use russet_core::App;
 use russet_core::components::{Transform, Velocity};
 use russet_core::doll::Limb;
@@ -678,16 +678,17 @@ fn a_person_jumps_before_the_throw() {
     assert!(jumped >= 2, "{jumped}");
 }
 
-/// Behind the line a passer jukes to either side, jumps where he stands, and can throw from up there.
+/// Behind the line a passer jukes to either side, jumps where he stands (not in the first two seconds: there the button
+/// keeps the ball), and can throw from up there.
 #[test]
 fn a_passer_jukes_and_jumps() {
-    let start = |seed| {
+    let start = |seed, from: f32| {
         let mut app = field(seed, PASSING, 0, 0);
         frames(&mut app, 60);
         hold(&mut app, Pad { buttons: SNAP, ..Default::default() });
         frames(&mut app, 4);
         hold(&mut app, Pad::default());
-        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < 0.35 {
+        while seat(&app).1.phase != play::LIVE || seat(&app).1.clock < from {
             frames(&mut app, 1);
         }
         let me = seat(&app).1.human;
@@ -695,7 +696,7 @@ fn a_passer_jukes_and_jumps() {
         (app, me)
     };
     for (seed, button, way) in [(3, margins::JUKE_LEFT, -1.0f32), (4, margins::JUKE_RIGHT, 1.0)] {
-        let (mut app, me) = start(seed);
+        let (mut app, me) = start(seed, 0.35);
         let from = hips(&app, me).0;
         hold(&mut app, Pad { buttons: button, ..Default::default() });
         frames(&mut app, 2);
@@ -706,7 +707,7 @@ fn a_passer_jukes_and_jumps() {
     }
     let mut thrown = 0;
     for seed in [3, 4, 5] {
-        let (mut app, me) = start(seed);
+        let (mut app, me) = start(seed, margins::mind::STAYS + 0.02);
         let stood = hips(&app, me).0.y;
         hold(&mut app, Pad { buttons: JUMP, ..Default::default() });
         frames(&mut app, 4);
@@ -1280,8 +1281,8 @@ fn hands_light_up_with_the_ball() {
 #[test]
 fn everybody_goes_up_for_the_ball() {
     use margins::flight::{Ball, THROWN};
-    let mut leaps = [0; 2];
-    for seed in 1..=4 {
+    let one = |seed: u64| {
+        let mut leaps = [0; 2];
         let mut app = field(seed, MATCH, 0, 1);
         let mut up: Vec<margins::Id> = Vec::new();
         while seat(&app).1.count < 9 {
@@ -1293,7 +1294,12 @@ fn everybody_goes_up_for_the_ball() {
             }
             up = now.into_iter().map(|x| x.0).collect();
         }
-    }
+        leaps
+    };
+    // (A match has between none and six of them for each side: a few matches, so that luck doesn't decide.)
+    let all: Vec<[u32; 2]> = std::thread::scope(|s| (1..=6).map(|k| s.spawn(move || one(k))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect());
+    let leaps = [0, 1].map(|k| all.iter().map(|l| l[k]).sum::<u32>());
+    println!("{all:?}");
     assert!(leaps[0] >= 3 && leaps[1] >= 3, "the offence went up {} times, the defence {}", leaps[0], leaps[1]);
 }
 
@@ -1587,4 +1593,70 @@ fn nobody_gets_up_with_arms_held_out() {
     });
     println!("{out} of {all}");
     assert!(all > 60 && out * 25 < all, "{out} of {all} frames with both arms held out");
+}
+
+/// A fist at the ball: one on one it gets there every few times, and now and then the ball is out.
+#[test]
+fn a_punch_goes_for_the_ball() {
+    let (mut met, mut out, mut threw) = (0, 0, 0);
+    for seed in 0..40 {
+        let mut app = field(200 + seed, OPEN_FIELD, 1, 0);
+        frames(&mut app, 2);
+        let mut was = -1.0;
+        for n in 0..900 {
+            let p = seat(&app).1;
+            let Some(c) = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|x| [x.0.index, x.0.generation]) else { break };
+            if p.phase == play::OVER {
+                break;
+            }
+            let (me, him) = (hips(&app, p.human).0, hips(&app, c));
+            let d = him.0 + him.1 * 0.15 - me;
+            let near = d.length() < 1.7;
+            let d = glam::Vec3::new(d.x, 0.0, d.z).normalize_or_zero();
+            hold(&mut app, Pad { go: [d.x, d.z], run: 1.0, buttons: if near && n % 8 == 0 { LATERAL } else { 0 }, ..Default::default() });
+            frames(&mut app, 1);
+            let now = app.world.query_ref::<(Entity, &Athlete)>().find(|x| [x.0.index, x.0.generation] == p.human).map_or(-1.0, |x| x.1.punch);
+            threw += (now >= 0.0 && was < 0.0) as u32;
+            was = now;
+            if seat(&app).1.tally[play::PUNCHES] > p.tally[play::PUNCHES] {
+                met += 1;
+                frames(&mut app, 12);
+                out += !app.world.query_ref::<&Athlete>().any(|a| a.carries != 0) as u32;
+                break;
+            }
+        }
+    }
+    println!("{threw} fists, {met} met it, {out} out");
+    assert!(met >= 6 && met * 3 >= threw && out >= 1, "{threw} {met} {out}");
+}
+
+/// A dive goes where the person looks, whichever way they run; a low one goes for whoever has the ball, wherever they look.
+#[test]
+fn a_dive_is_aimed_and_a_low_one_finds_the_ball() {
+    let first = |buttons: u32| {
+        let mut app = field(7, OPEN_FIELD, 1, 0);
+        frames(&mut app, 2);
+        for _ in 0..600 {
+            let p = seat(&app).1;
+            let c = app.world.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0).map(|x| [x.0.index, x.0.generation]).unwrap();
+            let (me, him) = (hips(&app, p.human).0, hips(&app, c).0);
+            let d = him - me;
+            let to = glam::Vec3::new(d.x, 0.0, d.z).normalize();
+            let aside = [-to.z, to.x];
+            let near = d.length() < 3.0;
+            // (It runs at him and looks to the side.)
+            hold(&mut app, Pad { go: [to.x, to.z], run: 1.0, look: if near { aside } else { [to.x, to.z] }, buttons: if near { buttons } else { 0 }, ..Default::default() });
+            frames(&mut app, if near { 3 } else { 1 });
+            if near {
+                let a = *app.world.query_ref::<(Entity, &Athlete)>().find(|x| [x.0.index, x.0.generation] == p.human).unwrap().1;
+                let way = glam::Vec2::from(a.boom_way).normalize_or_zero();
+                return (way.dot(glam::Vec2::from(aside)), way.dot(glam::Vec2::new(to.x, to.z)), a.dove, a.boom);
+            }
+        }
+        unreachable!()
+    };
+    let (dive, low) = (first(DIVE), first(LOW | ARM));
+    println!("{dive:?} {low:?}");
+    assert!(dive.0 > 0.97 && dive.2 != 0, "{dive:?}");
+    assert!(low.1 > 0.85 && low.3 >= 0.0, "{low:?}");
 }

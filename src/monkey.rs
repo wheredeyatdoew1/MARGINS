@@ -46,7 +46,7 @@ pub fn plays(seed: u64, minutes: f32) -> Result<Value, String> {
                 let turn = rng.f32() * std::f32::consts::TAU;
                 let far = (rng.f32() * 1.6).min(1.0);
                 (hands.go, hands.run) = ([turn.cos() * far, turn.sin() * far], (rng.f32() < 0.6) as u32 as f32);
-                let all = [SNAP | JUMP, A, X, Y, B, A, X, Y, B, ARM, DIVE, JUKE_LEFT, JUKE_RIGHT, RB, SWITCH, BOOM, BOOM, BOOM, LOW | ARM];
+                let all = [SNAP | JUMP, A, X, Y, B, A, X, Y, B, ARM, DIVE, JUKE_LEFT, JUKE_RIGHT, RB, SWITCH, BOOM, BOOM, BOOM, LOW | ARM, LATERAL];
                 held.push((all[(rng.f32() * all.len() as f32) as usize % all.len()], clock + 0.03 + 0.5 * rng.f32()));
                 if rng.f32() < 0.004 {
                     held.push(([TIME_OUT, SIDES, AUTO][(rng.f32() * 3.0) as usize % 3], clock + 0.05));

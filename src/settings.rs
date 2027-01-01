@@ -730,6 +730,7 @@ const KEYS: [Keys; 7] = [
     ("BEFORE THE SNAP", &[
         ("SHIFT", "RT", "HOLD: PLAY ART, NAMES"),
         ("X", "", "ALL PLAYS"),
+        ("TAB", "Y", "IN IT: BY PLAYER"),
         ("Q E", "LB RB", "ANOTHER PLAY"),
         ("SPACE", "A", "SNAP"),
     ]),
@@ -751,6 +752,7 @@ const KEYS: [Keys; 7] = [
         ("RIGHT CLICK", "X", "STIFF ARM"),
         ("SPACE", "Y", "HURDLE"),
         ("F", "RB", "TUCK"),
+        ("X", "LB", "TOSS IT TO AN ALLY"),
         ("T", "A", "DIVE"),
     ]),
     ("WITHOUT THE BALL", &[
@@ -758,6 +760,7 @@ const KEYS: [Keys; 7] = [
         ("CLICK", "LT RS UP", "HIT, HANDS UP"),
         ("RIGHT CLICK", "LT RS DOWN", "HIT LOW"),
         ("F", "RB", "WRAP UP, SWAT"),
+        ("X", "B", "PUNCH THE BALL OUT"),
         ("T", "X", "DIVE"),
         ("SPACE", "Y", "JUMP"),
     ]),

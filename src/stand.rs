@@ -30,6 +30,9 @@ pub fn key(t: impl std::fmt::Debug) -> u64 {
     format!("{t:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)).max(1)
 }
 
+/// How often something is tried that doesn't come.
+const TRIES: u32 = 3;
+
 /// A place for one model at a time.
 pub struct Slot<T> {
     model: Option<u32>,
@@ -39,11 +42,13 @@ pub struct Slot<T> {
     coming: Option<(u64, Receiver<(Model, T)>)>,
     /// Made, but the graphics card hasn't room for it yet.
     waits: Option<(u64, Model, T)>,
+    /// What couldn't be made, and how often that was tried.
+    fails: (u64, u32),
 }
 
 impl<T> Default for Slot<T> {
     fn default() -> Self {
-        Slot { model: None, has: 0, asked: 0, what: None, coming: None, waits: None }
+        Slot { model: None, has: 0, asked: 0, what: None, coming: None, waits: None, fails: (0, 0) }
     }
 }
 
@@ -51,7 +56,7 @@ impl<T: Send + 'static> Slot<T> {
     /// This is to stand here. What is there already stays until the new one is.
     pub fn ask(&mut self, key: u64, make: impl FnOnce() -> (Model, T) + Send + 'static) {
         self.asked = key;
-        if self.has == key || self.coming.is_some() || self.waits.is_some() {
+        if self.has == key || self.coming.is_some() || self.waits.is_some() || self.fails.0 == key && self.fails.1 >= TRIES {
             return;
         }
         let (to, r) = channel();
@@ -67,7 +72,7 @@ impl<T: Send + 'static> Slot<T> {
                 Ok((m, t)) => (self.waits, self.coming) = (Some((*k, m, t)), None),
                 Err(TryRecvError::Disconnected) => {
                     eprintln!("[margins] something could not be made");
-                    (self.has, self.coming) = (*k, None);
+                    (self.fails, self.coming) = ((*k, if self.fails.0 == *k { self.fails.1 + 1 } else { 1 }), None);
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -91,7 +96,7 @@ impl<T: Send + 'static> Slot<T> {
     /// One that has this already, without any graphics card.
     #[cfg(test)]
     pub fn with(what: T) -> Slot<T> {
-        Slot { model: Some(0), has: 0, asked: 0, what: Some(what), coming: None, waits: None }
+        Slot { model: Some(0), has: 0, asked: 0, what: Some(what), coming: None, waits: None, fails: (0, 0) }
     }
     /// What was asked for last (0: nothing yet), and whether that is still on its way.
     pub fn asked(&self) -> u64 {
@@ -103,7 +108,14 @@ impl<T: Send + 'static> Slot<T> {
 
     /// What was asked for last is what stands here.
     pub fn there(&self) -> bool {
-        self.has == self.asked && self.model.is_some()
+        (self.has == self.asked || self.given_up()) && self.model.is_some()
+    }
+    fn given_up(&self) -> bool {
+        self.fails.0 == self.asked && self.fails.1 >= TRIES
+    }
+    /// Nothing more comes: it stands here, or it can't be made, or nobody has asked for anything.
+    pub fn settled(&self) -> bool {
+        self.asked == 0 || self.there() || self.given_up()
     }
     pub fn get(&self) -> Option<(u32, &T)> {
         self.model.zip(self.what.as_ref())

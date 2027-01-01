@@ -210,6 +210,10 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         if f.menu {
             let mut s = crate::pause::Pause::default();
             let g = crate::pause::Game { p: &p, camera: eye.cam.name(), watches: false, league: false };
+            // (MARGINS_SIMS: the list of where to go.)
+            if std::env::var_os("MARGINS_SIMS").is_some() {
+                s.takes(crate::pause::Does::Sims);
+            }
             for dt in [0.0, 3.0] {
                 let from = shapes.len();
                 s.draw(&mut shapes, &g, size, None, true, dt);
@@ -230,9 +234,16 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
             ui.insets.clear();
         }
         if f.sets == Some(7) || f.sets == Some(8) {
-            let p = Play { side: (f.sets == Some(8)) as u32, phase: margins::play::SET, kick: 0, then_kick: 0, ..p };
+            // (MARGINS_BOOK=N: out of this book; MARGINS_TAB=N: by player, and which of them.)
+            let at = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
+            let p = Play { side: (f.sets == Some(8)) as u32, phase: margins::play::SET, kick: at("MARGINS_KICK").unwrap_or(0), then_kick: at("MARGINS_KICK").unwrap_or(0) / 3 * 3, books: [at("MARGINS_BOOK").unwrap_or(0); 2], ..p };
             let mut c = crate::calls::Calls::default();
+            c.names = ui.called(&app.world);
             c.turn(&p, Default::default());
+            if let Some(t) = at("MARGINS_TAB") {
+                c.act(crate::calls::Does::Who, &p);
+                c.act(crate::calls::Does::Tab(t as usize), &p);
+            }
             c.step(&p, Default::default(), 3.0);
             c.draw(&mut shapes, &p, size, None, true);
         } else if let Some(tab) = f.sets {
@@ -612,6 +623,12 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             all.push(vec![Do::Shape]);
             all.extend([0u8, 2, 6, 7, 8, 9].map(|k| vec![Do::Sub(k)]));
         }
+        "kit" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Vector(0)], vec![Do::Open(Page::Kit(1))], vec![Do::Side(1)], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Kit(1))]],
+        // (Somebody's page before their club's colours are changed, and after.)
+        "colors" => {
+            let u = o.l.as_ref().map_or(1, |l| l.club(1).men[0]);
+            all = vec![vec![Do::Open(Page::Person(u))], vec![Do::Back, Do::Open(Page::Kit(1))], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Person(u))], vec![Do::Sub(0)]];
+        }
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -642,6 +659,22 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         let mut shapes = Vec::new();
         let mut insets = Vec::new();
         let mut drawn = 0.0f32;
+        // (MARGINS_REAL: as in the window, where nothing is waited for: how long until it is all there.)
+        if std::env::var_os("MARGINS_REAL").is_some() {
+            let t = std::time::Instant::now();
+            for i in 0..6000 {
+                o.step(1.0 / 60.0);
+                o.stage(&mut r, false);
+                let mut s = o.draw(px, true);
+                drop(o.portraits(&mut s, &mut crew, px, 1.0 / 60.0));
+                crew.take(&mut r, false);
+                if i > 2 && o.loaded() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(14));
+            }
+            eprintln!("[margins] page {n} is there after {:?}", t.elapsed());
+        }
         for i in 0..400 {
             o.step(1.0 / 60.0);
             let t = std::time::Instant::now();
@@ -789,6 +822,77 @@ pub fn draft(seed: u64, first: bool, size: (u32, u32), out: &str, picks: &[u64])
         n += 1;
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}
+
+/// Pictures of the playbooks: the books, a play that is drawn by hand from nothing (the ball snapped to the runner, who runs
+/// it or tosses it to the passer), and how it goes when it is tried.
+pub fn studio(seed: u64, size: (u32, u32), out: &str) -> Result<Vec<String>, String> {
+    use crate::studio::{Do, Event, Part, Studio, Tool};
+    margins::plug_in();
+    let place = std::env::temp_dir().join(format!("margins-books-{}.json", std::process::id()));
+    *margins::books::PLACE.write().map_err(|e| e.to_string())? = Some(place.clone());
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+    let px = (size.0 as f32, size.1 as f32);
+    let view = View { eye: glam::Vec3::new(0.0, 30.0, 0.0), target: glam::Vec3::new(1.0, 90.0, 0.0), fov_y_deg: 20.0, near: 0.2, far: 100.0 };
+    let (mut s, mut written) = (Studio::default(), Vec::new());
+    let mut take = |s: &mut Studio, n: u64| -> Result<(), String> {
+        s.step(None, 0.4);
+        s.draw(px);
+        let shapes = s.draw(px);
+        written.push(shot(&mut r, &mut field, &f, n, &view, shapes, &[], None, Vec::new())?);
+        Ok(())
+    };
+    s.opens(None);
+    s.act(Do::Book(2));
+    take(&mut s, 1)?;
+    s.act(Do::New);
+    take(&mut s, 2)?;
+    s.act(Do::More(true));
+    take(&mut s, 3)?;
+    s.act(Do::Draw);
+    take(&mut s, 4)?;
+    let under = margins::design::NAMES.iter().position(|n| *n == "RB UNDER CENTER").unwrap_or(0);
+    for d in [Do::From(under), Do::Step(0, Part::Who), Do::Man(4), Do::Gives] {
+        s.act(d);
+    }
+    take(&mut s, 5)?;
+    for d in [Do::Man(0), Do::Step(0, Part::Runs), Do::Step(0, Part::Tosses), Do::Step(0, Part::Late)] {
+        s.act(d);
+    }
+    // (By hand: press somebody, pull, let go.)
+    for (k, way) in [(1, vec![[11.0, 0.0], [18.0, 6.0]]), (2, vec![[9.0, 0.0], [7.5, -1.5]]), (3, vec![[6.0, -1.0], [9.0, -12.0]]), (4, vec![[-3.4, 3.4], [2.5, 5.0]])] {
+        s.draws(k, &way);
+    }
+    s.act(Do::Man(2));
+    s.act(Do::First);
+    s.act(Do::Tool(Tool::Motion));
+    take(&mut s, 6)?;
+    s.act(Do::Save);
+    take(&mut s, 7)?;
+    if let Event::Try(d) = s.act(Do::Try) {
+        let (to, coming) = std::sync::mpsc::channel();
+        let mut app = crate::alone(seed, crate::ELEVEN, [0; 2], margins::stage::FIRST)?;
+        let t = std::time::Instant::now();
+        let trace = crate::trying::watch(&mut app, d);
+        eprintln!("[margins] tried in {:?}: {:?}", t.elapsed(), trace.as_ref().map(|t| (t.long(), t.snap, t.end.clone())));
+        drop(to.send(trace));
+        s.waits(coming);
+        for n in 0..6 {
+            s.step(None, 0.9);
+            take(&mut s, 10 + n)?;
+        }
+    }
+    s.act(Do::Back);
+    s.act(Do::Back);
+    take(&mut s, 20)?;
+    let _ = std::fs::remove_file(place);
     Ok(written)
 }
 
