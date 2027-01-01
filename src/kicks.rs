@@ -69,6 +69,11 @@ const SWING: f32 = 0.27;
 const DROP: f32 = 0.42;
 /// All a leg has in it takes so long to load (s).
 const LOADS: f32 = 0.95;
+/// Somebody who doesn't kick at all has so long (s), at the posts and elsewhere; then the kicker does it alone ([`ALONE`]).
+const WAITS: [f32; 2] = [2.6, 12.0];
+const ALONE: u32 = 2;
+/// Less than this in the leg of a person is a duff: it goes, but hardly anywhere.
+const DUFF: f32 = 0.34;
 
 /// Whether it is one at the start of a drive.
 pub fn off(p: &Play) -> bool {
@@ -138,7 +143,7 @@ fn pace(kick: u32, power: f32, load: f32) -> f32 {
         ONSIDE => return 8.6 + 5.6 * load.min(1.0),
         OFF => 14.4 + 11.6 * k,
         _ => 14.6 + 11.4 * k,
-    };
+    } * if load < DUFF { 0.52 + 0.48 * (load / DUFF).max(0.0) } else { 1.0 };
     all * if load > 1.0 { 1.0 + 0.24 * (load - 1.0) } else { 0.48 + 0.52 * load }
 }
 
@@ -742,6 +747,11 @@ fn wishes(m: &Man, p: &Play) -> [f32; 2] {
 /// Whoever kicks: up to the ball in their own time, the leg through it, and on. `person`: somebody else has the leg.
 fn boots(men: &[Man], i: usize, pig: &Pig, p: &mut Play, person: bool, dt: f32) -> Order {
     let m = &men[i];
+    // (Nobody is waited for forever.)
+    if person && p.load == 0.0 && p.loaded == 0 && p.swing < 0.0 && p.kick != PUNT && p.clock > WAITS[(p.kick != GOAL) as usize] {
+        p.loaded = ALONE;
+    }
+    let person = person && p.loaded != ALONE;
     if !person && p.load == 0.0 && p.swing < 0.0 {
         let [load, aim] = wishes(m, p);
         (p.wish, p.aims) = (load, aim);
@@ -786,7 +796,7 @@ fn boots(men: &[Man], i: usize, pig: &Pig, p: &mut Play, person: bool, dt: f32) 
         return o;
     }
     // (Whoever nobody loads a leg for takes a while to go by himself.)
-    let goes = !person && p.clock > if p.kick == GOAL { 0.30 } else { 0.35 } || person && p.load > 0.34;
+    let goes = !person && p.clock > if p.kick == GOAL { 0.30 } else { 0.35 } || person && (p.load > DUFF || p.loaded != 0);
     if !goes {
         return o;
     }
@@ -814,11 +824,13 @@ pub fn by_hand(men: &[Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fresh:
             if down && p.loaded == 0 {
                 p.load = (p.load + dt / LOADS).min(1.15);
             } else if !down && p.load > 0.0 && p.loaded == 0 {
-                // (A tap only asks for the ball.)
-                if p.load < 0.12 { p.load = 0.0 } else { p.loaded = 1 }
+                // (A tap right at the beginning only asked for the ball; any other one is a kick, however weak.)
+                if p.load < 0.12 && (p.kick == PUNT || p.clock < 0.5) { p.load = 0.0 } else { p.loaded = 1 }
             }
         }
-        aim(p, pad, dt);
+        if p.loaded != ALONE {
+            aim(p, pad, dt);
+        }
         p.sways = sways(&m.a, p.clock);
         if p.kick == PUNT && p.load == 0.0 && (m.a.carries == 0 || pad.go != [0.0; 2] || pad.buttons & !(A | SNAP | JUMP) != 0) && p.swing < 0.0 {
             return None;
