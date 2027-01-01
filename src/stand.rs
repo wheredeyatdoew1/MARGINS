@@ -230,7 +230,7 @@ impl Bot {
                 // (Its knee gives way, and its foot hangs.)
                 let hip = 9 + side * 3;
                 b.turn[hip] = Quat::from_rotation_z((24.0f32).to_radians() + sways(0.8, 0.0) * 0.5) * Quat::from_rotation_x((-s * 4.0).to_radians());
-                b.turn[hip + 1] = Quat::from_rotation_z((-52.0f32).to_radians() + sways(1.1, 0.5));
+                b.turn[hip + 1] = Quat::from_rotation_z((-57.0f32).to_radians() + sways(1.1, 0.5));
                 b.turn[hip + 2] = Quat::from_rotation_z((-24.0f32).to_radians()) * Quat::from_rotation_x((s * 10.0).to_radians());
                 // (All of it leans over the one that still holds.)
                 b.turn[1] = b.turn[1] * Quat::from_rotation_x((s * 5.0).to_radians());
@@ -405,7 +405,7 @@ mod tests {
     /// What is broken hangs or gives way, what isn't stays as it was, and nothing goes through the floor.
     #[test]
     fn a_broken_unit_shows_it() {
-        for make in 0..7u8 {
+        for make in 0..forge::MAKES.len() as u8 {
             let spec = Spec::whole(make, make);
             let kit = forge::build(spec);
             let s = unit::shape(&kit, [0.03; 2]);

@@ -1605,11 +1605,19 @@ mod tests {
         for (k, t) in [(0, "anna"), (1, "hart"), (2, "marie"), (3, "june"), (4, "Dr."), (5, "jr."), (6, "3/14"), (7, ""), (8, ""), (9, "ze/zir")] {
             write(k, t);
         }
-        // (A name can't be nothing, and there is no thirtieth of February.)
-        write(1, "");
+        // (A first name can't be nothing, and there is no thirtieth of February.)
+        write(0, "");
         write(6, "2/30");
         let q = o.l.as_ref().unwrap().p(u).clone();
         assert_eq!((q.full(), q.name(), q.brief()), ("Dr. Anna-Marie June Hart Jr.".into(), "ANNA-MARIE HART JR.".into(), "A. HART".into()));
+        // (Without a last name they go by the first one.)
+        let gone = "\u{8}".repeat(30);
+        for (t, full, name, brief) in [("", "Dr. Anna-Marie June Jr.", "ANNA-MARIE JR.", "ANNA"), ("hart", "Dr. Anna-Marie June Hart Jr.", "ANNA-MARIE HART JR.", "A. HART")] {
+            let _ = o.act(Do::Named(WHO + 1));
+            o.typed(&format!("{gone}{t}\r"));
+            let q = o.l.as_ref().unwrap().p(u);
+            assert_eq!((q.full(), q.name(), q.brief()), (full.into(), name.into(), brief.into()));
+        }
         assert_eq!((q.born_on(), q.town.as_str(), q.school.as_str(), q.lefty()), ([3, 14], "", "", true));
         assert!(q.bio().starts_with("Nobody knows much about where Anna is from."));
         let _ = o.act(Do::Part(who::HOW, 0));
