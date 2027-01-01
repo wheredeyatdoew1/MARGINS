@@ -244,10 +244,16 @@ of them.
 ABOUT, beside UNIFORM, is who a club is: its lore, its history, what it has managed, the league's records, and the Hall of
 Fame, which the general managers vote on every year after the final. CUSTOMIZE changes its town, name, letters, story, the two colors of its
 pages (of every page, for the club you run) and logo:
-the first one, a crest in its colors (six shields, seven patterns), or a square PNG with a transparent background, best 1080 by
+the first one, a crest in its colors (ten plates, ten patterns, letters in five cuts), one made in the LOGO MAKER, or a square PNG with a transparent background, best 1080 by
 1080. IMPORT A LOGO asks for one, dropping it on the window works too, and so does putting it into `.russet/margins-franchise/logos`.
 It goes on the units as well: CREST, on a uniform's page, says where (head, chest, back, waist, shoulders, arms, thighs, shins), and with
 one part picked also on which side, how large, and a little higher, lower or further over.
+
+The LOGO MAKER puts a logo together from layers: 66 shapes, words in an alphabet of its own, any color, an edge; drag, turn and resize
+them, CTRL+Z takes a step back. It is kept as an SVG that holds its layers, so it can be opened again and changed.
+
+A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are fourteen
+heads. What a part looks like is what it hits, weighs and reaches with.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -328,7 +334,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `src/traits.rs` the twenty two traits and how they wander; `src/wear.rs` what a match leaves on a robot: tired legs, a tired arm, worn and broken parts; `src/bench.rs` the screen for it; `src/runner.rs` the kinds of runner; `src/body.rs` legs, balance and muscles; `src/moves.rs` turning, stumbles and jukes; `src/grip.rs` hands; `src/fingers.rs` and each of their fingers;
   `src/flight.rs` the ball; `src/catch.rs` how it is caught; `src/rise.rs` getting up; `src/craft.rs` how receivers get open and what defenders do about it, and the flags; `src/temper.rs` what they are like after a play; `src/party.rs` how they celebrate a touchdown; `src/mind.rs` controls and the computer's players; `src/play.rs` the drills and their rules, `src/seven.rs` a match: plays, downs, clock, and what blockers, rushers and passers think; `src/kicks.rs` everything about kicks: who lines up where, the leg, the rules, and what everybody does meanwhile; `src/stage.rs` the clubs and the field with two of them; `src/lane.rs` measures how they run.
 - `src/league/` the league and everything about it but its looks: `mod.rs` clubs, calendar, games, saves; `people.rs` pilots and what becomes of them; `staff.rs`; `market.rs` contracts, trades, free agency, the draft; `shape.rs` the rules of a league and its calendar, `founding.rs` how one is built by hand, `closet.rs` a club's uniforms and the rules of a game, `speech.rs` what is said on the night of the draft; `sim.rs` a game worked out; `book.rs` one written down while it is played; `press.rs`, `crowd.rs`, `talk.rs`, `notebook.rs` words; `fixture.rs` a league game on the real field.
-- `src/forge.rs` builds units from seven parts; `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
+- `src/forge.rs` and `src/forge_sets.rs` build units from seven parts (`tools/gen_robots.py` is the same in Python: change both); `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
 - `src/brand.rs` what clubs are called and show once somebody has changed that; `src/league/about.rs` their lore, history, records and the Hall of Fame; `src/league/squad.rs` the practice squad; `src/finder.rs` asks the system for a file
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, the studio for uniforms; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen; `src/coats.rs` what each part of a unit can have of its own, and the skeletons; `src/shelf.rs` the small pictures of whatever can be chosen; `src/palette.rs` the colors.
 - `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `before.rs` before a game: the two teams, uniforms, rules, lineups, `bracket.rs` the playoffs, `who.rs` names and everything beside them, `room.rs` the draft room, `pages.rs`, `about.rs` for who a club is, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `mixer.rs` the palette and its wheel, `shown.rs` things to choose from with a picture each, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
@@ -337,7 +343,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
-- `src/ahead.rs` a play worked out without being played; `src/pause.rs` the menu behind ESC; `src/trace.rs` pictures into shapes;
+- `src/ahead.rs` a play worked out without being played; `src/traffic.rs` how they get by each other; `src/pause.rs` the menu behind ESC; `src/marks.rs` shapes and letters of crests and logos, `src/office/maker.rs` the logo maker; `src/trace.rs` pictures into shapes;
   `src/desk.rs` and `src/offices.rs` staff and where they sit; `src/league/teams.rs` clubs nobody has seen before, `src/league/coaches.rs` what there is to say about staff.
 - `plays/plays.txt` the plays and the playbooks that come with the game, a line each; `src/design.rs` what a drawn play is, how it is read and how it is played; `src/books.rs` which plays there are and who plays out of which book; `src/studio.rs` where plays are drawn, `src/chalk.rs` how they look on paper, `src/trying.rs` plays them out; `src/calls.rs` the cards before a snap.
 - `src/cover.rs` what those who defend play; `src/bring.rs` how kicks go away and come back; `src/toss.rs` laterals, `src/punch.rs` a fist at the ball.
