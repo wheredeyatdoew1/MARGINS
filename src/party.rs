@@ -118,7 +118,7 @@ pub fn hops(kind: u32) -> Option<[f32; 4]> {
         HOPS => [0.85, 2.1, 0.35, 3.4],
         RIDER => [0.62, 1.25, 0.40, 5.0],
         STRUMS => [0.96, 1.7, 0.60, 4.3],
-        WILD => [1.05, 1.9, 0.60, 5.0],
+        WILD => [1.30, 1.5, 0.60, 5.0],
         SHUFFLE => [2.20, 1.9, 2.05, 4.3],
         _ => return None,
     })
@@ -322,8 +322,8 @@ pub fn pose(kind: u32, t: f32) -> Pose {
         TWIRL => {
             // Round and round, and on along the field all the while.
             let on = from(t, 0.2, 0.6) * (1.0 - from(t, 3.9, 4.4));
-            let yaw = 4.3 * t.min(4.383);
-            Pose { hands: both(v(0.04, 0.16 + 0.16 * wave(t * 0.5), 0.46), Shape::Wide), go: [2.8 * on * libm::cosf(yaw), 2.8 * on * libm::sinf(yaw)], yaw, low: 0.06, lean: -0.05, look: Some(1.8), ..o }
+            let yaw = 2.867 * t.min(4.383);
+            Pose { hands: both(v(0.04, 0.16 + 0.16 * wave(t * 0.5), 0.46), Shape::Wide), go: [3.6 * on * libm::cosf(yaw), 3.6 * on * libm::sinf(yaw)], yaw, low: 0.06, lean: -0.05, look: Some(1.8), ..o }
         }
         POUNDS => {
             // A step and a blow, with the one and with the other; and out with it at the end.
@@ -356,7 +356,7 @@ pub fn pose(kind: u32, t: f32) -> Pose {
         WILD => {
             // Here and there, at the sky with both fists, and off the ground every time.
             let hit = |s: f32| { let u = 0.5 + 0.5 * s * wave(t * 2.2); Some((v(0.20, 0.02, 0.16).lerp(v(0.24, 0.46, 0.20), u), Shape::Fist)) };
-            Pose { hands: [hit(1.0), hit(-1.0)], go: [3.0 * from(t, 0.1, 0.5) * (1.0 - from(t, 5.0, 5.5)), 0.0], yaw: 1.0 * wave(t * 0.36), twist: 0.30 * wave(t * 1.1), leap: springs(kind, t), look: Some(1.4 + 1.6 * wave(t * 1.1)), ..o }
+            Pose { hands: [hit(1.0), hit(-1.0)], go: [2.3 * from(t, 0.1, 0.5) * (1.0 - from(t, 5.0, 5.5)), 0.0], yaw: 0.8 * wave(t * 0.30), twist: 0.14 * wave(t * 1.1), leap: springs(kind, t), look: Some(1.4 + 1.6 * wave(t * 1.1)), ..o }
         }
         BULL => {
             // Head down, back a step, and off; and it lets everybody know when it is there.
