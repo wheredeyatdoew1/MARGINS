@@ -252,7 +252,7 @@ one part picked also on which side, how large, and a little higher, lower or fur
 The LOGO MAKER puts a logo together from layers: 66 shapes, words in an alphabet of its own, any color, an edge; drag, turn and resize
 them, CTRL+Z takes a step back. It is kept as an SVG that holds its layers, so it can be opened again and changed.
 
-A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are fourteen
+A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are twenty
 heads. What a part looks like is what it hits, weighs and reaches with.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the

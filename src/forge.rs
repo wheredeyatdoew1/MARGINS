@@ -34,7 +34,7 @@ const DENSITY: [f64; 7] = [330.0, 560.0, 760.0, 300.0, 330.0, 520.0, 330.0];
 const R: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 pub const SLOTS: [&str; 7] = ["head", "core", "shoulders", "arms", "hips", "legs", "feet"];
-pub const HEADS: [&str; 14] = ["ram", "cage", "drum", "crest", "hare", "swept", "block", "visor", "maul", "bastion", "fang", "fin", "pony", "bob"];
+pub const HEADS: [&str; 20] = ["ram", "cage", "drum", "crest", "hare", "swept", "block", "visor", "maul", "bastion", "fang", "fin", "pony", "bob", "anvil", "mantis", "lance", "prism", "intake", "fork"];
 pub const MAKES: [&str; 10] = ["stock", "slab", "blade", "curve", "brute", "guard", "raptor", "ace", "diva", "siren"];
 
 /// The makes that do the same as one of the first four, about as heavy and as large: `u`, from 0 to 1, says which of them.
@@ -332,7 +332,7 @@ pub fn build(spec: Spec) -> Kit {
     let y0 = shoulder + 0.03;
     k.add("chest", FRAME, disc([-0.005, 0.5 * (y0 + nk) + 0.012, 0.0], 0.040, 0.5 * (nk - y0) + 0.022, b'y', 8), 0.003, 0.0, false);
     k.slot = 0;
-    [head_ram, head_cage, head_drum, head_crest, head_hare, head_swept, head_block, head_visor, head_maul, head_bastion, head_fang, head_fin, head_pony, head_bob][s[0] % HEADS.len()](&mut k, nk + 0.012);
+    [head_ram, head_cage, head_drum, head_crest, head_hare, head_swept, head_block, head_visor, head_maul, head_bastion, head_fang, head_fin, head_pony, head_bob, head_anvil, head_mantis, head_lance, head_prism, head_intake, head_fork][s[0] % HEADS.len()](&mut k, nk + 0.012);
     for (n, side) in [("r", 1.0), ("l", -1.0)] {
         let first = k.blocks.len();
         k.slot = 2;
