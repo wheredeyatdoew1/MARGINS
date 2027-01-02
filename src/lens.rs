@@ -47,6 +47,9 @@ pub fn sun(w: &mut World) {
         // (Where there is an hour of the day, it says where the sun is.)
         if let Some(d) = &mut l.0.day {
             d.azimuth = d.azimuth.rem_euclid(180.0) + if side < 0.0 { 180.0 } else { 0.0 };
+            if d.flood.x * side > 0.0 {
+                (d.flood.x, d.flood.z) = (-d.flood.x, -d.flood.z);
+            }
         }
         let d = &mut l.0.sun.dir;
         // (From the field's file: to the left of whoever goes the first way.)

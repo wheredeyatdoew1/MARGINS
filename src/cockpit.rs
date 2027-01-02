@@ -4,7 +4,7 @@
 
 use crate::eye::{level, limb};
 use crate::lens::{around, yaw_of};
-use crate::light::Hour;
+use crate::light::Clock;
 use crate::pilot::Crew;
 use crate::seat::{ROOT, Seat};
 use crate::stand::{self, Slot, key, lamp};
@@ -66,7 +66,8 @@ pub struct Cockpit {
     shake: f32,
     bob: f32,
     says: Says,
-    hour: Hour,
+    /// How much light comes in from outside.
+    day: f32,
     pieces: Vec<Piece>,
     ready: bool,
 }
@@ -112,7 +113,7 @@ impl Cockpit {
         let Some(a) = w.get::<Athlete>(e).copied() else { return };
         let Some((hips, vel)) = limb(w, who, body::PELVIS) else { return };
         self.clock += dt;
-        self.hour = w.try_resource::<Hour>().copied().unwrap_or_default();
+        self.day = w.try_resource::<Clock>().map_or(1.0, |c| { let u = crate::light::parts(c.0); u[0] + 0.62 * u[1] + 0.34 * u[2] });
         // ---- Whose it is ----
         if self.who != Some(who) {
             (self.who, self.was) = (Some(who), None);
@@ -321,7 +322,7 @@ impl Cockpit {
         i.through = true;
         i.fine = i.fine.min(1.5);
         let own = stand::tinted(self.color, 0.5);
-        let day = [1.0f32, 0.62, 0.34][self.hour as usize];
+        let day = self.day;
         // (From the dome all round and above; from the screens, in the club's colour; a lamp overhead.)
         i.key = v(0.25, 0.92, 0.22).normalize();
         i.rim = v(0.86, 0.45, -0.22).normalize();

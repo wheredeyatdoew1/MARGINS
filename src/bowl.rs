@@ -597,7 +597,7 @@ mod tests {
             let mut app = crate::alone(77, crate::ELEVEN, [0; 2], margins::stage::FIRST).unwrap();
             if stadium {
                 rise(&mut app, margins::stage::FIRST);
-                crate::light::falls(&mut app.world, crate::light::Hour::Night);
+                crate::light::falls(&mut app.world, crate::light::Hour::Night.begins());
                 crate::sideline::come(&mut app.world, None);
             }
             // (And somebody looks at all of it out of a head.)

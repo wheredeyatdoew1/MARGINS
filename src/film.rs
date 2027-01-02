@@ -50,6 +50,12 @@ fn times(r: &mut Renderer, app: &mut App, view: &View) {
 fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>, more: Vec<russet_render::Board>) -> Result<String, String> {
     crate::kit::plain(&mut shapes);
     r.shapes = shapes;
+    // (MARGINS_HOURS: each picture at the next of these times.)
+    if let Ok(t) = std::env::var("MARGINS_HOURS") {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let all: Vec<f32> = t.split(',').filter_map(|x| x.parse().ok()).collect();
+        crate::light::falls(&mut app.world, all[NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % all.len().max(1)]);
+    }
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
     // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does. x,y,z,degrees: so far from the ball.)
@@ -118,7 +124,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     eprintln!("[margins] the stadium: {:?}", t.elapsed());
     if !bare {
         // (MARGINS_HOUR: 1 day, 2 dusk, 3 night.)
-        crate::light::falls(&mut app.world, crate::light::Hour::by(std::env::var("MARGINS_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(0), 0));
+        crate::light::falls(&mut app.world, crate::light::Hour::of(0).begins());
     }
     let (mut eye, mut ui) = (Eye::new(), Ui::new());
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
@@ -294,7 +300,7 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
     let clubs = app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs);
     crate::bowl::rise(app, clubs);
-    crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+    crate::light::falls(&mut app.world, crate::light::Hour::of(0).begins());
     let mut ui = Ui::new();
     ui.crew.bring(clubs);
     ui.crew.take(&mut r, true);
@@ -853,7 +859,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     app.world.insert(e, f.cast);
     crate::bowl::rise(&mut app, f.clubs);
     crate::sideline::come(&mut app.world, Some(&f));
-    crate::light::falls(&mut app.world, crate::light::Hour::by(0, id));
+    crate::light::falls(&mut app.world, crate::light::Hour::by(0, id).begins());
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
@@ -1090,7 +1096,7 @@ pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<St
         clubs, squads, paints: Some(clubs.map(|c| margins::forge::Paint::club(c as usize, false))), round: None,
     };
     crate::bowl::rise(&mut field, clubs);
-    crate::light::falls(&mut field.world, crate::light::Hour::of(0));
+    crate::light::falls(&mut field.world, crate::light::Hour::of(0).begins());
     let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
     (0..3).for_each(|_| { field.frame(field.cfg.frame_ns); });
     let round = crate::outlook::Round::of(&field.world, &p, None, 0);
@@ -1141,7 +1147,7 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
             }
             let k = 6 - left.len() as u64;
             left.remove(0);
-            crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+            crate::light::falls(&mut app.world, crate::light::Hour::of(0).begins());
             let at = |k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().find(|(l, _)| l.of == me && l.limb == k as u32).map_or(glam::Vec3::ZERO, |x| x.1.pos);
             let hips = at(margins::body::PELVIS);
             let way = glam::Quat::from_rotation_y(-c.way.to_radians()) * glam::Vec3::X;

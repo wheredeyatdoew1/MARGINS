@@ -246,6 +246,10 @@ pub fn of(is: Is) -> i32 {
 pub fn on(is: Is) -> bool {
     of(is) != 0
 }
+/// What one of those that are apart for each time of day is set to for this one (any other: what it is).
+pub fn of_at(is: Is, hour: usize) -> i32 {
+    lights(is).map_or_else(|| of(is), |k| at(is, k, hour))
+}
 /// As a share: 100 % is 1.
 pub fn part(is: Is) -> f32 {
     of(is) as f32 * 0.01

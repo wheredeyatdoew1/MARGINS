@@ -198,6 +198,8 @@ impl Office {
                 }
             }
             Do::Rule(k, v) => {
+                // (When it is on by itself.)
+                let own = if l.is_live() { Hour::at((l.kicks_at(id) / 3600.0) as f32) } else { Hour::of(id) };
                 let (plays, r) = (l.rule.hands == PLAYS && l.you.is_some_and(|c| l.game(id).is_some_and(|g| g.has(c))), &mut l.rule);
                 match k {
                     0 => r.minutes = if v as u32 == margins::pace::fits(r.pace as u32, l.rules.minutes) { 0 } else { v as u32 },
@@ -207,7 +209,7 @@ impl Office {
                     2 => r.view = if v == if plays { 1 } else { 2 } { 0 } else { v },
                     3 => r.hands = v,
                     4 => r.subs = v,
-                    6 => r.time = if v == Hour::of(id) as u8 + 1 { 0 } else { v },
+                    6 => r.time = if v == own as u8 + 1 { 0 } else { v },
                     _ => r.outs = v,
                 }
             }
@@ -257,7 +259,7 @@ impl Office {
         let half = (cw - 8.0) * 0.5;
         let y = high - 30.0;
         let top = y - 46.0 - 8.0 - 3.0 * 50.0 - 84.0;
-        let hour = Hour::by(l.rule.time, id);
+        let hour = Hour::at(crate::light::kickoff(l, id));
         if sub == 0 {
             p.out.extend(over);
         }

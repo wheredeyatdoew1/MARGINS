@@ -143,7 +143,8 @@ struct Game {
     paused: bool,
     /// What there is to press meanwhile, and what time of day it is in this match.
     pause: Pause,
-    hour: Option<Hour>,
+    /// What time it is over the field, and when the game kicked off (hours).
+    hour: Option<[f32; 2]>,
     /// The person holds down what shows the play art.
     reads: bool,
     last: Instant,
@@ -205,8 +206,8 @@ fn field() -> Result<PathBuf, String> {
 }
 
 /// The game with these two clubs on the field, and where its [`Play`] is.
-fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<Hour>, set: impl FnOnce(&mut Play)) -> Result<App, String> {
-    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, hour.unwrap_or_else(|| Hour::of(seed as u32)), set).map(|mut app| {
+fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<f32>, set: impl FnOnce(&mut Play)) -> Result<App, String> {
+    stage_of(scenes, &margins::stage::field(scenes, clubs)?, clubs, eleven, seed, hour.unwrap_or_else(|| Hour::of(seed as u32).begins()), set).map(|mut app| {
         // (Their numbers and signs: the first match may be here before those are read.)
         margins::unit::reads(scenes);
         crate::sideline::come(&mut app.world, None);
@@ -215,7 +216,7 @@ fn stage(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<H
 }
 
 /// The same with whoever stands in this text, in their stadium.
-fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64, hour: Hour, set: impl FnOnce(&mut Play)) -> Result<App, String> {
+fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64, hour: f32, set: impl FnOnce(&mut Play)) -> Result<App, String> {
     let mut scene = Scene::load_text(&scenes.join("field.ron").to_string_lossy(), text)?;
     scene.seed = seed;
     eprintln!("[margins] seed {seed}");
@@ -226,12 +227,12 @@ fn stage_of(scenes: &Path, text: &str, clubs: [u32; 2], eleven: bool, seed: u64,
     app.world.insert(seat, p);
     crate::bowl::rise(&mut app, clubs);
     // (Whoever practises does so by day.)
-    crate::light::falls(&mut app.world, if p.drill == MATCH { hour } else { Hour::Day });
+    crate::light::falls(&mut app.world, if p.drill == MATCH { hour } else { Hour::Day.begins() });
     Ok(app)
 }
 
 /// [`stage`], while something else is on the screen.
-fn staged(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<Hour>, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
+fn staged(scenes: &Path, clubs: [u32; 2], eleven: bool, seed: u64, hour: Option<f32>, set: impl FnOnce(&mut Play) + Send + 'static) -> Coming {
     let (to, coming) = channel();
     let scenes = scenes.to_path_buf();
     std::thread::spawn(move || drop(to.send(stage(&scenes, clubs, eleven, seed, hour, set))));
@@ -478,7 +479,7 @@ impl Game {
     fn sets(&mut self, hands: Hands) {
         let over = self.menu.at == Screen::Field;
         if let Some(h) = self.hour.filter(|_| over) {
-            settings::at_hour(h as usize);
+            settings::at_hour(Hour::at(h[0]) as usize);
         }
         self.settings.show(over, hands);
     }
@@ -633,8 +634,26 @@ impl Game {
         }
         // (While the settings are about another time of day, that is what there is to see.)
         if let Some(h) = self.hour {
-            let sees = if self.settings.open && self.settings.over { Hour::ALL[settings::hour()] } else { h };
+            let own = Hour::ALL[settings::hour()];
+            let sees = if self.settings.open && self.settings.over && own != Hour::at(h[0]) { own.begins() } else { h[0] };
             crate::light::falls(&mut self.app.world, sees);
+        }
+    }
+
+    /// The sun and the moon go on with the clock: that of a live league, or how much of this game has been played.
+    fn sun_moves(&mut self, dt: f32) {
+        let Some([is, kicked]) = self.hour.filter(|_| self.menu.at == Screen::Field && !self.settings.open) else { return };
+        let Some(p) = self.app.world.get::<Play>(self.seat).copied().filter(|p| p.drill == MATCH) else { return };
+        let real = self.night.as_ref().and_then(|n| {
+            let l = self.office.l.as_ref().filter(|l| l.is_live() && l.rule.time == 0)?;
+            l.on_air(n.f.game).map(|_| (l.live.now / 3600.0) as f32)
+        });
+        let goal = real.unwrap_or_else(|| crate::light::during(kicked, &p));
+        // (Plays that are skipped are gone at once; anything less is caught up with unseen.)
+        let to = if (goal - is).abs() > 0.2 { goal } else { is + (goal - is) * (0.5 * dt).min(1.0) };
+        if (to - is).abs() > 1e-5 {
+            self.hour = Some([to, kicked]);
+            crate::light::falls(&mut self.app.world, to);
         }
     }
 
@@ -714,7 +733,7 @@ impl Game {
         let auto = plays.is_none() || rule.hands != closet::PLAYS;
         let coached = if rule.subs == closet::COACHES { margins::play::SUBS } else { 0 } | if rule.outs == closet::COACHES { margins::play::TIMES } else { 0 };
         logbook::note(format!("a game of the league: {game}, {}, {rule:?}", if plays.is_some() { "played" } else { "watched" }));
-        let hour = Hour::by(rule.time, game);
+        let hour = self.office.l.as_ref().map_or(Hour::of(game).begins(), |l| crate::light::kickoff(l, game));
         let long = f.long;
         let mut night = Night::new(f.clone());
         // (With another clock the same minutes are worth more or fewer plays than where nobody watches.)
@@ -1237,7 +1256,7 @@ impl Game {
         // (MARGINS_LONG: quarters of so many seconds, to see all of a match soon.)
         let long = std::env::var("MARGINS_LONG").ok().and_then(|s| s.parse().ok()).unwrap_or(long);
         // (What it begins from was settled when the two came up: they show who is the best in it.)
-        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour()), move |p| {
+        self.next = Some(staged(&self.scenes, clubs, self.menu.eleven(), self.menu.scene, Some(self.menu.hour().begins()), move |p| {
             (p.drill, p.auto, p.long, p.books) = (MATCH, 0, long, books);
             p.winds(pace, 0.0);
         }));
@@ -1389,7 +1408,7 @@ impl Game {
         // (The camera stays the one that was chosen: one for whoever plays, one for whoever watches.)
         // (What is set may have changed since this match was put on the field.)
         self.fits = None;
-        self.hour = self.app.world.try_resource::<Hour>().copied();
+        self.hour = self.app.world.try_resource::<crate::light::Clock>().map(|c| [c.0; 2]);
         (self.eye, self.replay, self.steps) = (Eye::new(), Replay::default(), Steps::new());
         (self.show, self.cuts, self.opened, self.closed, self.quarter, self.kept) = (None, None, false, false, 1, 0);
         (self.sting, self.book) = (Sting::default(), Book::new());
@@ -1935,6 +1954,7 @@ impl Game {
         if self.load.as_ref().is_some_and(|l| !l.over()) {
             return self.loading(dt);
         }
+        self.sun_moves(dt);
         if self.menu.at != Screen::Field {
             return self.front(gone);
         }
