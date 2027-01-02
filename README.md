@@ -60,7 +60,8 @@ starts behind their player, whoever only watches from the stands: always the sam
 other one to the left.
 
 A match is played in a stadium: about 15,000 people on two tiers, a strip of light all the way round between them with both clubs,
-the score and the clock, and three large screens, each with a camera of its own on the game as it is just now.
+the score and the clock, and three large screens, each with a camera of its own on the game as it is just now. Sun and moon stand
+where they would at that hour, and go on with the clock of the game (or of a league with a real one).
 
 | | Xbox | Keyboard |
 |---|---|---|
@@ -215,7 +216,8 @@ settings).
 
 PLAY BY PLAY on a game's page has a REPLAY beside each play, in a game nobody played on the field too: the play is played with real
 physics behind the page, again and again, until one try ends the way the book says, and that one is shown. It takes seconds, can be a
-few yards off, and now and then nothing fits; then the page says so.
+few yards off, and now and then nothing fits; then the page says so. What is shown is a real game: that club's stadium, its crowd, the
+light of that hour.
 
 SETTINGS lets days go by on their own at one of four speeds. Whoever takes a club over (there, or on the club's own page) plays its games, sets its chart, trades, signs and drafts, and can give it back at any time. Who leaves a game early
 gets the rest worked out from there.
@@ -237,12 +239,17 @@ how much they like it, what it does to both caps and what they would also want. 
 block and what was traded are beside it. On a day without games the first page says NO GAME SELECTED, and a game on a later day asks
 before it skips any.
 
-CHANNELS has up to eight broadcasters who take turns showing the games. Each has a logo (from the logo maker), colors, a studio, two
+Every club has a stadium of its own. STADIUM on its page has turf or real grass (which grows in dirt), ten patterns, the colors of
+everything, numbers and how they look, what is in the middle and in the end zones (a word, a city, a picture, a design drawn in the
+maker), mirrored or not, and the walls, seats and goal posts, with the stadium itself behind the page by day or by night. Black
+crumbs fly from turf, and earth from grass.
+
+MEDIA has the news and, under CHANNELS, up to eight broadcasters who take turns showing the games. Each has a logo (from the logo maker), colors, a studio, two
 hosts, four dials for its personality, a team it likes, and a scoreboard of its own: where it is, how it is laid out, its shape, its
 paint, and what it shows. Some weeks a channel has a show: two at a desk, the plays of the week again on the field, players before a
 microphone and coaches in their office, all of it about the games that were played.
 
-MEDIA has seventeen desks that only know what anybody could (scouting and box scores), what people post, and interviews about
+Its OUTLETS are seventeen desks that only know what anybody could (scouting and box scores), what people post, and interviews about
 the game that was really played. In a league game posts come up on the left as things happen.
 
 RATINGS on somebody's page shows a range: worst day to best day, and the usual one. The lowest and the highest number it could
@@ -366,12 +373,13 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
 - `src/forge.rs` and `src/forge_sets.rs` build units from seven parts (`tools/gen_robots.py` is the same in Python: change both); `src/crew.rs` pilots (bodies, heads, hair, clothes), `mien.rs` and `faces.rs` what their faces do, `clay.rs` what all of that is shaped with, `logos.rs` and `canvas.rs` signs and drawings; `src/cast.rs` who is who on the field.
 - `src/brand.rs` what clubs are called and show once somebody has changed that; `src/league/about.rs` their lore, history, records and the Hall of Fame; `src/league/squad.rs` the practice squad; `src/finder.rs` asks the system for a file
 - `src/unit.rs` a unit as a model for small live pictures, painted on the processor; `src/decor.rs` the garage, the walls of the versus screen, the studio for uniforms; `src/aura.rs` who stands in the dark behind the menu; `src/stand.rs` makes all of it beside the window's own thread, `src/duel.rs` puts up the versus screen; `src/coats.rs` what each part of a unit can have of its own, and the skeletons; `src/shelf.rs` the small pictures of whatever can be chosen; `src/palette.rs` the colors.
+- `src/ground.rs` how a club's field looks: the picture of it and the formula that paints it, one for all clubs; `src/yard.rs` the empty stadium behind `src/office/grounds.rs`, the page where it is changed; `src/steps.rs` what flies from under somebody's feet.
 - `src/office/` the pages of a franchise (`home.rs` for the first one and quick games, `before.rs` before a game: the two teams, uniforms, rules, lineups, `bracket.rs` the playoffs, `who.rs` names and everything beside them, `room.rs` the draft room, `pages.rs`, `about.rs` for who a club is, `person.rs`, `bay.rs` for the garage behind it, `wardrobe.rs` for uniforms, `mixer.rs` the palette and its wheel, `shown.rs` things to choose from with a picture each, `setup.rs` for slots, new leagues and hirings), drawn with `pen.rs`; `night.rs` a league game while it is on.
 - `src/bowl.rs` the stadium, its people and the grass (all of it only to look at: a match goes the same without it); `src/screens.rs` what its
   screens and the strip show; `src/light.rs` the light of day, dusk and night. The drawn look of builds up to 27 is still in every material (`cel`):
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
-- `src/recap.rs` shows such a play from two cameras, on a page (`src/office/again.rs`) or as a cutaway; `src/arena.rs` the field and stands around it.
+- `src/recap.rs` shows such a play from two cameras, on a page (`src/office/again.rs`) or as a cutaway; `src/arena.rs` the field around it.
 - `src/league/channels.rs` the channels, `src/league/report.rs` what a show is about and who says what; `src/newsroom.rs` the show, `src/studios.rs` the studios, `src/scoreboard.rs` the boards, `src/office/channels.rs` their pages; `src/office/trades.rs` the page for trades.
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
 - `src/ahead.rs` a play worked out without being played; `src/traffic.rs` how they get by each other; `src/pause.rs` the menu behind ESC; `src/marks.rs` shapes and letters of crests and logos, `src/office/maker.rs` the logo maker; `src/trace.rs` pictures into shapes;
