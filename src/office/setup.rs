@@ -197,7 +197,7 @@ impl Office {
             let step = s.step.map(|s| ["SETUP NOT FINISHED", "STAFF HIRING", "THE FIRST DRAFT"][s as usize].to_string());
             let at = step.unwrap_or_else(|| format!("SEASON {}, {}", s.year, week_name(s.week)));
             p.t(Face::Bold, 14.0, &at, cx + 28.0, y + 144.0, LIT);
-            p.t(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.club.as_ref().map_or("SPECTATING".into(), |c| format!("YOU CONTROL THE {}", c.0))), cx + 28.0, y + 172.0, DIM);
+            p.fit(Face::Mono, 12.0, &format!("{} GAME{} PLAYED / {}", s.games, if s.games == 1 { "" } else { "S" }, s.club.as_ref().map_or("SPECTATING".into(), |c| format!("YOU CONTROL THE {}", c.0))), cx + 28.0, y + 172.0, cw - 56.0, DIM);
             p.para(Face::Mono, 12.0, &s.says, cx + 28.0, y + 206.0, cw - 56.0, 3, DIM);
             for (j, t) in s.past.iter().enumerate() {
                 p.t(Face::Mono, 12.0, t, cx + 28.0, y + 286.0 + 24.0 * j as f32, BONE);

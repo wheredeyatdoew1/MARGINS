@@ -6,7 +6,6 @@ use super::{Do, Event, Office, Page, TRADES};
 use crate::kit::{BONE, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, mix};
 use margins::league::people::{GROWTH, Person, Pos, TIERS, Uid, tier};
 use margins::league::{CAMP, DRAFT, FINAL, Kind, League, Pick};
-use margins::stage::CLUBS;
 use margins::traits;
 
 /// How many people and picks a club can give in one trade.
@@ -413,7 +412,7 @@ impl Office {
         self.face(p, l, u, crate::pilot::GOOD, [x + 12.0, y + 16.0, pw, ph]);
         let (tx, tw) = (x + pw + 26.0, w - pw - 38.0);
         p.fit(Face::Wide, 17.0, &q.name(), tx, y + 30.0, tw, BONE);
-        p.fit(Face::Mono, 11.0, &format!("{} #{} / AGE {}", q.pos.name(), q.number, q.age), tx, y + 54.0, tw, DIM);
+        p.fit(Face::Mono, 11.0, &format!("{} / AGE {}", q.pos.name(), q.age), tx, y + 54.0, tw, DIM);
         let o = worth(l, q);
         p.t(Face::Big, 46.0, &o.to_string(), tx, y + 92.0, LIT);
         p.t(Face::Mono, 10.0, "OVERALL", tx + 62.0, y + 82.0, DIM);
@@ -521,7 +520,7 @@ fn pick_card(p: &mut P, l: &League, q: &Pick, [x, y, w, h]: [f32; 4]) {
     p.logo(q.from, x + w - 66.0, y + 66.0, 92.0);
     p.t(Face::Big, 44.0, &format!("ROUND {}", q.round), x + 18.0, y + 44.0, BONE);
     p.t(Face::Mono, 12.0, &format!("DRAFT OF SEASON {}", q.year), x + 18.0, y + 82.0, DIM);
-    p.fit(Face::Mono, 12.0, &format!("FIRST OWNED BY {} {}", CLUBS[q.from as usize].town, name(q.from)).to_uppercase(), x + 18.0, y + 104.0, w - 130.0, DIM);
+    p.fit(Face::Mono, 12.0, &format!("FROM THE {}", name(q.from)).to_uppercase(), x + 18.0, y + 104.0, w - 130.0, DIM);
     // (The worse that club is, the earlier it is.)
     let mut by: Vec<(u8, f32)> = (0..l.clubs.len() as u8).map(|c| (c, l.record(c).rate())).collect();
     by.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
