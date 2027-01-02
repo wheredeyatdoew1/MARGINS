@@ -263,7 +263,8 @@ impl Office {
                 p.fit(Face::Bold, 14.0, name(c), cx + 44.0, m, (w - 64.0 - 110.0) * 0.5 - 76.0, BONE);
             }
             p.center(Face::Mono, 11.0, "AT", x + 32.0 + (w - 174.0) * 0.5 - 18.0, m, DIM);
-            p.right(Face::Mono, 11.0, if g.day == l.day { "TODAY" } else { DAYS[g.day as usize % 7] }, x + w - 32.0, m, if g.day == l.day { LIT } else { DIM });
+            let when = if g.day == l.day && g.week == l.week { "TODAY".to_string() } else if g.week == l.week { DAYS[g.day as usize % 7].into() } else { format!("{} {}", margins::league::week_name(g.week), &DAYS[g.day as usize % 7][..3]) };
+            p.right(Face::Mono, 11.0, &when, x + w - 32.0, m, if g.day == l.day { LIT } else { DIM });
             yy += one;
         }
         p.rule(x + 32.0, yy, w - 64.0);

@@ -211,6 +211,11 @@ pub struct Play {
     pub asks: u32,
     /// Whether somebody still looks through them: nobody snaps it as long, and but for the full clock no time goes by.
     pub picks: u32,
+    /// For which side of the ball the person calls the plays themselves (1: with it, 2: without it); whether they still have
+    /// to, and everybody waits in the huddle; and the kick the coach would take (0: none).
+    pub chooses: u32,
+    pub talks: u32,
+    pub hint: u32,
     /// How much of the leg is in it (1: all there is), how much the computer wants, and 1 once somebody has let go of it.
     pub load: f32,
     pub wish: f32,
@@ -380,6 +385,9 @@ pub fn step(w: &mut World, f: &mut Field) {
         line_up(w, &mut p, &parts, &mut rng);
         lines(w, &p);
     }
+    if p.talks != 0 {
+        seven::waits(&mut p);
+    }
     p.clock += dt;
     if crate::pace::stands(&p) {
         // (There is time left after it, too.)
@@ -456,7 +464,14 @@ pub fn step(w: &mut World, f: &mut Field) {
             o = crate::traffic::behind(men, i, &p, mind::makes_way(men, i, &pig, &p, o));
         }
         if p.phase == LIVE {
-            o.go = lines::holds_back(&men[i], o.go, comes(&men[i], &pig));
+            let soon = comes(&men[i], &pig);
+            o.go = lines::holds_back(&men[i], o.go, soon);
+            let near = lines::over(men[i].com, true) > -1.6;
+            men[i].a.rooted = if near && lines::roots(&men[i], soon, p.drill) { men[i].a.rooted + dt } else { 0.0 };
+            if men[i].a.rooted > 0.0 {
+                o = lines::rooted(&men[i], o, p.drill);
+                lines::goes_over(&mut men[i], p.drill);
+            }
             low::down_to_it(&men[i], &pig, &mut o);
             if men[i].a.carries != 0 && catch::fresh(&men[i].a, nearest(men, i).map_or(99.0, Vec3::length)) {
                 o.protect = true;
@@ -967,7 +982,7 @@ fn line_up(w: &mut World, p: &mut Play, parts: &[Part], rng: &mut Rng) {
         }
     }
     if p.drill != MATCH {
-        (p.kick, p.tries, p.snaps) = (0, 0, 0.0);
+        (p.kick, p.tries, p.snaps, p.talks, p.hint) = (0, 0, 0.0, 0, 0);
     }
     // The ball goes under the first one's arm; or on the ground, for a foot, or for whoever snaps it.
     if let Some((b, at)) = kicks::lies(p) {
@@ -1049,7 +1064,8 @@ fn referee(men: &mut [Man], pig: &mut Pig, p: &mut Play, grips: &[Held], met: bo
     if p.phase == SET {
         let snap = p.pressed & (A | X | SNAP) != 0 || p.hike != 0;
         let clock = crate::pace::on(p);
-        if crate::pace::stands(p) {
+        if crate::pace::stands(p) || p.talks != 0 {
+            p.hike = 0;
             return;
         }
         if p.moved != 0 && crate::design::moves(men, p) {

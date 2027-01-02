@@ -166,11 +166,17 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
     let (mut flew, mut bounced) = (None::<Vec3>, 0.0f32);
     let (mut before, mut went) = (hips(&app).z, Value::Null);
     let (start, mut behind) = (hips(&app), 0.0f32);
+    // (How far round it has turned since just before the ball was there: in degrees.)
+    let (mut faced, mut turned) = (None::<Vec3>, 0.0f32);
     for n in 0..((t + 1.1) * 60.0) as u32 {
         app.frame(app.cfg.frame_ns);
         let left = t - n as f32 / 60.0;
         each(&mut app, me, left);
         let a = of(&app, e);
+        let f = Vec3::new(a.ahead[0], 0.0, a.ahead[1]);
+        if left < 0.12 {
+            turned = turned.max(faced.get_or_insert(f).angle_between(f).to_degrees());
+        }
         // (Something got in its way that wasn't a hand that took it.)
         let flies = app.world.get::<Velocity>(ball).map_or(Vec3::ZERO, |v| v.lin);
         if let Some(was) = flew.replace(flies).filter(|_| bounced == 0.0 && held == 0.0 && app.world.get::<Ball>(ball).is_some_and(|b| b.touched == 0 && b.dead == 0)) && was.distance(flies) > 3.0 {
@@ -212,6 +218,8 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
             }
             if a.carries != 0 && margins::lines::complete(a.tread) {
                 end = "caught";
+                // (MARGINS_ON: on for the pictures, to see what becomes of them.)
+                if std::env::var_os("MARGINS_ON").is_some() { continue }
                 break;
             }
             if a.carries != 0 || held > 0.0 && b.dead == 0 {
@@ -233,7 +241,7 @@ pub fn one(c: &Case, mut each: impl FnMut(&mut App, Id, f32)) -> Result<Value, S
         }
     }
     let r = |x: f32| (x as f64 * 100.0).round() / 100.0;
-    Ok(json!({ "n": c.seed, "end": end, "how": how, "kinds": kinds, "pace": c.pace, "way": c.way.abs(), "up": r(c.at[1]), "ahead": r(c.at[0]), "aside": r(c.at[2]), "fast": r(c.fast), "far": r(c.far), "line": c.line, "went": went, "air": r(t), "hands": c.hands,
+    Ok(json!({ "n": c.seed, "end": end, "how": how, "kinds": kinds, "pace": c.pace, "way": c.way.abs(), "up": r(c.at[1]), "ahead": r(c.at[0]), "aside": r(c.at[2]), "fast": r(c.fast), "far": r(c.far), "line": c.line, "went": went, "turned": turned.round(), "air": r(t), "hands": c.hands,
         "near": r(near), "gap": r(gap), "left": r(at), "there": there.map(r), "held": r(held), "behind": r(behind), "bounced": r(bounced), "run": r(v.length()), "mode": of(&app, e).mode, "dove": of(&app, e).dove }))
 }
 

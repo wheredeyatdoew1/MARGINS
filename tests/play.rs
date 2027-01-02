@@ -1508,6 +1508,41 @@ fn the_others_have_it_after_a_kick() {
     assert!(far >= 3, "{far} of 4 went anywhere");
 }
 
+/// However little somebody puts into a kick, and even if they put nothing in it at all, the play goes on and comes to an end.
+#[test]
+fn no_kick_leaves_anybody_waiting() {
+    // (How long the button is down, in pictures; none: they don't touch it.)
+    let all: Vec<_> = [(kicks::OFF, 35.0), (kicks::ONSIDE, 35.0), (kicks::GOAL, 82.0), (kicks::PUNT, 30.0)].into_iter().flat_map(|(kind, at)| [0u32, 3, 9, 14, 19, 30, 80].map(|n| (kind, at, n))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| while let Some(&(kind, at, n)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                let mut app = field(40 + n as u64, MATCH, 0, 0);
+                from(&mut app, kind, at);
+                frames(&mut app, 2);
+                let (e, mut p) = seat(&app);
+                (p.side, p.mine) = (0, p.club);
+                app.world.insert(e, p);
+                let (mut live, mut held) = (0, 0);
+                let p = loop {
+                    let p = seat(&app).1;
+                    if p.phase == play::OVER { break p }
+                    let on = p.phase == play::LIVE;
+                    live += on as u32;
+                    // (A tap for the ball; and the kick itself half a second later.)
+                    let down = if !on { p.clock > 1.2 && live == 0 && p.clock < 1.25 } else { live > 45 && held < n && p.struck == 0 };
+                    held += (on && down) as u32;
+                    hold(&mut app, Pad { look: [1.0, 0.0], buttons: if down { SNAP } else { 0 }, ..Default::default() });
+                    frames(&mut app, 1);
+                    assert!(live < 60 * 32, "kick {kind}, {n} pictures: still on after {live}, struck {}, load {}, loaded {}, swing {}, spoilt {}", p.struck, p.load, p.loaded, p.swing, p.spoilt);
+                };
+                println!("kick {kind} n {n}: {:.1} s, struck {} spoilt {} result {} gain {:.1} m", live as f32 / 60.0, p.struck, p.spoilt, p.result, p.gain);
+                assert!(p.kick == kicks::PUNT || p.struck != 0 || p.spoilt != 0, "{kind} {n}");
+            });
+        }
+    });
+}
+
 /// Whoever scores shows what they are like: with their own muscles, on their feet, and no longer than there is time for.
 #[test]
 fn a_touchdown_is_celebrated() {

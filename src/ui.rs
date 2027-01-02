@@ -3,10 +3,11 @@
 //! something to rely on, and slips to pieces the less there is. Between the two hangs a window: the robot's pilot, live
 //! ([`crate::pilot`]).
 
+use crate::scoreboard;
 use crate::settings::{self, Is};
 use crate::eye::{Eye, limb};
 use crate::figure;
-use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, PLATE, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
+use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, Out, PANEL, RED, ROW, Watch, barcode, cells, center, comes, corners, dashes, decode, fine, fit, frame, keys, logo, mid, mix, on, plate, plus, rect, right, ruler, see, slips, up, wide, write};
 use crate::pilot::{Crew, Mood};
 use crate::replay::Replay;
 use glam::Vec3;
@@ -181,6 +182,14 @@ pub struct Ui {
     /// How the other games stand, and how much of the lower edge that takes (pixels).
     pub ticker: crate::ticker::Ticker,
     low: f32,
+    /// How far down a scoreboard in the middle of the upper edge reaches (pixels).
+    under: f32,
+    /// How much one along the lower edge takes of it, and how much more above that in the middle (pixels).
+    lift: f32,
+    over: f32,
+    /// The channel that shows the game, and what each club has won and lost.
+    pub channel: Option<margins::league::channels::Channel>,
+    pub records: [String; 2],
     /// Something to say for a moment, and how long ago it was said.
     said: (f32, String),
     /// How the pilot of whoever caught it feels in a replay, and in which play that was.
@@ -192,11 +201,16 @@ pub struct Ui {
     bearer: Id,
     /// Which play it is, what broke last and who came in: as it was a frame ago.
     known: (u32, [u32; 3], [[u32; 2]; 2]),
+    /// The play somebody has walked out with (which one of the match, and what it is), and for how long.
+    called: ([u32; 3], f32),
 }
+
+/// How long it says what kind of play that is (s).
+const TOLD: f32 = 2.3;
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { crew: Crew::new(), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, ticker: Default::default(), low: 0.0, said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
+        Ui { crew: Crew::new(), called: ([0; 3], 99.0), watches: false, insets: Vec::new(), tags: [Tag::default(), Tag::default(), Tag::default()], reach: 0.0, left: 0.0, posts: 0.0, mouse: None, button: [0.0; 4], watch: Watch::default(), keys: true, clock: 0.0, art: 0.0, ticker: Default::default(), low: 0.0, under: 0.0, lift: 0.0, over: 0.0, channel: None, records: Default::default(), said: (9.0, String::new()), caught: (0, Mood::default()), known: Default::default(), bearer: NOBODY, scored: Default::default(), proud: Mood::default() }
     }
 
     /// Says who broke what, and who came in.
@@ -228,7 +242,7 @@ impl Ui {
         if stays > 0.0 && !self.said.1.is_empty() {
             let t = Face::Bold.at(15.0 * k);
             let (w, h) = (wide(t, &self.said.1) + 74.0 * k, 46.0 * k);
-            let (x, y) = ((size.0 - w) * 0.5, size.1 - self.low - 158.0 * k);
+            let (x, y) = ((size.0 - w) * 0.5, size.1 - self.low - self.over - 158.0 * k);
             let from = out.len();
             plate(out, x, y, w, h, k, 1.0);
             rect(out, x, y, 6.0 * k, h, see(LIT, 1.0));
@@ -251,7 +265,7 @@ impl Ui {
         let me = w.get::<Athlete>(Entity { index: p.human[0], generation: p.human[1] }).copied();
         // What everybody is about to do, and who they are, for as long as the person asks.
         self.art += (eye.reads as u32 as f32 - self.art) * (1.0 - (-14.0 * dt).exp());
-        if p.drill == MATCH && !paused && self.art > 0.02 && p.phase == play::SET {
+        if p.drill == MATCH && !paused && self.art > 0.02 && p.phase == play::SET && p.talks == 0 {
             if settings::on(Is::Routes) {
                 if p.side == 0 || self.watches {
                     self.routes(&mut out, w, p, eye, size, k);
@@ -265,7 +279,11 @@ impl Ui {
             }
         }
         let runs = settings::on(Is::Ticker) && self.ticker.there();
-        self.low = if runs { crate::ticker::HIGH * k } else { 0.0 };
+        // (A scoreboard along the lower edge lifts what is in its corners.)
+        if p.drill != MATCH || paused || self.channel.as_ref().is_none_or(|c| c.board.place != 2) {
+            (self.lift, self.over) = (0.0, 0.0);
+        }
+        self.low = if runs { crate::ticker::HIGH * k } else { 0.0 } + self.lift;
         // (While it is paused there is only what the pause says.)
         if !paused {
             if runs {
@@ -290,7 +308,8 @@ impl Ui {
             self.posts = self.button[1] + self.button[3] + 14.0 * k;
         }
         if p.drill == MATCH && !paused {
-            self.board(&mut out, w, p, k);
+            (self.under, self.over) = (0.0, 0.0);
+            self.board(&mut out, w, p, size, k);
             // Whoever the person plays; with nobody playing, whoever has the ball, or had it last while it flies.
             if p.auto != 0 {
                 if let Some((e, _)) = w.query_ref::<(Entity, &Athlete)>().find(|x| x.1.carries != 0) {
@@ -311,6 +330,7 @@ impl Ui {
         }
         self.scorer(w, p);
         if !paused {
+            self.tells(&mut out, p, size, k, dt);
             self.ending(&mut out, p, size, k, dt);
         }
         if settings::on(Is::Hints) && !paused && let Some(a) = &me {
@@ -630,7 +650,7 @@ impl Ui {
         }
         // The bar.
         let (w_, h) = (520.0 * k, 26.0 * k);
-        let (x, y) = ((size.0 - w_) * 0.5, size.1 - self.low - 128.0 * k);
+        let (x, y) = ((size.0 - w_) * 0.5, size.1 - self.low - self.over - 128.0 * k);
         let small = Face::Mono.at(11.0 * k);
         plate(out, x - 14.0 * k, y - 26.0 * k, w_ + 28.0 * k, h + 40.0 * k, k, 1.0);
         mid(out, small, "LEG", x, y - 12.0 * k, see(DIM, 1.0));
@@ -768,122 +788,57 @@ impl Ui {
         }
     }
 
-    /// The board in the corner: who has how much, who has the ball, the clock, and how far there is to go; under it the
-    /// field from one goal line to the other with the ball on it, and the name of the play while there is a choice.
-    fn board(&mut self, out: &mut Out, w: &World, p: &Play, k: f32) {
-        let (x, y, h) = (28.0 * k, 28.0 * k, 60.0 * k);
-        let cy = y + h * 0.5;
-        let (small, name, big) = (Face::Mono.at(11.0 * k), Face::Wide.at(15.0 * k), Face::Big.at(36.0 * k));
-        let to_go = goes(p);
-        let down = down(p);
-        let mut at = x;
-        for i in 0..2 {
-            let (short, c) = club_of(p, i as u32);
-            let has = p.club.min(1) as usize == i;
-            let long = 172.0 * k;
-            let from = out.len();
-            // (Whoever has the ball stands on a light tile.)
-            if has { rect(out, at, y, long, h, see(BONE, 1.0)) } else { plate(out, at, y, long, h, k, 1.0) }
-            rect(out, at, y, 9.0 * k, h, see(c, 1.0));
-            rect(out, at + 9.0 * k, y, 4.0 * k, h, see(margins::brand::hues(p.clubs[i] as usize)[1], 1.0));
-            let ink = if has { INK } else { BONE };
-            mid(out, name, short, at + 24.0 * k, y + 22.0 * k, see(ink, 1.0));
-            // (A mark for each time out left.)
-            for j in 0..seven::OUTS {
-                let (sx, sy, d) = (at + 24.0 * k + j as f32 * 16.0 * k, y + 39.0 * k, 9.0 * k);
-                if j < p.outs[i] { rect(out, sx, sy, d, d, see(ink, 1.0)) } else { frame(out, sx, sy, d, d, fine(k), see(ink, 0.45)) }
-            }
-            let since = self.watch.since(["score 0", "score 1"][i], p.score[i] as u64);
-            let n = out.len();
-            right(out, big, &p.score[i].to_string(), at + long - 16.0 * k, cy, see(if since < 1.5 && (since * 8.0).fract() < 0.5 { LIT } else { ink }, 1.0));
-            slips(out, n, [at, cy - big.high * 0.5, long, big.high], (1.0 - since / 0.8).max(0.0) * 22.0 * k, (since * 24.0) as u32);
-            // (The ball changes hands.)
-            let turned = self.watch.since(["has 0", "has 1"][i], has as u64);
-            if turned < 0.3 && has {
-                comes(out, from, [at, y, long, h], turned, 9.0, k, LIT);
-            }
-            at += long + 4.0 * k;
-        }
-        // The clock.
-        let left = p.left.ceil() as u32;
-        let long = 118.0 * k;
-        plate(out, at, y, long, h, k, 1.0);
-        mid(out, small, &format!("QTR {}", p.quarter), at + 18.0 * k, y + 19.0 * k, see(DIM, 1.0));
-        let late = p.left < 15.0;
-        let own = Face::Bold.at(18.0 * k);
-        mid(out, own, &format!("{}:{:02}", left / 60, left % 60), at + 18.0 * k, y + 41.0 * k, see(if late { RED } else { BONE }, 1.0));
-        at += long + 4.0 * k;
-        // What is left until it has to be snapped.
-        if margins::pace::on(p) && matches!(p.phase, play::SET | play::OVER) && p.over == 0 && p.waits() > 0.0 {
-            let s = p.waits().ceil();
-            rect(out, at, y, 62.0 * k, h, see(PANEL, PLATE));
-            center(out, own, &format!("{s:02.0}"), at + 31.0 * k, cy, see(if s <= 5.0 && p.phase == play::SET { RED } else { DIM }, 1.0));
-            at += 66.0 * k;
-        }
-        // How far there is to go.
-        let long = wide(name, &down) + 40.0 * k;
-        let since = self.watch.since("down", p.down as u64 * 1000 + to_go as u64 + 100_000 * p.club as u64);
-        let from = out.len();
-        rect(out, at, y, long, h, see(LIT, 1.0));
-        mid(out, name, &down, at + 20.0 * k, cy, see(INK, 1.0));
-        comes(out, from, [at, y, long, h], since, 9.0, k, BONE);
-        at += long;
-        // From one goal line to the other: where it was snapped, where they have to get, and the ball.
-        let (fw, fy) = (at - x, y + h + 8.0 * k);
+    /// The scoreboard, as the channel that shows the game puts it together (without one: the usual one in the corner).
+    fn board(&mut self, out: &mut Out, w: &World, p: &Play, size: (f32, f32), k: f32) {
         // (As from the stands: one club goes to the right, the other to the left.)
         let way = if p.club == 1 { -1.0 } else { 1.0 };
-        let on = |v: f32| x + fw * ((way * v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5);
-        rect(out, x, fy, fw, 20.0 * k, see(PANEL, PLATE));
-        let (a, b) = (on(p.line), on(p.first));
-        let goes = !kicks::off(p) && p.tries == 0;
-        if goes {
-            rect(out, a.min(b), fy, (b - a).abs(), 20.0 * k, see(LIT, 0.26));
-        }
-        ruler(out, x, fy + 4.0 * k, fw, 12.0 * k, 20, fine(k), see(BONE, 0.40));
-        rect(out, if goes { b } else { a } - k, fy, 3.0 * k, 20.0 * k, see(LIT, 1.0));
-        if let Some((_, t)) = w.query_ref::<(&Ball, &Transform)>().next() {
-            rect(out, on(t.pos.x) - 5.0 * k, fy + 4.0 * k, 10.0 * k, 12.0 * k, see(BONE, 1.0));
-        }
-        // Beside it: who has called time, or that it is about to be snapped for them.
+        let on = |v: f32| (way * v / seven::GOAL).clamp(-1.0, 1.0) * 0.5 + 0.5;
         // (With a clock for the next play, that one.)
-        let paced = margins::pace::on(p);
-        let left = if paced { p.waits() } else { seven::SNAPS - p.clock };
+        let left = if margins::pace::on(p) { p.waits() } else { seven::SNAPS - p.clock };
         let word = if p.flag != 0 && p.phase != play::SET {
             Some(("FLAG".to_string(), RED, 1))
         } else if p.called != 0 && p.phase == play::OVER {
             Some((format!("TIME OUT {}", club_of(p, p.called - 1).0), BONE, 2))
-        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 && p.kick == 0 {
+        } else if p.phase == play::SET && p.auto == 0 && p.side == 0 && left < 9.0 && p.kick == 0 && p.talks == 0 {
             Some((format!("SNAP IN {}", left.ceil().max(0.0)), if left < 4.0 { RED } else { BONE }, 3))
         } else {
             None
         };
-        let since = self.watch.since("word", word.as_ref().map_or(0, |w| w.2));
-        if let Some((word, c, _)) = word {
-            let (x, long) = (at + 4.0 * k, wide(name, &word) + 40.0 * k);
-            let from = out.len();
-            rect(out, x, y, long, h, see(c, 1.0));
-            mid(out, name, &word, x + 20.0 * k, cy, see(INK, 1.0));
-            comes(out, from, [x, y, long, h], since, 9.0, k, LIT);
-        }
-        if p.phase == play::SET && p.side == 0 {
-            let call = seven::name(p);
+        let call = (p.phase == play::SET && p.side == 0).then(|| {
+            let call = if p.talks != 0 { "CHOOSE A PLAY" } else { seven::name(p) };
             let from = match p.kick {
+                0 if p.talks != 0 => String::new(),
                 0 if p.eleven != 0 => eleven::formation(p).to_string(),
                 kicks::GOAL => format!("{} YD, LEG {}", kicks::yards(p), kicks::longest(p.legs[p.club as usize & 1][0])),
                 0 if p.tries != 0 => "FOR TWO".into(),
                 _ => String::new(),
             };
-            let from = from.as_str();
-            let since = self.watch.since("call", call.bytes().fold(p.count as u64, |h, b| h.wrapping_mul(31) + b as u64)).min(p.clock);
-            let (y, h) = (fy + 28.0 * k, 44.0 * k);
-            let gap = if from.is_empty() { 0.0 } else { 18.0 * k };
-            let long = wide(name, call) + gap + wide(small, from) + 48.0 * k;
-            let n = out.len();
-            plate(out, x, y, long, h, k, 1.0);
-            rect(out, x, y, 9.0 * k, h, see(LIT, 1.0));
-            let l = mid(out, name, call, x + 26.0 * k, y + h * 0.5, see(LIT, 1.0));
-            mid(out, small, from, x + 26.0 * k + l + gap, y + h * 0.5, see(DIM, 1.0));
-            comes(out, n, [x, y, long, h], since, 9.0, k, LIT);
+            (call.to_string(), from)
+        });
+        let has = p.club.min(1) as usize;
+        let to = self.watch.since("word", word.as_ref().map_or(0, |w| w.2));
+        let since = scoreboard::Since {
+            score: [0, 1].map(|i| self.watch.since(["score 0", "score 1"][i], p.score[i] as u64)),
+            has: [0, 1].map(|i| self.watch.since(["has 0", "has 1"][i], (has == i) as u64)),
+            down: self.watch.since("down", p.down as u64 * 1000 + goes(p) as u64 + 100_000 * p.club as u64),
+            word: to,
+            call: call.as_ref().map_or(99.0, |c| self.watch.since("call", c.0.bytes().fold(p.count as u64, |h, b| h.wrapping_mul(31) + b as u64)).min(p.clock)),
+        };
+        let seconds = p.left.ceil() as u32;
+        let stand = scoreboard::Stand {
+            clubs: p.clubs.map(|c| c as u8), score: p.score, outs: p.outs, most: seven::OUTS, has, records: self.records.clone(),
+            quarter: format!("QTR {}", p.quarter), clock: format!("{}:{:02}", seconds / 60, seconds % 60), late: p.left < 15.0,
+            snap: (margins::pace::on(p) && matches!(p.phase, play::SET | play::OVER) && p.over == 0 && p.waits() > 0.0).then(|| (p.waits(), p.waits().ceil() <= 5.0 && p.phase == play::SET)),
+            down: down(p), line: on(p.line), first: (!kicks::off(p) && p.tries == 0).then(|| on(p.first)),
+            ball: w.query_ref::<(&Ball, &Transform)>().next().map(|(_, t)| on(t.pos.x)), word: word.map(|w| (w.0, w.1)), call, since,
+        };
+        let b = self.channel.as_ref().map_or_else(Default::default, |c| c.board);
+        let took = scoreboard::draw(out, &b, self.channel.as_ref(), &stand, (size.0, size.1 - self.low + self.lift), k);
+        // (What else there is along the edge it lies on makes room.)
+        match b.place {
+            1 => self.under = took[1] + took[3],
+            2 => (self.lift, self.over) = (took[3] - took[4] + 8.0 * k, took[4]),
+            _ => {}
         }
     }
 
@@ -995,7 +950,7 @@ impl Ui {
         let h = 74.0 * k;
         let one = wide(t, word) + 60.0 * k;
         let two = if far.is_empty() { 0.0 } else { wide(n, &far) + 48.0 * k };
-        let (x, y) = ((size.0 - one - two) * 0.5, 116.0 * k);
+        let (x, y) = ((size.0 - one - two) * 0.5, (116.0 * k).max(self.under + 14.0 * k));
         rect(out, x, y, one, h, see(BONE, 1.0));
         mid(out, t, word, x + 30.0 * k, y + h * 0.5, see(INK, 1.0));
         if two > 0.0 {
@@ -1004,6 +959,59 @@ impl Ui {
             mid(out, n, &far, x + one + 24.0 * k, y + h * 0.5, see(INK, 1.0));
         }
         comes(out, from, [x, y, one + two, h], since, stays, k, LIT);
+    }
+
+    /// What kind of play it is that the person has just called, for a moment: a block that slams in under the scoreboard, with
+    /// arrows that run through it, and what there is to do with it.
+    fn tells(&mut self, out: &mut Out, p: &Play, size: (f32, f32), k: f32, dt: f32) {
+        let now = if p.drill == MATCH && p.phase == play::SET && p.auto == 0 && p.side == 0 && p.talks == 0 && !kicks::off(p) { [p.count, p.kick, p.call] } else { [0; 3] };
+        self.called.1 += dt;
+        if now[0] == 0 || p.chooses == 0 {
+            self.called = ([0; 3], 99.0);
+            return;
+        }
+        if now != self.called.0 {
+            self.called = (now, 0.0);
+        }
+        let (since, stays) = (self.called.1, TOLD - self.called.1);
+        let (word, about) = match p.kick {
+            kicks::PUNT => ("PUNT", "KICK IT AWAY"),
+            kicks::GOAL => (if p.tries != 0 { "EXTRA POINT" } else { "FIELD GOAL" }, "KICK IT THROUGH THE POSTS"),
+            _ if p.eleven == 0 => return,
+            _ => match margins::books::play(p.call).kind {
+                eleven::Kind::Run => ("RUN", "HAND IT OFF"),
+                eleven::Kind::Read => ("OPTION", "HAND IT OFF, OR KEEP IT AND RUN"),
+                eleven::Kind::Rpo => ("RPO", "HAND IT OFF, OR KEEP IT AND THROW"),
+                eleven::Kind::Fake => ("PLAY ACTION", "FAKE THE RUN, THEN THROW"),
+                eleven::Kind::Pass => return,
+            },
+        };
+        if stays <= 0.0 {
+            return;
+        }
+        let (big, small) = (Face::Big.at(74.0 * k), Face::Bold.at(15.0 * k));
+        let (arrows, high, low) = (96.0 * k, 96.0 * k, 38.0 * k);
+        let long = (wide(big, word) + 2.0 * arrows + 40.0 * k).max(wide(small, about) + 48.0 * k);
+        let (x, y) = ((size.0 - long) * 0.5, (size.1 * 0.15).max(self.under + 14.0 * k));
+        let from = out.len();
+        rect(out, x, y, long, high, see(LIT, 1.0));
+        center(out, big, word, size.0 * 0.5, y + high * 0.5, see(INK, 1.0));
+        // (They run outwards from the word, one after the other.)
+        for side in [-1.0f32, 1.0] {
+            for i in 0..3 {
+                let u = (since * 2.2 - 0.33 * i as f32).rem_euclid(1.0);
+                let at = size.0 * 0.5 + side * (long * 0.5 - arrows + (10.0 + 26.0 * i as f32) * k);
+                let (mid, c) = (y + high * 0.5, see(INK, if u < 0.45 { 1.0 } else { 0.16 }));
+                for up in [-1.0f32, 1.0] {
+                    crate::chalk::line(out, [at, mid + up * 20.0 * k], [at + side * 16.0 * k, mid], 7.0 * k, c);
+                }
+            }
+        }
+        comes(out, from, [x, y, long, high], since, stays, k, LIT);
+        let from = out.len();
+        plate(out, x, y + high, long, low, k, 1.0);
+        center(out, small, about, size.0 * 0.5, y + high + low * 0.5, see(BONE, 1.0));
+        comes(out, from, [x, y + high, long, low], since - 0.12, stays - 0.05, k, LIT);
     }
 
     /// A strip in a club's colours: its sign, what happened, and something about it.
@@ -1129,6 +1137,8 @@ impl Ui {
             &[]
         } else if p.phase == play::OVER {
             if seven && p.runs != 0 && p.outs[p.mine.min(1) as usize] > 0 { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY"), ("PAD LEFT", "O", "TIME OUT")] } else { &[("LS", "WASD", "WALK"), ("PAD UP", "ENTER", "SIMULATE A PLAY")] }
+        } else if p.talks != 0 {
+            &[("A", "SPACE", "CHOOSE A PLAY"), ("PAD UP", "ENTER", "SIMULATE IT")]
         } else if (pocket || p.eleven != 0 && a.team == 0 && p.kick == 0) && p.phase == play::SET && seven {
             &[("A", "SPACE", "SNAP"), ("LB RB", "Q E", "CHANGE THE PLAY"), ("RT", "HOLD SHIFT", "PLAY ART"), ("PAD UP", "ENTER", "SIMULATE IT")]
         } else if !pocket && a.carries != 0 && a.team == 0 && margins::design::tosses(p) {
@@ -1160,7 +1170,7 @@ impl Ui {
         let long = |high: f32| list.iter().map(|l| crate::kit::does_wide(l.0, l.1, high) + 0.9 * high).sum::<f32>() + 0.3 * high;
         let room = size.0 - 2.0 * EDGE * k - self.reach - self.left;
         let high = 30.0 * k * (room / long(30.0 * k)).clamp(0.6, 1.0);
-        keys(out, &list, EDGE * k + self.left + long(high) * 0.5, size.1 - self.low - 52.0 * k, high, k, 1.0);
+        keys(out, &list, EDGE * k + self.left + long(high) * 0.5, size.1 - self.low - self.over - 52.0 * k, high, k, 1.0);
     }
 }
 

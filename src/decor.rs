@@ -360,8 +360,8 @@ pub fn shines(color: Rgb) -> [f32; 3] {
     color.map(|c| c as f32 * (205.0 / bright).max(1.0))
 }
 
-/// What is behind the two in the studio, flat as paper: the club's colour from both sides, dark in the middle with its sign
-/// in it, a little light in the corner the lamp is in. No ground and no wall: nothing throws a shadow on it. So many dots
+/// What is behind the two in the studio, flat as paper: white light from both sides with the club's colour along the very
+/// edges, dark in the middle with its sign in it, a little light in the corner the lamp is in. No ground and no wall: nothing throws a shadow on it. So many dots
 /// wide and high; below it the same without the sign, for when it is to go ([`Piece::mix`]). As high as 1 in the model.
 pub fn studio(club: usize, color: Rgb, size: [u32; 2]) -> (Model, ()) {
     let [w, h] = size.map(|v| v.max(16) as usize);
@@ -369,7 +369,8 @@ pub fn studio(club: usize, color: Rgb, size: [u32; 2]) -> (Model, ()) {
     // (Twice as fine as it shows: its edges stay clean.)
     let n = (big * 2).min(2200);
     let (_, _, sign) = unit::sign(club, n);
-    let color = shines(color).map(|c| c * 0.68);
+    let color = shines(color).map(|c| c * 0.74);
+    const PALE: [f32; 3] = [126.0, 129.0, 135.0];
     let (left, top) = ((w - big.min(w)) / 2, (MARK[1] * h as f32) as usize - big / 2);
     use rayon::prelude::*;
     let mut px = vec![255u8; w * h * 2 * 4];
@@ -381,7 +382,10 @@ pub fn studio(club: usize, color: Rgb, size: [u32; 2]) -> (Model, ()) {
             let by = (1.0 - u * u * (3.0 - 2.0 * u)).powf(1.35);
             let corner = (-3.2 * Vec2::new(x as f32, y as f32).length() / h as f32).exp() * 34.0;
             let grain = (((x * 73_856_093) ^ (y * 19_349_663)) % 1013) as f32 / 1013.0 - 0.5;
-            let mut q: [f32; 3] = std::array::from_fn(|k| { let v = VOID[k] as f32 + 2.0; v + (color[k] - v) * by + corner });
+            // (White light from both sides, and right at the edge a band of the club's colour.)
+            let e = (out / 0.20).clamp(0.0, 1.0);
+            let band = (1.0 - e * e * (3.0 - 2.0 * e)) * 0.85;
+            let mut q: [f32; 3] = std::array::from_fn(|k| { let v = VOID[k] as f32 + 2.0; let c = PALE[k] + (color[k] - PALE[k]) * band; v + (c - v) * by + corner });
             if !plain && (left..left + big).contains(&x) && (top..top + big).contains(&y) {
                 let k = n as f32 / big as f32;
                 let (a, b) = (((x - left) as f32 * k) as usize, ((y - top) as f32 * k) as usize);

@@ -265,7 +265,7 @@ impl Office {
         if sub != 2 {
             versus::between(p.out, w, (top - 92.0) * k, vs * k, k, since);
             p.center(Face::Bold, 17.0, &week_name(g.week), mid, top - 62.0, LIT);
-            p.center(Face::Mono, 14.0, &format!("{} / {}", DAYS[g.day as usize % 7], hour.name()), mid, top - 36.0, BONE);
+            p.center(Face::Mono, 14.0, &format!("{} / {}{}", DAYS[g.day as usize % 7], hour.name(), l.channel_of(g).map_or(String::new(), |c| format!(" / ON {}", c.name))), mid, top - 36.0, BONE);
         } else {
             self.rules(p, l, ours.is_some(), hour, top - 10.0);
         }

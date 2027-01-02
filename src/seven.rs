@@ -111,7 +111,9 @@ pub fn line_up(p: &mut Play, rng: &mut Rng) -> Vec<Place> {
     p.start = p.line;
     p.called = 0;
     let asked = kicks::wanted(p);
+    let free = p.wants == 0;
     kicks::decide(p, rng);
+    owes(p, free);
     crate::bring::choose(p);
     p.ran = 0;
     p.call = (rng.next_u64() % PLAYS.len() as u64) as u32;
@@ -232,6 +234,30 @@ pub fn call(men: &mut [Man], p: &mut Play, by: i32) {
     }
 }
 
+/// Whether the person has to call this one: then nobody lines up before they have, and a kick is only what the coach says.
+/// `free`: nothing has been asked for yet.
+fn owes(p: &mut Play, free: bool) {
+    (p.talks, p.hint) = (0, 0);
+    if !free || p.auto != 0 || p.then_kick != 0 || p.chooses & (1 << p.side.min(1)) == 0 || p.side != 0 && (p.kick != 0 || p.eleven == 0) {
+        return;
+    }
+    p.talks = 1;
+    if p.kick != 0 {
+        kicks::hints(p);
+    }
+}
+
+/// They still wait for the person's call: until there is nobody to wait for any more.
+pub fn waits(p: &mut Play) {
+    let goes = p.phase == SET && p.side != 0 && !crate::pace::holds_on(p);
+    if p.phase != SET || p.auto != 0 || p.chooses & (1 << p.side.min(1)) == 0 || goes {
+        p.talks = 0;
+        if p.phase == SET && p.hint != 0 {
+            p.wants = 1 + kicks::number(p, p.hint);
+        }
+    }
+}
+
 /// [`Play::asks`]: this call (as [`kicks::call`] counts them), turned round, or what those who defend play.
 pub fn asks(k: u32, flip: bool, defends: bool) -> u32 {
     k + 1 | (flip as u32) << 8 | (defends as u32) << 9
@@ -244,6 +270,7 @@ pub fn picked(men: &mut [Man], p: &mut Play) {
     if p.phase != crate::play::SET || p.drill != crate::play::MATCH || a == 0 {
         return;
     }
+    p.talks = 0;
     if p.then_kick != 0 || defends && p.kick == kicks::PUNT {
         return crate::bring::picked(men, p, k, defends);
     }

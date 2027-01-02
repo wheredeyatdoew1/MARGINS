@@ -320,6 +320,9 @@ pub fn find(f: &Fixture, scenes: &Path, from: &From, want: &Snap, tries: u32, th
         for t in 0..threads.max(1) as u64 {
             let (n, done, best) = (&n, &done, &best);
             s.spawn(move |_| {
+                if gone.load(Relaxed) {
+                    return;
+                }
                 let seed = ((f.game as u64) << 20) ^ ((want.quarter as u64) << 12) ^ ((want.left * 8.0) as u64) ^ (t << 40);
                 let mut app = match stage(f, scenes, seed) { Ok(a) => a, Err(e) => return eprintln!("[margins] {e}") };
                 let Some(p) = app.world.query_ref::<&Play>().next().copied() else { return };

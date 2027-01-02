@@ -188,8 +188,16 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         } else {
             // (MARGINS_READS=1: with the play art asked for before every snap; 2: both sides' of it.)
             let reads = std::env::var("MARGINS_READS").unwrap_or_default();
+            // (MARGINS_HUDDLE=4: somebody calls their own plays, and takes so long (s) over the first one, on first down.)
+            let talks = std::env::var("MARGINS_HUDDLE").ok().and_then(|s| s.parse::<f32>().ok());
+            if talks.is_some() && p.chooses == 0 {
+                let (e, mut p) = crate::game(app);
+                let y = margins::seven::YARD;
+                (p.auto, p.chooses, p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.phase) = (0, 1, p.then_club, 0, 1, -25.0 * y, -15.0 * y, margins::play::FRESH);
+                app.world.insert(e, p);
+            }
             // (MARGINS_CALL=12: the offense goes to this one of its book.)
-            if let Some(k) = std::env::var("MARGINS_CALL").ok().and_then(|k| k.parse::<u32>().ok()).filter(|k| p.phase == margins::play::SET && p.call != margins::books::nth(&p, *k)) {
+            if let Some(k) = std::env::var("MARGINS_CALL").ok().and_then(|k| k.parse::<u32>().ok()).filter(|k| p.phase == margins::play::SET && talks.is_none_or(|t| p.clock > t && p.talks != 0) && p.call != margins::books::nth(&p, *k)) {
                 let (e, mut p) = crate::game(app);
                 p.asks = margins::seven::asks(k, false, false);
                 app.world.insert(e, p);
@@ -535,8 +543,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Open(Page::Kit(1))]);
     all.push(vec![Do::Slot(0), Do::Tint(33), Do::Part(32, 6), Do::Next(1)]);
     all.push(vec![Do::Who(false)]);
-    all.push(vec![Do::Back, Do::Open(Page::Tab(12)), Do::Sub(1)]);
-    all.extend((2..6).map(|k| on(Page::Tab(12), k)));
+    all.push(vec![Do::Back, Do::Open(crate::office::MEDIA), Do::Sub(1)]);
+    all.extend((2..6).map(|k| on(crate::office::MEDIA, k)));
     all.extend((1..9).map(|k| on(Page::Tab(4), k)));
     all.push(on(Page::Tab(5), 1));
     all.push(on(Page::Tab(1), 1));
@@ -567,7 +575,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.extend([vec![Do::Sub(0), Do::Take(next), Do::Open(Page::Before(after))], vec![Do::Sub(2), Do::Rule(0, 8)], vec![Do::Rule(3, 2)]]);
     // (After the season: what is asked about a round and about a game, and the round once it is played.)
     if o.l.as_ref().is_some_and(|l| (margins::league::OPENING..=margins::league::FINAL).contains(&l.week)) {
-        all.extend([vec![Do::Open(Page::Tab(11)), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);
+        all.extend([vec![Do::Open(crate::office::PICTURE), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);
     }
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
@@ -576,7 +584,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         let someone = 30;
         all = vec![
             vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(shape.max(1) as u8), Do::Dial(4, 1), Do::Dial(7, 1), Do::Dial(9, 1)], vec![Do::Dial(9, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
-            vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(Page::Tab(11))], vec![Do::Open(Page::Tab(12))], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
+            vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(crate::office::PICTURE)], vec![Do::Open(crate::office::MEDIA)], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
             vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::After, Do::After], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
             vec![Do::Back, Do::Back],
         ];
@@ -635,8 +643,10 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         "kit" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Vector(0)], vec![Do::Open(Page::Kit(1))], vec![Do::Side(1)], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Kit(1))]],
         // (Somebody's page before their club's colours are changed, and after.)
         "colors" => {
+            // (MARGINS_TINT: into which.)
             let u = o.l.as_ref().map_or(1, |l| l.club(1).men[0]);
-            all = vec![vec![Do::Open(Page::Person(u))], vec![Do::Back, Do::Open(Page::Kit(1))], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Person(u))], vec![Do::Sub(0)]];
+            let to = std::env::var("MARGINS_TINT").ok().and_then(|v| v.parse().ok()).unwrap_or(33);
+            all = vec![vec![Do::Open(Page::Person(u))], vec![Do::Back, Do::Open(Page::Kit(1))], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(to)], vec![Do::Back, Do::Back, Do::Open(Page::Person(u))], vec![Do::Sub(0)]];
         }
         "crest" => {
             let on = |k: i8| Do::Part(36, k);
@@ -646,6 +656,45 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             use crate::office::Make;
             let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
             all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo]), make(&[Make::Shape(44), Make::Step(0, 30), Make::Shape(40), Make::Step(0, -30), Make::Step(5, 4), Make::All(true), Make::Group, Make::Tab(3), Make::Near(1)])];
+        }
+        // (The channels: all of them, then everything about one of them: MARGINS_CHANNEL.)
+        "channels" => {
+            use crate::office::channels::{Chan, MAKES};
+            if let Some(l) = &mut o.l {
+                l.you = Some(1);
+                while l.new_channel() {}
+                // (As many weeks as there have to be for one to have shows.)
+                (0..3).for_each(|_| drop(l.advance_week()));
+            }
+            let k = std::env::var("MARGINS_CHANNEL").ok().and_then(|k| k.parse().ok()).unwrap_or(1u8);
+            all = vec![vec![Do::Open(crate::office::CHANNELS)], vec![Do::Open(Page::Channel(k)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Chan(Chan::Turn(1, 1))], vec![Do::Chan(Chan::Turn(1, 1)), Do::Chan(Chan::Turn(0, 1)), Do::Chan(Chan::Turn(4, 1))], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Open(Page::Maker(MAKES + k))]];
+        }
+        // (Every channel's scoreboard, and then its look.)
+        "boards" => {
+            if let Some(l) = &mut o.l {
+                while l.new_channel() {}
+            }
+            all = (0..8).map(|k| vec![Do::Open(Page::Channel(k)), Do::Sub(1)]).collect();
+        }
+        "trades" => {
+            use crate::office::trades::{Barter, Thing};
+            if let Some(l) = &mut o.l {
+                l.you = Some(1);
+            }
+            let (own, star, pick) = o.l.as_ref().map_or((1, 1, None), |l| (l.club(1).sheet[3], l.club(4).sheet[1], l.picks_of(1).first().copied()));
+            let b = Do::Barter;
+            all = vec![vec![Do::Open(Page::Person(star)), b(Barter::About(star))], vec![b(Barter::Put(0, Thing::Man(own)))], vec![b(Barter::Evens)], pick.into_iter().flat_map(|p| [b(Barter::Put(0, Thing::Pick(p))), b(Barter::Group(0, 4)), b(Barter::Group(1, 2))]).collect(), vec![b(Barter::Proposes)], vec![Do::Sub(2)], vec![Do::Side(5)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Sub(1)]];
+        }
+        // (A day without games, and what somebody is asked who wants to go on to a game of another day.)
+        "none" => {
+            let mut l = margins::league::League::found(seed);
+            l.you = Some(1);
+            while l.games.iter().any(|g| g.week == l.week && g.day == l.day) {
+                l.advance();
+            }
+            let next = l.next_of(1).map_or(0, |g| g.id);
+            o.l = Some(l);
+            all = vec![vec![Do::Open(crate::office::HOME)], vec![Do::Sim(next)]];
         }
         // (A league with a clock of its own, with games on.)
         "live" => {
@@ -816,6 +865,11 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     (ui.crew.names, ui.crew.full) = (n.names(), n.full());
     ui.crew.take(&mut r, true);
     ui.watches = true;
+    (ui.channel, ui.records) = crate::window::shown_by(&l, id);
+    // (MARGINS_CHANNEL: this one shows it.)
+    if let Some(k) = std::env::var("MARGINS_CHANNEL").ok().and_then(|k| k.parse::<usize>().ok()) {
+        ui.channel = Some(margins::league::channels::Channel::came(k, 1));
+    }
     let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let px = (size.0 as f32, size.1 as f32);
@@ -1079,7 +1133,7 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
     let mut written = Vec::new();
     for n in ns {
         let c = crate::catches::case(*n);
-        let mut left: Vec<f32> = vec![0.42, 0.25, 0.12, 0.02, -0.08, -0.35];
+        let mut left: Vec<f32> = if std::env::var_os("MARGINS_ON").is_some() { vec![0.10, -0.08, -0.20, -0.34, -0.50, -0.70] } else { vec![0.42, 0.25, 0.12, 0.02, -0.08, -0.35] };
         let mut bad = None;
         let v = crate::catches::one(&c, |app, me, t| {
             if left.first().is_none_or(|x| t > *x) || bad.is_some() {
@@ -1144,6 +1198,74 @@ pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> R
         let (mut shapes, mut insets) = (Vec::new(), Vec::new());
         c.over_it(px, crate::ui::scale(px), false, &mut shapes);
         if let Some(i) = c.picture(px) {
+            crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}
+
+/// A channel's show ([`crate::newsroom`]), the `k`th channel's about the last week it had one: these parts of it (of those
+/// with a place of their own each, or all), some way into each.
+pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    margins::unit::reads(&scenes);
+    let mut l = margins::league::League::found(seed);
+    while l.new_channel() {}
+    l.channels[k].often = 3;
+    (0..3).for_each(|_| drop(l.advance_week()));
+    margins::brand::wears(&l);
+    let week = *l.shows_of(k).first().ok_or("no show")?;
+    let s = margins::league::report::show(&l, k, week).ok_or("no show")?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+    let (eye, px) = (Eye::new(), (size.0 as f32, size.1 as f32));
+    let mut written = Vec::new();
+    for (i, p) in s.items.iter().enumerate() {
+        println!("{i}: {:?} [{}] {}: {}", p.scene, p.part, p.who, p.text);
+    }
+    let mut n = crate::newsroom::Newsroom::default();
+    n.begins(&l, &s, scenes);
+    // (998: all of it as it goes, without pictures: when each part comes, and how long anything was waited for.)
+    if ats.contains(&998) {
+        let (t, mut was, mut waited) = (std::time::Instant::now(), usize::MAX, 0.0f32);
+        let mut before = std::time::Instant::now();
+        let mut slow = 0.0f32;
+        while !n.over {
+            let dt = before.elapsed().as_secs_f32();
+            before = std::time::Instant::now();
+            n.step(dt.min(0.1));
+            n.take(&mut r, false, px.0 / px.1);
+            slow = slow.max(before.elapsed().as_secs_f32());
+            // (A picture has to be drawn, however small, for the card to let go of what is old.)
+            r.insets = n.picture((64.0, 36.0)).into_iter().collect();
+            r.render(&mut field.world, &eye.view);
+            waited = waited.max(n.waited());
+            let (at, _) = n.stands();
+            if at != was && n.picture(px).is_some() {
+                println!("{:6.1} s: part {at} ({:?}), waited {waited:.1} s, slowest step {:.0} ms", t.elapsed().as_secs_f32(), s.items.get(at).map(|i| &i.scene), slow * 1e3);
+                (was, waited, slow) = (at, 0.0, 0.0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        return Ok(Vec::new());
+    }
+    // (999: the card before it.)
+    for at in ats {
+        if *at != 999 {
+            // (Hundreds: how far into it, in tenths.)
+            n.jump((*at % 100) as usize, if *at >= 100 { (*at / 100) as f32 * 0.1 } else { 0.7 });
+            n.take(&mut r, true, px.0 / px.1);
+        }
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        n.over_it(px, crate::ui::scale(px), 46.0 * crate::ui::scale(px), &mut shapes);
+        if let Some(i) = n.picture(px) {
             crate::stand::behind(&mut shapes, &mut insets, i);
         }
         written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);

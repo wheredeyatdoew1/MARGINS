@@ -113,7 +113,7 @@ fn rate(p: &Play) -> f32 {
 
 /// Whether everything waits for somebody who picks a play.
 pub fn stands(p: &Play) -> bool {
-    p.picks != 0 && p.drill == MATCH && p.phase == SET && p.pace() != FULL
+    (p.picks != 0 || p.talks != 0) && p.drill == MATCH && p.phase == SET && p.pace() != FULL
 }
 
 /// Both clocks, for a step.
@@ -157,7 +157,13 @@ pub fn after(p: &Play) -> f32 {
 
 /// Whether they still stand together and talk about it.
 pub fn huddles(p: &Play) -> bool {
-    p.pace() == FULL && p.phase == SET && p.kick == 0 && p.eleven != 0 && !own(p) && !hurries(p) && p.waits() > snaps(p) + BREAKS
+    p.phase == SET && p.kick == 0 && p.eleven != 0 && (p.talks != 0 || p.pace() == FULL && !own(p) && !hurries(p) && p.waits() > snaps(p) + BREAKS)
+}
+
+/// Whether those with the ball give the person time to call what the others play: with the full clock only as long as they
+/// talk themselves.
+pub fn holds_on(p: &Play) -> bool {
+    p.pace() != FULL || !hurries(p) && p.waits() > snaps(p) + BREAKS
 }
 
 /// Where each of them stands in the huddle (round it, 0: towards the line): whoever goes first in front, the passer behind them all.
@@ -179,11 +185,11 @@ pub fn lingers_behind(men: &[Man], m: &Man, p: &Play) -> bool {
 
 /// Where somebody comes from who belongs at `l`, one of `all`.
 pub fn from(p: &Play, l: &Place, all: &[Place]) -> Vec3 {
-    if p.pace() == FAST || p.eleven == 0 || p.kick != 0 {
+    if p.pace() == FAST && p.talks == 0 || p.eleven == 0 || p.kick != 0 {
         return l.at;
     }
     let (x, z) = (l.at.x - p.line, l.at.z);
-    let quick = p.pace() == BROADCAST || hurries(p);
+    let quick = p.talks == 0 && (p.pace() == BROADCAST || hurries(p));
     let (x, z) = if l.team == 0 {
         if quick {
             (x - 2.4, z * 0.86)

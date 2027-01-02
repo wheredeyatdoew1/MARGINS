@@ -170,7 +170,7 @@ const ROWS: [Row; N] = [
     row(Is::Named, 7, "NAMES WITH PLAY ART", SWITCH, 1, "Shows player names while you hold SHIFT (RT) before the snap."),
     row(Is::Worn, 7, "DAMAGE INDICATOR", SWITCH, 1, "Shows the ball carrier's wear and tear at the bottom left."),
     row(Is::Routes, 7, "PLAY ART", SWITCH, 1, "Shows your play on the field while you hold SHIFT (RT) before the snap."),
-    row(Is::Calls, 7, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When the play menu opens by itself. X opens and closes it before the snap."),
+    row(Is::Calls, 7, "PLAY SELECTION", Pick(&["WITH X", "ON OFFENSE", "ALWAYS"]), 2, "When the play menu opens by itself. On offense nobody lines up before you pick, and X opens the menu too."),
     row(Is::Posts, 7, "SOCIAL MEDIA POSTS", SWITCH, 1, "Shows fan posts at the top right during league games."),
     row(Is::Ticker, 7, "SCORE TICKER", SWITCH, 1, "Shows scores of other live games at the bottom of the screen."),
     row(Is::Cutaways, 7, "HIGHLIGHT CUTAWAYS", SWITCH, 1, "Shows big plays from other live games between two plays."),

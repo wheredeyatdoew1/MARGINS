@@ -1,6 +1,6 @@
 //! The pages of franchise mode but for a person's own ([`super::person`]).
 
-use super::{AGENCY, CLASS, Do, FRANCHISES, HISTORY, HOME, Office, PACES, Page, chart};
+use super::{AGENCY, CLASS, Do, FRANCHISES, HISTORY, HOME, Office, PACES, PICTURE, Page, TRADES, chart};
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, mix, on};
 use crate::pen::Pen;
 use margins::league::fixture::Dressed;
@@ -89,6 +89,7 @@ impl Office {
             }
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Again(g, k) => return self.again_page(p, l, g, k, keys),
+            Page::Show(..) => return self.show_page(p, l, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
             _ if self.behind() => return self.catches_up(p, l),
@@ -107,7 +108,10 @@ impl Office {
                     Page::Tab(8) => o.staffs(p, l),
                     Page::Tab(9) => o.draft(p, l),
                     Page::Tab(10) => o.people(p, l),
-                    Page::Tab(11) => o.chances(p, l),
+                    TRADES => o.trading(p, l),
+                    super::CHANNELS => o.channels(p, l),
+                    Page::Channel(k) => o.channel(p, l, k),
+                    PICTURE => o.chances(p, l),
                     Page::Tab(_) => o.media(p, l),
                     Page::Game(id) => o.game(p, l, id),
                     Page::Team(c) => o.team(p, l, c),
@@ -752,7 +756,7 @@ impl Office {
         }
     }
 
-    fn offers(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32) {
+    pub(super) fn offers(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32) {
         if l.offers.is_empty() {
             p.para(Face::Mono, 13.0, "NO TRADE OFFERS RIGHT NOW. OTHER TEAMS SEND OFFERS DURING THE SEASON, UNTIL THE TRADE DEADLINE.", x, y + 20.0, w * 0.6, 3, DIM);
         }
@@ -766,7 +770,10 @@ impl Office {
                 p.t(Face::Mono, 11.0, word, tx, y + 24.0, DIM);
                 for u in us {
                     let q = l.p(*u);
-                    p.t(Face::Bold, 15.0, &format!("{} {} / {} / {:.1}M", q.pos.short(), q.brief(), worth(l, q), q.deal.pay), tx, y + 52.0, BONE);
+                    p.t(Face::Bold, 15.0, &format!("{} {} / {} / {:.1}M", q.pos.short(), q.brief(), worth(l, q), q.deal.pay), tx, y + 48.0, BONE);
+                }
+                for q in o.picks.iter().filter(|_| j == 1) {
+                    p.t(Face::Bold, 12.0, &format!("AND A ROUND {} PICK IN SEASON {}", q.round, q.year), tx, y + 68.0, BONE);
                 }
             }
             p.button(Do::Offer(i as u8, true), "ACCEPT", x + w - 320.0, y + 20.0, 145.0, 42.0, true);
@@ -1051,7 +1058,7 @@ impl Office {
 
     /// People, one a row.
     #[allow(clippy::too_many_arguments)]
-    fn list(&mut self, p: &mut P, l: &League, men: &[&Person], free: bool, x: f32, y: f32, w: f32, h: f32) {
+    pub(super) fn list(&mut self, p: &mut P, l: &League, men: &[&Person], free: bool, x: f32, y: f32, w: f32, h: f32) {
         let one = 42.0;
         let at = [0.0, 0.040, 0.095, 0.275, 0.335, 0.375, 0.520, 0.690, 0.765, 0.845, 0.925].map(|u| x + u * w);
         for (i, word) in ["", "POS", "NAME", "AGE", "OVR", "ARCHETYPE", "BEST RATINGS", "FORM", "MOOD", if free { "ASKING" } else { "PAY" }, if free { "" } else { "YEARS" }].into_iter().enumerate() {
@@ -1307,7 +1314,7 @@ impl Office {
     fn media(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("CHANNELS", Do::Sub(4)), ("TRANSACTIONS", Do::Sub(5))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("TRANSACTIONS", Do::Sub(4))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let (y, h) = (TOP + 54.0, p.h - 72.0 - TOP - 54.0);
         match sub {
@@ -1325,9 +1332,9 @@ impl Office {
                     yy = p.para(Face::Mono, 12.0, &t.text, rx, yy + 20.0, rw, 3, BONE) + 12.0;
                 }
             }
-            5 => self.wire(p, l, x, y, w, h),
+            4 => self.wire(p, l, x, y, w, h),
             2 => self.talks(p, l, x, y, w, h),
-            3 => {
+            _ => {
                 let list: Vec<_> = margins::league::press::outlets().collect();
                 let (cw, one) = ((w - 40.0) / 3.0, (h / 6.0).min(110.0));
                 for (i, (n, beat, tone)) in list.into_iter().enumerate() {
@@ -1336,20 +1343,6 @@ impl Office {
                     p.rect(cx, cy, 6.0, one - 12.0, if tone == Tone::Scornful { RED } else { BONE }, 1.0);
                     p.t(Face::Wide, 16.0, n, cx + 26.0, cy + (one - 12.0) * 0.36, BONE);
                     p.t(Face::Mono, 12.0, &format!("{beat} / {}", if tone == Tone::Scornful { "OPINIONATED" } else { "ANALYTICAL" }), cx + 26.0, cy + (one - 12.0) * 0.70, DIM);
-                }
-            }
-            _ => {
-                // (Room for them: nothing is behind it yet.)
-                p.panel(x, y, w, 220.0);
-                p.t(Face::Big, 44.0, "BROADCAST CHANNELS", x + 40.0, y + 60.0, BONE);
-                p.para(Face::Mono, 14.0, "Coming later: broadcast channels with their own logos and scoreboards that you can edit.", x + 40.0, y + 110.0, w * 0.6, 4, DIM);
-                p.right(Face::Bold, 16.0, "SOON", x + w - 40.0, y + 60.0, LIT);
-                for i in 0..4 {
-                    let cw = (w - 60.0) / 4.0;
-                    let cx = x + i as f32 * (cw + 20.0);
-                    p.frame(cx, y + 244.0, cw, 200.0, 1.4, LINE);
-                    p.plus(cx + cw * 0.5, y + 344.0);
-                    p.center(Face::Mono, 12.0, &format!("CHANNEL {}", i + 1), cx + cw * 0.5, y + 410.0, LINE);
                 }
             }
         }
@@ -1574,6 +1567,11 @@ impl Office {
                 super::live::dot(p, mid, TOP + 52.0, self.clock);
             }
             None => p.center(Face::Big, 34.0, if g.played.is_some() { "FINAL" } else { "VS" }, mid, TOP + h * 0.5 - 10.0, LIT),
+        }
+        // (Which channel shows it.)
+        if let Some((k, c)) = l.carried(g).and_then(|k| Some((k, l.channels.get(k)?))) {
+            let lit = p.place(Do::Open(Page::Channel(k as u8)), mid - 56.0, TOP + 2.0, 112.0, 36.0);
+            super::channels::sign(p, c, mid, TOP + 20.0, if lit { 38.0 } else { 34.0 });
         }
         p.center(Face::Mono, 10.0, &format!("{} / {}", margins::league::week_short(g.week), day_of(g)), mid, TOP + h * 0.5 + 28.0, BONE);
         let y = TOP + h + 14.0;

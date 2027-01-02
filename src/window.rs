@@ -733,6 +733,7 @@ impl Game {
         self.ui.crew.seat(f.who.iter().flatten().map(Sitter::of).collect());
         (self.ui.crew.names, self.ui.crew.full) = (night.names(), night.full());
         self.ui.watches = plays.is_none();
+        (self.ui.channel, self.ui.records) = self.office.l.as_ref().map_or_else(Default::default, |l| shown_by(l, game));
         self.reported = night.book.snaps.len();
         self.night = Some(night);
         let (clubs, books) = (f.clubs, f.books);
@@ -1437,6 +1438,7 @@ impl Game {
             let rest = n.rest.map(|r| margins::league::sim::From { left: r.left * usual / n.f.long.max(1.0), ..r });
             self.office.over(&n.f, n.book.snaps, &worn, rest);
             self.ui.watches = false;
+            (self.ui.channel, self.ui.records) = Default::default();
             self.menu.show(Screen::Office);
             return;
         }
@@ -1984,6 +1986,10 @@ impl Game {
                     self.calls.names = self.ui.called(&self.app.world);
                 }
                 self.calls.step(&p, hands, if self.cuts.is_none() { dt } else { 0.0 });
+                // (Nothing is called yet: what would snap it brings the plays up.)
+                if p.talks != 0 && !self.calls.open && hands.buttons & !self.mute & (SNAP | A) != 0 {
+                    self.calls.turn(&p, hands);
+                }
             }
             if self.calls.open {
                 // (They have the hands, as long as they are there.)
@@ -1993,8 +1999,10 @@ impl Game {
                 self.mute = hands.buttons;
                 hands = Hands::default();
             }
-            if let Some(p) = self.app.world.get::<Play>(self.seat).copied().filter(|p| (p.picks != 0) != self.calls.open) {
-                self.orders(Play { picks: self.calls.open as u32, ..p });
+            // (Nobody calls a play for whoever plays; only what those without the ball do can be left to the coaches.)
+            let chooses = if self.ui.watches { 0 } else if settings::of(Is::Calls) == 2 { 3 } else { 1 };
+            if let Some(p) = self.app.world.get::<Play>(self.seat).copied().filter(|p| (p.picks != 0) != self.calls.open || p.chooses != chooses) {
+                self.orders(Play { picks: self.calls.open as u32, chooses, ..p });
             }
             self.reads = hands.run > 0.4 && !self.calls.open;
             self.mute &= hands.buttons;
@@ -2298,4 +2306,11 @@ impl ApplicationHandler for Game {
             self.moved[1] += delta.1 as f32;
         }
     }
+}
+
+/// The channel that shows a game of the league, and what both clubs have won and lost until then.
+pub fn shown_by(l: &margins::league::League, game: u32) -> (Option<margins::league::channels::Channel>, [String; 2]) {
+    let Some(g) = l.game(game) else { return Default::default() };
+    let t = l.table();
+    (l.channel_of(g).cloned(), g.clubs().map(|c| t.iter().find(|r| r.club == c).map_or("0-0".into(), |r| r.text())))
 }

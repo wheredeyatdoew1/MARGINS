@@ -109,7 +109,11 @@ the margin where it is met clean: KICK POWER says how far that carries, KICK ACC
 aim sways. A mishit wobbles, a post is a post, and a hand in the way blocks it. On fourth down your club suggests the punt or the
 posts: Q and E call something else (punt and field goal come after the last play). After a touchdown you kick for one, or call a
 play and go for two from the two yard line. On a kickoff Q and E change between deep and onside, which has to go ten yards. Stand
-still in your own end zone with a kick for a touchback.
+still in your own end zone with a kick for a touchback. Every press kicks: a weak one barely travels, and who never lets go or never
+presses sees the kicker go by themself after a while.
+
+After a play you stand in the huddle and nothing is chosen for you; the coach's pick only has a mark in the list. Walk out, and a
+card at the top says RUN, RPO, OPTION, PLAY ACTION, PUNT or FIELD GOAL.
 
 PLAYBOOKS (in the menu under CREATION CENTER) is where books are put together and plays are drawn. Press somebody on the field from
 above and pull: that is the way they run, or where they go to block if they are set to BLOCKS. MOVE PLAYERS changes where they stand, MOTION where they go before the snap, a right click takes
@@ -228,6 +232,16 @@ do. THE STAFF has who works on whom, which three traits they put first, and how 
 INSEPARABLE to BROKEN; who is not backed any longer is let go after the season. Coordinators call the plays of a game, watched or
 worked out, and a head coach who doesn't let them does it instead.
 
+TRADES is between any two clubs: pick one, look at their players and picks beside yours, and put up to six on either side. It says
+how much they like it, what it does to both caps and what they would also want. Every club's picks for three years, who is on the
+block and what was traded are beside it. On a day without games the first page says NO GAME SELECTED, and a game on a later day asks
+before it skips any.
+
+CHANNELS has up to eight broadcasters who take turns showing the games. Each has a logo (from the logo maker), colors, a studio, two
+hosts, four dials for its personality, a team it likes, and a scoreboard of its own: where it is, how it is laid out, its shape, its
+paint, and what it shows. Some weeks a channel has a show: two at a desk, the plays of the week again on the field, players before a
+microphone and coaches in their office, all of it about the games that were played.
+
 MEDIA has seventeen desks that only know what anybody could (scouting and box scores), what people post, and interviews about
 the game that was really played. In a league game posts come up on the left as things happen.
 
@@ -266,7 +280,7 @@ them, several at once with SHIFT or a box around them. LAYERS lists them: drag t
 evenly, flip, copy and paste, zoom with the wheel; CTRL+Z takes a step back. It is kept as an SVG that holds its layers, so it can be opened again and changed.
 
 A unit has seven parts, each in ten makes: STOCK, SLAB, BLADE, CURVE, BRUTE, GUARD, RAPTOR, ACE, DIVA and SIREN, and there are twenty
-six heads. What a part looks like is what it hits, weighs and reaches with.
+heads. What a part looks like is what it hits, weighs and reaches with.
 
 W A S D or the left stick choose, SPACE or A does it, Q and E or the shoulders go through the tabs, ESC or B goes back, and the
 mouse does all of it, its wheel for lists.
@@ -338,6 +352,7 @@ them is up to their style (patient, downhill or bouncer, by what they are best a
     cargo run --profile quick -- pages --plays 8 --seed 5        # pictures of every page of a franchise (--at 21,28: only these)
     cargo run --profile quick -- night --at 900,2400             # and of a league game
     cargo run --profile quick -- recap --seed 7 --plays 2 --at 100,400   # a play of a simulated game, played again (the third large one)
+    cargo run --profile quick -- newsroom --seed 7 --plays 1 --at 1,2,4   # parts of a channel's show (998: all of it, as it goes)
     cargo run --profile quick -- draft --seed 5 --at 0,4      # the scenes of these picks (--side 1: a league's first draft)
     cargo run --profile quick -- crew --size 2400x1350           # pilots side by side, their faces and heads
 
@@ -357,6 +372,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
 - `src/recap.rs` shows such a play from two cameras, on a page (`src/office/again.rs`) or as a cutaway; `src/arena.rs` the field and stands around it.
+- `src/league/channels.rs` the channels, `src/league/report.rs` what a show is about and who says what; `src/newsroom.rs` the show, `src/studios.rs` the studios, `src/scoreboard.rs` the boards, `src/office/channels.rs` their pages; `src/office/trades.rs` the page for trades.
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
 - `src/ahead.rs` a play worked out without being played; `src/traffic.rs` how they get by each other; `src/pause.rs` the menu behind ESC; `src/marks.rs` shapes and letters of crests and logos, `src/office/maker.rs` the logo maker; `src/trace.rs` pictures into shapes;
   `src/desk.rs` and `src/offices.rs` staff and where they sit; `src/league/teams.rs` clubs nobody has seen before, `src/league/coaches.rs` what there is to say about staff.

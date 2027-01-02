@@ -75,8 +75,8 @@ fn called(p: &Play, looks: Option<u32>) -> Wants {
             _ => Wants::Kick(kicks::GOAL),
         };
     }
-    if p.kick != 0 {
-        return Wants::Kick(p.kick);
+    if p.kick != 0 || p.hint != 0 {
+        return Wants::Kick(if p.kick != 0 { p.kick } else { p.hint });
     }
     match runs(p.call) {
         // (Then it isn't settled yet; but it is a play and no kick.)
@@ -255,7 +255,7 @@ pub fn from(p: &Play) -> Option<From> {
 
 /// They line up for the next one at once; or it is over.
 fn goes(p: &mut Play) {
-    (p.asks, p.picks, p.wants, p.hike) = (0, 0, 0, 0);
+    (p.asks, p.picks, p.wants, p.hike, p.talks, p.hint) = (0, 0, 0, 0, 0, 0);
     if p.over != 0 {
         (p.phase, p.clock) = (OVER, 0.01);
     } else {

@@ -25,6 +25,15 @@ pub fn hands() -> &'static rayon::ThreadPool {
     &HANDS
 }
 
+/// And two or three more for whatever this very picture needs: they never stand behind something that is being made.
+static QUICK: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
+    let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 3).clamp(2, 4);
+    rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("bends{i}")).build().expect("threads")
+});
+pub fn quick() -> &'static rayon::ThreadPool {
+    &QUICK
+}
+
 /// A number for whatever tells two things apart.
 pub fn key(t: impl std::fmt::Debug) -> u64 {
     format!("{t:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)).max(1)
@@ -369,6 +378,13 @@ pub const HAIR: f32 = 0.45;
 /// The same, but only so far round one way (degrees): its light shows in the air.
 pub fn spot(at: Vec3, to: Vec3, wide: f32, reach: f32, c: [u8; 3], by: f32) -> Lamp {
     Lamp { to: (to - at).normalize_or(Vec3::NEG_Y), cone: wide.to_radians().cos(), ..lamp(at, reach, c, by) }
+}
+
+/// What lights a scene, whoever's it is: plain light, a touch of white. A club's own colour is only ever an accent in it.
+pub const PLAIN: [u8; 3] = [244, 246, 250];
+/// That light with so much (0 to 1) of somebody's colour in it.
+pub fn tinted(c: [u8; 3], by: f32) -> [u8; 3] {
+    margins::clay::mix(PLAIN, c, by)
 }
 
 /// A lamp of this colour, so strong.

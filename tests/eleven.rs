@@ -718,3 +718,54 @@ fn a_new_play_at_the_line_bumps_nobody() {
     println!("{bumps} bumps, {down} frames on the ground");
     assert!(bumps <= 3 && down < 30, "{bumps} bumps, {down} frames on the ground");
 }
+
+/// Whoever calls their own plays finds everybody in the huddle before each of them, with any clock: nothing is called for
+/// them, nobody lines up and no time goes by, until they have. Then it takes as long as it takes to get to the line.
+#[test]
+fn nothing_is_called_for_whoever_calls_their_own() {
+    let y = seven::YARD;
+    std::thread::scope(|s| {
+        for (clock, side, down) in [(pace::FAST, 0, 1), (pace::BROADCAST, 0, 1), (pace::FULL, 0, 1), (pace::BROADCAST, 0, 4), (pace::FAST, 1, 1), (pace::BROADCAST, 1, 1)] {
+            s.spawn(move || {
+                let mut app = field(1, 0);
+                frames(&mut app, 1);
+                let (e, mut p) = seat(&app);
+                (p.mine, p.then_kick, p.then_down, p.then_spot, p.then_first, p.phase, p.chooses, p.runs) = (p.then_club ^ side, 0, down, -25.0 * y, -15.0 * y, play::FRESH, 3, 1);
+                p.winds(clock, 20.0);
+                app.world.insert(e, p);
+                frames(&mut app, 2);
+                let (left, n) = (seat(&app).1.left, seat(&app).1.count);
+                // (Whatever is pressed.)
+                for t in 0..60 * 12 {
+                    let e = seat(&app).0;
+                    app.world.insert(e, Pad { buttons: if t % 40 < 6 { margins::SNAP } else if t % 40 > 30 { margins::JUKE_RIGHT } else { 0 }, ..Default::default() });
+                    frames(&mut app, 1);
+                    let p = seat(&app).1;
+                    assert_eq!((p.phase, p.talks, p.kick, p.count, p.hint), (play::SET, 1, 0, n, if down == 4 { margins::kicks::PUNT } else { 0 }), "clock {clock}, side {side}, {t}");
+                }
+                app.world.insert(seat(&app).0, Pad::default());
+                let (e, p) = seat(&app);
+                assert!((p.left - left).abs() < 0.1 || clock == pace::FULL, "{} s went by", left - p.left);
+                let h: Vec<glam::Vec3> = app.world.query_ref::<(&Limb, &Transform)>().filter(|x| x.0.limb == body::PELVIS as u32 && men(&app).iter().any(|m| m.0 == x.0.of && m.1.team == 0)).map(|x| x.1.pos).collect();
+                let mid = h.iter().sum::<glam::Vec3>() / h.len() as f32;
+                let far = h.iter().map(|x| x.distance(mid)).fold(0.0f32, f32::max);
+                assert!(h.len() == 11 && far < 3.4, "{} of them, {far} m apart", h.len());
+                // One is picked: they go, and it is snapped as soon as whoever plays asks for it.
+                let k = if down == 4 { margins::kicks::number(&p, margins::kicks::PUNT) } else if side == 1 { 3 } else { 9 };
+                app.world.insert(e, Play { asks: seven::asks(k, false, side == 1), ..p });
+                let mut t = 0;
+                while seat(&app).1.phase != play::LIVE {
+                    let (e, p) = seat(&app);
+                    assert!(p.phase != play::SET || t < 3 || p.talks == 0);
+                    app.world.insert(e, Pad { buttons: if t % 30 < 6 && t > 10 && side == 0 { margins::SNAP } else { 0 }, ..Default::default() });
+                    frames(&mut app, 1);
+                    t += 1;
+                    assert!(t < 60 * 25, "never snapped");
+                }
+                let p = seat(&app).1;
+                println!("clock {clock} side {side} down {down}: {far:.1} m, snapped after {:.1} s, kick {}", t as f32 / 60.0, p.kick);
+                assert_eq!(p.kick, if down == 4 { margins::kicks::PUNT } else { 0 });
+            });
+        }
+    });
+}

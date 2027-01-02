@@ -532,7 +532,7 @@ impl Bay {
             rest = more;
         }
         use rayon::prelude::*;
-        let done: Vec<Posed> = stand::hands().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(&act, own)).collect());
+        let done: Vec<Posed> = stand::quick().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(&act, own)).collect());
         let there = !m.idx.is_empty() && match self.live {
             None => { self.live = r.add_model(&m); self.live.is_some() }
             Some(old) => r.swap_model(old, &m),
@@ -589,15 +589,15 @@ impl Bay {
         let [own, others] = self.visit.paints?;
         let shot = self.shots.get(self.at)?.0;
         let mut i = stand::lit([size.0, size.1], view, [8, 9, 14], self.pieces.clone());
-        let (a, b) = (mix(own.base, [255; 3], 0.20), mix(others.base, [255; 3], 0.20));
+        let (a, b) = (stand::tinted(own.base, 0.25), stand::tinted(others.base, 0.30));
         let dim = |c: Rgb, by: f32| c.map(|c| (c as f32 / 255.0).powf(2.2) * by);
         i.key = v(0.66, 0.60, 0.40).normalize();
         i.rim = v(-0.80, 0.42, -0.42).normalize();
         // (A pod's screen throws its own light on whoever sits there.)
         let glow = |k: usize, by: f32| { let (at, yaw, _) = PLACES[k]; lamp(at + turned(yaw) * v(0.45, 1.55, -0.25), 3.0, [176, 214, 236], by) };
         let (mid, reach, lamps, light) = match shot {
-            Talk(_) => (v(-0.2, 1.0, 0.0), 2.8, [spot(v(1.6, 3.6, 1.4), v(0.0, 1.0, 0.0), 26.0, 6.5, [255, 236, 206], 11.0), glow(1, 1.5), glow(2, 1.5), spot(v(-1.6, 3.4, -1.8), v(0.1, 1.2, 0.0), 24.0, 6.0, a, 10.0)], 0.60),
-            Close(_) => { let (at, yaw, _) = PLACES[1]; (at + v(0.0, 1.1, 0.0), 2.6, [glow(1, 0.75), lamp(at + turned(yaw) * v(0.9, 1.9, 1.5), 3.0, mix(a, [255; 3], 0.45), 0.60), glow(2, 1.2), lamp(v(-8.6, 3.0, 0.0), 5.0, b, 2.0)], 0.62) }
+            Talk(_) => (v(-0.2, 1.0, 0.0), 2.8, [spot(v(1.6, 3.6, 1.4), v(0.0, 1.0, 0.0), 26.0, 6.5, [255, 236, 206], 11.0), glow(1, 1.5), glow(2, 1.5), spot(v(-1.6, 3.4, -1.8), v(0.1, 1.2, 0.0), 24.0, 6.0, a, 7.0)], 0.60),
+            Close(_) => { let (at, yaw, _) = PLACES[1]; (at + v(0.0, 1.1, 0.0), 2.6, [glow(1, 0.75), lamp(at + turned(yaw) * v(0.9, 1.9, 1.5), 3.0, a, 0.50), glow(2, 1.2), lamp(v(-8.6, 3.0, 0.0), 5.0, b, 1.3)], 0.62) }
             Rows => (v(-3.6, 0.8, 0.8), 7.5, [glow(0, 1.6), glow(1, 1.6), glow(2, 1.6), lamp(v(-8.2, 3.2, 0.0), 7.0, b, 3.0)], 0.95),
             Leaves => (v(-3.4, 0.9, -2.8), 5.0, [glow(0, 2.2), glow(1, 1.4), lamp(v(-2.2, 3.4, -2.6), 5.5, [255, 232, 200], 2.6), lamp(v(-8.2, 3.2, -4.0), 7.0, b, 3.0)], 0.95),
         };
@@ -605,7 +605,7 @@ impl Bay {
             key: [1.20 * light, 1.12 * light, 1.02 * light],
             sky: if matches!(shot, Rows | Leaves) { [0.225, 0.250, 0.365] } else { [0.170, 0.195, 0.300] },
             ground: [0.095, 0.092, 0.120],
-            rim: dim(a, 0.55),
+            rim: dim(a, 0.40),
             haze: dim(mix(a, [120, 140, 190], 0.5), 0.050).map(|x| x + 0.010),
             thick: 0.045,
             beams: 0.40,

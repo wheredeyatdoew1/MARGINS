@@ -160,7 +160,7 @@ pub fn by_hand(men: &mut [Man], i: usize, pig: &Pig, p: &mut Play, pad: &Pad, fr
             kicks::aim(p, pad, dt);
         }
         let by = (fresh & (JUKE_RIGHT | RB) != 0) as i32 - (fresh & (JUKE_LEFT | LB) != 0) as i32;
-        if by != 0 {
+        if by != 0 && p.talks == 0 {
             seven::call(men, p, by);
         }
         return o;

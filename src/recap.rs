@@ -105,7 +105,14 @@ impl Recap {
         self.ends();
         let (stop, (to, coming)) = (Arc::new(AtomicBool::new(false)), channel());
         let (b, s) = (a.clone(), stop.clone());
-        std::thread::spawn(move || drop(to.send(restage::find(&b.f, &scenes, &b.from, &b.want, TRIES, threads(alone), &s))));
+        std::thread::spawn(move || {
+            // (One at a time: whoever goes from one to the next waits until the last one has let go of its fields.)
+            static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+            if !s.load(Relaxed) {
+                let _ = to.send(restage::find(&b.f, &scenes, &b.from, &b.want, TRIES, threads(alone), &s));
+            }
+        });
         self.coming = Some((stop, coming));
         (self.ask, self.fails, self.waits, self.t, self.runs) = (Some(a), false, 0.0, 0.0, false);
     }
