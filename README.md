@@ -379,7 +379,7 @@ The same seed and the same hands give the same game, bit for bit (`hash` in what
   screens and the strip show; `src/light.rs` the light of day, dusk and night. The drawn look of builds up to 27 is still in every material (`cel`):
   `round: false` in `light.rs` brings it back on the field.
 - `src/draft.rs` the scenes of a draft: its shots, who is in them and the words beside them; `acting.rs` how everybody moves in them, `actor.rs` a pilot's body that can, `sets.rs` the hall, the room to wait in and the homes.
-- `src/recap.rs` shows such a play from two cameras, on a page (`src/office/again.rs`) or as a cutaway; `src/arena.rs` the field around it.
+- `src/recap.rs` shows such a play from two cameras, on a page (`src/office/again.rs`) or as a cutaway, on the real field (`src/stage.rs`, `bowl.rs`).
 - `src/league/channels.rs` the channels, `src/league/report.rs` what a show is about and who says what; `src/newsroom.rs` the show, `src/studios.rs` the studios, `src/scoreboard.rs` the boards, `src/office/channels.rs` their pages; `src/office/trades.rs` the page for trades.
 - `src/settings.rs` everything somebody can set for themselves, and its page; none of it touches the game itself. `MARGINS_SET=Quality=LOW,Rate=ON` sets some for one run.
 - `src/ahead.rs` a play worked out without being played; `src/traffic.rs` how they get by each other; `src/pause.rs` the menu behind ESC; `src/marks.rs` shapes and letters of crests and logos, `src/office/maker.rs` the logo maker; `src/trace.rs` pictures into shapes;
