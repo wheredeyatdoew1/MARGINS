@@ -434,7 +434,7 @@ mod tests {
                 assert!(s == show(&l, k, w).unwrap() && s.items.len() >= 10 && !s.heads.is_empty());
                 assert!(s.items[0].scene == Scene::Title && s.items.last().unwrap().scene == Scene::End);
                 for i in &s.items {
-                    assert!(i.text.is_ascii() && !i.text.contains(['{', '}']) && !i.text.contains("  ") && !i.text.contains(".."), "{i:?}");
+                    assert!(i.text.is_ascii() && !i.text.contains(['{', '}']) && !i.text.contains("  ") && !i.text.replace("...", "").contains(".."), "{i:?}");
                     match i.scene {
                         Scene::Play(g, n) => { plays += 1; assert!(worth(&l.game(g).unwrap().played.as_ref().unwrap().snaps[n])) }
                         Scene::Player(..) => talks += 1,

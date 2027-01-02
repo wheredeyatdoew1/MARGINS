@@ -23,6 +23,7 @@ mod lineup;
 mod lane;
 mod lens;
 mod light;
+mod scoreboard;
 mod screens;
 mod show;
 mod sideline;

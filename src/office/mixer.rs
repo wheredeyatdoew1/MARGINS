@@ -237,6 +237,7 @@ impl Office {
             Page::Kit(club) => self.paints(club, c),
             Page::About(club) => self.brands_in(club, c),
             Page::Maker(_) => self.dyes_it(c),
+            Page::Channel(k) => self.airs_in(k, c),
             _ => {}
         }
     }

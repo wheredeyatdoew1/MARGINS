@@ -28,7 +28,7 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k == super::maker::NAME { (super::setup::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if let Some(l) = super::channels::long(k) { l } else if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k == super::maker::NAME { (super::setup::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.

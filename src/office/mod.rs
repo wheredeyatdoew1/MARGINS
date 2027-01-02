@@ -6,6 +6,7 @@ mod again;
 pub(crate) mod bay;
 mod before;
 mod bracket;
+pub mod channels;
 mod coach;
 mod home;
 pub(crate) mod live;
@@ -75,6 +76,9 @@ pub enum Page {
     About(u8),
     /// Where somebody draws its logo.
     Maker(u8),
+    /// One of the channels; its show about a week.
+    Channel(u8),
+    Show(u8, u8),
     /// A new league, before it begins.
     Found,
     /// The jobs are handed out.
@@ -209,6 +213,8 @@ pub enum Do {
     Make(maker::Make),
     /// In the trade center.
     Barter(trades::Barter),
+    /// About a channel.
+    Chan(channels::Chan),
 }
 
 /// What the window has to do about it.
@@ -280,6 +286,9 @@ pub struct Office {
     pub swaps: Vec<Swap>,
     shopped: Uid,
     trades: trades::Trades,
+    /// What the shows are about that were looked at, and how often somebody at a desk was changed.
+    heads: (u64, HashMap<(u8, u32), Vec<String>>),
+    faced: u32,
     /// Whose place on the chart is to be given to somebody else.
     placing: Option<u8>,
     week: u32,
@@ -339,7 +348,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, trades: Default::default(), placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, trades: Default::default(), placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(), heads: Default::default(), faced: 0,
         }
     }
 
@@ -506,6 +515,7 @@ impl Office {
             Page::Before(_) => Page::Before(0),
             Page::About(_) => Page::About(0),
             Page::Maker(_) => Page::Maker(0),
+            Page::Channel(_) => Page::Channel(0),
             p => p,
         }
     }
@@ -761,7 +771,7 @@ impl Office {
                 return Event::Nothing;
             }
             Do::Named(k) => {
-                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it(if let Page::Maker(c) = self.at { c } else { 0 }) } else if k == maker::NAME { self.name_of_it() } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it() } else if k == maker::NAME { self.name_of_it() } else if channels::long(k).is_some() { self.aired(k) } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
@@ -789,6 +799,7 @@ impl Office {
                 return Event::Nothing;
             }
             Do::Speed(k) => self.hire.speed = k,
+            Do::Chan(c) => return self.tunes(c),
             Do::Load(k) => {
                 self.slot = k as usize;
                 self.l = League::load(k as usize);
@@ -807,6 +818,7 @@ impl Office {
                 return match self.at {
                     Page::Kit(c) => self.wears(c, d),
                     Page::About(_) => self.brands(d),
+                    Page::Channel(_) => { if let Do::Slot(k) = d { self.wardrobe.slot = k.min(1) } Event::Nothing }
                     Page::Coach(..) => self.recast(d),
                     _ => self.shapes(d),
                 };
@@ -1312,7 +1324,7 @@ impl Office {
         // (The pages of a club that has colours of its own for them, and all of them for whoever runs it. What is between two
         // clubs is neither's.)
         if let Some(two) = l.as_ref().filter(|_| !matches!(self.at, Page::Start | Page::Before(_))).and_then(|l| {
-            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Maker(c) | Page::Kit(c) | Page::Coach(c, _) => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
+            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) | Page::Coach(c, _) => Some(c), Page::Maker(c) if c < channels::MAKES => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
             l.club(c).brand.ui
         }) {
             kit::dyed(p.out, two);

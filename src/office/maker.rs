@@ -2,7 +2,7 @@
 //! moved, turned and painted with the mouse, the keys or a controller, as in any drawing program. What comes of it is kept as
 //! an SVG file beside the other pictures, and can be opened here again.
 
-use super::pages::{EDGE, P, TOP, color, second};
+use super::pages::{EDGE, P, TOP};
 use super::{Do, Office, Page};
 use crate::kit::{self, BONE, C, DIM, Face, INK, LIT, LINE, PANEL, ROW, on};
 use glam::Vec2;
@@ -94,6 +94,9 @@ enum Hold {
 #[derive(Default)]
 pub struct Maker {
     pub mark: Mark,
+    /// The letters and both colours of whoever it is for.
+    short: String,
+    two: [C; 2],
     /// What is chosen, from below, and into which group somebody has gone.
     pub sel: Vec<usize>,
     into: u16,
@@ -268,6 +271,12 @@ impl Office {
     /// Somebody begins: with the logo the club has if it was made here, else with its crest.
     pub(super) fn makes(&mut self, c: u8) {
         let Some(l) = &self.l else { return };
+        if let Some(ch) = Self::airs_it(l, c) {
+            let mut mark = ch.mark.clone();
+            mark.tidies(&[]);
+            self.maker = Maker { mark, since: 9.0, zoom: 1.0, hand: std::mem::take(&mut self.maker.hand), short: ch.short.clone(), two: ch.colors, ..Default::default() };
+            return;
+        }
         let sign = super::about::sign_of(l, c);
         let old = match &sign {
             Sign::Picture(n) if n.ends_with(".svg") => brand::folder().and_then(|f| std::fs::read_to_string(f.join(n)).ok()).and_then(|t| Mark::reads(&t)),
@@ -279,10 +288,17 @@ impl Office {
         };
         let mut mark = old.unwrap_or_else(|| Mark { halo: true, ..marks::crest(&CLUBS[c as usize].short, k) });
         mark.tidies(&[]);
-        self.maker = Maker { mark, since: 9.0, zoom: 1.0, hand: std::mem::take(&mut self.maker.hand), ..Default::default() };
+        self.maker = Maker { mark, since: 9.0, zoom: 1.0, hand: std::mem::take(&mut self.maker.hand), short: CLUBS[c as usize].short.clone(), two: super::about::two(l, c), ..Default::default() };
     }
 
+    /// The channel whose logo it is, if it isn't a club's.
+    fn airs_it(l: &League, c: u8) -> Option<&margins::league::channels::Channel> {
+        l.channels.get(c.checked_sub(super::channels::MAKES)? as usize)
+    }
     fn inks_of(l: &League, c: u8) -> Inks {
+        if let Some(ch) = Self::airs_it(l, c) {
+            return ch.inks();
+        }
         brand::inks(c as usize, super::about::two(l, c))
     }
 
@@ -294,7 +310,7 @@ impl Office {
         let side = (h - 118.0).min(w * 0.42);
         let cx = x + lw + 24.0;
         self.maker.back();
-        self.lies(p, &inks, c, cx, y, side);
+        self.lies(p, &inks, cx, y, side);
         self.layers(p, &inks, x, y, lw, h);
         // What there is to do with what is chosen, and with all of it.
         let it = &self.maker;
@@ -326,14 +342,14 @@ impl Office {
         let (ty, th) = (y + 58.0, h - 58.0);
         match self.maker.tab {
             0 => self.shapes_of_it(p, rx, ty, rw, th),
-            1 => self.letters_of_it(p, c, rx, ty, rw),
+            1 => self.letters_of_it(p, rx, ty, rw),
             2 => self.colors_of_it(p, &inks, rx, ty, rw, th),
             _ => self.place_of_it(p, rx, ty, rw),
         }
     }
 
     /// The mark itself, and how small it can be.
-    fn lies(&mut self, p: &mut P, inks: &Inks, c: u8, x: f32, y: f32, side: f32) {
+    fn lies(&mut self, p: &mut P, inks: &Inks, x: f32, y: f32, side: f32) {
         let z = p.k;
         let small = 92.0;
         let box_ = [x, y, side, side];
@@ -376,7 +392,7 @@ impl Office {
         kit::clip(p.out, first, [x * z, y * z, (x + side) * z, (y + side) * z]);
         if !moving && self.maker.since >= 0.22 {
             // (On the club's colours, and on dark and light, as small as on a score board.)
-            for (i, ground) in [color(c), second(c), INK].into_iter().enumerate() {
+            for (i, ground) in [self.maker.two[0], self.maker.two[1], INK].into_iter().enumerate() {
                 let (sx, sy) = (x + side - (3 - i) as f32 * (small * 0.62 + 6.0) - 4.0, y + side - small * 0.62 - 10.0);
                 p.rect(sx, sy, small * 0.62, small * 0.62, ground, 1.0);
                 kit::drawn(p.out, key, (sx + small * 0.31) * z, (sy + small * 0.31) * z, small * 0.54 * z, |n| drawn().flat(n));
@@ -578,8 +594,8 @@ impl Office {
         p.button(Do::Make(Make::Swaps), word, x, y + h - 46.0, w, 40.0, false);
     }
 
-    fn letters_of_it(&mut self, p: &mut P, c: u8, x: f32, y: f32, w: f32) {
-        let now = self.word_of_it(c);
+    fn letters_of_it(&mut self, p: &mut P, x: f32, y: f32, w: f32) {
+        let now = self.word_of_it();
         let own = self.maker.one().and_then(|q| match &q.what { What::Word(s, _) => Some(*s), _ => None });
         p.head(if own.is_some() { "SELECTED TEXT" } else { "NEW TEXT" }, x, y + 8.0, w);
         self.field(p, WORD, &now, x, y + 30.0, w, 50.0);
@@ -700,10 +716,10 @@ impl Office {
     }
 
     /// The word that is chosen, or the club's letters for a new one.
-    pub(super) fn word_of_it(&self, c: u8) -> String {
+    pub(super) fn word_of_it(&self) -> String {
         match self.maker.one().map(|q| &q.what) {
             Some(What::Word(_, t)) => t.clone(),
-            _ => CLUBS[c as usize].short.clone(),
+            _ => self.maker.short.clone(),
         }
     }
     pub(super) fn words_it(&mut self, t: String) {
@@ -815,8 +831,7 @@ impl Office {
                 (it.into, it.sel) = (g, vec![i]);
             } else if matches!(it.mark.pieces[i].what, What::Word(..)) {
                 (it.sel, it.tab) = (vec![i], 1);
-                let Page::Maker(c) = self.at else { return true };
-                self.typing = Some((WORD, self.word_of_it(c)));
+                self.typing = Some((WORD, self.word_of_it()));
                 return true;
             }
         }
@@ -1093,7 +1108,7 @@ impl Office {
 
     pub(super) fn making(&mut self, d: Make) {
         let Page::Maker(c) = self.at else { return };
-        let word = self.word_of_it(c);
+        let word = self.word_of_it();
         // (Whoever still calls a layer something is done with that.)
         if self.typing.as_ref().is_some_and(|t| t.0 == NAME) && let Some((k, t)) = self.typing.take() {
             self.named(k, t.trim().to_string());
@@ -1166,6 +1181,12 @@ impl Office {
             Make::Afresh => {
                 if self.asked(Do::Make(d)) {
                     let Some(l) = &self.l else { return };
+                    if let Some(ch) = Self::airs_it(l, c) {
+                        let mark = ch.came_as();
+                        self.maker.changes(0);
+                        (self.maker.mark, self.maker.sel, self.maker.into) = (mark, vec![0], 0);
+                        return;
+                    }
                     let k = l.club(c).came.as_ref().map_or(super::about::shape(c), |x| x.crest);
                     self.maker.changes(0);
                     self.maker.mark = Mark { halo: true, pieces: marks::crest(&CLUBS[c as usize].short, k).pieces.into_iter().take(1).collect(), groups: Vec::new() };
@@ -1309,6 +1330,15 @@ impl Office {
         let Some(l) = &mut self.l else { return };
         if self.maker.mark.pieces.iter().all(|q| q.hide) {
             return self.say("THE LOGO IS EMPTY: ADD A SHAPE FIRST");
+        }
+        if c >= super::channels::MAKES {
+            let Some(ch) = l.channels.get_mut((c - super::channels::MAKES) as usize) else { return };
+            (ch.mark, self.maker.new) = (self.maker.mark.clone(), false);
+            let name = ch.name.clone();
+            self.touched();
+            self.save();
+            self.back();
+            return self.say(format!("LOGO SAVED FOR {name}"));
         }
         let svg = self.maker.mark.svg(&Self::inks_of(l, c));
         match brand::makes(&CLUBS[c as usize].short, &svg) {

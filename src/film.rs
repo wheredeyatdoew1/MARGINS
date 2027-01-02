@@ -657,6 +657,25 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
             all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo]), make(&[Make::Shape(44), Make::Step(0, 30), Make::Shape(40), Make::Step(0, -30), Make::Step(5, 4), Make::All(true), Make::Group, Make::Tab(3), Make::Near(1)])];
         }
+        // (The channels: all of them, then everything about one of them: MARGINS_CHANNEL.)
+        "channels" => {
+            use crate::office::channels::{Chan, MAKES};
+            if let Some(l) = &mut o.l {
+                l.you = Some(1);
+                while l.new_channel() {}
+                // (As many weeks as there have to be for one to have shows.)
+                (0..3).for_each(|_| drop(l.advance_week()));
+            }
+            let k = std::env::var("MARGINS_CHANNEL").ok().and_then(|k| k.parse().ok()).unwrap_or(1u8);
+            all = vec![vec![Do::Open(crate::office::CHANNELS)], vec![Do::Open(Page::Channel(k)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Chan(Chan::Turn(1, 1))], vec![Do::Chan(Chan::Turn(1, 1)), Do::Chan(Chan::Turn(0, 1)), Do::Chan(Chan::Turn(4, 1))], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Open(Page::Maker(MAKES + k))]];
+        }
+        // (Every channel's scoreboard, and then its look.)
+        "boards" => {
+            if let Some(l) = &mut o.l {
+                while l.new_channel() {}
+            }
+            all = (0..8).map(|k| vec![Do::Open(Page::Channel(k)), Do::Sub(1)]).collect();
+        }
         "trades" => {
             use crate::office::trades::{Barter, Thing};
             if let Some(l) = &mut o.l {
@@ -846,6 +865,11 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     (ui.crew.names, ui.crew.full) = (n.names(), n.full());
     ui.crew.take(&mut r, true);
     ui.watches = true;
+    (ui.channel, ui.records) = crate::window::shown_by(&l, id);
+    // (MARGINS_CHANNEL: this one shows it.)
+    if let Some(k) = std::env::var("MARGINS_CHANNEL").ok().and_then(|k| k.parse::<usize>().ok()) {
+        ui.channel = Some(margins::league::channels::Channel::came(k, 1));
+    }
     let film = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
     let dt = app.cfg.frame_ns as f32 * 1e-9;
     let px = (size.0 as f32, size.1 as f32);

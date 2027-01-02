@@ -124,6 +124,8 @@ impl Office {
             self.words_it(t);
         } else if k == super::maker::NAME {
             self.names_it(t);
+        } else if super::channels::long(k).is_some() {
+            self.airs_as(k, t);
         } else if k >= super::who::WHO {
             self.who_is(k, t);
         } else if k >= about::WRITES {

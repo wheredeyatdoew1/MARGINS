@@ -206,13 +206,13 @@ fn sign(k: usize, short: &str) -> Mark {
         // A card with a wire across it.
         0 => vec![shape(6, d, [0.0; 2], [0.98, 0.72]), shape(16, s, [0.0, 0.50], [1.0, 0.42]), word(2, short, f, [0.0, -0.10], 0.34), shape(22, l, [0.74, -0.52], [0.10; 2])],
         // A mouth that shouts.
-        1 => vec![shape(7, f, [0.0; 2], [1.0, 1.02]), shape(40, s, [0.0, 0.46], [0.62, 0.36]), word(1, short, s, [0.02, -0.16], 0.27)],
+        1 => vec![shape(7, f, [0.0; 2], [1.0, 1.02]), shape(40, s, [0.0, 0.46], [0.62, 0.36]), word(1, short, s, [0.02, -0.16], 0.215)],
         // The moon over a screen.
         2 => vec![shape(11, f, [0.0, -0.02], [1.02; 2]), shape(11, d, [0.30, -0.24], [0.84; 2]), word(4, short, s, [0.20, 0.20], 0.36), shape(24, l, [0.40, -0.52], [0.16; 2])],
         // A gear with a bite out of it.
         3 => vec![shape(52, f, [0.0; 2], [1.0; 2]), shape(16, d, [0.0; 2], [1.06, 1.15]), word(0, short, s, [0.0, 0.0], 0.31)],
         // A ball that leaves lines behind it.
-        4 => vec![shape(18, f, [-0.22, 0.0], [0.78, 0.72]), shape(25, s, [0.40, 0.0], [0.58, 0.62]), word(1, short, d, [0.36, 0.0], 0.25)],
+        4 => vec![shape(18, f, [-0.22, 0.0], [0.78, 0.72]), shape(25, s, [0.40, 0.0], [0.62, 0.64]), word(1, short, d, [0.40, 0.0], 0.185)],
         // Three hills and the sun.
         5 => vec![shape(25, f, [0.0; 2], [1.0; 2]), shape(46, s, [0.0, 0.20], [0.66, 0.44]), word(2, short, l, [0.0, -0.34], 0.20)],
         // Dots that fall apart.
@@ -237,6 +237,11 @@ impl Channel {
     pub fn inks(&self) -> Inks {
         let dark = self.colors.iter().min_by_key(|c| bright(**c)).copied().unwrap_or([0; 3]);
         [self.colors[0], self.colors[1], [0xfb, 0xfa, 0xf5], if bright(dark) < 210 { crate::clay::mix(dark, [0; 3], 0.55) } else { [0x14, 0x15, 0x1b] }]
+    }
+    /// The logo it came with, in its own letters; of one that was made from nothing the letters on a card.
+    pub fn came_as(&self) -> Mark {
+        let k = CAME.iter().position(|c| c.show == self.show || c.name == self.name).unwrap_or_else(|| self.short.bytes().map(usize::from).sum::<usize>() % MOST);
+        sign(k, &self.short)
     }
     /// What its sign is known by: another number whenever something about it has changed.
     pub fn stamp(&self) -> u64 {
@@ -271,7 +276,9 @@ impl League {
             return None;
         }
         let at = self.games.iter().filter(|o| o.year == g.year && o.week == g.week && o.id < g.id).count();
-        Some((at + g.week as usize + g.year as usize) % n)
+        // (Every week begins with another one, so that nobody is on the same one all year.)
+        let from = Rng::stream(self.seed ^ ((g.year as u64) << 16) ^ g.week as u64, "carries").next_u64() as usize % n;
+        Some((at + from) % n)
     }
     pub fn channel_of(&self, g: &Game) -> Option<&Channel> {
         self.channels.get(self.carried(g)?)

@@ -108,6 +108,8 @@ impl Office {
                     Page::Tab(9) => o.draft(p, l),
                     Page::Tab(10) => o.people(p, l),
                     TRADES => o.trading(p, l),
+                    super::CHANNELS => o.channels(p, l),
+                    Page::Channel(k) => o.channel(p, l, k),
                     PICTURE => o.chances(p, l),
                     Page::Tab(_) => o.media(p, l),
                     Page::Game(id) => o.game(p, l, id),
@@ -1311,7 +1313,7 @@ impl Office {
     fn media(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("CHANNELS", Do::Sub(4)), ("TRANSACTIONS", Do::Sub(5))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("TRANSACTIONS", Do::Sub(4))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let (y, h) = (TOP + 54.0, p.h - 72.0 - TOP - 54.0);
         match sub {
@@ -1329,9 +1331,9 @@ impl Office {
                     yy = p.para(Face::Mono, 12.0, &t.text, rx, yy + 20.0, rw, 3, BONE) + 12.0;
                 }
             }
-            5 => self.wire(p, l, x, y, w, h),
+            4 => self.wire(p, l, x, y, w, h),
             2 => self.talks(p, l, x, y, w, h),
-            3 => {
+            _ => {
                 let list: Vec<_> = margins::league::press::outlets().collect();
                 let (cw, one) = ((w - 40.0) / 3.0, (h / 6.0).min(110.0));
                 for (i, (n, beat, tone)) in list.into_iter().enumerate() {
@@ -1340,20 +1342,6 @@ impl Office {
                     p.rect(cx, cy, 6.0, one - 12.0, if tone == Tone::Scornful { RED } else { BONE }, 1.0);
                     p.t(Face::Wide, 16.0, n, cx + 26.0, cy + (one - 12.0) * 0.36, BONE);
                     p.t(Face::Mono, 12.0, &format!("{beat} / {}", if tone == Tone::Scornful { "OPINIONATED" } else { "ANALYTICAL" }), cx + 26.0, cy + (one - 12.0) * 0.70, DIM);
-                }
-            }
-            _ => {
-                // (Room for them: nothing is behind it yet.)
-                p.panel(x, y, w, 220.0);
-                p.t(Face::Big, 44.0, "BROADCAST CHANNELS", x + 40.0, y + 60.0, BONE);
-                p.para(Face::Mono, 14.0, "Coming later: broadcast channels with their own logos and scoreboards that you can edit.", x + 40.0, y + 110.0, w * 0.6, 4, DIM);
-                p.right(Face::Bold, 16.0, "SOON", x + w - 40.0, y + 60.0, LIT);
-                for i in 0..4 {
-                    let cw = (w - 60.0) / 4.0;
-                    let cx = x + i as f32 * (cw + 20.0);
-                    p.frame(cx, y + 244.0, cw, 200.0, 1.4, LINE);
-                    p.plus(cx + cw * 0.5, y + 344.0);
-                    p.center(Face::Mono, 12.0, &format!("CHANNEL {}", i + 1), cx + cw * 0.5, y + 410.0, LINE);
                 }
             }
         }
