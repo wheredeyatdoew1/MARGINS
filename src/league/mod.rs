@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod book;
+pub mod channels;
 pub mod closet;
 pub mod coaches;
 pub mod crowd;
@@ -19,6 +20,7 @@ pub mod notebook;
 pub mod people;
 pub mod press;
 pub mod record;
+pub mod report;
 pub mod restage;
 pub mod shape;
 pub mod speech;
@@ -397,6 +399,9 @@ pub struct League {
     pub hall: Vec<about::Plaque>,
     #[serde(default)]
     pub ballot: Vec<about::Waits>,
+    /// Who shows its games.
+    #[serde(default)]
+    pub channels: Vec<channels::Channel>,
 }
 
 /// What a day brought.
@@ -487,7 +492,7 @@ impl League {
             version: VERSION, seed, year: 1, week: 1, day: 0,
             rules,
             people: Vec::new(), clubs: Vec::new(), games: Vec::new(), past: Vec::new(), wire: Vec::new(), moves: Vec::new(), picks: Vec::new(), draft: DraftRoom::default(),
-            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), live: live::Live::default(), rule: Default::default(), founding: None, hall: Vec::new(), ballot: Vec::new(),
+            weekly: Vec::new(), you: None, offers: Vec::new(), bids: Vec::new(), next_game: 1, name: String::new(), live: live::Live::default(), rule: Default::default(), founding: None, hall: Vec::new(), ballot: Vec::new(), channels: channels::deal(seed),
         };
         let mut rng = Rng::stream(seed, "founding");
         for c in 0..l.rules.clubs as u8 {
@@ -1323,6 +1328,9 @@ impl League {
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(kept).ok()?;
         let mut l = serde_json::from_slice::<League>(&raw).ok().filter(|l| (1..=VERSION).contains(&l.version) && (8..=CLUBS.len()).contains(&l.clubs.len()) && l.clubs.len() == l.rules.clubs as usize && !l.people.is_empty())?;
         l.lets_go();
+        if l.channels.is_empty() {
+            l.channels = channels::deal(l.seed);
+        }
         if l.moves.is_empty() {
             // (Kept before there was a list of these.)
             l.moves = l.wire.iter().filter(|w| matches!(w.kind, Kind::Cut | Kind::Signed | Kind::Drafted) && w.uid != 0).map(|w| {
