@@ -186,6 +186,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         crate::fans::step(&mut app.world, dt);
         crate::sideline::step(&mut app.world, dt, Some(eye.view.eye), false);
         steps.look(&mut app.world);
+        let knocks = steps.knocks(&app.world);
+        steps.flies(&mut app.world, &knocks);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         replay.watch(&app.world, &p);
         let shapes = if f.beside {
@@ -646,6 +648,14 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             all.push(vec![Do::Shape]);
             all.extend([0u8, 2, 6, 7, 8, 9].map(|k| vec![Do::Sub(k)]));
         }
+        "stadium" => {
+            use crate::office::grounds::{Lay, ZONES};
+            let lay = |k: Lay| Do::Lay(k);
+            all = vec![
+                vec![Do::Open(Page::Stadium(1))], vec![Do::Sub(1), lay(Lay::Style(2))], vec![Do::Sub(2), lay(Lay::Large(2))], vec![Do::Sub(3), lay(Lay::Fill(2)), lay(Lay::Logos(true))], vec![Do::Sub(4), Do::Slot(0), Do::Tint(20)],
+                vec![Do::Sub(0), lay(Lay::Real(true)), lay(Lay::Cut(6)), lay(Lay::Hour(3))], vec![Do::Sub(3), lay(Lay::Says(4)), lay(Lay::Hour(1))], vec![lay(Lay::Says(5)), Do::Open(Page::Maker(ZONES + 1))], vec![Do::Make(crate::office::Make::Shape(3)), Do::Make(crate::office::Make::Done)],
+            ];
+        }
         "kit" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Vector(0)], vec![Do::Open(Page::Kit(1))], vec![Do::Side(1)], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Kit(1))]],
         // (Somebody's page before their club's colours are changed, and after.)
         "colors" => {
@@ -789,6 +799,16 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         // (MARGINS_FITS: what doesn't fit on it.)
         if std::env::var_os("MARGINS_FITS").is_some() {
             crate::kit::clashes(px).iter().for_each(|c| println!("FITS {n} {c}"));
+        }
+        // (The stadium that is changed, behind its page.)
+        if o.yard.runs() {
+            let panel = o.panel_of(px);
+            r.covered = false;
+            let mut y = std::mem::take(&mut o.yard);
+            let got = y.draw(&mut r, px.0 / px.1, panel, |r, app, view| shot(r, app, &f, n as u64, view, shapes, &insets, None, Vec::new()));
+            written.extend(got.transpose()?);
+            o.yard = y;
+            continue;
         }
         written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None, Vec::new())?);
     }

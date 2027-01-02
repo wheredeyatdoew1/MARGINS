@@ -3,11 +3,13 @@
 //! an SVG file beside the other pictures, and can be opened here again.
 
 use super::pages::{EDGE, P, TOP};
+use super::grounds::{FILED, ZONES};
 use super::{Do, Office, Page};
 use crate::kit::{self, BONE, C, DIM, Face, INK, LIT, LINE, PANEL, ROW, on};
 use glam::Vec2;
 use margins::brand::{self, Sign};
 use margins::compose::{self, Frame};
+use margins::ground::Says;
 use margins::league::League;
 use margins::marks::{self, Ink, Inks, KINDS, LETTERS, MOST, Mark, Piece, SHAPES, What};
 use margins::stage::CLUBS;
@@ -128,11 +130,15 @@ pub struct Maker {
     fits: usize,
     guides: [Option<f32>; 2],
     rough: (u64, Vec<(u16, u16, u16, C)>),
+    /// It is for an end zone: long and narrow.
+    band: bool,
     /// Which one is called something else now.
     names: Option<(usize, u16)>,
     /// Something on it has been changed since it was last kept.
     new: bool,
 }
+/// How much narrower than it is long an end zone is.
+const BAND: f32 = 10.0 / 53.33;
 /// How many squares it is made of while something on it moves.
 const ROUGH: usize = 300;
 /// How far back one can go.
@@ -277,6 +283,18 @@ impl Office {
             self.maker = Maker { mark, since: 9.0, zoom: 1.0, hand: std::mem::take(&mut self.maker.hand), short: ch.short.clone(), two: ch.colors, ..Default::default() };
             return;
         }
+        if let Some(club) = c.checked_sub(ZONES) {
+            // (An end zone: with what is drawn there, or its name to begin with.)
+            let old = match l.ground(club).zone.says {
+                Says::Design(n) if n.ends_with(".svg") => brand::folder().and_then(|f| std::fs::read_to_string(f.join(n)).ok()).and_then(|t| Mark::reads(&t)),
+                _ => None,
+            };
+            let word = || Piece { size: [0.10; 2], line: 0.03, line_ink: Ink::Deep, ..Piece::new(What::Word(0, CLUBS[club as usize].name.to_uppercase()), Ink::Light) };
+            let mut mark = old.unwrap_or_else(|| Mark { pieces: vec![word()], halo: false, groups: Vec::new() });
+            mark.tidies(&[]);
+            self.maker = Maker { mark, since: 9.0, zoom: 1.0, band: true, hand: std::mem::take(&mut self.maker.hand), short: CLUBS[club as usize].short.clone(), two: super::about::two(l, club), ..Default::default() };
+            return;
+        }
         let sign = super::about::sign_of(l, c);
         let old = match &sign {
             Sign::Picture(n) if n.ends_with(".svg") => brand::folder().and_then(|f| std::fs::read_to_string(f.join(n)).ok()).and_then(|t| Mark::reads(&t)),
@@ -299,6 +317,7 @@ impl Office {
         if let Some(ch) = Self::airs_it(l, c) {
             return ch.inks();
         }
+        let c = c.checked_sub(ZONES).unwrap_or(c);
         brand::inks(c as usize, super::about::two(l, c))
     }
 
@@ -371,6 +390,12 @@ impl Office {
         let (fx, fy, fs) = (bx + pad, by + pad, bs - 2.0 * pad);
         // (A mark keeps clear of the edges of its box, and with a rim a little more.)
         let (mx, my, ms) = { let s = fs * 0.90 * if self.maker.mark.halo { 0.90 } else { 1.0 }; (fx + (fs - s) * 0.5, fy + (fs - s) * 0.5, s) };
+        // (An end zone is as long as the box is wide, and much narrower.)
+        let band = [mx, my + ms * (0.5 - BAND * 0.5), ms, ms * BAND];
+        if self.maker.band {
+            let (a, b) = ([band[0].max(x), band[1].max(y)], [(band[0] + band[2]).min(x + side), (band[1] + band[3]).min(y + side)]);
+            p.rect(a[0], a[1], (b[0] - a[0]).max(0.0), (b[1] - a[1]).max(0.0), kit::not_ours(self.maker.two[0]), 1.0);
+        }
         let by = self.aside;
         self.maker.field = [mx * z + by, my * z, ms * z, ms * z];
         self.maker.all = [x * z + by, y * z, side * z, side * z];
@@ -390,7 +415,15 @@ impl Office {
             kit::drawn(p.out, key, (fx + fs * 0.5) * z, (fy + fs * 0.5) * z, fs * z, |n| drawn().flat(n));
         }
         kit::clip(p.out, first, [x * z, y * z, (x + side) * z, (y + side) * z]);
-        if !moving && self.maker.since >= 0.22 {
+        if self.maker.band {
+            let (top, end) = (band[1].clamp(y, y + side), (band[1] + band[3]).clamp(y, y + side));
+            p.rect(x, y, side, top - y, PANEL, 0.78);
+            p.rect(x, end, side, y + side - end, PANEL, 0.78);
+            if band[1] > y + 30.0 {
+                p.t(Face::Mono, 11.0, "ONLY WHAT IS INSIDE THIS STRIP SHOWS IN THE END ZONE", x + 14.0, top - 16.0, DIM);
+            }
+        }
+        if !moving && !self.maker.band && self.maker.since >= 0.22 {
             // (On the club's colours, and on dark and light, as small as on a score board.)
             for (i, ground) in [self.maker.two[0], self.maker.two[1], INK].into_iter().enumerate() {
                 let (sx, sy) = (x + side - (3 - i) as f32 * (small * 0.62 + 6.0) - 4.0, y + side - small * 0.62 - 10.0);
@@ -1331,7 +1364,7 @@ impl Office {
         if self.maker.mark.pieces.iter().all(|q| q.hide) {
             return self.say("THE LOGO IS EMPTY: ADD A SHAPE FIRST");
         }
-        if c >= super::channels::MAKES {
+        if (super::channels::MAKES..ZONES).contains(&c) {
             let Some(ch) = l.channels.get_mut((c - super::channels::MAKES) as usize) else { return };
             (ch.mark, self.maker.new) = (self.maker.mark.clone(), false);
             let name = ch.name.clone();
@@ -1341,6 +1374,17 @@ impl Office {
             return self.say(format!("LOGO SAVED FOR {name}"));
         }
         let svg = self.maker.mark.svg(&Self::inks_of(l, c));
+        if let Some(club) = c.checked_sub(ZONES) {
+            return match brand::makes_for(FILED, &CLUBS[club as usize].short, &svg) {
+                Ok(n) => {
+                    self.maker.new = false;
+                    self.drawn_there(club, n);
+                    self.back();
+                    self.say("DESIGN SAVED FOR THE END ZONES");
+                }
+                Err(e) => self.say(e),
+            };
+        }
         match brand::makes(&CLUBS[c as usize].short, &svg) {
             Ok(n) => {
                 l.clubs[c as usize].brand.sign = Sign::Picture(n);

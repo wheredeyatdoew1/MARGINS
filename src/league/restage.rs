@@ -32,12 +32,12 @@ pub const AFTER: f32 = 1.9;
 /// Somebody who looks on and keeps what there is to see.
 pub trait Tape: Default + Send {
     /// The field is this far.
-    fn sees(&mut self, w: &World, p: &Play);
+    fn sees(&mut self, w: &mut World, p: &Play);
     /// It was somebody else: each limb of this one is elsewhere.
     fn moves(&mut self, of: crate::Id, w: &World, to: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat));
 }
 impl Tape for () {
-    fn sees(&mut self, _: &World, _: &Play) {}
+    fn sees(&mut self, _: &mut World, _: &Play) {}
     fn moves(&mut self, _: crate::Id, _: &World, _: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat)) {}
 }
 
@@ -208,7 +208,7 @@ fn once<T: Tape>(app: &mut App, f: &Fixture, from: &From, want: &Snap, ask: u32,
             }
         }
         if matches!(p.phase, SET | LIVE) || p.phase == OVER && got.is_some() {
-            tape.sees(&app.world, &p);
+            tape.sees(&mut app.world, &p);
         }
         if got.is_some() && (t > ends || p.phase == FRESH) {
             break;
@@ -323,7 +323,7 @@ mod tests {
     #[derive(Default)]
     struct Seen(u32, f32, f32);
     impl Tape for Seen {
-        fn sees(&mut self, w: &World, _: &Play) {
+        fn sees(&mut self, w: &mut World, _: &Play) {
             let t = w.resource::<Time>().sim_seconds() as f32;
             (self.0, self.1, self.2) = if self.0 == 0 { (1, 0.0, t) } else { (self.0 + 1, t - self.2, self.2) };
         }

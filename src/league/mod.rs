@@ -130,6 +130,9 @@ pub struct Club {
     /// And the others it has beside the one for home ([`closet::WEARS`]).
     #[serde(default)]
     pub more: Vec<Option<Kit>>,
+    /// The ground it plays on, once somebody has changed that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<crate::ground::Ground>,
     /// What it is called and shows, and what is told about it, as far as somebody has changed that.
     #[serde(default)]
     pub brand: Brand,
@@ -541,7 +544,7 @@ impl League {
                 let least = l.rules.least;
                 l.p_mut(*u).deal = Deal { pay: least * TRAINS, years: 1 };
             }
-            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), brand: Default::default(), about: Default::default(), book: None, came: None });
+            l.clubs.push(Club { id: c, men, practice, called: Vec::new(), staff, sheet: Vec::new(), own: false, worked: Vec::new(), kit: None, more: Vec::new(), ground: None, brand: Default::default(), about: Default::default(), book: None, came: None });
         }
         for k in 0..l.clubs.len() * 17 / 2 {
             let pos = people::ALL[k % people::ALL.len()];
@@ -573,6 +576,11 @@ impl League {
         self.club(c).came.as_ref().map_or(Kit::first(c), |x| Kit { paint: x.paint, suit: None })
     }
     /// What it is called and shows by now: what somebody has changed about it, and else how it came.
+    /// The ground a club plays on.
+    pub fn ground(&self, c: u8) -> crate::ground::Ground {
+        self.clubs.get(c as usize).and_then(|k| k.ground.clone()).unwrap_or_else(|| crate::ground::Ground::first(c, self.seed))
+    }
+
     pub fn shows(&self, c: u8) -> Brand {
         let mut b = self.club(c).brand.clone();
         if let Some(x) = &self.club(c).came {

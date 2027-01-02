@@ -4,6 +4,7 @@
 //! It is made once, in pieces, and every match puts the same pieces up in its own two clubs' colours.
 
 use glam::{Quat, Vec3};
+use margins::ground::Laid;
 use margins::play::WIDE;
 use margins::seats::{CORNER, HIGH, IN, LONG, LOW, SIT, Stands};
 use russet_core::App;
@@ -32,6 +33,8 @@ pub struct Bowl {
     at: Vec3,
     rot: Quat,
     side: f32,
+    /// Whether it is painted like the walls (1) or the seats (2).
+    of: u32,
 }
 
 /// Whose colour a piece has.
@@ -339,8 +342,13 @@ fn rgb(c: [u8; 3]) -> Vec3 {
 
 /// Has everything made that is the same in every match (the first one waits for it otherwise).
 pub fn ready() {
-    let _ = (PIECES.len(), GRASS.0.len());
+    let _ = (PIECES.len(), GRASS.len());
     crate::fans::ready();
+}
+
+/// The number a material goes by (0: there is no such one).
+fn shader(w: &World, name: &str) -> u32 {
+    w.try_resource::<russet_core::material::Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1)
 }
 
 /// Puts the stadium up round a match between these two clubs, and grass on the field.
@@ -348,26 +356,28 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
     let w = &mut app.world;
     // (So that all there is can be put aside and brought back.)
     w.register::<Bowl>();
-    let shader = |w: &World, name: &str| w.try_resource::<russet_core::material::Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1);
     if shader(w, "ribbon") == 0 {
         return;
     }
     let (home, away) = (margins::brand::dress(clubs[0] as usize), margins::brand::dress(clubs[1] as usize));
+    let ground = margins::ground::laid(clubs[0] as usize);
+    let own = ground.ground.dress(clubs[0] as usize);
     let color = |i: Ink| match i {
         Ink::Plain(c) => rgb(c),
-        Ink::Home => rgb(home[0]),
-        Ink::HomeDark => rgb(home[2]),
+        Ink::Home => rgb(own[0]),
+        Ink::HomeDark => rgb(own[1]),
     };
     let had = w.try_resource::<Meshes>().cloned().unwrap_or_default().0;
     let first = had.len();
     w.insert_resource(Meshes(Arc::new(had.iter().cloned().chain(PIECES.iter().map(|p| p.mesh.clone())).collect())));
-    let put = |w: &mut World, at: Vec3, rot: Quat, shape: Shape, color: Vec3, of: &str| {
+    let part = |w: &mut World, at: Vec3, rot: Quat, shape: Shape, color: Vec3, of: &str, paint: u32| {
         let m = Material { color, shader: shader(w, of), ..Default::default() };
-        w.spawn((Bowl { at, rot, side: 1.0 }, Transform { pos: at, rot, scale: 1.0 }, shape, m, Collider { layer: 0, mask: 0, sensor: 1 }));
+        w.spawn((Bowl { at, rot, side: 1.0, of: paint }, Transform { pos: at, rot, scale: 1.0 }, shape, m, Collider { layer: 0, mask: 0, sensor: 1 }));
     };
     for (k, p) in PIECES.iter().enumerate() {
-        put(w, Vec3::ZERO, Quat::IDENTITY, Shape { kind: MESH, a: (first + k) as f32, b: 0.0, c: 0.0 }, color(p.ink), p.of);
+        part(w, Vec3::ZERO, Quat::IDENTITY, Shape { kind: MESH, a: (first + k) as f32, b: 0.0, c: 0.0 }, color(p.ink), p.of, match p.ink { Ink::Plain(_) => 0, Ink::Home => 1, Ink::HomeDark => 2 });
     }
+    let put = |w: &mut World, at: Vec3, rot: Quat, shape: Shape, color: Vec3, of: &str| part(w, at, rot, shape, color, of, 0);
     // The strip: flat boxes, each of which knows where in the picture it starts.
     let mut gone = 0.0f32;
     for k in 0..STATIONS.len() {
@@ -398,10 +408,7 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
             put(w, Vec3::new(0.0, 0.0, s * (WIDE + 6.6)) + Vec3::new(off.x, off.y, off.z * s), Quat::IDENTITY, Shape::cuboid(half), col, "steel");
         }
     }
-    let painted = zone(w).unwrap_or(rgb(home[0]));
-    if let Some(f) = w.try_resource_mut::<Fx>() {
-        f.grass = grass(painted);
-    }
+    lays(w, &ground);
     w.insert_resource(Stands::default());
     crate::fans::come(w, clubs);
 }
@@ -409,7 +416,6 @@ pub fn rise(app: &mut App, clubs: [u32; 2]) {
 /// A tent beside the field, whose front is at `at` and looks against `turn`'s z: so wide, deep, high at its sides and in the
 /// middle (m), in its club's colours (the first, the second, the dark one). What comes back is what shines in it.
 pub fn tent(w: &mut World, at: Vec3, turn: Quat, [wide, deep, side, top]: [f32; 4], [color, second, dark]: [[u8; 3]; 3]) -> Option<Entity> {
-    let shader = |w: &World, name: &str| w.try_resource::<russet_core::material::Materials>().and_then(|m| m.0.iter().position(|m| m.name == name)).map_or(0, |k| k as u32 + 1);
     let h = wide * 0.5;
     let v = Vec3::new;
     // (Cloth has two sides.)
@@ -450,18 +456,17 @@ pub fn tent(w: &mut World, at: Vec3, turn: Quat, [wide, deep, side, top]: [f32; 
         let k = had.len();
         w.insert_resource(Meshes(Arc::new(had.iter().cloned().chain([mesh]).collect())));
         let m = Material { color, shader: shader(w, of), ..Default::default() };
-        let e = w.spawn((Bowl { at, rot: turn, side: 1.0 }, Transform { pos: at, rot: turn, scale: 1.0 }, Shape { kind: MESH, a: k as f32, b: 0.0, c: 0.0 }, m, Collider { layer: 0, mask: 0, sensor: 1 }));
+        let e = w.spawn((Bowl { at, rot: turn, side: 1.0, of: 0 }, Transform { pos: at, rot: turn, scale: 1.0 }, Shape { kind: MESH, a: k as f32, b: 0.0, c: 0.0 }, m, Collider { layer: 0, mask: 0, sensor: 1 }));
         out = (of == "works").then_some(e).or(out);
     }
     out
 }
 
-/// Blades all the way to the wall, in the colours of the ground they stand on (`turf` in tools/gen_field.py): the grass, the
-/// white border, and last the end zones (from so many on), which take the colour of whose field it is. None on the thin lines.
-static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
+/// Blades all the way to the wall. Which of them are the grass, which stand on a line (or on the border), and where: what colour
+/// each has is another matter ([`grass`]). None on the thin lines.
+static GRASS: LazyLock<Vec<Tuft>> = LazyLock::new(|| {
     const YARD: f32 = 0.9144;
     const TEN: f32 = 10.0 * YARD;
-    const BORDER: f32 = 1.83;
     let mut dice = Dice(4321);
     // (A row every so many metres and in it one as often, each tuft's blades reaching a little into its neighbours' ground:
     // [`Tuft::spread`]. As many again as there were at random are nowhere missing.)
@@ -469,32 +474,21 @@ static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
     let [a, b] = IN.map(|v| v - 0.06);
     let (rows, each) = ((2.0 * a / ROW) as usize, (2.0 * b / ROW) as usize);
     let mut out = Vec::with_capacity(rows * each);
-    let mut zones = Vec::new();
     // Where, how high and how far apart: the grass between the lines, and theirs.
     let mut grow = |x: f32, z: f32, spread: f32, line: bool| {
         let [yaw, h, c, phase, lean] = std::array::from_fn(|_| dice.roll());
         // (What is painted has to show from farther off.)
         // (Which of them go first with the distance: spread evenly, so that they leave no bare patches.)
         let phase = if line { 0.6 + 0.4 * phase } else { ((x / ROW).floor() * 0.754_877_7 + (z / ROW).floor() * 0.569_840_3).rem_euclid(1.0) };
-        let (ax, az) = (x.abs(), z.abs());
         // (Not in the wall, which goes round the corners.)
-        let round = glam::Vec2::new((ax - IN[0] + CORNER).max(0.0), (az - IN[1] + CORNER).max(0.0));
+        let round = glam::Vec2::new((x.abs() - IN[0] + CORNER).max(0.0), (z.abs() - IN[1] + CORNER).max(0.0));
         if round.length() > CORNER - 0.06 {
             return;
         }
-        let inside = ax < LONG && az < WIDE;
-        let shade = 0.93 + 0.14 * c;
-        let white = line || !inside && ax < LONG + BORDER && az < WIDE + BORDER;
-        let light = (x / TEN).rem_euclid(1.0) < 0.5;
-        let base = if white { Vec3::new(0.70, 0.71, 0.71) } else if light { Vec3::new(0.263, 0.498, 0.184) } else { Vec3::new(0.208, 0.427, 0.157) };
-        // (What is painted is cut shorter, so that its edges stay straight.)
-        let high = if white { 0.70 } else { 1.0 };
-        let t = Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: (0.036 + 0.014 * h) * high, width: 0.012, color: base * 1.75 * shade, tip: base * Vec3::new(1.18, 1.12, 1.0) * shade, phase, lean: 0.4 * lean, spread };
-        if inside && !line && ax > LONG - TEN {
-            zones.push(Tuft { height: t.height * 0.85, color: Vec3::splat(1.35 * shade), tip: Vec3::splat(1.05 * shade), ..t });
-        } else {
-            out.push(t);
-        }
+        // (Its height and its shade between 0 and 1, and what it stands on: [`grass`] makes something of them.)
+        let inside = x.abs() < LONG && z.abs() < WIDE;
+        let on = if line { LINE } else if !inside && x.abs() < LONG + BORDER && z.abs() < WIDE + BORDER { RIM } else if inside { FIELD } else { BESIDE };
+        out.push(Tuft { pos: Vec3::new(x, 0.0, z), yaw: yaw * std::f32::consts::TAU, height: h, width: 0.012, color: Vec3::new(c, on, 0.0), tip: Vec3::ZERO, phase, lean: 0.4 * lean, spread });
     };
     let mut sway = Dice(977);
     for k in 0..rows * each {
@@ -532,34 +526,82 @@ static GRASS: LazyLock<(Vec<Tuft>, usize)> = LazyLock::new(|| {
             }
         }
     }
-    let from = out.len();
-    out.extend(zones);
-    (out, from)
+    out
 });
+/// What a tuft stands on.
+const FIELD: f32 = 0.0;
+const LINE: f32 = 1.0;
+const RIM: f32 = 2.0;
+const BESIDE: f32 = 3.0;
+/// How wide the border is (m).
+const BORDER: f32 = 1.83;
 
-/// The blades of a field whose end zones have this colour (sRGB).
-fn grass(zone: Vec3) -> Arc<Vec<Tuft>> {
-    static LAST: std::sync::Mutex<Option<(Vec3, Arc<Vec<Tuft>>)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((c, g)) = last.as_ref().filter(|l| l.0 == zone) {
-        let _ = c;
-        return g.clone();
-    }
-    let (all, from) = &*GRASS;
-    let mut all = all.clone();
-    all[*from..].iter_mut().for_each(|t| (t.color, t.tip) = (t.color * zone, t.tip * zone));
-    let g = Arc::new(all);
-    *last = Some((zone, g.clone()));
-    g
+/// The blades of this ground: in the colours of what they stand on ([`margins::ground::Laid::paint`]).
+fn grass(on: &Laid) -> Vec<Tuft> {
+    use rayon::prelude::*;
+    let g = &on.ground;
+    let (greens, lines, rim) = (g.greens.map(|c| rgb(c) * 0.905), rgb(g.lines) * 0.72, rgb(g.rim) * 0.72);
+    GRASS.par_iter().filter_map(|t| {
+        let ([c, of, _], h) = (t.color.to_array(), t.height);
+        let (x, z) = (t.pos.x, t.pos.z);
+        let shade = 0.93 + 0.14 * c;
+        let made = |base: Vec3, up: [f32; 2], high: f32| Tuft { height: (0.036 + 0.014 * h) * high, color: base * up[0] * shade, tip: base * up[1] * shade, ..*t };
+        let warm = |base: Vec3| base * Vec3::new(1.18, 1.12, 1.0) * shade;
+        // (What is painted is cut shorter, so that its edges stay straight.)
+        if of == LINE || of == RIM {
+            let base = if of == LINE { lines } else { rim };
+            return Some(Tuft { tip: warm(base), ..made(base, [1.75, 1.0], 0.70) });
+        }
+        // (Where it grows thinly, there are fewer of them, and the earth shows.)
+        let paint = if of == FIELD { on.paint(x, z) } else { None };
+        if g.real && (c * 13.0).fract() < (0.16 + 0.62 * on.bare(x, z)) * if paint.is_some_and(|p| p[3] > 0.5) { 0.25 } else { 1.0 } {
+            return None;
+        }
+        let green = greens[on.dark(x, z) as usize];
+        // Grass that grows isn't the same all over: some of it is drier, and some of it longer.
+        let (green, high) = if g.real {
+            let wild = |k: f32| ((x * k).sin() + (z * k * 1.3 + 1.7).sin() + ((x + z) * k * 0.61).sin()) / 6.0 + 0.5;
+            let dry = (0.55 * wild(0.9) + 0.35 * wild(3.7) + 0.5 * (c * 7.0).fract() - 0.35).clamp(0.0, 1.0);
+            (green.lerp(Vec3::new(0.50, 0.50, 0.24), 0.34 * dry), 1.15 + 0.60 * (h * 5.0).fract() * (1.0 - 0.4 * dry))
+        } else {
+            (green, 1.0)
+        };
+        let plain = Tuft { tip: warm(green), ..made(green, [1.75, 1.0], high) };
+        let Some([r, g, b, much]) = paint else { return Some(plain) };
+        let painted = made(Vec3::new(r, g, b), [1.35, 1.05], 0.85);
+        Some(Tuft { color: plain.color.lerp(painted.color, much), tip: plain.tip.lerp(painted.tip, much), height: if much > 0.5 { painted.height } else { plain.height }, ..painted })
+    }).collect()
 }
 
-/// What the end zones are painted in: the ground's material says so ([`margins::stage::field_of`]).
-fn zone(w: &World) -> Option<Vec3> {
-    let m = w.try_resource::<russet_core::material::Materials>()?;
-    let text = &m.0.iter().find(|m| m.name == "turf")?.color;
-    let hex = text[..text.find(", smoothstep(")?].rsplit('#').next()?;
-    let n = u32::from_str_radix(hex, 16).ok()?;
-    Some(rgb([(n >> 16) as u8, (n >> 8) as u8, n as u8]))
+/// The field gets this ground: what it looks like from far off, its blades, and what the stadium round it is painted in.
+pub fn lays(w: &mut World, on: &Arc<Laid>) {
+    let blades = lawn(on);
+    if let Some(f) = w.try_resource_mut::<Fx>() {
+        f.grass = blades;
+    }
+    let [walls, seats, posts] = on.ground.dress(on.club()).map(rgb);
+    let post = shader(w, "post");
+    w.query::<&mut Material>().filter(|m| m.shader == post).for_each(|m| m.color = posts);
+    w.query::<(&Bowl, &mut Material)>().filter(|x| x.0.of != 0).for_each(|(b, m)| m.color = if b.of == 1 { walls } else { seats });
+    if let Some(m) = w.try_resource_mut::<russet_core::material::Materials>() {
+        let mut all = (*m.0).clone();
+        on.puts(&mut all);
+        m.0 = Arc::new(all);
+    }
+}
+
+/// The blades of a ground; they take a moment.
+pub fn lawn(on: &Arc<Laid>) -> Arc<Vec<Tuft>> {
+    // (Of the same ground there is one lawn, however many fields it is on: a game, and a play of it that is played again.)
+    type Lawn = (std::sync::Weak<Laid>, std::sync::Weak<Vec<Tuft>>);
+    static LAST: std::sync::Mutex<Vec<Lawn>> = std::sync::Mutex::new(Vec::new());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    last.retain(|l| l.0.strong_count() > 0 && l.1.strong_count() > 0);
+    last.iter().find(|l| std::ptr::eq(l.0.as_ptr(), Arc::as_ptr(on))).and_then(|l| l.1.upgrade()).unwrap_or_else(|| {
+        let all = Arc::new(grass(on));
+        last.push((Arc::downgrade(on), Arc::downgrade(&all)));
+        all
+    })
 }
 
 /// Turns it with the game, so that it stays where it is for whoever watches ([`crate::lens::side`]).
@@ -572,6 +614,14 @@ pub fn stands(w: &mut World, side: f32) {
         }
         w.insert(e, Bowl { side, ..b });
     }
+    // What is painted on the ground, too.
+    let turned = side < 0.0;
+    if let Some(f) = w.try_resource_mut::<Fx>().filter(|f| f.turned != turned) {
+        f.turned = turned;
+    }
+    let way = turned as u32 as f32;
+    let turf = shader(w, "turf");
+    w.query::<&mut Material>().filter(|m| turf != 0 && m.shader == turf && m.color.x != way).for_each(|m| m.color.x = way);
 }
 
 #[cfg(test)]

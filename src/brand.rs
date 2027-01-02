@@ -95,8 +95,8 @@ pub fn pictures() -> Vec<String> {
     all
 }
 
-/// A PNG or a JPEG as dots, in a square.
-fn dots(from: &Path) -> Result<(usize, Vec<u8>), String> {
+/// A PNG or a JPEG as dots.
+fn opened(from: &Path) -> Result<(usize, usize, Vec<u8>), String> {
     let end = from.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let bad = || "THIS PICTURE CAN'T BE OPENED".to_string();
     let (w, h, px) = match end.as_str() {
@@ -122,7 +122,12 @@ fn dots(from: &Path) -> Result<(usize, Vec<u8>), String> {
     if w.max(h) > 8192 {
         return Err(format!("TOO LARGE: {w} BY {h}. 1080 BY 1080 IS BEST"));
     }
-    let (w, h) = (w as usize, h as usize);
+    Ok((w as usize, h as usize, px))
+}
+
+/// The same in a square, without its plain background.
+fn dots(from: &Path) -> Result<(usize, Vec<u8>), String> {
+    let (w, h, px) = opened(from)?;
     let px = uncovered(w, h, px);
     // (Only as much of it as there is something on, in the middle of a square.)
     let there = |i: usize| px[i * 4 + 3] > 12;
@@ -183,6 +188,40 @@ fn uncovered(w: usize, h: usize, mut px: Vec<u8>) -> Vec<u8> {
         }
     }
     px
+}
+
+/// How many dots a picture for an end zone has each way: it lies in the middle of a square, over all of its width and as much
+/// of its height as an end zone has ([`crate::ground`]).
+const BAND: [usize; 3] = [2048, 2048, 384];
+/// A picture from anywhere for the end zones: what it is called there (`before`: how its name begins). One that is long enough
+/// fills them, any other lies in the middle.
+pub fn imports_for_a_zone(from: &Path, before: &str) -> Result<String, String> {
+    let (w, h, px) = opened(from)?;
+    let [n, wide, high] = BAND;
+    let (to_w, to_h) = if w >= h * 3 { (wide, high) } else { ((w * high / h).max(1), high) };
+    let mut out = vec![0u8; n * n * 4];
+    for y in 0..to_h {
+        let (v0, v1) = (y * h / to_h, ((y + 1) * h).div_ceil(to_h).min(h));
+        for x in 0..to_w {
+            let (u0, u1) = (x * w / to_w, ((x + 1) * w).div_ceil(to_w).min(w));
+            let mut s = [0u32; 4];
+            for v in v0..v1 {
+                for p in px[(v * w + u0) * 4..(v * w + u1) * 4].as_chunks::<4>().0 {
+                    (0..3).for_each(|k| s[k] += p[k] as u32 * p[3] as u32);
+                    s[3] += p[3] as u32;
+                }
+            }
+            let to = (((n - high) / 2 + y) * n + (n - to_w) / 2 + x) * 4;
+            (0..3).for_each(|k| out[to + k] = (s[k] / s[3].max(1)) as u8);
+            out[to + 3] = (s[3] / ((v1 - v0) * (u1 - u0)) as u32) as u8;
+        }
+    }
+    let dir = folder().ok_or("THE LOGO FOLDER IS MISSING")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem: String = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' }).take(24).collect();
+    let name = (1..1000).map(|k| if k == 1 { format!("{before}{stem}.png") } else { format!("{before}{stem} {k}.png") }).find(|k| !dir.join(k).exists()).ok_or("THERE ARE TOO MANY PICTURES")?;
+    russet_render::write_png(&dir.join(&name), n as u32, n as u32, &out).map_err(|e| e.to_string())?;
+    Ok(name)
 }
 
 /// A picture from anywhere becomes one of them: what it is called there.
@@ -396,6 +435,7 @@ fn dyes(to: &[AtomicU32; 64], all: impl Iterator<Item = Option<[Rgb; 2]>>) {
 
 /// From now on the clubs are called and look as they do in this league.
 pub fn wears(l: &League) {
+    crate::ground::wears(l);
     // (Pages know the colours of those that are always the same.)
     let kits: Vec<_> = (0..CLUBS.len().min(l.clubs.len())).map(|c| {
         let (now, first) = (l.kit(Some(c as u8)).paint, Kit::first(c as u8).paint);
@@ -421,6 +461,7 @@ pub fn wears(l: &League) {
 }
 /// Everybody is who they always were.
 pub fn nobody() {
+    crate::ground::nobody();
     let Some(all) = DEALT.read().ok().and_then(|d| d.clone()) else {
         dyes(&HUES, std::iter::empty());
         dyes(&WORN, std::iter::empty());
@@ -488,10 +529,14 @@ pub fn inks(club: usize, two: [Rgb; 2]) -> crate::marks::Inks {
 
 /// Keeps what somebody has made beside the other pictures, under a name nobody has yet: which one.
 pub fn makes(short: &str, svg: &str) -> Result<String, String> {
+    makes_for("own ", short, svg)
+}
+/// The same, its name beginning so.
+pub fn makes_for(before: &str, short: &str, svg: &str) -> Result<String, String> {
     let dir = folder().ok_or("THE LOGO FOLDER IS MISSING")?;
     std::fs::create_dir_all(&dir).map_err(|_| "THE LOGO FOLDER CAN'T BE CREATED")?;
     let short: String = short.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
-    let name = (1..10_000).map(|n| format!("own {short} {n}.svg")).find(|n| !dir.join(n).exists()).ok_or("THERE ARE TOO MANY LOGOS")?;
+    let name = (1..10_000).map(|n| format!("{before}{short} {n}.svg")).find(|n| !dir.join(n).exists()).ok_or("THERE ARE TOO MANY LOGOS")?;
     std::fs::write(dir.join(&name), svg).map_err(|_| "THE LOGO COULDN'T BE SAVED")?;
     Ok(name)
 }
@@ -519,6 +564,25 @@ fn layers(s: &Shown, n: usize) -> Vec<(Rgb, Vec<u8>)> {
         Shown::Crest(l) => logos::flat_of(l, n),
         Shown::Picture(p) => p.flat(n),
         Shown::Drawn(d) => d.flat(n),
+    }
+}
+
+/// Which sign a club shows now.
+pub fn sign(club: usize) -> Sign {
+    NOW.read().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|n| Some(n.was.get(club)?.0.sign.clone())).unwrap_or_default()
+}
+
+/// A picture in [`folder`] over all of a square, without the air round it.
+pub fn covers(c: &mut Canvas, name: &str, at: Vec2, size: f32) {
+    // (What is drawn of one leaves a twentieth free on every side.)
+    let (at, size) = (at - size * 0.05 / 0.90, size / 0.90);
+    let Some(file) = folder().map(|d| d.join(name)) else { return };
+    if name.ends_with(".svg") {
+        if let Some(d) = std::fs::read_to_string(file).ok().and_then(|t| Drawn::reads(&t)) {
+            d.paints(c, at, size);
+        }
+    } else if let Some(p) = Picture::read(&file) {
+        p.paints(c, at, size);
     }
 }
 

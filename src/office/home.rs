@@ -78,7 +78,7 @@ impl Office {
             let d = if i == 0 { Do::Back } else { Do::Open(Page::Tab(i as u8)) };
             let by = y + 12.0 + i as f32 * one;
             let lit = p.place(d, x, by, w, one - 10.0);
-            let own = i > 0 && (self.at == Page::Tab(i as u8) || match self.at { Page::Team(_) | Page::About(_) => FRANCHISES, Page::Maker(c) => if c < super::channels::MAKES { FRANCHISES } else { super::CHANNELS }, Page::Channel(_) => super::CHANNELS, _ => Page::Start } == Page::Tab(i as u8));
+            let own = i > 0 && (self.at == Page::Tab(i as u8) || match self.at { Page::Team(_) | Page::About(_) => FRANCHISES, Page::Maker(c) => if c < super::channels::MAKES || c >= super::grounds::ZONES { FRANCHISES } else { super::CHANNELS }, Page::Channel(_) => super::CHANNELS, _ => Page::Start } == Page::Tab(i as u8));
             p.rect(x, by, w, one - 10.0, if lit { LIT } else if own { BONE } else { ROW }, 1.0);
             // (Free agency is only a week of its own; those left over can be signed all year.)
             let shut = Page::Tab(i as u8) == AGENCY && l.week != FREE && l.pool().next().is_none();
@@ -116,6 +116,7 @@ impl Office {
             Page::Tab(t) => title(t as usize, l).unwrap_or(TABS[t as usize % TABS.len()]),
             Page::Team(_) => "FRANCHISE",
             Page::About(_) => "ABOUT",
+            Page::Maker(c) if c >= super::grounds::ZONES => "END ZONE DESIGN",
             Page::Maker(_) => "LOGO MAKER",
             Page::Channel(_) => "CHANNEL",
             Page::Game(_) => "GAME",

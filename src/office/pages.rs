@@ -87,6 +87,10 @@ impl Office {
                 self.coach(p, l, c, k, keys);
                 return self.small_window(p, l);
             }
+            Page::Stadium(c) => {
+                self.stadium(p, l, c, keys);
+                return self.small_window(p, l);
+            }
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Again(g, k) => return self.again_page(p, l, g, k, keys),
             Page::Show(..) => return self.show_page(p, l, keys),
@@ -718,8 +722,9 @@ impl Office {
             p.button(Do::Take(c), if l.you.is_some() { "CONTROL THIS TEAM INSTEAD" } else { "CONTROL THIS TEAM" }, x + w - 290.0, y, 290.0, 34.0, true);
         }
         p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 138.0, y, 130.0, 34.0, false);
-        p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
-        p.button(Do::Books(c), "PLAYBOOK", x + w - 290.0 - 414.0, y, 130.0, 34.0, false);
+        p.button(Do::Open(Page::Stadium(c)), "STADIUM", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
+        p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 414.0, y, 130.0, 34.0, false);
+        p.button(Do::Books(c), "PLAYBOOK", x + w - 290.0 - 552.0, y, 130.0, 34.0, false);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
             0 => {

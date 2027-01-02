@@ -87,6 +87,8 @@ struct Game {
     cut: crate::recap::Recap,
     /// The picture is of another field than the game's ([`Self::elsewhere`]).
     away: bool,
+    /// (And one where nobody plays.)
+    quiet: bool,
     cut_at: Option<Instant>,
     cut_for: f32,
     office: Office,
@@ -282,7 +284,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
         duel: Duel::default(),
         standing: 0.0,
-        away: false,
+        away: false, quiet: false,
         cut: Default::default(), cut_at: None, cut_for: 0.0,
         office: { let mut o = Office::new(); o.scenes = scenes.clone(); o },
         studio: Default::default(),
@@ -816,7 +818,28 @@ impl Game {
             self.office.on_field().into_iter().for_each(|x| std::mem::swap(x, &mut c));
             return;
         }
+        // (Or the stadium that is changed there.)
+        if self.office.yard.runs() {
+            let (view, mut y) = (self.office.yard.sees(size.0 / size.1.max(1.0), self.office.panel_of(size)), std::mem::take(&mut self.office.yard));
+            if let (Some(e), Some(k)) = (y.empty.as_mut(), y.kept.as_mut()) {
+                self.lends(e, k);
+                (self.away, self.quiet) = (true, true);
+                self.draw(&view, std::mem::take(&mut shapes));
+                (self.away, self.quiet) = (false, false);
+                self.lends(e, k);
+            }
+            self.office.yard = y;
+            return;
+        }
         self.draw(&SKY, shapes);
+    }
+    /// The field on the screen and another one change places.
+    fn lends(&mut self, e: &mut crate::yard::Empty, k: &mut russet_render::Kept) {
+        std::mem::swap(&mut self.app, &mut e.app);
+        std::mem::swap(&mut self.seat, &mut e.seat);
+        if let Some(r) = &mut self.renderer {
+            r.trade(k);
+        }
     }
 
     /// A frame of the playbooks.
@@ -1834,7 +1857,7 @@ impl Game {
         let field = self.away || self.menu.at == Screen::Field && self.load.is_some();
         // (On the field there is something to hear whatever is shown of it.)
         logbook::at(At::Sound);
-        let there = if self.away { Where::Field } else if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus | Screen::Books => Where::Nowhere } };
+        let there = if self.quiet { Where::Room } else if self.away { Where::Field } else if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus | Screen::Books => Where::Nowhere } };
         if let Some(b) = self.sounds.hear(there, Listener::looking(view.eye, view.target), gone) {
             self.player.play(b);
         }
@@ -2091,6 +2114,7 @@ impl Game {
             logbook::at(At::Sound);
             let mut steps = self.steps.look(&mut self.app.world);
             let knocks = self.steps.knocks(&self.app.world);
+            self.steps.flies(&mut self.app.world, &knocks);
             self.replay.hears(&knocks);
             steps.extend(knocks);
             self.sounds.steps(&steps);

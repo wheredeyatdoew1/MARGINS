@@ -17,7 +17,7 @@ use margins::{Athlete, Id, NOBODY, body};
 use russet_core::anim::{Animator, Turns};
 use russet_core::components::{Time, Transform};
 use russet_core::doll::Limb;
-use russet_core::fx::{Fx, LEAF, Particle};
+use russet_core::fx::{CRUMB, Fx, LEAF, Particle};
 use russet_ecs::{Entity, World};
 use russet_render::View;
 
@@ -66,6 +66,7 @@ struct Shot {
     looks: Vec<(Entity, Animator)>,
     /// Sparks and puffs.
     flies: Vec<Particle>,
+    crumbs: Vec<Crumb>,
 }
 
 /// A part of the play that is seen from near by, slowly.
@@ -183,6 +184,28 @@ fn between(a: &Animator, b: &Animator, u: f32) -> Animator {
     x
 }
 
+/// A crumb of the ground, as small as it can be kept: there are hundreds of them in every moment.
+#[derive(Clone, Copy)]
+struct Crumb {
+    pos: Vec3,
+    size: f32,
+    /// Hundredths of a metre a second.
+    vel: [i16; 3],
+    color: [u8; 3],
+    shape: u8,
+}
+impl Crumb {
+    fn whole(&self, gone: f32) -> Particle {
+        let vel = Vec3::from(self.vel.map(|v| v as f32 * 0.01));
+        // (Of its life only so much matters that it isn't over, and which shape comes of it.)
+        Particle { pos: self.pos + vel * gone, vel, rot: Quat::IDENTITY, axis: Vec3::Y, spin: 0.0, age: 0.0, life: 1.0 + self.shape as f32 / 64.0, size: self.size, color: Vec3::from(self.color.map(|c| c as f32 / 255.0)), kind: CRUMB, resting: false, phase: 0.0 }
+    }
+}
+fn crumbs(w: &World) -> Vec<Crumb> {
+    let small = |p: &Particle| Crumb { pos: p.pos, size: p.size * p.fade(), vel: if p.resting { [0; 3] } else { p.vel.to_array().map(|v| (v * 100.0) as i16) }, color: p.color.to_array().map(|c| (c * 255.0) as u8), shape: (p.life.fract() * 64.0) as u8 };
+    w.try_resource::<Fx>().map_or(Vec::new(), |f| f.particles.iter().filter(|p| p.kind == CRUMB).map(small).collect())
+}
+
 /// What flies and is gone in a moment.
 fn flies(w: &World) -> Vec<Particle> {
     w.try_resource::<Fx>().map_or(Vec::new(), |f| f.particles.iter().filter(|p| p.kind != LEAF).copied().collect())
@@ -248,7 +271,7 @@ impl Replay {
         if !matches!(p.phase, SET | LIVE | OVER) || self.shown || last.is_some_and(|c| self.t > c + AFTER + 0.1) || self.tape.last().is_some_and(|s| self.t - s.t < 1.0 / RATE) {
             return;
         }
-        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w), looks: looks(w), flies: flies(w) });
+        self.tape.push(Shot { t: self.t, at: things(w).into_iter().map(|(e, t)| (e, t.pos, t.rot)).collect(), turns: fingers(w), looks: looks(w), flies: flies(w).into_iter().filter(|p| p.kind != CRUMB).collect(), crumbs: crumbs(w) });
         // (Before the snap only the last moments count.)
         if self.marks.is_empty() {
             let old = self.tape.partition_point(|s| s.t < self.t - BEFORE - 0.1);
@@ -492,7 +515,8 @@ impl Replay {
             }
         }
         // (What flew then, and not what flew when the game stood still.)
-        fly(w, a.flies.iter().map(|p| Particle { pos: p.pos + p.vel * (now - a.t).clamp(0.0, 0.05), ..*p }));
+        let gone = (now - a.t).clamp(0.0, 0.05);
+        fly(w, a.flies.iter().map(|p| Particle { pos: p.pos + p.vel * gone, ..*p }).chain(a.crumbs.iter().map(|c| c.whole(gone))));
     }
 
     /// Everything back to where it really is.
@@ -527,9 +551,11 @@ pub struct Kept {
 }
 
 impl margins::league::restage::Tape for Kept {
-    fn sees(&mut self, w: &World, p: &Play) {
-        self.replay.watch(w, p);
+    fn sees(&mut self, w: &mut World, p: &Play) {
+        self.steps.look(w);
         let all = self.steps.knocks(w);
+        self.steps.flies(w, &all);
+        self.replay.watch(w, p);
         self.replay.hears(&all);
     }
     fn moves(&mut self, of: Id, w: &World, to: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat)) {
