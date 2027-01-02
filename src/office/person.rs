@@ -3,6 +3,7 @@
 
 use super::pages::{P, color, name, short, tint, worth};
 use super::shown::Choice;
+use super::trades::Barter;
 use super::{Do, Event, Office, Page};
 use crate::shelf::{Want, YAW};
 use margins::crew::Suit;
@@ -253,7 +254,8 @@ impl Office {
         if yours && !l.trains(u) {
             list.push((Do::Captain(u), if q.captain { "IS THE CAPTAIN" } else { "SET AS CAPTAIN" }.into()));
             list.push((Do::Block(u), if q.block { "REMOVE FROM TRADE BLOCK" } else { "PUT ON TRADE BLOCK" }.into()));
-            list.push((Do::Shop(u), "TRADE".into()));
+            list.push((Do::Barter(Barter::About(u)), "TRADE THEM".into()));
+            list.push((Do::Shop(u), "FIND TRADE OFFERS".into()));
             if q.deal.years <= 1 {
                 list.push((Do::Longer(u, 1), format!("1 YEAR AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
                 list.push((Do::Longer(u, 3), format!("3 YEARS AT {:.1}M", l.asks(u, q.club.unwrap_or(0)))));
@@ -264,7 +266,8 @@ impl Office {
             list.push((Do::Release(u), sure(Do::Release(u), "RELEASE")));
         } else if yours {
         } else if q.club.is_some() && l.you.is_some() {
-            list.push((Do::Shop(u), "OFFER A TRADE".into()));
+            list.push((Do::Barter(Barter::About(u)), "OFFER A TRADE".into()));
+            list.push((Do::Shop(u), "WHAT THEY WANT FOR THEM".into()));
         } else if let (Some(c), false, false, false) = (l.you, q.prospect, q.retired, l.founding.is_some()) {
             let out = l.bids.iter().any(|b| b.0 == u);
             list.push((Do::Sign(u), if out { "WITHDRAW OFFER".into() } else { format!("{} {:.1}M", if l.week == FREE { "OFFER" } else { "SIGN FOR" }, l.asks(u, c)) }));

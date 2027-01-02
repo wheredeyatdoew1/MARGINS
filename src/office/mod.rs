@@ -15,6 +15,7 @@ pub(crate) mod pages;
 mod person;
 mod room;
 mod setup;
+pub mod trades;
 mod shown;
 mod wardrobe;
 mod who;
@@ -40,15 +41,17 @@ pub use pages::tells;
 use wardrobe::Wardrobe;
 
 /// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
-pub const TABS: [&str; 13] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "PLAYOFFS", "MEDIA"];
+pub const TABS: [&str; 15] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "TRADES", "CHANNELS", "PLAYOFFS", "MEDIA"];
 pub const HOME: Page = Page::Tab(0);
 pub const SCHEDULE: Page = Page::Tab(2);
 pub const HISTORY: Page = Page::Tab(5);
 pub const FRANCHISES: Page = Page::Tab(7);
 pub const CLASS: Page = Page::Tab(9);
 pub const AGENCY: Page = Page::Tab(10);
-pub const PICTURE: Page = Page::Tab(11);
-pub const MEDIA: Page = Page::Tab(12);
+pub const TRADES: Page = Page::Tab(11);
+pub const CHANNELS: Page = Page::Tab(12);
+pub const PICTURE: Page = Page::Tab(13);
+pub const MEDIA: Page = Page::Tab(14);
 /// How many leagues can be kept.
 pub const SLOTS: usize = 3;
 
@@ -204,6 +207,8 @@ pub enum Do {
     Restore,
     /// In the logo maker.
     Make(maker::Make),
+    /// In the trade center.
+    Barter(trades::Barter),
 }
 
 /// What the window has to do about it.
@@ -274,6 +279,7 @@ pub struct Office {
     /// Who is to be exchanged, and what there is for them.
     pub swaps: Vec<Swap>,
     shopped: Uid,
+    trades: trades::Trades,
     /// Whose place on the chart is to be given to somebody else.
     placing: Option<u8>,
     week: u32,
@@ -333,7 +339,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, trades: Default::default(), placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(),
         }
     }
 
@@ -546,7 +552,7 @@ impl Office {
 
     /// A list goes on by `by` rows.
     pub fn rolls(&mut self, by: i32) -> bool {
-        if self.swells(by) {
+        if self.swells(by) || self.leafs(by) {
             return true;
         }
         let key = (self.at, self.sub());
@@ -981,12 +987,13 @@ impl Office {
                 self.say("TRADE COMPLETED");
                 return Event::Nothing;
             }
+            Do::Barter(b) => return self.barters(l, b),
             Do::Offer(k, yes) => {
                 let (Some(c), true) = (you, (k as usize) < l.offers.len()) else { return Event::Nothing };
                 let o = l.offers.remove(k as usize);
-                let there = o.wants.iter().all(|u| l.p(*u).club == Some(c)) && o.gives.iter().all(|u| l.p(*u).club == Some(o.from));
+                let there = o.wants.iter().all(|u| l.p(*u).club == Some(c)) && o.gives.iter().all(|u| l.p(*u).club == Some(o.from)) && o.picks.iter().all(|p| l.picks_of(o.from).contains(p)) && l.trades_on();
                 if yes && there {
-                    l.trade(c, o.from, &o.wants, &o.gives, &[], &[]);
+                    l.trade(c, o.from, &o.wants, &o.gives, &[], &o.picks);
                     self.say("TRADE COMPLETED");
                 } else {
                     self.say(if yes { "THIS TRADE IS NO LONGER POSSIBLE" } else { "TRADE REJECTED" });
@@ -1686,6 +1693,46 @@ mod tests {
         assert!(o.l.as_ref().unwrap().on_air(other).unwrap().held);
     }
 
+    /// A trade is put together from both lists, they say what else they want, and then everybody and every pick is where
+    /// it was said, once.
+    #[test]
+    fn a_trade_is_put_together() {
+        use trades::{Barter, Thing};
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = SLOTS;
+        let mut l = League::found(11);
+        l.you = Some(2);
+        let (own, star, pick) = (*l.club(2).men.last().unwrap(), l.club(5).sheet[1], l.picks_of(5)[2]);
+        o.l = Some(l);
+        let at = |o: &Office, u: Uid| o.l.as_ref().unwrap().p(u).club;
+        for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
+            o.go(TRADES);
+            for k in 0..5 {
+                let _ = o.act(Do::Sub(k));
+                o.step(0.4);
+                o.draw(size, true);
+                assert!(k == 1 || !o.places.is_empty());
+            }
+            let _ = o.act(Do::Sub(0));
+        }
+        let b = |o: &mut Office, b: Barter| { let _ = o.act(Do::Barter(b)); o.step(0.1); o.draw((1920.0, 1080.0), true); };
+        b(&mut o, Barter::About(star));
+        assert!(o.places.iter().any(|p| p.1 == Do::Barter(Barter::Out(1, Thing::Man(star)))));
+        b(&mut o, Barter::Put(1, Thing::Pick(pick)));
+        b(&mut o, Barter::Put(0, Thing::Man(own)));
+        b(&mut o, Barter::Proposes);
+        assert!(at(&o, own) == Some(2) && at(&o, star) == Some(5), "the last on the chart for a star and a pick: {}", o.said.1);
+        b(&mut o, Barter::Evens);
+        assert!(o.said.1.contains("ALSO WANT"), "{}", o.said.1);
+        b(&mut o, Barter::Proposes);
+        assert!(o.said.1.contains("ACCEPT"), "{}", o.said.1);
+        let l = o.l.as_ref().unwrap();
+        assert!(l.p(star).club == Some(2) && l.p(own).club == Some(5) && l.picks_of(2).iter().any(|p| (p.year, p.round, p.from) == (pick.year, pick.round, 5)));
+        let n = |u: Uid| l.clubs.iter().filter(|c| c.men.contains(&u)).count();
+        assert!(l.people.iter().filter(|p| p.club.is_some()).all(|p| n(p.uid) <= 1) && n(star) == 1 && n(own) == 1);
+    }
+
     /// On a day without games none is chosen, and nobody gets to another day's game without being told what they skip.
     #[test]
     fn no_day_is_skipped_by_mistake() {
@@ -1975,7 +2022,10 @@ mod tests {
             // (Nor does anybody leave it.)
             let stays = o.at == HOME && o.before.is_empty();
             let list: Vec<Do> = list.into_iter().filter(|d| !stays || *d != Do::Back).collect();
-            let d = if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if (i % 13 == 0 || list.is_empty()) && !stays { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
+            // (And a league with a clock is founded by hand, step by step.)
+            let founds = i % 5 == 0 && o.l.as_ref().is_some_and(|l| l.is_live() && l.founding.is_some());
+            let on = list.iter().copied().find(|d| matches!(d, Do::ToHirings | Do::HandOut | Do::All)).unwrap_or(Do::Open(if i % 10 == 0 { HOME } else { CLASS }));
+            let d = if founds { on } else if drafts && rng.f32() < 0.6 { Do::Open(CLASS) } else if i % 9 == 0 { Do::Week } else if (i % 13 == 0 || list.is_empty()) && !stays { Do::Back } else { list[(rng.next_u64() % list.len() as u64) as usize] };
             let _ = o.leads(d);
             match o.act(d) {
                 Event::Match { game, plays, .. } => {

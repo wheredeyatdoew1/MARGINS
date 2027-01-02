@@ -111,14 +111,90 @@ impl League {
         true
     }
 
+    /// Whether clubs may trade just now.
+    pub fn trades_on(&self) -> bool {
+        self.founding.is_none() && !(self.week > self.rules.deadline && self.week <= super::FINAL || self.week == super::CAMP || self.draft_goes_on())
+    }
+
+    /// What a pick is worth, in the same money as somebody ([`League::worth`]).
+    pub fn pick_worth(&self, p: &Pick) -> f32 {
+        pick_worth(p, self.year)
+    }
+
+    /// Picks that can still be traded: those of a draft that hasn't been.
+    pub fn picks_of(&self, c: u8) -> Vec<Pick> {
+        let mut l: Vec<Pick> = self.picks.iter().filter(|p| p.owner == c && (p.year > self.year || self.week < super::DRAFT)).copied().collect();
+        l.sort_by_key(|p| (p.year, p.round, p.from));
+        l
+    }
+
+    /// How much a club likes it to give `gives` (and picks) for `gets`: from 1 on it does it. The second and third of
+    /// several count for less: a crowd is not a star.
+    pub fn likes(&self, c: u8, gives: &[Uid], gets: &[Uid], gives_picks: &[Pick], gets_picks: &[Pick]) -> f32 {
+        let all = |l: &[Uid], ps: &[Pick], less: bool| {
+            let mut v: Vec<f32> = l.iter().map(|u| self.worth(c, *u) * (1.0 + 0.10 * self.need(c, self.p(*u).pos).min(3.0))).chain(ps.iter().map(|p| pick_worth(p, self.year))).collect();
+            v.sort_by(|a, b| b.total_cmp(a));
+            v.iter().enumerate().map(|(i, v)| v * if less { [1.0, 0.85, 0.65, 0.5, 0.4][i.min(4)] } else { 1.0 }).sum::<f32>()
+        };
+        let gm = &self.club(c).staff[0];
+        all(gets, gets_picks, true) / (all(gives, gives_picks, false) * (1.08 - 0.10 * gm.is[DEALS])).max(0.05)
+    }
+
+    /// Why a club can't do it whatever it is worth: its payroll, or how many it would have.
+    pub fn bars(&self, c: u8, gives: &[Uid], gets: &[Uid]) -> Option<String> {
+        let was = self.payroll(c);
+        let after = was - gives.iter().map(|u| self.p(*u).deal.pay).sum::<f32>() + gets.iter().map(|u| self.p(*u).deal.pay).sum::<f32>();
+        let men = self.club(c).men.len() + gets.len() - gives.len().min(self.club(c).men.len());
+        // (A club that runs itself may be two over it for a while.)
+        let most = self.rules.roster as usize + if self.you == Some(c) { 0 } else { 2 };
+        let nick = self.nick(c);
+        if self.rules.money && after > self.rules.cap && after > was {
+            Some(format!("THE {nick} WOULD BE {:.1}M OVER THE SALARY CAP", after - self.rules.cap))
+        } else if men < DRESSED {
+            Some(format!("THE {nick} WOULD HAVE ONLY {men} PLAYERS. THEY NEED {DRESSED}."))
+        } else if men > most && gets.len() > gives.len() {
+            Some(format!("THE {nick} WOULD HAVE {men} PLAYERS. THE LIMIT IS {most}."))
+        } else {
+            None
+        }
+    }
+
     /// Whether a club would do it: gives `gives` (and picks) for `gets`.
     pub fn agrees(&self, c: u8, gives: &[Uid], gets: &[Uid], gives_picks: &[Pick], gets_picks: &[Pick]) -> bool {
-        let sum = |l: &[Uid]| l.iter().map(|u| self.worth(c, *u) * (1.0 + 0.10 * self.need(c, self.p(*u).pos).min(3.0))).sum::<f32>();
-        let picks = |l: &[Pick]| l.iter().map(|p| pick_worth(p, self.year)).sum::<f32>();
-        let gm = &self.club(c).staff[0];
-        let after = self.payroll(c) - gives.iter().map(|u| self.p(*u).deal.pay).sum::<f32>() + gets.iter().map(|u| self.p(*u).deal.pay).sum::<f32>();
-        let men = self.club(c).men.len() + gets.len() - gives.len().min(self.club(c).men.len());
-        (!self.rules.money || after <= self.rules.cap || after <= self.payroll(c)) && men >= DRESSED && men <= self.rules.roster as usize + 2 && sum(gets) + picks(gets_picks) >= (sum(gives) + picks(gives_picks)) * (1.08 - 0.10 * gm.is[DEALS])
+        self.bars(c, gives, gets).is_none() && self.likes(c, gives, gets, gives_picks, gets_picks) >= 1.0
+    }
+
+    /// The least a club could add to what it gives (`men`, `picks`) for `gets` so that `c` does it: one more of them, or
+    /// one more pick, or a pick and one more.
+    pub fn evens(&self, c: u8, from: u8, men: &[Uid], picks: &[Pick], gets: &[Uid], gets_picks: &[Pick]) -> Option<(Vec<Uid>, Vec<Pick>)> {
+        let fits = |m: &[Uid], p: &[Pick]| self.agrees(c, gets, m, gets_picks, p) && self.bars(from, m, gets).is_none();
+        let mut more: Vec<(f32, Option<Uid>, Option<Pick>)> = self.men(from).filter(|q| !q.captain && !men.contains(&q.uid)).map(|q| {
+            // (Nobody gives away somebody they can't play without first.)
+            let few = self.men(from).filter(|o| o.pos == q.pos).count() <= q.pos.wanted();
+            (self.worth(from, q.uid) + if few { 4.0 } else { 0.0 }, Some(q.uid), None)
+        }).collect();
+        let free: Vec<Pick> = self.picks_of(from).into_iter().filter(|p| !picks.contains(p)).collect();
+        more.extend(free.iter().map(|p| (pick_worth(p, self.year), None, Some(*p))));
+        more.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let with = |u: Option<Uid>, ps: &[Pick]| (men.iter().copied().chain(u).collect::<Vec<_>>(), picks.iter().chain(ps).copied().collect::<Vec<_>>());
+        let one = more.iter().map(|m| with(m.1, m.2.as_slice())).find(|(m, p)| fits(m, p));
+        one.or_else(|| {
+            free.iter().rev().find_map(|f| more.iter().filter(|m| m.2 != Some(*f)).map(|m| { let (a, mut b) = with(m.1, m.2.as_slice()); b.push(*f); (a, b) }).find(|(m, p)| fits(m, p)))
+        })
+    }
+
+    /// Whom a club would rather trade than keep: those on its trade block, and where it has more than it needs.
+    pub fn spare(&self, c: u8) -> Vec<Uid> {
+        let mut out: Vec<Uid> = self.men(c).filter(|p| p.block).map(|p| p.uid).collect();
+        if self.you != Some(c) {
+            for pos in people::ALL {
+                let mut own: Vec<&Person> = self.men(c).filter(|p| p.pos == pos && !p.captain && p.can_play()).collect();
+                own.sort_by(|a, b| b.overall().total_cmp(&a.overall()));
+                // (The one behind those who play, if they are good enough for somebody else.)
+                out.extend(own.iter().skip(pos.wanted().max(1)).filter(|p| self.worth(c, p.uid) > 1.4 && !p.block).take(1).map(|p| p.uid));
+            }
+        }
+        out
     }
 
     /// Two clubs exchange people and picks.
@@ -141,7 +217,7 @@ impl League {
             t.extend(ps.iter().map(|p| format!("A ROUND {} PICK OF SEASON {}", p.round, p.year)));
             t.join(" AND ")
         };
-        let text = format!("THE {} SEND {} TO THE {} FOR {}.", self.nick(a), say(self, from_a, picks_a), self.nick(b), say(self, from_b, picks_b));
+        let text = format!("THE {} SEND {} TO THE {} FOR {}.", self.nick(a), say(self, from_a, picks_a), self.nick(b), say(self, from_b, picks_b)).replace("..", ".");
         let u = from_a.first().or(from_b.first()).copied().unwrap_or(0);
         self.tell(Kind::Trade, Some(a), u, text);
         self.set_sheet(a);
@@ -199,7 +275,8 @@ impl League {
         shuffle(&mut others, rng);
         for d in others {
             let mut theirs: Vec<Uid> = self.men(d).filter(|p| p.pos == want && !p.captain).map(|p| p.uid).collect();
-            theirs.sort_by(|a, b| self.worth(c, *b).total_cmp(&self.worth(c, *a)));
+            // (Whoever is on the block first.)
+            theirs.sort_by(|a, b| self.p(*b).block.cmp(&self.p(*a).block).then(self.worth(c, *b).total_cmp(&self.worth(c, *a))));
             let mut ours: Vec<Uid> = self.men(c).filter(|p| p.pos != want && !p.captain).map(|p| p.uid).collect();
             shuffle(&mut ours, rng);
             for t in theirs.into_iter().take(3) {
@@ -210,8 +287,10 @@ impl League {
                     if self.you == Some(d) {
                         // (They ask: whoever runs it decides.)
                         if self.offers.len() < 6 && !self.offers.iter().any(|x| x.from == c) {
-                            let text = format!("THE {} WANT {} AND OFFER {}.", self.nick(c), self.p(t).name(), self.p(*o).name());
-                            self.offers.push(Offer { from: c, wants: vec![t], gives: vec![*o], week: self.week, text });
+                            // (And a pick on top, where they would rather give it than go without.)
+                            let more: Vec<Pick> = if self.likes(d, &[t], &[*o], &[], &[]) >= 1.0 { Vec::new() } else { self.picks_of(c).into_iter().rev().find(|p| self.agrees(c, &[*o], &[t], &[*p], &[])).into_iter().collect() };
+                            let text = format!("THE {} WANT {} AND OFFER {}{}.", self.nick(c), self.p(t).name(), self.p(*o).name(), more.first().map_or(String::new(), |p| format!(" AND A ROUND {} PICK", p.round)));
+                            self.offers.push(Offer { from: c, wants: vec![t], gives: vec![*o], picks: more, week: self.week, text });
                         }
                         return;
                     }

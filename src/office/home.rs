@@ -3,7 +3,7 @@
 //! worked out, as it goes by in a few seconds.
 
 use super::pages::{EDGE, P, color, name, short};
-use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, SCHEDULE, TABS};
+use super::{AGENCY, CLASS, Do, FRANCHISES, HOME, MEDIA, Office, PICTURE, Page, SCHEDULE, TABS, TRADES};
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, ROW, mix, on};
 use margins::league::record::Snap;
 use margins::league::{DAYS, DRAFT, FINAL, FREE, Game, Kind, League, OPENING, QUARTERS, SEMIS, week_name};
@@ -85,7 +85,7 @@ impl Office {
             let word = &title(i, l).unwrap_or(word);
             p.center(Face::Bold, 16.0, word, x + w * 0.5, by + (one - 10.0) * 0.5, if lit || own { INK } else if shut { DIM } else { BONE });
             // Something waits there.
-            let waits = l.draft_goes_on() && Page::Tab(i as u8) == CLASS || l.week == FREE && Page::Tab(i as u8) == AGENCY || l.week == DRAFT && Page::Tab(i as u8) == CLASS || l.you.is_some() && !l.offers.is_empty() && Page::Tab(i as u8) == FRANCHISES;
+            let waits = l.draft_goes_on() && Page::Tab(i as u8) == CLASS || l.week == FREE && Page::Tab(i as u8) == AGENCY || l.week == DRAFT && Page::Tab(i as u8) == CLASS || l.you.is_some() && !l.offers.is_empty() && Page::Tab(i as u8) == TRADES;
             if waits {
                 p.rect(x + w - 24.0, by + (one - 10.0) * 0.5 - 5.0, 10.0, 10.0, if lit || own { INK } else { LIT }, 1.0);
             }

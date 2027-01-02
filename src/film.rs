@@ -543,8 +543,8 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.push(vec![Do::Open(Page::Kit(1))]);
     all.push(vec![Do::Slot(0), Do::Tint(33), Do::Part(32, 6), Do::Next(1)]);
     all.push(vec![Do::Who(false)]);
-    all.push(vec![Do::Back, Do::Open(Page::Tab(12)), Do::Sub(1)]);
-    all.extend((2..6).map(|k| on(Page::Tab(12), k)));
+    all.push(vec![Do::Back, Do::Open(crate::office::MEDIA), Do::Sub(1)]);
+    all.extend((2..6).map(|k| on(crate::office::MEDIA, k)));
     all.extend((1..9).map(|k| on(Page::Tab(4), k)));
     all.push(on(Page::Tab(5), 1));
     all.push(on(Page::Tab(1), 1));
@@ -575,7 +575,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
     all.extend([vec![Do::Sub(0), Do::Take(next), Do::Open(Page::Before(after))], vec![Do::Sub(2), Do::Rule(0, 8)], vec![Do::Rule(3, 2)]]);
     // (After the season: what is asked about a round and about a game, and the round once it is played.)
     if o.l.as_ref().is_some_and(|l| (margins::league::OPENING..=margins::league::FINAL).contains(&l.week)) {
-        all.extend([vec![Do::Open(Page::Tab(11)), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);
+        all.extend([vec![Do::Open(crate::office::PICTURE), Do::Sub(0), Do::Round], vec![Do::NotYet, Do::Tie(after)], vec![Do::Round, Do::Rounds], vec![Do::Sub(1)]]);
     }
     // (At last the card before somebody who is still on their way.)
     all.push(vec![Do::Open(Page::Person(star))]);
@@ -584,7 +584,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         let someone = 30;
         all = vec![
             vec![], vec![Do::New(1)], vec![Do::Build(true), Do::Shaped(shape.max(1) as u8), Do::Dial(4, 1), Do::Dial(7, 1), Do::Dial(9, 1)], vec![Do::Dial(9, 1), Do::Begin], vec![Do::Open(Page::Tab(10))],
-            vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(Page::Tab(11))], vec![Do::Open(Page::Tab(12))], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
+            vec![Do::Open(Page::Person(someone)), Do::Sub(1), Do::Trait(3, 1)], vec![Do::Back, Do::Open(Page::Tab(7))], vec![Do::Open(Page::Team(2))], vec![Do::Sub(1)], vec![Do::Sub(2)], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(3))], vec![Do::Open(Page::Tab(4))], vec![Do::Open(crate::office::PICTURE)], vec![Do::Open(crate::office::MEDIA)], vec![Do::Open(Page::Tab(1)), Do::Sub(1)],
             vec![Do::Open(Page::Tab(0)), Do::ToHirings], vec![Do::Open(Page::Hirings)], vec![], vec![], vec![Do::HandOut], vec![Do::Open(Page::Tab(9)), Do::After, Do::After], vec![Do::All], vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Tab(6))], vec![Do::Open(Page::Tab(2))], vec![Do::Open(Page::Tab(3))],
             vec![Do::Back, Do::Back],
         ];
@@ -656,6 +656,15 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             use crate::office::Make;
             let make = |l: &[Make]| l.iter().map(|m| Do::Make(*m)).collect::<Vec<_>>();
             all = vec![vec![Do::Open(Page::Team(1)), Do::Open(Page::Maker(1))], make(&[Make::Shape(36), Make::Tab(1)]), make(&[Make::Tab(2), Make::Kind(2)]), make(&[Make::Tab(3)]), make(&[Make::Kind(2), Make::Tab(0), Make::Halo]), make(&[Make::Shape(44), Make::Step(0, 30), Make::Shape(40), Make::Step(0, -30), Make::Step(5, 4), Make::All(true), Make::Group, Make::Tab(3), Make::Near(1)])];
+        }
+        "trades" => {
+            use crate::office::trades::{Barter, Thing};
+            if let Some(l) = &mut o.l {
+                l.you = Some(1);
+            }
+            let (own, star, pick) = o.l.as_ref().map_or((1, 1, None), |l| (l.club(1).sheet[3], l.club(4).sheet[1], l.picks_of(1).first().copied()));
+            let b = Do::Barter;
+            all = vec![vec![Do::Open(Page::Person(star)), b(Barter::About(star))], vec![b(Barter::Put(0, Thing::Man(own)))], vec![b(Barter::Evens)], pick.into_iter().flat_map(|p| [b(Barter::Put(0, Thing::Pick(p))), b(Barter::Group(0, 4)), b(Barter::Group(1, 2))]).collect(), vec![b(Barter::Proposes)], vec![Do::Sub(2)], vec![Do::Side(5)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Sub(1)]];
         }
         // (A day without games, and what somebody is asked who wants to go on to a game of another day.)
         "none" => {

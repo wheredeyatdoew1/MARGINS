@@ -1,6 +1,6 @@
 //! The pages of franchise mode but for a person's own ([`super::person`]).
 
-use super::{AGENCY, CLASS, Do, FRANCHISES, HISTORY, HOME, Office, PACES, Page, chart};
+use super::{AGENCY, CLASS, Do, FRANCHISES, HISTORY, HOME, Office, PACES, PICTURE, Page, TRADES, chart};
 use crate::kit::{BONE, C, DIM, Face, INK, LIT, LINE, PANEL, RED, ROW, mix, on};
 use crate::pen::Pen;
 use margins::league::fixture::Dressed;
@@ -107,7 +107,8 @@ impl Office {
                     Page::Tab(8) => o.staffs(p, l),
                     Page::Tab(9) => o.draft(p, l),
                     Page::Tab(10) => o.people(p, l),
-                    Page::Tab(11) => o.chances(p, l),
+                    TRADES => o.trading(p, l),
+                    PICTURE => o.chances(p, l),
                     Page::Tab(_) => o.media(p, l),
                     Page::Game(id) => o.game(p, l, id),
                     Page::Team(c) => o.team(p, l, c),
@@ -752,7 +753,7 @@ impl Office {
         }
     }
 
-    fn offers(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32) {
+    pub(super) fn offers(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32) {
         if l.offers.is_empty() {
             p.para(Face::Mono, 13.0, "NO TRADE OFFERS RIGHT NOW. OTHER TEAMS SEND OFFERS DURING THE SEASON, UNTIL THE TRADE DEADLINE.", x, y + 20.0, w * 0.6, 3, DIM);
         }
@@ -766,7 +767,10 @@ impl Office {
                 p.t(Face::Mono, 11.0, word, tx, y + 24.0, DIM);
                 for u in us {
                     let q = l.p(*u);
-                    p.t(Face::Bold, 15.0, &format!("{} {} / {} / {:.1}M", q.pos.short(), q.brief(), worth(l, q), q.deal.pay), tx, y + 52.0, BONE);
+                    p.t(Face::Bold, 15.0, &format!("{} {} / {} / {:.1}M", q.pos.short(), q.brief(), worth(l, q), q.deal.pay), tx, y + 48.0, BONE);
+                }
+                for q in o.picks.iter().filter(|_| j == 1) {
+                    p.t(Face::Bold, 12.0, &format!("AND A ROUND {} PICK IN SEASON {}", q.round, q.year), tx, y + 68.0, BONE);
                 }
             }
             p.button(Do::Offer(i as u8, true), "ACCEPT", x + w - 320.0, y + 20.0, 145.0, 42.0, true);
@@ -1051,7 +1055,7 @@ impl Office {
 
     /// People, one a row.
     #[allow(clippy::too_many_arguments)]
-    fn list(&mut self, p: &mut P, l: &League, men: &[&Person], free: bool, x: f32, y: f32, w: f32, h: f32) {
+    pub(super) fn list(&mut self, p: &mut P, l: &League, men: &[&Person], free: bool, x: f32, y: f32, w: f32, h: f32) {
         let one = 42.0;
         let at = [0.0, 0.040, 0.095, 0.275, 0.335, 0.375, 0.520, 0.690, 0.765, 0.845, 0.925].map(|u| x + u * w);
         for (i, word) in ["", "POS", "NAME", "AGE", "OVR", "ARCHETYPE", "BEST RATINGS", "FORM", "MOOD", if free { "ASKING" } else { "PAY" }, if free { "" } else { "YEARS" }].into_iter().enumerate() {

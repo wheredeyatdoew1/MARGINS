@@ -346,6 +346,9 @@ pub struct Offer {
     /// What they want, and what they give for it.
     pub wants: Vec<Uid>,
     pub gives: Vec<Uid>,
+    /// The picks that come with them.
+    #[serde(default)]
+    pub picks: Vec<Pick>,
     pub week: u32,
     pub text: String,
 }
