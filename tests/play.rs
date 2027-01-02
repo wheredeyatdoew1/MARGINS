@@ -1554,11 +1554,13 @@ fn a_touchdown_is_celebrated() {
                 let mut app = field(40 + kind as u64, MATCH, 0, 1);
                 from(&mut app, 0, 40.0);
                 let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
-                // (Somebody has it, on their feet, and for one of them at a run.)
+                // (Somebody has it, on their feet, and for one of them at a run. Nobody of the others is about to run into them:
+                // a hit as they score can still bring them down.)
+                let free = |app: &App, e: Entity, team: u32| { let at = hips(app, [e.index, e.generation]).0; app.world.query_ref::<(Entity, &Athlete)>().filter(|(_, m)| m.team != team).all(|(o, _)| hips(app, [o.index, o.generation]).0.distance(at) > 2.0) };
                 let who = (0..14400).find_map(|_| {
                     frames(&mut app, 1);
                     let p = seat(&app).1;
-                    app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, _)| e)
+                    app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, a)| (e, a.team)).filter(|(e, t)| free(&app, *e, *t)).map(|(e, _)| e)
                 });
                 let Some(who) = who else { bad.push(format!("{}: nobody has it", NAMES[kind as usize])); continue };
                 app.world.query::<(Entity, &mut Athlete)>().find(|(e, _)| *e == who).unwrap().1.nature = party::JUST * kind;
@@ -1739,4 +1741,57 @@ fn a_runner_knows_where_the_sideline_is() {
     let (out, far) = (all.iter().filter(|a| a.0).count(), all.iter().map(|a| a.1).sum::<f32>() / 48.0);
     println!("{out} of 48 went out, {far:.1} m on average");
     assert!(out <= 9 && far > 8.0, "{out} of 48 went out, {far:.1} m on average");
+}
+
+/// How near each other the two legs are, from hip to ankle (m), and how far apart the feet, seen along the way it looks (below
+/// nothing: the left one is on the right).
+fn legs(app: &App, e: Entity, a: &Athlete) -> (f32, f32) {
+    let at = |l: usize| app.world.query_ref::<(&Limb, &Transform)>().find(|(x, _)| x.of == [e.index, e.generation] && x.limb == l as u32).map_or((glam::Vec3::ZERO, glam::Vec3::Y), |x| (x.1.pos, x.1.rot * glam::Vec3::Y));
+    let bones = [0, 1].map(|k| [body::thigh(k), body::shin(k)].map(|l| { let (p, y) = at(l); [-0.18f32, -0.09, 0.0, 0.09, 0.18].map(|d| p + y * d) }));
+    let mut near = f32::MAX;
+    for (i, x) in bones[0].iter().flatten().enumerate() {
+        for (j, y) in bones[1].iter().flatten().enumerate() {
+            // (The tops of the thighs are always side by side.)
+            if i >= 3 && i < 5 && j >= 3 && j < 5 { continue }
+            near = near.min(x.distance(*y));
+        }
+    }
+    // (Lying down, seen from its hips.)
+    let side = if a.mode == margins::RISE { glam::Vec3::new(-a.ahead[1], 0.0, a.ahead[0]) } else { app.world.query_ref::<(&Limb, &Transform)>().find(|(x, _)| x.of == [e.index, e.generation] && x.limb == body::PELVIS as u32).unwrap().1.rot * glam::Vec3::Z };
+    (near, (at(body::foot(1)).0 - at(body::foot(0)).0).dot(side) * body::sign(1))
+}
+
+/// Whoever gets up keeps one leg beside the other.
+#[test]
+fn legs_keep_apart_getting_up() {
+    let one = |seed: u64| {
+        let mut app = field(seed, MATCH, 0, 1);
+        // By route and stage: pictures, those with legs through each other, those with feet on the wrong side.
+        let mut n = [[[0u32; 3]; 6]; 4];
+        for f in 0..60 * 100 {
+            app.frame(app.cfg.frame_ns);
+            if f % 4 != 0 { continue }
+            for (e, a) in app.world.query_ref::<(Entity, &Athlete)>().filter(|x| matches!(x.1.mode, margins::RISE | margins::DOWN | margins::FALL)) {
+                let (near, apart) = legs(&app, e, a);
+                if std::env::var_os("SAY").is_some() && a.mode == margins::RISE && a.clock < 0.08 {
+                    println!("seed {seed} frame {f} slot {} route {} over {} {near:.2} {apart:.2}", a.slot, a.route, seat(&app).1.phase);
+                }
+                let n = &mut n[if a.mode == margins::RISE { a.route.min(1) as usize } else { 2 + (a.mode == margins::FALL) as usize }][((a.rises * 5.0) as usize).min(5)];
+                (n[0], n[1], n[2]) = (n[0] + 1, n[1] + (near < 0.11) as u32, n[2] + (apart < 0.0) as u32);
+            }
+        }
+        n
+    };
+    let mut all = [[[0u32; 3]; 6]; 4];
+    std::thread::scope(|s| {
+        let t: Vec<_> = (1..5).map(|k| s.spawn(move || one(k))).collect();
+        for x in t.into_iter().map(|t| t.join().unwrap()) {
+            (0..72).for_each(|k| all[k / 18][k / 3 % 6][k % 3] += x[k / 18][k / 3 % 6][k % 3]);
+        }
+    });
+    for (r, n) in all.iter().enumerate() {
+        println!("{}: {}", ["knees", "sits", "lies", "falls"][r], n.map(|x| format!("{}/{}/{}", x[1], x[2], x[0])).join("  "));
+    }
+    let sum = |k: usize| all[..2].iter().flatten().map(|x| x[k]).sum::<u32>();
+    assert!(sum(0) > 2000 && sum(1) * 16 < sum(0) && sum(2) * 20 < sum(0), "of {} pictures {} with legs through each other, {} with crossed feet", sum(0), sum(1), sum(2));
 }

@@ -59,6 +59,7 @@ mod ticker;
 mod ui;
 mod versus;
 mod window;
+mod yard;
 
 use margins::flight::{Ball, THROWN};
 use margins::play::{self, Play};

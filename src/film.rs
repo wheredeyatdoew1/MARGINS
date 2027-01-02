@@ -50,6 +50,12 @@ fn times(r: &mut Renderer, app: &mut App, view: &View) {
 fn shot(r: &mut Renderer, app: &mut App, f: &Film, n: u64, view: &View, mut shapes: Vec<UiShape>, insets: &[Inset], inside: Option<margins::Id>, more: Vec<russet_render::Board>) -> Result<String, String> {
     crate::kit::plain(&mut shapes);
     r.shapes = shapes;
+    // (MARGINS_HOURS: each picture at the next of these times.)
+    if let Ok(t) = std::env::var("MARGINS_HOURS") {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let all: Vec<f32> = t.split(',').filter_map(|x| x.parse().ok()).collect();
+        crate::light::falls(&mut app.world, all[NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % all.len().max(1)]);
+    }
     crate::kit::hand_over(r, false);
     r.insets = insets.to_vec();
     // (MARGINS_EYE=x,y,z,to x,to y,to z,degrees: from there, whatever the camera does. x,y,z,degrees: so far from the ball.)
@@ -118,7 +124,7 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
     eprintln!("[margins] the stadium: {:?}", t.elapsed());
     if !bare {
         // (MARGINS_HOUR: 1 day, 2 dusk, 3 night.)
-        crate::light::falls(&mut app.world, crate::light::Hour::by(std::env::var("MARGINS_HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(0), 0));
+        crate::light::falls(&mut app.world, crate::light::Hour::of(0).begins());
     }
     let (mut eye, mut ui) = (Eye::new(), Ui::new());
     ui.crew.bring(app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs));
@@ -180,6 +186,8 @@ pub fn film(app: &mut App, f: &Film, mut each: impl FnMut(&mut App, u64, &Eye)) 
         crate::fans::step(&mut app.world, dt);
         crate::sideline::step(&mut app.world, dt, Some(eye.view.eye), false);
         steps.look(&mut app.world);
+        let knocks = steps.knocks(&app.world);
+        steps.flies(&mut app.world, &knocks);
         let Some(p) = app.world.query_ref::<&Play>().next().copied() else { continue };
         replay.watch(&app.world, &p);
         let shapes = if f.beside {
@@ -294,7 +302,7 @@ pub fn shows(app: &mut App, f: &Film, plays: u32) -> Result<Vec<String>, String>
     std::fs::create_dir_all(&f.out).map_err(|e| e.to_string())?;
     let clubs = app.world.query_ref::<&Play>().next().map_or(margins::stage::FIRST, |p| p.clubs);
     crate::bowl::rise(app, clubs);
-    crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+    crate::light::falls(&mut app.world, crate::light::Hour::of(0).begins());
     let mut ui = Ui::new();
     ui.crew.bring(clubs);
     ui.crew.take(&mut r, true);
@@ -640,6 +648,14 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             all.push(vec![Do::Shape]);
             all.extend([0u8, 2, 6, 7, 8, 9].map(|k| vec![Do::Sub(k)]));
         }
+        "stadium" => {
+            use crate::office::grounds::{Lay, ZONES};
+            let lay = |k: Lay| Do::Lay(k);
+            all = vec![
+                vec![Do::Open(Page::Stadium(1))], vec![Do::Sub(1), lay(Lay::Style(2))], vec![Do::Sub(2), lay(Lay::Large(2))], vec![Do::Sub(3), lay(Lay::Fill(2)), lay(Lay::Logos(true))], vec![Do::Sub(4), Do::Slot(0), Do::Tint(20)],
+                vec![Do::Sub(0), lay(Lay::Real(true)), lay(Lay::Cut(6)), lay(Lay::Hour(3))], vec![Do::Sub(3), lay(Lay::Says(4)), lay(Lay::Hour(1))], vec![lay(Lay::Says(5)), Do::Open(Page::Maker(ZONES + 1))], vec![Do::Make(crate::office::Make::Shape(3)), Do::Make(crate::office::Make::Done)], vec![Do::Sub(2), lay(Lay::Mid(3))],
+            ];
+        }
         "kit" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Vector(0)], vec![Do::Open(Page::Kit(1))], vec![Do::Side(1)], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Kit(1))]],
         // (Somebody's page before their club's colours are changed, and after.)
         "colors" => {
@@ -667,7 +683,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
                 (0..3).for_each(|_| drop(l.advance_week()));
             }
             let k = std::env::var("MARGINS_CHANNEL").ok().and_then(|k| k.parse().ok()).unwrap_or(1u8);
-            all = vec![vec![Do::Open(crate::office::CHANNELS)], vec![Do::Open(Page::Channel(k)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Chan(Chan::Turn(1, 1))], vec![Do::Chan(Chan::Turn(1, 1)), Do::Chan(Chan::Turn(0, 1)), Do::Chan(Chan::Turn(4, 1))], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Open(Page::Maker(MAKES + k))]];
+            all = vec![vec![Do::Open(crate::office::MEDIA), Do::Sub(crate::office::CHANNELS)], vec![Do::Open(Page::Channel(k)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Chan(Chan::Turn(1, 1))], vec![Do::Chan(Chan::Turn(1, 1)), Do::Chan(Chan::Turn(0, 1)), Do::Chan(Chan::Turn(4, 1))], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Open(Page::Maker(MAKES + k))]];
         }
         // (Every channel's scoreboard, and then its look.)
         "boards" => {
@@ -709,6 +725,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let k = o.l.as_ref().and_then(|l| l.game(played)).and_then(|g| g.played.as_ref()).and_then(|g| g.snaps.iter().position(margins::ahead::big)).unwrap_or(3) as u16;
             all = vec![vec![Do::Open(Page::Game(played)), Do::Sub(1)], vec![Do::Again(played, k)], vec![Do::Idle], vec![Do::Idle], vec![Do::Again(played, k + 1)], vec![Do::Back]];
         }
+        "media" => all = vec![vec![Do::Open(crate::office::HOME)], vec![Do::Open(crate::office::MEDIA), Do::Sub(crate::office::CHANNELS)], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Open(Page::Team(4))]],
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }
@@ -784,6 +801,16 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
         if std::env::var_os("MARGINS_FITS").is_some() {
             crate::kit::clashes(px).iter().for_each(|c| println!("FITS {n} {c}"));
         }
+        // (The stadium that is changed, behind its page.)
+        if o.yard.runs() {
+            let panel = o.panel_of(px);
+            r.covered = false;
+            let mut y = std::mem::take(&mut o.yard);
+            let got = y.draw(&mut r, px.0 / px.1, panel, |r, app, view| shot(r, app, &f, n as u64, view, shapes, &insets, None, Vec::new()));
+            written.extend(got.transpose()?);
+            o.yard = y;
+            continue;
+        }
         written.push(shot(&mut r, &mut field, &f, n as u64, &eye.view, shapes, &insets, None, Vec::new())?);
     }
     Ok(written)
@@ -853,7 +880,7 @@ pub fn night(seed: u64, size: (u32, u32), out: &str, shots: &[u64]) -> Result<Ve
     app.world.insert(e, f.cast);
     crate::bowl::rise(&mut app, f.clubs);
     crate::sideline::come(&mut app.world, Some(&f));
-    crate::light::falls(&mut app.world, crate::light::Hour::by(0, id));
+    crate::light::falls(&mut app.world, crate::light::Hour::by(0, id).begins());
     let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: false, prefer: None, pipelines: None, nvidia: None })?;
     let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
     crate::kit::hand_over(&mut r, true);
@@ -1090,7 +1117,7 @@ pub fn bay(seed: u64, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<St
         clubs, squads, paints: Some(clubs.map(|c| margins::forge::Paint::club(c as usize, false))), round: None,
     };
     crate::bowl::rise(&mut field, clubs);
-    crate::light::falls(&mut field.world, crate::light::Hour::of(0));
+    crate::light::falls(&mut field.world, crate::light::Hour::of(0).begins());
     let p = field.world.query_ref::<&Play>().next().copied().unwrap_or_default();
     (0..3).for_each(|_| { field.frame(field.cfg.frame_ns); });
     let round = crate::outlook::Round::of(&field.world, &p, None, 0);
@@ -1141,7 +1168,7 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
             }
             let k = 6 - left.len() as u64;
             left.remove(0);
-            crate::light::falls(&mut app.world, crate::light::Hour::of(0));
+            crate::light::falls(&mut app.world, crate::light::Hour::of(0).begins());
             let at = |k: usize| app.world.query_ref::<(&russet_core::doll::Limb, &russet_core::components::Transform)>().find(|(l, _)| l.of == me && l.limb == k as u32).map_or(glam::Vec3::ZERO, |x| x.1.pos);
             let hips = at(margins::body::PELVIS);
             let way = glam::Quat::from_rotation_y(-c.way.to_radians()) * glam::Vec3::X;
@@ -1168,7 +1195,6 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
 pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
     margins::plug_in();
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
     margins::unit::reads(&scenes);
     let mut l = margins::league::League::found(seed);
     (0..3).for_each(|_| drop(l.advance_week()));
@@ -1188,19 +1214,15 @@ pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> R
     c.asks(crate::recap::Ask::of(&l, id, n, says).ok_or("nothing to see")?, scenes, true);
     c.take(&mut r, true);
     eprintln!("[margins] there after {:?}, {}", t.elapsed(), if c.fails { "it never came to that" } else { "found" });
-    let t = std::time::Instant::now();
-    (0..60).for_each(|_| if !c.there() { c.take(&mut r, true) });
-    eprintln!("[margins] everybody made in {:?}; {:.1} s long", t.elapsed(), c.long());
-    let (eye, px) = (Eye::new(), (size.0 as f32, size.1 as f32));
+    c.begins();
+    eprintln!("[margins] {:.1} s long", c.long());
+    let px = (size.0 as f32, size.1 as f32);
     let mut written = Vec::new();
     for at in ats {
         c.jump(*at as f32 / 100.0);
-        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        let mut shapes = Vec::new();
         c.over_it(px, crate::ui::scale(px), false, &mut shapes);
-        if let Some(i) = c.picture(px) {
-            crate::stand::behind(&mut shapes, &mut insets, i);
-        }
-        written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
+        written.extend(c.draw(&mut r, 1.0 / 60.0, |r, app, view| shot(r, app, &f, *at, view, shapes, &[], None, Vec::new())).ok_or("nothing to see")?);
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     Ok(written)
@@ -1234,6 +1256,8 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
     n.begins(&l, &s, scenes);
     // (998: all of it as it goes, without pictures: when each part comes, and how long anything was waited for.)
     if ats.contains(&998) {
+        // (As in a window.)
+        r.background = true;
         let (t, mut was, mut waited) = (std::time::Instant::now(), usize::MAX, 0.0f32);
         let mut before = std::time::Instant::now();
         let mut slow = 0.0f32;
@@ -1245,10 +1269,12 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
             slow = slow.max(before.elapsed().as_secs_f32());
             // (A picture has to be drawn, however small, for the card to let go of what is old.)
             r.insets = n.picture((64.0, 36.0)).into_iter().collect();
-            r.render(&mut field.world, &eye.view);
+            if n.field().filter(|c| c.runs).and_then(|c| c.draw(&mut r, dt.min(0.1), |r, app, view| r.render(&mut app.world, view))).is_none() {
+                r.render(&mut field.world, &eye.view);
+            }
             waited = waited.max(n.waited());
             let (at, _) = n.stands();
-            if at != was && n.picture(px).is_some() {
+            if at != was && (n.picture(px).is_some() || n.field().is_some_and(|c| c.runs)) {
                 println!("{:6.1} s: part {at} ({:?}), waited {waited:.1} s, slowest step {:.0} ms", t.elapsed().as_secs_f32(), s.items.get(at).map(|i| &i.scene), slow * 1e3);
                 (was, waited, slow) = (at, 0.0, 0.0);
             }
@@ -1267,6 +1293,10 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
         n.over_it(px, crate::ui::scale(px), 46.0 * crate::ui::scale(px), &mut shapes);
         if let Some(i) = n.picture(px) {
             crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        if let Some(c) = n.field().filter(|c| c.runs) {
+            written.extend(c.draw(&mut r, 1.0 / 60.0, |r, app, view| shot(r, app, &f, *at, view, shapes, &[], None, Vec::new())).ok_or("nothing to see")?);
+            continue;
         }
         written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
     }

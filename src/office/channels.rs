@@ -2,7 +2,7 @@
 //! carries, its scoreboard, its look, and who talks on it and how.
 
 use super::pages::{EDGE, P, TOP, color, name, short};
-use super::{CHANNELS, Do, Event, Office, Page};
+use super::{CHANNELS, Do, MEDIA, Event, Office, Page};
 use crate::kit::{self, BONE, C, DIM, Face, INK, LIT, LINE, PANEL, ROW, mix, on};
 use crate::scoreboard::{self, Stand};
 use margins::league::channels::{Anchor, Board, Channel, DIALS, LONG, MOST, OFTEN, ON, PARTS, STUDIOS, VOICE_NAMES};
@@ -69,10 +69,14 @@ fn turner(p: &mut P, word: &str, now: &str, does: [Chan; 2], x: f32, y: f32, w: 
 }
 
 impl Office {
-    /// All of them.
-    pub(super) fn channels(&mut self, p: &mut P, l: &League) {
-        let (x, w) = (EDGE, p.w - 2.0 * EDGE);
-        let (y, h) = (TOP, p.h - 72.0 - TOP);
+    /// The page with all of them on it.
+    pub(super) fn to_channels(&mut self) {
+        self.sub.insert(MEDIA, CHANNELS);
+        self.show(MEDIA);
+    }
+
+    /// All of them, in this box.
+    pub(super) fn channels(&mut self, p: &mut P, l: &League, x: f32, y: f32, w: f32, h: f32) {
         let n = l.channels.len();
         p.head(&format!("{n} OF {MOST} CHANNELS"), x, y + 8.0, w);
         p.fit(Face::Mono, 12.0, "THEY TAKE TURNS SHOWING THE GAMES. CLICK ONE TO WATCH ITS SHOWS OR CHANGE ANYTHING ABOUT IT.", x, y + 36.0, w, DIM);
@@ -506,7 +510,7 @@ impl Office {
                 let gone = l.channels.remove(k);
                 self.touched();
                 self.save();
-                self.show(CHANNELS);
+                self.to_channels();
                 self.before.clear();
                 self.say(format!("{} DELETED", gone.name));
             }

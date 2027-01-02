@@ -5,6 +5,7 @@ mod about;
 mod again;
 pub(crate) mod bay;
 mod before;
+pub mod grounds;
 mod bracket;
 pub mod channels;
 mod coach;
@@ -41,8 +42,8 @@ pub use maker::{Hand, Make};
 pub use pages::tells;
 use wardrobe::Wardrobe;
 
-/// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
-pub const TABS: [&str; 15] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "TRADES", "CHANNELS", "PLAYOFFS", "MEDIA"];
+/// The pages one goes to from the list on the left, the first one being the franchise's own; the last one is beside it.
+pub const TABS: [&str; 14] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "TRADES", "MEDIA", "PLAYOFFS"];
 pub const HOME: Page = Page::Tab(0);
 pub const SCHEDULE: Page = Page::Tab(2);
 pub const HISTORY: Page = Page::Tab(5);
@@ -50,9 +51,10 @@ pub const FRANCHISES: Page = Page::Tab(7);
 pub const CLASS: Page = Page::Tab(9);
 pub const AGENCY: Page = Page::Tab(10);
 pub const TRADES: Page = Page::Tab(11);
-pub const CHANNELS: Page = Page::Tab(12);
+pub const MEDIA: Page = Page::Tab(12);
 pub const PICTURE: Page = Page::Tab(13);
-pub const MEDIA: Page = Page::Tab(14);
+/// Which of the media's tabs has the channels.
+pub const CHANNELS: u8 = 1;
 /// How many leagues can be kept.
 pub const SLOTS: usize = 3;
 
@@ -72,6 +74,8 @@ pub enum Page {
     Again(u32, u16),
     /// What a club wears.
     Kit(u8),
+    /// Its stadium, and what can be changed about it.
+    Stadium(u8),
     /// Who a club is, what it has done, and what can be changed about it.
     About(u8),
     /// Where somebody draws its logo.
@@ -209,6 +213,8 @@ pub enum Do {
     Vector(u8),
     Folder,
     Restore,
+    /// About a stadium.
+    Lay(grounds::Lay),
     /// In the logo maker.
     Make(maker::Make),
     /// In the trade center.
@@ -317,6 +323,8 @@ pub struct Office {
     /// Somebody of a staff at their desk.
     desk: crate::desk::Desk,
     wardrobe: Wardrobe,
+    /// The stadium that is changed just now.
+    pub yard: crate::yard::Yard,
     /// What goes on in a league with a clock.
     pub going: live::Going,
     /// How far to the right the page that is drawn just now will lie (pixels).
@@ -350,7 +358,7 @@ impl Office {
     pub fn new() -> Office {
         Office {
             l: None, slot: 0, at: Page::Start, before: Vec::new(), sub: HashMap::new(), side: HashMap::new(), places: Vec::new(), on: None, seeks: None, scroll: HashMap::new(), more: 0, known: Known::default(), changed: 1, watch: Watch::default(), clock: 0.0, since: 0.0,
-            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, trades: Default::default(), placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), news: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(), heads: Default::default(), faced: 0,
+            runs: false, pace: 1, left: 0.0, sure: None, look: None, asking: None, quick: None, until: 0.0, swaps: Vec::new(), shopped: 0, trades: Default::default(), placing: None, week: 1, story: None, old: 0, said: (9.0, String::new()), was: Hands::default(), held: 0.0, slots: Vec::new(), typing: None, plan: setup::Plan::new(0), hire: setup::Hire::default(), night: Default::default(), air: Default::default(), rest: false, sent: 0, wide: 16.0 / 9.0, saving: None, bay: Bay::default(), desk: Default::default(), wardrobe: Wardrobe::default(), going: Default::default(), aside: 0.0, mixer: Default::default(), maker: Default::default(), recap: Default::default(), news: Default::default(), scenes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes"), shelf: Default::default(), scale: 1.0, rivals: Default::default(), yard: Default::default(), mouse: None, faces: Vec::new(), told: Default::default(), pictures: Vec::new(), vector: None, asks: None, moods: HashMap::new(), heads: Default::default(), faced: 0,
         }
     }
 
@@ -416,6 +424,12 @@ impl Office {
         }
         if !matches!(to, Page::Kit(_)) {
             self.wardrobe.leaves();
+        }
+        if !matches!(to, Page::Stadium(_)) {
+            self.yard.leaves();
+        } else {
+            self.wardrobe.slot = 0;
+            self.pictures = margins::brand::pictures();
         }
         if !matches!(to, Page::Before(_)) {
             self.rivals.leaves();
@@ -515,6 +529,7 @@ impl Office {
             Page::Game(_) => Page::Game(0),
             Page::Kit(_) => Page::Kit(0),
             Page::Before(_) => Page::Before(0),
+            Page::Stadium(_) => Page::Stadium(0),
             Page::About(_) => Page::About(0),
             Page::Maker(_) => Page::Maker(0),
             Page::Channel(_) => Page::Channel(0),
@@ -565,6 +580,10 @@ impl Office {
     /// A list goes on by `by` rows.
     pub fn rolls(&mut self, by: i32) -> bool {
         if self.swells(by) || self.leafs(by) {
+            return true;
+        }
+        if matches!(self.at, Page::Stadium(_)) && self.beneath(self.mouse).is_none() {
+            self.yard.nears(by);
             return true;
         }
         let key = (self.at, self.sub());
@@ -696,6 +715,9 @@ impl Office {
                 self.sub.insert(kind, k);
                 self.bay.group = 0;
                 (self.since, self.story, self.sure) = (0.0, None, None);
+                if matches!(self.at, Page::Stadium(_)) {
+                    self.wardrobe.slot = 0;
+                }
             }
             Do::Side(k) => {
                 if let Page::Kit(c) = self.at {
@@ -705,6 +727,7 @@ impl Office {
                 self.side.insert(kind, k);
             }
             Do::Idle => return Event::Nothing,
+            Do::Lay(_) => return self.lays(d),
             Do::Make(m) => {
                 self.making(m);
                 return Event::Nothing;
@@ -773,7 +796,7 @@ impl Office {
                 return Event::Nothing;
             }
             Do::Named(k) => {
-                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it() } else if k == maker::NAME { self.name_of_it() } else if channels::long(k).is_some() { self.aired(k) } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
+                let now = if k == mixer::HEX { crate::palette::hex(self.mixer.color()) } else if k == maker::WORD { self.word_of_it() } else if k == grounds::WORDS { self.words_there() } else if k == maker::NAME { self.name_of_it() } else if channels::long(k).is_some() { self.aired(k) } else if k >= who::WHO { self.who_was(k) } else if k >= about::WRITES { self.written(k) } else if self.at == Page::Found { self.plan.name.clone() } else { self.slots.get(k as usize).and_then(|s| s.as_ref()).map_or(String::new(), |s| s.name.clone()) };
                 match self.typing.take() {
                     // (Pressed once more: that is what it is called.)
                     Some((_, t)) => self.named(k, t.trim().to_string()),
@@ -820,6 +843,7 @@ impl Office {
                 return match self.at {
                     Page::Kit(c) => self.wears(c, d),
                     Page::About(_) => self.brands(d),
+                    Page::Stadium(_) => self.lays(d),
                     Page::Channel(_) => { if let Do::Slot(k) = d { self.wardrobe.slot = k.min(1) } Event::Nothing }
                     Page::Coach(..) => self.recast(d),
                     _ => self.shapes(d),
@@ -1173,6 +1197,7 @@ impl Office {
 
     /// Time goes by.
     pub fn step(&mut self, dt: f32) {
+        self.yard.step(dt);
         self.clock += dt;
         self.since += dt;
         self.said.0 += dt;
@@ -1327,7 +1352,7 @@ impl Office {
         // (The pages of a club that has colours of its own for them, and all of them for whoever runs it. What is between two
         // clubs is neither's.)
         if let Some(two) = l.as_ref().filter(|_| !matches!(self.at, Page::Start | Page::Before(_))).and_then(|l| {
-            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) | Page::Coach(c, _) => Some(c), Page::Maker(c) if c < channels::MAKES => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
+            let c = match self.at { Page::Team(c) | Page::About(c) | Page::Kit(c) | Page::Stadium(c) | Page::Coach(c, _) => Some(c), Page::Maker(c) if c < channels::MAKES => Some(c), Page::Person(u) => l.p(u).club, _ => l.you }?;
             l.club(c).brand.ui
         }) {
             kit::dyed(p.out, two);
@@ -1365,17 +1390,28 @@ impl Office {
             Page::Person(_) => self.bay.dragged(m[0]),
             Page::Coach(..) => self.desk.dragged(m[0]),
             Page::Kit(_) => self.wardrobe.dragged(m[0]),
+            Page::Stadium(_) => self.yard.dragged(m),
             _ => {}
         }
     }
     /// It takes hold of it there (None: lets go).
     pub fn holds(&mut self, m: Option<[f32; 2]>) {
-        (self.bay.drags, self.wardrobe.drags, self.desk.drags) = (None, None, None);
+        (self.bay.drags, self.wardrobe.drags, self.desk.drags, self.yard.drags) = (None, None, None, None);
         match (m, self.at) {
             (Some(m), Page::Person(_)) => self.bay.drags = Some(m[0]),
             (Some(m), Page::Coach(..)) => self.desk.drags = Some(m[0]),
             (Some(m), Page::Kit(_)) => self.wardrobe.drags = Some(m[0]),
+            (Some(m), Page::Stadium(_)) => self.yard.drags = Some(m),
             _ => {}
+        }
+    }
+
+    /// The play that lies behind the page on a field of its own, if that is what it is about.
+    pub fn on_field(&mut self) -> Option<&mut crate::recap::Recap> {
+        match self.at {
+            Page::Again(..) => Some(&mut self.recap),
+            Page::Show(..) => self.news.field(),
+            _ => None,
         }
     }
 
@@ -1405,6 +1441,14 @@ impl Office {
                     self.wardrobe.shows(l, c);
                 }
                 self.wardrobe.take(r, all);
+            }
+            Page::Stadium(c) => {
+                let k = self.sub() as usize;
+                if let Some(l) = &self.l {
+                    self.yard.shows(c, l.ground(c), &self.scenes);
+                }
+                self.yard.looks(k);
+                self.yard.take(r, all);
             }
             Page::Before(id) => {
                 if let Some(l) = &self.l {
@@ -1474,7 +1518,6 @@ impl Office {
             Page::Night => self.night.picture(size),
             Page::Coach(..) if self.desk.card() < 1.0 => self.desk.picture(size),
             Page::Hirings => self.desk.picture(size),
-            Page::Again(..) if self.recap.runs => self.recap.picture(size),
             Page::Show(..) => self.news.picture(size),
             _ => None,
         };
@@ -1490,7 +1533,7 @@ impl Office {
         self.wardrobe.loads.is_none()
     }
     fn staged(&self) -> bool {
-        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Night | Page::Coach(..) | Page::Again(..) | Page::Show(..)) || self.at == Page::Hirings && self.desk.started()
+        matches!(self.at, Page::Person(_) | Page::Kit(_) | Page::Stadium(_) | Page::Night | Page::Coach(..) | Page::Again(..) | Page::Show(..)) || self.at == Page::Hirings && self.desk.started()
     }
 }
 
@@ -1761,10 +1804,10 @@ mod tests {
         (0..3).for_each(|_| drop(l.advance_week()));
         o.l = Some(l);
         let most = margins::league::channels::MOST;
-        o.go(CHANNELS);
+        o.to_channels();
         let n = |o: &Office| o.l.as_ref().unwrap().channels.len();
         while n(&o) < most {
-            o.go(CHANNELS);
+            o.to_channels();
             o.step(0.4);
             o.draw((1920.0, 1080.0), true);
             assert!(o.places.iter().any(|p| p.1 == Do::Chan(Chan::New)));
@@ -1774,7 +1817,7 @@ mod tests {
         let _ = o.act(Do::Chan(Chan::New));
         assert_eq!(n(&o), most);
         for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
-            o.go(CHANNELS);
+            o.to_channels();
             o.step(0.4);
             o.draw(size, true);
             assert_eq!(o.places.iter().filter(|p| matches!(p.1, Do::Open(Page::Channel(_)))).count(), most);
@@ -1972,6 +2015,67 @@ mod tests {
         let _ = o.act(Do::Restore);
         let _ = o.act(Do::Restore);
         assert!(club(&o).brand == Default::default() && club(&o).about == Default::default() && shows(&o, "WHF"));
+    }
+
+    /// A club's stadium: everything on the page of it can be pressed in any order, and the club has what was chosen last.
+    #[test]
+    fn a_stadium_is_changed() {
+        use grounds::Lay;
+        use margins::ground::{Ground, Mid, Says};
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        o.l = Some(League::found(5));
+        let see = |o: &mut Office, size: (f32, f32)| { o.step(0.05); assert!(o.draw(size, true).len() > 20); inside(o, size) };
+        let has = |o: &Office| o.l.as_ref().unwrap().ground(5);
+        let first = has(&o);
+        let _ = o.act(Do::Open(Page::Team(5)));
+        see(&mut o, (1600.0, 900.0));
+        assert!(o.places.iter().any(|p| p.1 == Do::Open(Page::Stadium(5))));
+        let _ = o.act(Do::Open(Page::Stadium(5)));
+        // (Until the stadium is there nothing can be pressed; here it never will be.)
+        see(&mut o, (1600.0, 900.0));
+        assert!(!o.places.iter().any(|p| matches!(p.1, Do::Lay(_))));
+        o.yard = crate::yard::Yard::nowhere();
+        for (k, lay) in [(0, Lay::Real(!first.real)), (1, Lay::Numbers(!first.numbers)), (2, Lay::Mid(0)), (3, Lay::Says(4)), (3, Lay::Mirrored(!first.zone.mirrored))] {
+            let _ = o.act(Do::Sub(k));
+            see(&mut o, (1600.0, 900.0));
+            assert!(o.places.iter().any(|p| p.1 == Do::Lay(lay)), "{lay:?}");
+            let _ = o.act(Do::Lay(lay));
+        }
+        let g = has(&o);
+        assert!(g.real != first.real && g.numbers != first.numbers && g.mid == Mid::Nothing && g.zone.mirrored != first.zone.mirrored && matches!(g.zone.says, Says::Words(_)));
+        // (What the end zones say is written there.)
+        let _ = o.act(Do::Named(grounds::WORDS));
+        o.typed("\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}HOME\r");
+        assert_eq!(has(&o).zone.says, Says::Words("HOME".into()));
+        // (A colour goes where it was last said to.)
+        let _ = o.act(Do::Sub(4));
+        let _ = o.act(Do::Slot(1));
+        see(&mut o, (1600.0, 900.0));
+        let ink = o.places.iter().find_map(|p| match p.1 { Do::Tint(k) => Some(Do::Tint(k)), _ => None }).unwrap();
+        let _ = o.act(ink);
+        assert!(has(&o).accents[1].is_some() && has(&o).accents[0] == first.accents[0]);
+        // Anything, in any order, in any window.
+        let mut rng = Rng::stream(9, "stadium");
+        for i in 0..700 {
+            see(&mut o, [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][i % 4]);
+            if o.at != Page::Stadium(5) {
+                let _ = o.act(Do::Open(Page::Stadium(5)));
+                o.yard = crate::yard::Yard::nowhere();
+                continue;
+            }
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::Folder | Do::Import | Do::Make(_))).collect();
+            if !list.is_empty() {
+                let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
+            }
+        }
+        // And everything is as it was. (Somebody is asked first.)
+        let _ = o.act(Do::Open(Page::Stadium(5)));
+        for _ in 0..2 {
+            let _ = o.act(Do::Reset);
+        }
+        assert!(o.l.as_ref().unwrap().clubs[5].ground.is_none() && has(&o) == first && first == Ground::first(5, o.l.as_ref().unwrap().seed));
     }
 
     /// In the logo maker everything can be pressed in any order, what was done can be undone, and the mouse moves, turns and

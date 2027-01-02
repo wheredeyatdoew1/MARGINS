@@ -118,12 +118,12 @@ def marks():
     """The lines, as thin plates that nothing touches."""
     out = []
 
-    def plate(x, z, hx, hz, color="#ffffff"):
-        out.append('(box: (%.3f, 0.004, %.3f), at: (%.3f, 0.004, %.3f), collide: false, material: "chalk"),' % (hx, hz, x, z))
+    def plate(x, z, hx, hz, of="chalk"):
+        out.append('(box: (%.3f, 0.004, %.3f), at: (%.3f, 0.004, %.3f), collide: false, material: "%s"),' % (hx, hz, x, z, of))
 
     for s in (1, -1):
-        plate(0, s * (WIDE + 0.9), LONG + 1.8, 0.9)
-        plate(s * (LONG + 0.9), 0, 0.9, WIDE)
+        plate(0, s * (WIDE + 0.9), LONG + 1.8, 0.9, "rim")
+        plate(s * (LONG + 0.9), 0, 0.9, WIDE, "rim")
     for y in range(-50, 51, 5):
         plate(y * YARD, 0, 0.10 if abs(y) == 50 else 0.05, WIDE)
     for y in range(-49, 50):
@@ -145,7 +145,7 @@ def scene():
     mats = "// (robots)\n        " + materials(TEAMS) + "\n        // (all)"
     ref_mats, ref_parts = gen_refs.text()
     band = "step(0.5, fract(p.x / %.4f))" % (10 * YARD)
-    # (src/bowl.rs grows its blades in the same greens, and src/stage.rs changes the end zones.)
+    # (Only until a stadium stands round it: then src/ground.rs says what it looks like.)
     # Between the blades: crumb and old thatch, dark. Farther off, where they are too small to see, what they look like from there.
     turf = "mix(mix(#26331c, #3d3a27, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * mix(vec3<f32>(1.0), vec3<f32>(0.80, 0.80, 0.80), zone) * mix(mix(#4b8b33, #3c782c, %s), @%s, smoothstep(%.3f, %.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)), max(1.0 - grown(w), 0.55))" % (band, HOME["turf"]["endzone"], 50 * YARD, 50 * YARD + 0.05, WIDE, LONG)
     zone = "step(%.3f, abs(p.x)) * step(abs(p.z), %.3f) * step(abs(p.x), %.3f)" % (50 * YARD, WIDE, LONG)
@@ -169,6 +169,7 @@ def scene():
         %s
         (name: "turf", vars: [("zone", "%s")], color: "%s", spec: "0.0", gloss: "-1", cel: Some((shade: "lit * #b3b4e0", ink: "0"))),
         (name: "chalk", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
+        (name: "rim", color: "#fffdf6", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "mark", color: "base", cel: Some((shade: "lit * #c3c0e6", ink: "0"))),
         (name: "post", color: "base", cel: Some((shade: "lit * #c7a9d6", ink: "31"))),
         (name: "concrete", color: "base", spec: "0.15", gloss: "9"),
@@ -199,7 +200,7 @@ def scene():
     spawn: [
         (components: {"Name": "camera", "Transform": (pos: (-9, 3.2, 0)), "Camera": (target: (0, 1.2, 0), fov_y_deg: 52)}),
         (components: {"Name": "game", "Pad": (), "Play": ()}),
-        (components: {"Name": "turf", "Transform": (pos: (0, -0.5, 0)), "Shape": (box: (90, 0.5, 60)), "RigidBody": (mass: 0, friction: 0.9), "Material": (color: (0.65, 0.85, 0.6), shader: "turf")}),
+        (components: {"Name": "turf", "Transform": (pos: (0, -0.5, 0)), "Shape": (box: (90, 0.5, 60)), "RigidBody": (mass: 0, friction: 0.9), "Material": (color: (0.0, 0.85, 0.6), shader: "turf")}),
         (components: {"Name": "lines", "Transform": (), "Shape": (part: "lines")}),
         (components: {"Name": "line_ball", "Transform": (pos: (0, -1, 0)), "Shape": (box: (0.07, 0.005, 24.30)), "Material": (color: (0.33, 0.62, 1.0), shader: "mark")}),
         (components: {"Name": "line_first", "Transform": (pos: (0, -1, 0)), "Shape": (box: (0.07, 0.005, 24.30)), "Material": (color: (1.0, 0.72, 0.10), shader: "mark")}),

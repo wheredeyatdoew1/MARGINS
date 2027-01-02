@@ -154,6 +154,10 @@ fn cut(r: &[Vec2], way: Vec2, far: f32) -> Ring {
 
 /// A word, its middle at (0, 0), one high: and how wide that is.
 fn word(text: &str, style: usize) -> (Vec<Ring>, f32) {
+    worded(text, style, false)
+}
+/// `solid`: without what is cut through them.
+fn worded(text: &str, style: usize, solid: bool) -> (Vec<Ring>, f32) {
     let c = &CUTS[style % LETTERS];
     let mut out: Vec<Ring> = Vec::new();
     let mut x = 0.0;
@@ -178,7 +182,7 @@ fn word(text: &str, style: usize) -> (Vec<Ring>, f32) {
                     r = cut(&r, p(1.0, -1.0), wide - b);
                     r = cut(&r, p(-1.0, 1.0), 1.0 - b);
                 }
-                let parts: Vec<Ring> = match c.slit {
+                let parts: Vec<Ring> = match if solid { Slit::None } else { c.slit } {
                     Slit::None => vec![r],
                     // (Between two lines each, from the top.)
                     Slit::Speed => [(-0.1f32, 0.50f32), (0.545, 0.665), (0.725, 0.805), (0.885, 1.1)].iter().map(|(u, v)| cut(&cut(&r, Vec2::Y, *v), -Vec2::Y, -u)).collect(),
@@ -219,7 +223,13 @@ fn plain(c: char) -> char {
 
 /// A word as closed lines, its middle at `mid`: as high as `high`, but no wider than `room`.
 pub fn lines(text: &str, style: usize, high: f32, room: f32, mid: Vec2) -> Vec<(Vec<Vec2>, bool)> {
-    let (ways, wide) = word(text, style);
+    lined(word(text, style), high, room, mid)
+}
+/// The same without what is cut through the letters: a figure is plain to read then.
+pub fn solid(text: &str, style: usize, high: f32, room: f32, mid: Vec2) -> Vec<(Vec<Vec2>, bool)> {
+    lined(worded(text, style, true), high, room, mid)
+}
+fn lined((ways, wide): (Vec<Ring>, f32), high: f32, room: f32, mid: Vec2) -> Vec<(Vec<Vec2>, bool)> {
     let k = high.min(room / wide.max(0.01));
     ways.into_iter().map(|r| (r.into_iter().map(|q| q * k + mid).collect(), true)).collect()
 }

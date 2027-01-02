@@ -645,6 +645,19 @@ pub fn drive(w: &mut World, s: &DollShape, hands: &[Option<fingers::Hand>; 2], a
             }
         }
     }
+    // Legs meet nothing of their own body: off their feet they would go through each other, so they part softly, each to its side.
+    if matches!(a.mode, FALL | DOWN | RISE) && !low::slides(a) {
+        let out = b[PELVIS].r * Vec3::Z * sign(1);
+        for [x, y] in [[shin(0), shin(1)], [foot(0), foot(1)]] {
+            let (gap, goes) = ((b[y].x.pos - b[x].x.pos).dot(out), (b[y].v.lin - b[x].v.lin).dot(out));
+            let wants = ((0.20 - gap) * 9.0).min(2.6);
+            if wants > 0.0 && goes < wants {
+                let much = out * ((wants - goes).min(3.0) * 0.5 * (14.0 * dt).min(1.0));
+                b[x].v.lin -= much;
+                b[y].v.lin += much;
+            }
+        }
+    }
     for (k, x) in b.iter_mut().enumerate() {
         x.v.ang = capped(x.v.ang, if wear::hangs(a, k) { 20.0 } else if throws < 2 && [arm(throws), fore(throws), hand(throws)].contains(&k) { 110.0 } else { 45.0 });
         if let Some(v) = w.get_mut::<Velocity>(x.e) {
@@ -820,9 +833,12 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
             continue;
         }
         let (mut ankle, mut toe) = (Vec3::ZERO, 0.0f32);
+        let mut knee = if upright_now { ahead } else { b[PELVIS].r * Vec3::X };
         if a.mode == RISE {
             let (x, y, down) = rise::ankle(a, k);
-            let under = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * (g.hip.z.abs() + 0.07);
+            let (feet, wide) = rise::apart(a);
+            let under = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * (g.hip.z.abs() + 0.07 + feet);
+            knee += side * sign(k) * wide;
             ankle = under + ahead * x * tall + Vec3::Y * (y * tall - g.sole.y);
             toe = down;
         } else if upright_now {
@@ -920,11 +936,11 @@ fn pose(s: &DollShape, hands: &[Option<fingers::Hand>; 2], a: &mut Athlete, b: &
                 let at = Vec3::new(hips.x, 0.0, hips.z) + side * sign(k) * 0.12;
                 ankle = at - e.way * (at.dot(e.way) - (e.at - e.reach[k])).max(0.0) + Vec3::Y * (0.02 - g.sole.y);
             } else {
-            ankle += hip + r * out.unwrap_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 - 0.10 * draws }, -0.80 + 0.34 * draws, (0.05 + 0.12 * draws) * sign(k))) * tall;
+            ankle += hip + r * out.unwrap_or(Vec3::new(if a.mode == LEAP { -0.55 } else { -0.18 - 0.10 * draws }, -0.80 + 0.34 * draws, (if a.mode == LEAP { 0.05 } else { 0.13 } + 0.06 * draws) * sign(k))) * tall;
             }
             }
         }
-        let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, if upright_now { ahead } else { b[PELVIS].r * Vec3::X });
+        let (th, sh) = reach([g.hip, g.knee, g.ankle], g.axis, hip, ankle, knee);
         knees[k] = hip + th * (g.knee - g.hip);
         let limp = if n.edge.is_some_and(|e| e.drags) { limp.max(2.0) } else if n.leg.is_some_and(|q| q.side == k) { 3.0 } else { limp };
         want[thigh(k)] = Want { to: (b[PELVIS].r.inverse() * th).unit(), tone: limp * (1.0 + 0.8 * runs), firm: 1.2 + 0.8 * runs };

@@ -72,13 +72,13 @@ impl Office {
     pub(super) fn list_of_pages(&self, p: &mut P, l: &League) {
         let (y, h) = (EDGE, p.h - FOOT - EDGE);
         p.panel(EDGE, y, LIST, h);
-        let n = TABS.len() - 2;
+        let n = TABS.len() - 1;
         let (x, w, one) = (EDGE + 12.0, LIST - 24.0, (h - 14.0) / n as f32);
         for (i, word) in ["RETURN"].iter().chain(&TABS[1..n]).enumerate() {
             let d = if i == 0 { Do::Back } else { Do::Open(Page::Tab(i as u8)) };
             let by = y + 12.0 + i as f32 * one;
             let lit = p.place(d, x, by, w, one - 10.0);
-            let own = i > 0 && (self.at == Page::Tab(i as u8) || match self.at { Page::Team(_) | Page::About(_) => FRANCHISES, Page::Maker(c) => if c < super::channels::MAKES { FRANCHISES } else { super::CHANNELS }, Page::Channel(_) => super::CHANNELS, _ => Page::Start } == Page::Tab(i as u8));
+            let own = i > 0 && (self.at == Page::Tab(i as u8) || match self.at { Page::Team(_) | Page::About(_) => FRANCHISES, Page::Maker(c) => if c < super::channels::MAKES || c >= super::grounds::ZONES { FRANCHISES } else { MEDIA }, Page::Channel(_) => MEDIA, _ => Page::Start } == Page::Tab(i as u8));
             p.rect(x, by, w, one - 10.0, if lit { LIT } else if own { BONE } else { ROW }, 1.0);
             // (Free agency is only a week of its own; those left over can be signed all year.)
             let shut = Page::Tab(i as u8) == AGENCY && l.week != FREE && l.pool().next().is_none();
@@ -116,6 +116,7 @@ impl Office {
             Page::Tab(t) => title(t as usize, l).unwrap_or(TABS[t as usize % TABS.len()]),
             Page::Team(_) => "FRANCHISE",
             Page::About(_) => "ABOUT",
+            Page::Maker(c) if c >= super::grounds::ZONES => "END ZONE DESIGN",
             Page::Maker(_) => "LOGO MAKER",
             Page::Channel(_) => "CHANNEL",
             Page::Game(_) => "GAME",
@@ -165,18 +166,16 @@ impl Office {
         let rx = p.w - EDGE - right;
         let from = p.out.len();
         p.panel(rx, EDGE, right, high);
-        for (i, (d, word)) in [(Do::Open(PICTURE), if l.week > FINAL { "CHAMPION" } else { "PLAYOFFS" }), (Do::Open(MEDIA), "MEDIA")].into_iter().enumerate() {
-            let (bx, by, bw) = (rx + 14.0, EDGE + 14.0 + 80.0 * i as f32, right - 28.0);
-            let lit = p.place(d, bx, by, bw, 70.0);
-            p.rect(bx, by, bw, 70.0, if lit { LIT } else { ROW }, 1.0);
-            p.center(Face::Wide, 21.0, word, bx + bw * 0.5, by + 35.0, if lit { INK } else { BONE });
-        }
+        let (bx, by, bw) = (rx + 14.0, EDGE + 14.0, right - 28.0);
+        let lit = p.place(Do::Open(PICTURE), bx, by, bw, 84.0);
+        p.rect(bx, by, bw, 84.0, if lit { LIT } else { ROW }, 1.0);
+        p.center(Face::Wide, 21.0, if l.week > FINAL { "CHAMPION" } else { "PLAYOFFS" }, bx + bw * 0.5, by + 42.0, if lit { INK } else { BONE });
         let mid = rx + right * 0.5;
         let t = when(l);
         let size = (58.0 * (right - 40.0) / p.wide(Face::Big, 58.0, &t).max(1.0)).min(58.0);
-        p.center(Face::Big, size, &t, mid, EDGE + 218.0, BONE);
-        p.center(Face::Bold, 17.0, &if l.is_live() { format!("{} {}", DAYS[l.day as usize % 7], l.hour()) } else { DAYS[l.day as usize % 7].into() }, mid, EDGE + 270.0, LIT);
-        p.center(Face::Mono, 11.0, &format!("SEASON {}", l.year), mid, EDGE + 298.0, DIM);
+        p.center(Face::Big, size, &t, mid, EDGE + 176.0, BONE);
+        p.center(Face::Bold, 17.0, &if l.is_live() { format!("{} {}", DAYS[l.day as usize % 7], l.hour()) } else { DAYS[l.day as usize % 7].into() }, mid, EDGE + 236.0, LIT);
+        p.center(Face::Mono, 11.0, &format!("SEASON {}", l.year), mid, EDGE + 270.0, DIM);
         p.comes(from, rx, EDGE, right, high, 0.08, LIT);
         let from = p.out.len();
         self.moved(p, l, rx, y, right, bottom - y);

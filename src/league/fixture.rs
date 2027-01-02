@@ -92,7 +92,7 @@ impl Fixture {
                 (mats, parts) = (mats + "\n", parts + "\n");
             }
         }
-        stage::field_of(scenes, self.clubs, &mats, &parts)
+        stage::field_of(scenes, &mats, &parts)
     }
 }
 

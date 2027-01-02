@@ -10,7 +10,6 @@
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 
 pub mod actor;
-pub mod arena;
 pub mod ahead;
 pub mod body;
 pub mod brink;
@@ -33,6 +32,7 @@ pub mod forge;
 pub mod dash;
 pub mod decor;
 pub mod grip;
+pub mod ground;
 pub mod idle;
 pub mod kicks;
 pub mod books;

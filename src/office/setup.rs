@@ -122,6 +122,8 @@ impl Office {
             self.hexed(&t);
         } else if k == super::maker::WORD {
             self.words_it(t);
+        } else if k == super::grounds::WORDS {
+            self.words_go_there(t);
         } else if k == super::maker::NAME {
             self.names_it(t);
         } else if super::channels::long(k).is_some() {
@@ -154,7 +156,7 @@ impl Office {
         if writes.is_some() && (self.clock * 2.0) as u32 % 2 == 0 {
             p.rect(x + 20.0 + long, y + 9.0, 3.0, h - 18.0, LIT, 1.0);
         }
-        p.right(Face::Mono, 10.0, if writes.is_some() { "ENTER" } else if k == super::mixer::HEX || k == super::maker::WORD { "WRITE" } else { "RENAME" }, x + w - 14.0, y + h * 0.5, if lit { LIT } else { DIM });
+        p.right(Face::Mono, 10.0, if writes.is_some() { "ENTER" } else if k == super::mixer::HEX || k == super::maker::WORD || k == super::grounds::WORDS { "WRITE" } else { "RENAME" }, x + w - 14.0, y + h * 0.5, if lit { LIT } else { DIM });
     }
 
     // ---- Which league ----

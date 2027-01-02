@@ -184,6 +184,12 @@ impl Newsroom {
         self.tape_of.iter().position(|t| *t == Some(k)).map(|i| &self.tapes[i])
     }
 
+    /// The play that is on, on its field.
+    pub fn field(&mut self) -> Option<&mut Recap> {
+        let (at, play) = (self.at, matches!(self.scene_of(self.at), Some(Scene::Play(..))));
+        self.tape_of.iter().position(|t| play && *t == Some(at)).map(|i| &mut self.tapes[i])
+    }
+
     /// Whether everything of a part is there.
     fn there(&self, k: usize) -> bool {
         match self.scene_of(k) {
@@ -309,12 +315,12 @@ impl Newsroom {
             let play = matches!(self.scene_of(self.at), Some(Scene::Play(..)));
             for (t, k) in self.tapes.iter_mut().zip(self.tape_of) {
                 // (While somebody still talks, one thing in a picture: it goes on evenly.)
-                if all && play && k == Some(self.at) { t.take(r, true) } else if k.is_some() { t.take_one(r) }
+                if k.is_some() && !t.there() { t.take(r, all && play && k == Some(self.at)) }
             }
             if matches!(self.scene_of(self.at), Some(Scene::Coach(..))) || !all {
                 self.desk.take(r, all, wide);
             }
-            if all && play && !self.ready {
+            if all && play {
                 if let Some(i) = self.tape_of.iter().position(|t| *t == Some(self.at)) {
                     self.tapes[i].jump(self.t);
                 }
@@ -435,7 +441,8 @@ impl Newsroom {
         }
         let c = self.c.as_deref()?;
         match self.part()?.item.scene {
-            Scene::Play(..) => return self.tape(self.at)?.picture(size),
+            // (It has a field of its own.)
+            Scene::Play(..) => return None,
             Scene::Coach(..) => {
                 // (Somebody with a camera of their own: no smoke in the light.)
                 let mut i = self.desk.picture(size)?;

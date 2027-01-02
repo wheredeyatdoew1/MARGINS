@@ -97,15 +97,10 @@ pub fn who(part: &str) -> &str {
 
 /// The field with other robots on it than those the clubs began with: the materials and the parts of each side, everything
 /// called `home_..` or `away_..` already.
-pub fn field_of(scenes: &Path, clubs: [u32; 2], mats: &str, parts: &str) -> Result<String, String> {
+pub fn field_of(scenes: &Path, mats: &str, parts: &str) -> Result<String, String> {
     let read = |p: std::path::PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
     let text = read(scenes.join("field.ron"))?;
-    let home = CLUBS.get(clubs[0] as usize).ok_or("no such club")?;
-    let turf = match read(scenes.join("clubs").join(format!("{}.ron", home.id))) {
-        Ok(own) => own.lines().next().unwrap_or("").trim_start_matches("== turf ").trim().to_string(),
-        Err(_) => forge::text_of(home.color),
-    };
-    put(&text, mats, parts, &turf).ok_or("field.ron: no place for other clubs".into())
+    put(&text, mats, parts).ok_or("field.ron: no place for other clubs".into())
 }
 
 /// The text of the field with these two clubs on it, everybody each of them dresses; `scenes`: the folder it is in.
@@ -120,23 +115,18 @@ pub fn field(scenes: &Path, clubs: [u32; 2]) -> Result<String, String> {
             parts += &(forge::player(&name, &kit) + "\n");
         }
     }
-    field_of(scenes, clubs, &mats, &parts)
+    field_of(scenes, &mats, &parts)
 }
 
-/// `text` with other robots between its marks, and the end zones in this color.
-fn put(text: &str, mats: &str, parts: &str, turf: &str) -> Option<String> {
+/// `text` with other robots between its marks.
+fn put(text: &str, mats: &str, parts: &str) -> Option<String> {
     const FROM: &str = "// (robots)\n";
     const TO: &str = "// (all)\n";
     let (a, rest) = text.split_once(FROM)?;
     let (_, rest) = rest.split_once(TO)?;
     let (b, rest) = rest.split_once(FROM)?;
     let (_, c) = rest.split_once(TO)?;
-    // (The end zones' color is the first one after the stripes.)
-    let i = b.find("name: \"turf\"")?;
-    let j = i + b[i..].find(", smoothstep(")? - 7;
-    let was = b.get(j..j + 7).filter(|s| s.starts_with('#'))?;
-    let b = b.replacen(was, turf, 1);
-    Some([a, mats, b.as_str(), parts, c].concat())
+    Some([a, mats, b, parts, c].concat())
 }
 
 #[cfg(test)]

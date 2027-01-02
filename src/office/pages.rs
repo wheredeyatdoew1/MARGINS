@@ -87,6 +87,10 @@ impl Office {
                 self.coach(p, l, c, k, keys);
                 return self.small_window(p, l);
             }
+            Page::Stadium(c) => {
+                self.stadium(p, l, c, keys);
+                return self.small_window(p, l);
+            }
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Again(g, k) => return self.again_page(p, l, g, k, keys),
             Page::Show(..) => return self.show_page(p, l, keys),
@@ -109,7 +113,6 @@ impl Office {
                     Page::Tab(9) => o.draft(p, l),
                     Page::Tab(10) => o.people(p, l),
                     TRADES => o.trading(p, l),
-                    super::CHANNELS => o.channels(p, l),
                     Page::Channel(k) => o.channel(p, l, k),
                     PICTURE => o.chances(p, l),
                     Page::Tab(_) => o.media(p, l),
@@ -718,8 +721,9 @@ impl Office {
             p.button(Do::Take(c), if l.you.is_some() { "CONTROL THIS TEAM INSTEAD" } else { "CONTROL THIS TEAM" }, x + w - 290.0, y, 290.0, 34.0, true);
         }
         p.button(Do::Open(Page::Kit(c)), "UNIFORM", x + w - 290.0 - 138.0, y, 130.0, 34.0, false);
-        p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
-        p.button(Do::Books(c), "PLAYBOOK", x + w - 290.0 - 414.0, y, 130.0, 34.0, false);
+        p.button(Do::Open(Page::Stadium(c)), "STADIUM", x + w - 290.0 - 276.0, y, 130.0, 34.0, false);
+        p.button(Do::Open(Page::About(c)), "ABOUT", x + w - 290.0 - 414.0, y, 130.0, 34.0, false);
+        p.button(Do::Books(c), "PLAYBOOK", x + w - 290.0 - 552.0, y, 130.0, 34.0, false);
         let (y, h) = (y + 52.0, bottom - y - 52.0);
         match sub {
             0 => {
@@ -1314,13 +1318,13 @@ impl Office {
     fn media(&mut self, p: &mut P, l: &League) {
         let (x, w) = (EDGE, p.w - 2.0 * EDGE);
         let sub = self.sub() as usize;
-        p.tabs(&[("NEWS", Do::Sub(0)), ("SOCIAL", Do::Sub(1)), ("INTERVIEWS", Do::Sub(2)), ("OUTLETS", Do::Sub(3)), ("TRANSACTIONS", Do::Sub(4))], sub, x, TOP, 38.0, 13.0);
+        p.tabs(&[("NEWS", Do::Sub(0)), ("CHANNELS", Do::Sub(super::CHANNELS)), ("SOCIAL", Do::Sub(2)), ("INTERVIEWS", Do::Sub(3)), ("OUTLETS", Do::Sub(4)), ("TRANSACTIONS", Do::Sub(5))], sub, x, TOP, 38.0, 13.0);
         p.rule(x, TOP + 38.0, w);
         let (y, h) = (TOP + 54.0, p.h - 72.0 - TOP - 54.0);
         match sub {
-            0 | 1 => {
+            0 | 2 => {
                 let left = w * 0.64;
-                self.stories(p, sub == 1, x, y, left, h);
+                self.stories(p, sub == 2, x, y, left, h);
                 let (rx, rw) = (x + left + 28.0, w - left - 28.0);
                 p.head("LATEST TRANSACTIONS", rx, y + 10.0, rw);
                 let mut yy = y + 40.0;
@@ -1332,8 +1336,9 @@ impl Office {
                     yy = p.para(Face::Mono, 12.0, &t.text, rx, yy + 20.0, rw, 3, BONE) + 12.0;
                 }
             }
-            4 => self.wire(p, l, x, y, w, h),
-            2 => self.talks(p, l, x, y, w, h),
+            1 => self.channels(p, l, x, y, w, h),
+            5 => self.wire(p, l, x, y, w, h),
+            3 => self.talks(p, l, x, y, w, h),
             _ => {
                 let list: Vec<_> = margins::league::press::outlets().collect();
                 let (cw, one) = ((w - 40.0) / 3.0, (h / 6.0).min(110.0));

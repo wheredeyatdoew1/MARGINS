@@ -28,7 +28,7 @@ pub struct Known {
 
 /// How long something may be that is written under this number, and whether it is a name.
 pub fn long(k: u8) -> (usize, bool) {
-    if let Some(l) = super::channels::long(k) { l } else if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k == super::maker::NAME { (super::setup::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
+    if let Some(l) = super::channels::long(k) { l } else if k == super::mixer::HEX { (7, true) } else if k == super::maker::WORD { (super::maker::LONG, true) } else if k == super::grounds::WORDS { (margins::ground::LETTERS, true) } else if k == super::maker::NAME { (super::setup::LONG, true) } else if k >= super::who::WHO { (super::who::LONG[(k - super::who::WHO) as usize % 11], false) } else if k < WRITES { (super::setup::LONG, true) } else { (LONG[(k - WRITES) as usize % 6], k < WRITES + 3) }
 }
 
 /// The colours a club's shield is drawn in.
@@ -54,7 +54,7 @@ impl Office {
             _ => l.club(c).came.as_ref().map_or(shape(c), |x| x.crest),
         };
         let own = (0..stage::FILED as u8).map(Sign::Own);
-        [Sign::Crest(crest)].into_iter().chain(own).chain(self.pictures.iter().map(|n| Sign::Picture(n.clone()))).collect()
+        [Sign::Crest(crest)].into_iter().chain(own).chain(self.pictures.iter().filter(|n| !n.starts_with(super::grounds::FILED)).map(|n| Sign::Picture(n.clone()))).collect()
     }
 
     /// A picture as shapes of so many colours, to be looked at beside it.
@@ -405,7 +405,9 @@ impl Office {
     }
 
     pub(super) fn brands(&mut self, d: Do) -> Event {
-        let Page::About(c) = self.at else { return Event::Nothing };
+        if !matches!(self.at, Page::About(_) | Page::Stadium(_)) {
+            return Event::Nothing;
+        }
         match d {
             Do::Import => {
                 self.asks = crate::finder::asks();
@@ -425,6 +427,7 @@ impl Office {
             Do::Vector(k) => return self.vectors(k),
             _ => {}
         }
+        let Page::About(c) = self.at else { return Event::Nothing };
         let list = self.l.as_ref().map_or(Vec::new(), |l| self.signs(l, c));
         let now = self.l.as_ref().map(|l| sign_of(l, c));
         let again = matches!(d, Do::Restore | Do::Reset) && self.asked(d);
@@ -460,6 +463,9 @@ impl Office {
 
     /// Somebody has chosen a picture somewhere: it is kept with the others, and is this club's logo.
     pub fn imports(&mut self, file: &std::path::Path) {
+        if matches!(self.at, Page::Stadium(_)) {
+            return self.brings_in(file);
+        }
         let Page::About(c) = self.at else { return };
         match brand::imports(file) {
             Ok(n) => {
