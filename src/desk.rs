@@ -304,6 +304,16 @@ impl Desk {
             (self.at, self.t, self.over, self.ready, self.waits, self.edit, self.near, self.loads) = (0, 0.0, false, false, 0.0, Edit::Desk, [0.0; 2], None);
         }
     }
+    /// This one has this to say, in an interview; once they are there they begin, and nothing else of them is shown.
+    pub fn speaks(&mut self, w: Sitter, text: String) {
+        let w = Sitter { lines: vec![text], ..w };
+        if self.chairs[self.n].who.as_deref() == Some(&w) {
+            return;
+        }
+        self.chairs[self.n].who = Some(Arc::new(w));
+        (self.shots, self.at, self.t) = (vec![(Says(0), f32::MAX)], 0, 0.0);
+        (self.over, self.ready, self.waits, self.edit, self.near, self.loads) = (false, false, 0.0, Edit::Desk, [0.0; 2], None);
+    }
     pub fn who(&self) -> Option<&Sitter> {
         self.chairs[self.n].who.as_deref()
     }

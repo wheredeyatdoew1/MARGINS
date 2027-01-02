@@ -1205,3 +1205,68 @@ pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> R
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     Ok(written)
 }
+
+/// A channel's show ([`crate::newsroom`]), the `k`th channel's about the last week it had one: these parts of it (of those
+/// with a place of their own each, or all), some way into each.
+pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
+    margins::plug_in();
+    let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
+    margins::unit::reads(&scenes);
+    let mut l = margins::league::League::found(seed);
+    while l.new_channel() {}
+    l.channels[k].often = 3;
+    (0..3).for_each(|_| drop(l.advance_week()));
+    margins::brand::wears(&l);
+    let week = *l.shows_of(k).first().ok_or("no show")?;
+    let s = margins::league::report::show(&l, k, week).ok_or("no show")?;
+    let gpu = Gpu::new(GpuOptions { surface_extensions: &[], validation: std::env::var_os("MARGINS_CHECK").is_some(), prefer: None, pipelines: None, nvidia: None })?;
+    let mut r = Renderer::offscreen(gpu, size.0, size.1, 4);
+    crate::kit::hand_over(&mut r, true);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let f = Film { frames: 0, shots: Vec::new(), size, out: out.into(), beside: false, on: None, menu: false, bench: false, sets: None, cam: 0, theater: false };
+    let (eye, px) = (Eye::new(), (size.0 as f32, size.1 as f32));
+    let mut written = Vec::new();
+    for (i, p) in s.items.iter().enumerate() {
+        println!("{i}: {:?} [{}] {}: {}", p.scene, p.part, p.who, p.text);
+    }
+    let mut n = crate::newsroom::Newsroom::default();
+    n.begins(&l, &s, scenes);
+    // (998: all of it as it goes, without pictures: when each part comes, and how long anything was waited for.)
+    if ats.contains(&998) {
+        let (t, mut was, mut waited) = (std::time::Instant::now(), usize::MAX, 0.0f32);
+        let mut before = std::time::Instant::now();
+        let mut slow = 0.0f32;
+        while !n.over {
+            let dt = before.elapsed().as_secs_f32();
+            before = std::time::Instant::now();
+            n.step(dt.min(0.1));
+            n.take(&mut r, false, px.0 / px.1);
+            slow = slow.max(before.elapsed().as_secs_f32());
+            waited = waited.max(n.waited());
+            let (at, _) = n.stands();
+            if at != was && n.picture(px).is_some() {
+                println!("{:6.1} s: part {at} ({:?}), waited {waited:.1} s, slowest step {:.0} ms", t.elapsed().as_secs_f32(), s.items.get(at).map(|i| &i.scene), slow * 1e3);
+                (was, waited, slow) = (at, 0.0, 0.0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        return Ok(Vec::new());
+    }
+    // (999: the card before it.)
+    for at in ats {
+        if *at != 999 {
+            // (Hundreds: how far into it, in tenths.)
+            n.jump((*at % 100) as usize, if *at >= 100 { (*at / 100) as f32 * 0.1 } else { 0.7 });
+            n.take(&mut r, true, px.0 / px.1);
+        }
+        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        n.over_it(px, crate::ui::scale(px), 46.0 * crate::ui::scale(px), &mut shapes);
+        if let Some(i) = n.picture(px) {
+            crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
+    }
+    eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
+    Ok(written)
+}

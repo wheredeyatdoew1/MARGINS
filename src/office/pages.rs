@@ -89,6 +89,7 @@ impl Office {
             }
             Page::Hirings => return self.hirings(p, l, keys),
             Page::Again(g, k) => return self.again_page(p, l, g, k, keys),
+            Page::Show(..) => return self.show_page(p, l, keys),
             Page::Night => return self.night_page(p, l, keys),
             _ if self.quick.is_some() => return self.quickly(p, l, keys),
             _ if self.behind() => return self.catches_up(p, l),
@@ -1566,6 +1567,11 @@ impl Office {
                 super::live::dot(p, mid, TOP + 52.0, self.clock);
             }
             None => p.center(Face::Big, 34.0, if g.played.is_some() { "FINAL" } else { "VS" }, mid, TOP + h * 0.5 - 10.0, LIT),
+        }
+        // (Which channel shows it.)
+        if let Some((k, c)) = l.carried(g).and_then(|k| Some((k, l.channels.get(k)?))) {
+            let lit = p.place(Do::Open(Page::Channel(k as u8)), mid - 56.0, TOP + 2.0, 112.0, 36.0);
+            super::channels::sign(p, c, mid, TOP + 20.0, if lit { 38.0 } else { 34.0 });
         }
         p.center(Face::Mono, 10.0, &format!("{} / {}", margins::league::week_short(g.week), day_of(g)), mid, TOP + h * 0.5 + 28.0, BONE);
         let y = TOP + h + 14.0;

@@ -77,7 +77,7 @@ fn lean(shape: u8, h: f32) -> f32 {
 }
 
 /// One part of it.
-fn block(out: &mut Out, shape: u8, [x, y, w, h]: [f32; 4], c: C) {
+pub fn block(out: &mut Out, shape: u8, [x, y, w, h]: [f32; 4], c: C) {
     let (x1, y1) = ((x + w).round(), (y + h).round());
     let (x, y) = (x.round(), y.round());
     let (w, h) = (x1 - x, y1 - y);

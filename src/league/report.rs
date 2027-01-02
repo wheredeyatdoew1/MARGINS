@@ -53,6 +53,8 @@ pub struct Item {
     pub who: String,
     pub what: String,
     pub text: String,
+    /// How it is put.
+    pub voice: Voice,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -238,7 +240,7 @@ impl Writes<'_> {
         let v = c.voice(by, &mut self.rng);
         let t = self.picks(v, list);
         let text = self.fills(t, by, with);
-        self.items.push(Item { scene: scene(by), card, part, who: self.c.anchors[by].name.clone(), what: [title(&self.c.show), title(&self.c.name)][by].clone(), text });
+        self.items.push(Item { scene: scene(by), card, part, who: self.c.anchors[by].name.clone(), what: [title(&self.c.show), title(&self.c.name)][by].clone(), text, voice: v });
     }
 }
 
@@ -275,7 +277,7 @@ pub fn show(l: &League, k: usize, week: u32) -> Option<Show> {
     let mut games: Vec<&Game> = l.games.iter().filter(|g| g.year == l.year && g.week == week && g.played.is_some()).collect();
     games.sort_by(|a, b| much(l, k, b).total_cmp(&much(l, k, a)).then(a.id.cmp(&b.id)));
     games.truncate(3);
-    w.items.push(Item { scene: Scene::Title, card: Card::Sign, part: "", who: String::new(), what: String::new(), text: week_name(week) });
+    w.items.push(Item { scene: Scene::Title, card: Card::Sign, part: "", who: String::new(), what: String::new(), text: week_name(week), voice: Voice::Calm });
     w.says("TONIGHT", Scene::Desk, Card::Sign, &HELLO, &[]);
     let mut talked = Vec::new();
     for (n, g) in games.iter().enumerate() {
@@ -299,7 +301,7 @@ pub fn show(l: &League, k: usize, week: u32) -> Option<Show> {
             if i == 0 {
                 w.says(part, Scene::Desk, Card::Score(g.id), &LOOK, &with);
             }
-            w.items.push(Item { scene: Scene::Play(g.id, *at), card: Card::Score(g.id), part, who: String::new(), what: String::new(), text: String::new() });
+            w.items.push(Item { scene: Scene::Play(g.id, *at), card: Card::Score(g.id), part, who: String::new(), what: String::new(), text: String::new(), voice: Voice::Calm });
         }
         // Who did it, or whose fault it was; the other one has an opinion.
         w.by = 1 - w.by;
@@ -330,8 +332,8 @@ pub fn show(l: &League, k: usize, week: u32) -> Option<Show> {
                 w.says("IN THEIR OWN WORDS", Scene::Desk, Card::Person(s.uid, figures(p, &s.why)), &TO_PLAYER, &[("P", &name)]);
                 for a in s.asked.iter().take(2) {
                     let card = Card::Person(s.uid, figures(p, &s.why));
-                    w.items.push(Item { scene: Scene::Player(s.uid, true), card: card.clone(), part: "IN THEIR OWN WORDS", who: a.by.into(), what: title(&c.name), text: a.q.clone() });
-                    w.items.push(Item { scene: Scene::Player(s.uid, false), card, part: "IN THEIR OWN WORDS", who: p.said(), what: format!("{}, {}", title(p.pos.name()), p.club.map_or("Free agent".into(), nick)), text: a.a.clone() });
+                    w.items.push(Item { scene: Scene::Player(s.uid, true), card: card.clone(), part: "IN THEIR OWN WORDS", who: a.by.into(), what: title(&c.name), text: a.q.clone(), voice: Voice::Calm });
+                    w.items.push(Item { scene: Scene::Player(s.uid, false), card, part: "IN THEIR OWN WORDS", who: p.said(), what: format!("{}, {}", title(p.pos.name()), p.club.map_or("Free agent".into(), nick)), text: a.a.clone(), voice: if s.good { Voice::Loud } else { Voice::Harsh } });
                 }
                 talked.push(s.uid);
                 w.by = 1;
@@ -344,14 +346,14 @@ pub fn show(l: &League, k: usize, week: u32) -> Option<Show> {
             w.says("THE COACH'S OFFICE", Scene::Desk, Card::Score(g.id), &TO_COACH, &[("P", &name), ("T", &t)]);
             let v = [Voice::Harsh, Voice::Funny, Voice::Calm, Voice::Loud, Voice::Calm, Voice::Numbers, Voice::Calm, Voice::Numbers][coach.nature as usize % 8];
             let says = w.picks(v, if club == win { &WON } else { &LOST });
-            w.items.push(Item { scene: Scene::Coach(club, 1), card: Card::Score(g.id), part: "THE COACH'S OFFICE", who: title(&coach.name()), what: format!("{}, {t}", title(coach.role.name())), text: says.into() });
+            w.items.push(Item { scene: Scene::Coach(club, 1), card: Card::Score(g.id), part: "THE COACH'S OFFICE", who: title(&coach.name()), what: format!("{}, {t}", title(coach.role.name())), text: says.into(), voice: v });
         }
     }
     // Whose side they are on.
     if let Some(t) = c.persona.loves.filter(|t| (*t as usize) < l.clubs.len()) {
         let line = LOVES[(w.rng.next_u64() % 3) as usize].replace("{T}", &nick(t));
         let by = w.by;
-        w.items.push(Item { scene: Scene::Close(by), card: Card::Table(table(l)), part: "THE STANDINGS", who: c.anchors[by].name.clone(), what: title(&c.show), text: line });
+        w.items.push(Item { scene: Scene::Close(by), card: Card::Table(table(l)), part: "THE STANDINGS", who: c.anchors[by].name.clone(), what: title(&c.show), text: line, voice: Voice::Loud });
         w.by = 1 - by;
     }
     if week <= l.rules.weeks() && let Some(top) = l.table().first().copied() {
@@ -378,7 +380,7 @@ pub fn show(l: &League, k: usize, week: u32) -> Option<Show> {
     }
     w.by = 0;
     w.says("GOOD NIGHT", Scene::Desk, Card::Sign, &BYE, &[]);
-    w.items.push(Item { scene: Scene::End, card: Card::Sign, part: "", who: String::new(), what: String::new(), text: c.motto.clone() });
+    w.items.push(Item { scene: Scene::End, card: Card::Sign, part: "", who: String::new(), what: String::new(), text: c.motto.clone(), voice: Voice::Calm });
     let _ = (w.l, MOST, talked);
     Some(Show { channel: k, year: l.year, week, items: w.items, heads })
 }

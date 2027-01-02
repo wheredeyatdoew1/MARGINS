@@ -207,21 +207,22 @@ pub fn did(l: &Line) -> String {
 }
 /// And what somebody did wrong.
 pub fn wrong(l: &Line) -> String {
+    let many = |n: u32, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
     let mut v = Vec::new();
     if l.picked > 0 {
-        v.push(format!("{} thrown to the other team", l.picked));
+        v.push(many(l.picked, "interception thrown", "interceptions thrown"));
     }
     if l.fum > 0 {
-        v.push(format!("{} on the ground", l.fum));
+        v.push(many(l.fum, "fumble", "fumbles"));
     }
     if l.drops > 0 {
-        v.push(format!("{} dropped", l.drops));
+        v.push(many(l.drops, "dropped pass", "dropped passes"));
     }
     if l.sacked > 1 {
         v.push(format!("{} sacks taken", l.sacked));
     }
     if l.goals[1] > l.goals[0] {
-        v.push(format!("{} missed at the posts", l.goals[1] - l.goals[0]));
+        v.push(many(l.goals[1] - l.goals[0], "missed kick", "missed kicks"));
     }
     if v.is_empty() && l.att > 8 {
         v.push(format!("{} of {}", l.cmp, l.att));

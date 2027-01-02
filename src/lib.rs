@@ -60,6 +60,7 @@ pub mod offices;
 pub mod sets;
 pub mod snap;
 pub mod stage;
+pub mod studios;
 pub mod pace;
 pub mod pod;
 pub mod party;

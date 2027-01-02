@@ -434,6 +434,51 @@ impl Office {
         self.more_(p, list.len(), first, rows, x + w - 8.0, y + 32.0, rows as f32 * one - 8.0);
     }
 
+    // ---- A show ----
+    /// It goes on for as long as its page is open.
+    pub(super) fn shown_on(&mut self, dt: f32) {
+        let Page::Show(k, week) = self.at else {
+            if self.news.on() {
+                self.news.ends();
+            }
+            return;
+        };
+        if !self.news.on() && !self.news.over {
+            let Some(l) = &self.l else { return };
+            match report::show(l, k as usize, week as u32) {
+                Some(s) => self.news.begins(l, &s, self.scenes.clone()),
+                None => { self.back(); return }
+            }
+        }
+        self.news.step(dt);
+        if self.news.over {
+            self.news.ends();
+            self.back();
+            self.news.over = false;
+        }
+    }
+
+    pub(super) fn show_page(&mut self, p: &mut P, _: &League, keys: bool) {
+        let z = p.k;
+        // (Anywhere: on with it.)
+        p.place(Do::Cut, 0.0, 0.0, p.w, p.h);
+        self.news.over_it((p.w * z, p.h * z), z, 46.0 * z, p.out);
+        let (y, h) = (p.h - 46.0, 46.0);
+        p.rect(0.0, y, p.w, h, INK, 0.92);
+        let (at, n) = self.news.stands();
+        // (How far it is: a cell for each of its parts.)
+        let w = p.w / n.max(1) as f32;
+        let c = self.news.channel().map_or(LIT, vivid);
+        (0..n).for_each(|i| p.rect(i as f32 * w + 1.0, y, w - 2.0, 4.0, if i <= at { own(c) } else { LINE }, 1.0));
+        let list = if keys { [("SPACE", "NEXT"), ("ESC", "LEAVE THE SHOW")] } else { [("A", "NEXT"), ("B", "LEAVE THE SHOW")] };
+        let mut x = EDGE;
+        for (key, does) in list {
+            x += kit::does(p.out, key, does, x * z, (y + 2.0 + h * 0.5) * z, 26.0 * z, 1.0) / z + 26.0;
+        }
+        let d = Do::Back;
+        p.button(d, "LEAVE", p.w - 28.0 - 120.0, y + 9.0, 120.0, 32.0, false);
+    }
+
     // ---- What is done ----
     pub(super) fn tunes(&mut self, d: Chan) -> Event {
         let sure = matches!(d, Chan::Drop | Chan::Plain);
