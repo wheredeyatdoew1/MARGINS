@@ -5,7 +5,6 @@ use glam::Vec3;
 use russet_core::look::{DayDef, FogDef, GradeDef, LightDef, Look, LookDef, ShadowDef, SkyDef, SunDef};
 use russet_ecs::World;
 use margins::league::League;
-use margins::play::Play;
 
 /// What time it is over the field (hours after midnight; a game that goes on past it has more than 24).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -174,8 +173,6 @@ fn lamps(power: f32) -> Vec<LightDef> {
 /// Puts the light of this time over a match. (MARGINS_HOUR: always that of this time of day, or of this clock.)
 pub fn falls(w: &mut World, clock: f32) {
     let clock = fixed().unwrap_or(clock);
-    let hour = Hour::at(clock);
-    crate::settings::at_hour(hour as usize);
     let mut look = look_at(clock);
     if let Ok(t) = std::env::var("MARGINS_LOOK").map(|p| std::fs::read_to_string(p).unwrap_or_default()) {
         look = russet_core::scene::Scene::from_ron(&format!("(name: \"x\", look: Some({t}))")).ok().and_then(|s| s.look).unwrap_or(look);
@@ -209,10 +206,11 @@ pub fn kickoff(l: &League, game: u32) -> f32 {
     if l.rule.time == 0 && l.is_live() { (l.kicks_at(game) / 3600.0) as f32 } else { Hour::by(l.rule.time, game).begins() }
 }
 
-/// What time it is in a game that kicked off then, by how much of it has been played.
-pub fn during(kickoff: f32, p: &Play) -> f32 {
-    let of = |long: f32| (1.0 - p.clock / long.max(1.0)).clamp(0.0, 1.0);
-    let done = match p.quarter { 0 => 0.0, q @ 1..=4 => (q as f32 - 1.0 + of(p.long)) * 0.235 + if q > 2 { 0.06 } else { 0.0 }, _ => 1.0 + 0.1 * of(p.long) };
+/// What time it is in a game that kicked off then, by how much of it has been played: with so much left (s) of this quarter,
+/// which is so long.
+pub fn during(kickoff: f32, quarter: u32, left: f32, long: f32) -> f32 {
+    let of = (1.0 - left / long.max(1.0)).clamp(0.0, 1.0);
+    let done = match quarter { 0 => 0.0, q @ 1..=4 => (q as f32 - 1.0 + of) * 0.235 + if q > 2 { 0.06 } else { 0.0 }, _ => 1.0 + 0.1 * of };
     kickoff + LASTS * done
 }
 

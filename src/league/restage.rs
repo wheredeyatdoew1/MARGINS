@@ -12,73 +12,43 @@ use super::record::{End, Kick, Snap};
 use super::sim::From;
 use crate::cast::Cast;
 use crate::eleven::Kind;
-use crate::flight::Ball;
-use crate::play::{FRESH, LIVE, MATCH, OVER, Play, SET};
+use crate::play::{FRESH, LIVE, MATCH, OVER, Play, SET, robot, squad};
 use crate::seven::YARD;
 use crate::traits::*;
 use crate::{Athlete, ahead, books, wear};
 use glam::{Quat, Vec3};
 use russet_core::App;
-use russet_core::components::{Rng, Transform};
-use russet_core::doll::Limb;
-use russet_ecs::Entity;
-use std::collections::HashMap;
+use russet_core::components::{Rng, Time, Transform};
+use russet_core::rigid::Shape;
+use russet_core::snapshot::Snapshot;
+use russet_ecs::{Entity, World};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-/// So many moments of a second are kept.
-pub const RATE: f32 = 30.0;
-/// How long before the snap it begins, and how long after the whistle it ends (s).
-pub const BEFORE: f32 = 1.2;
+/// How long after the whistle it ends (s).
 pub const AFTER: f32 = 1.9;
-/// Which limb ([`crate::body`]) each bone of a [`crate::unit::Unit`] is.
-const LIMB: [usize; 15] = [0, 1, 2, 3, 4, 5, 9, 10, 11, 6, 7, 8, 12, 13, 14];
 
-pub type Places = [(Vec3, Quat); 15];
-
-#[derive(Clone)]
-pub struct Moment {
-    /// Where each joint is and how it is turned, for everybody in the order of [`Staged::men`].
-    pub men: Vec<Places>,
-    pub ball: (Vec3, Quat),
-    /// Who has it.
-    pub has: Option<u8>,
+/// Somebody who looks on and keeps what there is to see.
+pub trait Tape: Default + Send {
+    /// The field is this far.
+    fn sees(&mut self, w: &World, p: &Play);
+    /// It was somebody else: each limb of this one is elsewhere.
+    fn moves(&mut self, of: crate::Id, w: &World, to: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat));
+}
+impl Tape for () {
+    fn sees(&mut self, _: &World, _: &Play) {}
+    fn moves(&mut self, _: crate::Id, _: &World, _: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat)) {}
 }
 
-/// It is there to be seen.
-#[derive(Clone)]
-pub struct Staged {
-    /// Which club (0 home, 1 away) and who.
-    pub men: Vec<(u8, Uid)>,
-    pub all: Vec<Moment>,
-    /// When it is snapped, when it is thrown or kicked, and when it is over (s).
-    pub snap: f32,
-    pub thrown: Option<f32>,
-    pub over: f32,
-    /// Where it begins (x, as on the field), and which way whoever has the ball goes.
-    pub line: f32,
+/// It is there to be seen: the field it was played on, as it lay a moment after the whistle, and what somebody kept of it.
+pub struct Found<T> {
+    pub app: App,
+    pub play: Play,
+    pub tape: T,
     /// How many yards it is off from what it should have been, and how often it was tried.
     pub off: i32,
     pub tries: u32,
-}
-
-impl Staged {
-    pub fn long(&self) -> f32 {
-        self.all.len() as f32 / RATE
-    }
-    /// How it is `t` seconds after it begins.
-    pub fn at(&self, t: f32) -> Option<Moment> {
-        let k = (t * RATE).clamp(0.0, self.all.len().saturating_sub(1) as f32);
-        let (a, u) = (self.all.get(k as usize)?, k.fract());
-        let Some(b) = self.all.get(k as usize + 1) else { return Some(a.clone()) };
-        let mid = |a: &(Vec3, Quat), b: &(Vec3, Quat)| (a.0.lerp(b.0, u), a.1.slerp(b.1, u));
-        Some(Moment { men: a.men.iter().zip(&b.men).map(|(a, b)| std::array::from_fn(|i| mid(&a[i], &b[i]))).collect(), ball: mid(&a.ball, &b.ball), has: if u < 0.5 { a.has } else { b.has } })
-    }
-    /// Where whoever did it in the books is among them.
-    pub fn who(&self, u: Uid) -> Option<usize> {
-        self.men.iter().position(|m| m.1 == u && u != 0)
-    }
 }
 
 /// How the match stood before the play with this number.
@@ -186,25 +156,9 @@ fn stage(f: &Fixture, scenes: &Path, seed: u64) -> Result<App, String> {
     Ok(app)
 }
 
-/// Where everybody's limbs are.
-fn now(app: &App, men: &[(Entity, Uid, usize)], shapes: &HashMap<u32, Arc<Vec<(Quat, Vec3, Vec3)>>>) -> Option<Moment> {
-    let w = &app.world;
-    let slot: HashMap<[u32; 2], usize> = men.iter().enumerate().map(|(i, m)| ([m.0.index, m.0.generation], i)).collect();
-    let mut out = vec![[(Vec3::ZERO, Quat::IDENTITY); 15]; men.len()];
-    for (l, x) in w.query_ref::<(&Limb, &Transform)>() {
-        let Some(i) = slot.get(&l.of) else { continue };
-        let Some((turn, mid, at)) = shapes.get(&(*i as u32)).and_then(|s| s.get(l.limb as usize)) else { continue };
-        let Some(b) = LIMB.iter().position(|k| *k == l.limb as usize) else { continue };
-        let r = (x.rot * turn.inverse()).normalize();
-        out[*i][b] = (x.pos + r * (*at - *mid), r);
-    }
-    let ball = w.query_ref::<(&Ball, &Transform)>().next().map(|(_, t)| (t.pos, t.rot))?;
-    let has = men.iter().position(|m| w.get::<Athlete>(m.0).is_some_and(|a| a.carries != 0)).map(|k| k as u8);
-    Some(Moment { men: out, ball, has })
-}
-
-/// One try: what came of it, and what there was to see.
-fn once(app: &mut App, f: &Fixture, from: &From, want: &Snap, ask: u32, by: f32, stop: &dyn Fn() -> bool) -> Option<(Snap, Staged)> {
+/// One try: what came of it. None: it was never lined up.
+#[allow(clippy::too_many_arguments)]
+fn once<T: Tape>(app: &mut App, f: &Fixture, from: &From, want: &Snap, ask: u32, by: f32, stop: &dyn Fn() -> bool) -> Option<(Snap, T)> {
     let (e, mut p) = app.world.query_ref::<(Entity, &Play)>().next().map(|x| (x.0, *x.1))?;
     app.world.insert(e, leans(&f.cast, want, by));
     ahead::then(&mut p, from);
@@ -212,28 +166,21 @@ fn once(app: &mut App, f: &Fixture, from: &From, want: &Snap, ask: u32, by: f32,
     p.outs = [0; 2];
     app.world.insert(e, p);
     let who = f.uids();
-    let mut book = Book::new();
+    let (mut book, mut tape) = (Book::new(), T::default());
     let count = p.count;
-    let (mut men, mut shapes): (Vec<(Entity, Uid, usize)>, HashMap<u32, _>) = (Vec::new(), HashMap::new());
-    let mut out = Staged { men: Vec::new(), all: Vec::new(), snap: 0.0, thrown: None, over: 0.0, line: 0.0, off: 0, tries: 0 };
-    let (mut got, mut tired) = (None, false);
+    let (mut got, mut tired, mut ends) = (None, false, 0.0);
     let stops = want.kick == Kick::No && matches!(want.end, End::Tackled | End::Out | End::Kept) && want.yards >= 2;
     for n in 0..120 * 45u32 {
         app.frame(app.cfg.frame_ns);
         let p = *app.world.query_ref::<&Play>().next()?;
-        if n > 2 && p.count == count && p.phase == FRESH {
+        if n > 2 && p.count == count && p.phase == FRESH || stop() {
             return None;
-        }
-        let was = out.snap > 0.0;
-        if p.phase == LIVE && !was {
-            out.snap = out.all.len().max(1) as f32 / RATE;
-            out.line = p.line;
         }
         // (Nearly there: from here on they are to be brought down. And too far is too far.)
         if p.phase == LIVE && stops && let Some((e, x)) = app.world.query_ref::<(Entity, &Athlete, &Transform)>().find(|a| a.1.carries != 0 && a.1.team == 0 && a.1.throws < 0.0).map(|a| (a.0, (a.2.pos.x - p.line) / YARD)) {
             let left = want.yards as f32 - x;
             if left < -5.0 && x > 0.0 {
-                return Some((Snap { yards: 99, ..*want }, out));
+                return Some((Snap { yards: 99, ..*want }, tape));
             }
             // (As far as they got: their legs are taken from under them.)
             if left < 0.9 && x > 0.0 && let Some(a) = app.world.get_mut::<Athlete>(e) && a.mode == crate::UP {
@@ -251,74 +198,73 @@ fn once(app: &mut App, f: &Fixture, from: &From, want: &Snap, ask: u32, by: f32,
                 }
             }
         }
+        let t = app.world.resource::<Time>().sim_seconds() as f32;
         if book.look(&app.world, &p, &who) {
             got = book.snaps.last().copied();
-            out.over = out.all.len() as f32 / RATE;
+            ends = t + AFTER;
             // (No need to see the end of what isn't wanted.)
             if got.is_none_or(|g| apart(&g, want) >= 60.0) {
-                return Some((got?, out));
+                return Some((got?, tape));
             }
         }
-        if p.phase == LIVE && out.thrown.is_none() && (p.passed != 0 || p.struck != 0) {
-            out.thrown = Some(out.all.len() as f32 / RATE);
+        if matches!(p.phase, SET | LIVE) || p.phase == OVER && got.is_some() {
+            tape.sees(&app.world, &p);
         }
-        if n % 4 != 0 || !(p.phase == SET || p.phase == LIVE || p.phase == OVER && got.is_some()) {
-            continue;
-        }
-        if stop() {
-            return None;
-        }
-        if men.len() != 22 {
-            let parts = &app.world.resource::<russet_core::grunge::Parts>().0;
-            men.clear();
-            for (e, a, m) in app.world.query_ref::<(Entity, &Athlete, &russet_core::rigid::Shape)>() {
-                let side = wear::club(&p, a);
-                let Some(d) = parts.get(m.hull_index()).and_then(|p| p.doll.as_ref()) else { continue };
-                shapes.insert(men.len() as u32, Arc::new(d.limbs.iter().map(|l| (l.turn, l.mid, l.at)).collect()));
-                men.push((e, who[side].get(a.which as usize).copied().unwrap_or(0), side));
-            }
-            if men.len() != 22 {
-                continue;
-            }
-        }
-        out.all.push(now(app, &men, &shapes)?);
-        if p.phase == SET && out.all.len() as f32 > BEFORE * RATE {
-            out.all.remove(0);
-        }
-        if got.is_some() && out.all.len() as f32 / RATE > out.over + AFTER {
+        if got.is_some() && (t > ends || p.phase == FRESH) {
             break;
         }
     }
-    out.men = men.iter().map(|m| (m.2 as u8, m.1)).collect();
-    Some((got?, out))
+    Some((got?, tape))
 }
 
-/// Whoever did it there takes the name of whoever did it in the books.
-fn names(s: &mut Staged, got: &Snap, want: &Snap) {
+/// Whoever did it there is whoever did it in the books from now on: they have that one's unit, number and name.
+fn names<T: Tape>(app: &mut App, f: &Fixture, tape: &mut T, got: &Snap, want: &Snap) {
+    let Some(p) = app.world.query_ref::<&Play>().next().copied() else { return };
+    let who = f.uids();
+    let parts = app.world.resource::<russet_core::grunge::Parts>().0.clone();
+    let size = wear::Size::of(true, [0, 1].map(|c| squad(&parts, c).count()).into_iter().min().unwrap_or(0));
+    let of = |app: &App, u: Uid| app.world.query_ref::<(Entity, &Athlete)>().map(|(e, a)| (e, *a)).find(|(_, a)| u != 0 && who[wear::club(&p, a)].get(a.which as usize) == Some(&u));
     let mut done: Vec<Uid> = Vec::new();
     for (a, b) in [(got.ball, want.ball), (got.passer, want.passer), (got.other, want.other), (got.stop, want.stop)] {
-        if b == 0 || done.contains(&b) {
+        if a == b || b == 0 || done.contains(&b) {
             continue;
         }
-        let Some(i) = s.who(a) else { continue };
-        match s.who(b) {
-            Some(j) if s.men[i].0 == s.men[j].0 => (s.men[i].1, s.men[j].1) = (b, a),
-            Some(_) => continue,
-            None => s.men[i].1 = b,
-        }
         done.push(b);
+        let Some((e, me)) = of(app, a) else { continue };
+        let side = wear::club(&p, &me);
+        // (Nobody takes somebody's place in the other club, or that of somebody who isn't there any more.)
+        let Some(k) = who[side].iter().position(|u| *u == b) else { continue };
+        let Some(is) = app.world.get::<Shape>(e).map(|s| s.hull_index()) else { continue };
+        let Some(new) = robot(&parts, true, side as u32, k, size) else { continue };
+        let other = of(app, b).map(|x| x.0);
+        for (e, from, to, which) in [Some((e, is, new, k as u32)), other.map(|o| (o, new, is, me.which))].into_iter().flatten() {
+            let (Some(x), Some(y)) = (parts[from].doll.as_ref(), parts[to].doll.as_ref()) else { continue };
+            // (The joints stay where they were, whatever hangs between them.)
+            tape.moves([e.index, e.generation], &app.world, &|l, pos, rot| {
+                let (x, y) = (&x.limbs[l], &y.limbs[l]);
+                let r = (rot * x.turn.inverse()).normalize();
+                (pos + r * (x.at - x.mid) - r * (y.at - y.mid), (r * y.turn).normalize())
+            });
+            app.world.insert(e, Shape::part(to as u32));
+            if let Some(a) = app.world.get_mut::<Athlete>(e) {
+                a.which = which;
+            }
+        }
     }
 }
 
 /// Tries it until it comes to the same, on so many threads at once. Nothing: it never did in so many tries.
-pub fn find(f: &Fixture, scenes: &Path, from: &From, want: &Snap, tries: u32, threads: usize, gone: &AtomicBool) -> Option<Staged> {
+pub fn find<T: Tape>(f: &Fixture, scenes: &Path, from: &From, want: &Snap, tries: u32, threads: usize, gone: &AtomicBool) -> Option<Found<T>> {
     let (n, done) = (AtomicU32::new(0), AtomicBool::new(false));
-    let best: Mutex<Option<(f32, Snap, Staged)>> = Mutex::new(None);
+    // (How far off it is, what came of it, what was seen, how the field lay then, on which one that was, and how many tries.)
+    type Best<T> = Option<(f32, Snap, T, Snapshot, usize, u32)>;
+    let best: Mutex<Best<T>> = Mutex::new(None);
+    let fields: Mutex<Vec<(usize, App)>> = Mutex::new(Vec::new());
     // (Hands of their own: a game that is on meanwhile never waits for them.)
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).thread_name(|i| format!("again{i}")).build().ok()?;
     pool.scope(|s| {
         for t in 0..threads.max(1) as u64 {
-            let (n, done, best) = (&n, &done, &best);
+            let (n, done, best, fields) = (&n, &done, &best, &fields);
             s.spawn(move |_| {
                 if gone.load(Relaxed) {
                     return;
@@ -333,22 +279,21 @@ pub fn find(f: &Fixture, scenes: &Path, from: &From, want: &Snap, tries: u32, th
                 loop {
                     let k = n.fetch_add(1, Relaxed);
                     if k >= tries || done.load(Relaxed) || gone.load(Relaxed) {
-                        return;
+                        break;
                     }
                     let ask = near.iter().min_by(|a, b| a.1.total_cmp(&b.1)).filter(|x| x.1 < 60.0 && rng.f32() < 0.6).map_or_else(|| list[(rng.next_u64() % list.len() as u64) as usize], |x| x.0);
                     let by = (0.45 + 0.55 * k as f32 / (0.4 * tries as f32).max(1.0)).min(1.0);
                     let stop = || done.load(Relaxed) || gone.load(Relaxed);
-                    let Some((got, mut out)) = once(&mut app, f, from, want, ask, by, &stop) else { continue };
+                    let Some((got, tape)) = once::<T>(&mut app, f, from, want, ask, by, &stop) else { continue };
                     let c = apart(&got, want);
                     if std::env::var_os("MARGINS_TRIES").is_some() {
                         println!("  {k}: play {ask} leaning {by:.2}: {:?} {:?} {} yards, pass {}: {c}", got.kick, got.end, got.yards, got.pass);
                     }
                     near.push((ask, c));
                     if c < 60.0 {
-                        (out.off, out.tries) = (c.round() as i32, k + 1);
                         let mut b = best.lock().unwrap();
-                        if b.as_ref().is_none_or(|b| c < b.0) {
-                            *b = Some((c, got, out));
+                        if b.as_ref().is_none_or(|b| c < b.0) && let Ok(lies) = app.snapshot() {
+                            *b = Some((c, got, tape, lies, t as usize, k + 1));
                         }
                         // (The longer it takes the less it has to fit.)
                         if c <= 1.5 + 6.0 * k as f32 / tries as f32 {
@@ -356,18 +301,34 @@ pub fn find(f: &Fixture, scenes: &Path, from: &From, want: &Snap, tries: u32, th
                         }
                     }
                 }
+                // (One of these fields is where it was.)
+                fields.lock().unwrap().push((t as usize, app));
             });
         }
     });
-    let (_, got, mut out) = best.into_inner().unwrap()?;
-    names(&mut out, &got, want);
-    Some(out)
+    let (c, got, mut tape, lies, on, tries) = best.into_inner().unwrap()?;
+    let mut app = fields.into_inner().unwrap().into_iter().find(|x| x.0 == on)?.1;
+    app.restore(&lies).ok()?;
+    names(&mut app, f, &mut tape, &got, want);
+    let play = app.world.query_ref::<&Play>().next().copied()?;
+    Some(Found { app, play, tape, off: c.round() as i32, tries })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::league::League;
+
+    /// How many moments, over how long.
+    #[derive(Default)]
+    struct Seen(u32, f32, f32);
+    impl Tape for Seen {
+        fn sees(&mut self, w: &World, _: &Play) {
+            let t = w.resource::<Time>().sim_seconds() as f32;
+            (self.0, self.1, self.2) = if self.0 == 0 { (1, 0.0, t) } else { (self.0 + 1, t - self.2, self.2) };
+        }
+        fn moves(&mut self, _: crate::Id, _: &World, _: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat)) {}
+    }
 
     #[test]
     fn a_play_is_staged_again() {
@@ -389,11 +350,19 @@ mod tests {
         for k in all {
             let (s, t) = (snaps[k], std::time::Instant::now());
             println!("{:?} {:?} {} yards from {}, pass {}", s.kick, s.end, s.yards, s.at, s.pass);
-            let r = find(&f, &scenes, &before(snaps, k).unwrap(), &s, 90, 4, &AtomicBool::new(false));
-            println!("{:?} {:?} {} yards, pass {}: {} in {:?}", s.kick, s.end, s.yards, s.pass, r.as_ref().map_or("never".into(), |r| format!("off {} after {} tries, {:.1} s long", r.off, r.tries, r.long())), t.elapsed());
+            let r = find::<Seen>(&f, &scenes, &before(snaps, k).unwrap(), &s, 90, 4, &AtomicBool::new(false));
+            println!("{:?} {:?} {} yards, pass {}: {} in {:?}", s.kick, s.end, s.yards, s.pass, r.as_ref().map_or("never".into(), |r| format!("off {} after {} tries, {:.1} s long", r.off, r.tries, r.tape.1)), t.elapsed());
             if let Some(r) = r {
-                assert!(r.men.len() == 22 && r.all.iter().all(|m| m.men.len() == 22) && r.snap > 0.3 && r.over > r.snap);
-                assert!(r.who(s.ball).is_some());
+                // (Two a hundredth and twentieth of a second apart: as long as it really was.)
+                assert!(r.tape.0 as f32 > 55.0 * r.tape.1 && r.tape.1 > 2.0 && r.play.phase == OVER);
+                let who = f.uids();
+                let men: Vec<Uid> = r.app.world.query_ref::<&Athlete>().map(|a| who[wear::club(&r.play, a)][a.which as usize]).collect();
+                assert!(men.len() == 22 && men.contains(&s.ball), "whoever had it in the books has it");
+                let parts = &r.app.world.resource::<russet_core::grunge::Parts>().0;
+                for (a, x) in r.app.world.query_ref::<(&Athlete, &Shape)>() {
+                    let d = f.who[wear::club(&r.play, a)].iter().find(|d| d.uid == who[wear::club(&r.play, a)][a.which as usize]).unwrap();
+                    assert!(parts[x.hull_index()].name.ends_with(&d.robot()), "in their own unit");
+                }
             }
         }
     }

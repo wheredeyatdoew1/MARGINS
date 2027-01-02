@@ -1379,6 +1379,15 @@ impl Office {
         }
     }
 
+    /// The play that lies behind the page on a field of its own, if that is what it is about.
+    pub fn on_field(&mut self) -> Option<&mut crate::recap::Recap> {
+        match self.at {
+            Page::Again(..) => Some(&mut self.recap),
+            Page::Show(..) => self.news.field(),
+            _ => None,
+        }
+    }
+
     /// Has made what stands behind the page, and hands over what has come in (`all`: waits for it).
     pub fn stage(&mut self, r: &mut russet_render::Renderer, all: bool) {
         if let Some(b) = self.air.box_.filter(|_| self.air.on && self.at != Page::Night) {
@@ -1474,7 +1483,6 @@ impl Office {
             Page::Night => self.night.picture(size),
             Page::Coach(..) if self.desk.card() < 1.0 => self.desk.picture(size),
             Page::Hirings => self.desk.picture(size),
-            Page::Again(..) if self.recap.runs => self.recap.picture(size),
             Page::Show(..) => self.news.picture(size),
             _ => None,
         };

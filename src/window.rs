@@ -85,6 +85,8 @@ struct Game {
     menu: Menu,
     /// A play of another game, for a cutaway: when it was asked for, and how long it has been on.
     cut: crate::recap::Recap,
+    /// The picture is of another field than the game's ([`Self::elsewhere`]).
+    away: bool,
     cut_at: Option<Instant>,
     cut_for: f32,
     office: Office,
@@ -280,6 +282,7 @@ pub fn open(drill: Option<(u32, u32)>, seed: Option<u64>, fault: u32) -> Result<
         menu: Menu::new(if drill.is_some() { Screen::Field } else { Screen::Hub }),
         duel: Duel::default(),
         standing: 0.0,
+        away: false,
         cut: Default::default(), cut_at: None, cut_for: 0.0,
         office: { let mut o = Office::new(); o.scenes = scenes.clone(); o },
         studio: Default::default(),
@@ -648,7 +651,7 @@ impl Game {
             let l = self.office.l.as_ref().filter(|l| l.is_live() && l.rule.time == 0)?;
             l.on_air(n.f.game).map(|_| (l.live.now / 3600.0) as f32)
         });
-        let goal = real.unwrap_or_else(|| crate::light::during(kicked, &p));
+        let goal = real.unwrap_or_else(|| crate::light::during(kicked, p.quarter, p.left, p.long));
         // (Plays that are skipped are gone at once; anything less is caught up with unseen.)
         let to = if (goal - is).abs() > 0.2 { goal } else { is + (goal - is) * (0.5 * dt).min(1.0) };
         if (to - is).abs() > 1e-5 {
@@ -806,6 +809,13 @@ impl Game {
         let mut shapes = self.office.draw(size, self.ui.keys);
         self.ui.insets = self.office.portraits(&mut shapes, &mut self.ui.crew, size, dt);
         self.lift(&mut shapes, size, dt);
+        // (A play on a field of its own, behind its page.)
+        if let Some(c) = self.office.on_field().filter(|c| c.runs) {
+            let mut c = std::mem::take(c);
+            self.elsewhere(&mut c, dt, shapes);
+            self.office.on_field().into_iter().for_each(|x| std::mem::swap(x, &mut c));
+            return;
+        }
         self.draw(&SKY, shapes);
     }
 
@@ -1167,7 +1177,7 @@ impl Game {
                     self.replay.end(&mut self.app.world);
                 }
                 logbook::note("a cutaway to another game");
-                self.cut.cuts_in();
+                self.cut.begins();
             }
             Next::Back => {
                 // (What it took counts as time between two plays.)
@@ -1651,14 +1661,39 @@ impl Game {
         }
         let Some(size) = self.window.as_ref().map(|w| w.inner_size()).filter(|s| s.width > 0 && s.height > 0) else { return };
         let size = (size.width as f32, size.height as f32);
-        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        let mut shapes = Vec::new();
         self.cut.over_it(size, crate::ui::scale(size), true, &mut shapes);
-        if let Some(i) = self.cut.picture(size) {
-            crate::stand::behind(&mut shapes, &mut insets, i);
+        self.ui.insets.clear();
+        let mut c = std::mem::take(&mut self.cut);
+        self.elsewhere(&mut c, dt, shapes);
+        self.cut = c;
+    }
+    /// A picture of a play on a field of its own, with this over it: for as long as it takes that field is the one there is.
+    fn elsewhere(&mut self, c: &mut crate::recap::Recap, dt: f32, shapes: Shapes) -> bool {
+        let dt = c.goes(dt);
+        let (Some(f), Some(k)) = (c.ready.as_mut().filter(|_| c.runs), c.kept.as_mut()) else { return false };
+        self.trades(f, k);
+        let was = self.replay.at();
+        let view = self.replay.show(&mut self.app.world, dt, false);
+        if let Some(view) = &view {
+            let mut steps = self.steps.again(&self.app.world, dt);
+            steps.extend(self.replay.heard(was, self.replay.at()));
+            self.sounds.steps(&steps);
+            self.away = true;
+            self.draw(view, shapes);
+            self.away = false;
         }
-        self.ui.insets = insets;
-        let view = self.eye.view;
-        self.draw(&view, shapes);
+        self.trades(f, k);
+        view.is_some()
+    }
+    fn trades(&mut self, f: &mut crate::recap::Ready, k: &mut russet_render::Kept) {
+        std::mem::swap(&mut self.app, &mut f.app);
+        std::mem::swap(&mut self.seat, &mut f.seat);
+        std::mem::swap(&mut self.replay, &mut f.replay);
+        std::mem::swap(&mut self.steps, &mut f.steps);
+        if let Some(r) = &mut self.renderer {
+            r.trade(k);
+        }
     }
     /// Something large has happened elsewhere: it is played again behind the game, to be shown in a quiet moment.
     fn cuts_to(&mut self, game: u32, s: &margins::league::record::Snap) {
@@ -1758,9 +1793,9 @@ impl Game {
         self.duel.take(r, false);
         self.aura.take(r, false);
         let bay = self.show.as_ref().is_some_and(|s| s.page() == Page::Bay);
-        let away = self.cut.runs && self.cut.there();
-        if self.menu.at == Screen::Field && self.cut.ask.is_some() && self.app.world.get::<Play>(self.seat).is_none_or(|p| p.phase != margins::play::LIVE) {
-            self.cut.take_one(r);
+        // (Nothing more is made while this one is on, or while somebody plays.)
+        if self.menu.at == Screen::Field && !self.away && self.cut.ask.is_some() && !self.cut.there() && self.app.world.get::<Play>(self.seat).is_none_or(|p| p.phase != margins::play::LIVE) {
+            self.cut.take(r, false);
         }
         if self.menu.at == Screen::Field {
             self.bay.take(r, false, bay.then_some(size.width as f32 / size.height.max(1) as f32));
@@ -1796,10 +1831,10 @@ impl Game {
         r.insets = std::mem::take(&mut self.ui.insets);
         let gone = std::mem::replace(&mut self.frame, Instant::now()).elapsed().as_secs_f32().min(0.1);
         // (A menu covers all of it: then nothing of the field is drawn, once all of it has come in.)
-        let field = self.menu.at == Screen::Field && self.load.is_some();
+        let field = self.away || self.menu.at == Screen::Field && self.load.is_some();
         // (On the field there is something to hear whatever is shown of it.)
         logbook::at(At::Sound);
-        let there = if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus | Screen::Books => Where::Nowhere } };
+        let there = if self.away { Where::Field } else if bay { Where::Bay } else if self.load.as_ref().is_some_and(|l| !l.over()) { Where::Nowhere } else { match self.menu.at { Screen::Field => Where::Field, Screen::Office => Where::Room, Screen::Hub | Screen::Versus | Screen::Books => Where::Nowhere } };
         if let Some(b) = self.sounds.hear(there, Listener::looking(view.eye, view.target), gone) {
             self.player.play(b);
         }
@@ -1812,7 +1847,7 @@ impl Game {
         // (Or a play of whoever is asked, in a small picture: then that alone is drawn.)
         let small = self.show.as_ref().and_then(Show::seen).filter(|_| !waits && self.pane.is_some());
         let view = small.as_ref().or(round.as_ref()).unwrap_or(view);
-        r.covered = (view.eye == SKY.eye && !field || away || bay && !waits && small.is_none()) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
+        r.covered = (view.eye == SKY.eye && !field || bay && !waits && small.is_none()) && r.pending_meshes() + r.pending_images() == 0 && !r.pending_shaders();
         let covered = r.covered;
         // (They only cost something while there is a field to see.)
         r.boards = if let Some(d) = &domes {
@@ -1823,7 +1858,7 @@ impl Game {
             let mut all = self.screens.show(&self.app.world, gone);
             all.extend(d.boards());
             all
-        } else if self.menu.at == Screen::Field && view.eye != SKY.eye {
+        } else if field && view.eye != SKY.eye {
             let mut all = self.screens.show(&self.app.world, gone);
             if !all.is_empty() {
                 all.extend(self.ui.crew.outlook.boards());

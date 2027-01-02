@@ -69,6 +69,12 @@ pub struct Steps {
 const KNOCKS: f32 = 2.4;
 const DROPS: f32 = 1.6;
 
+impl Default for Steps {
+    fn default() -> Steps {
+        Steps::new()
+    }
+}
+
 impl Steps {
     pub fn new() -> Steps {
         Steps { was: HashMap::new(), seen: HashMap::new(), rng: Rng::stream(1, "steps"), heard: 0, last: HashMap::new(), slid: HashMap::new(), flew: false }

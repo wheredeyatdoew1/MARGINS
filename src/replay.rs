@@ -416,12 +416,7 @@ impl Replay {
         let first_ = self.clock == 0.0;
         self.clock += dt;
         let near = self.moments.iter().position(|m| (m.from..m.to).contains(&now));
-        // Slowest in the middle of what counts.
-        let pace = near.map_or(1.0, |k| {
-            let m = &self.moments[k];
-            1.0 - 0.62 * ((now - m.from) / 0.22).min((m.to - now) / 0.22).clamp(0.0, 1.0)
-        });
-        self.now = Some(now + dt * pace);
+        self.now = Some(now + dt * self.pace(now));
         self.lay(w);
         let angle = self.angle;
         if angle == Angle::Cut && near != self.near {
@@ -457,6 +452,20 @@ impl Replay {
         };
         self.seen_from = v.map_or(self.seen_from, |v| View { fov_y_deg: v.fov_y_deg * if angle == Angle::First { 1.0 } else { self.zoom }, ..v });
         Some(self.seen_from)
+    }
+
+    /// How fast it goes on: slowest in the middle of what counts.
+    fn pace(&self, now: f32) -> f32 {
+        self.moments.iter().find(|m| (m.from..m.to).contains(&now)).map_or(1.0, |m| 1.0 - 0.62 * ((now - m.from) / 0.22).min((m.to - now) / 0.22).clamp(0.0, 1.0))
+    }
+
+    /// How long it takes to be shown (s), once it is known what counts in it.
+    pub fn lasts(&self) -> f32 {
+        let (mut t, mut all) = (self.from, 0.0);
+        while t < self.to {
+            (t, all) = (t + 0.02 * self.pace(t), all + 0.02);
+        }
+        all
     }
 
     /// Lays the moment it is at over the world.
@@ -507,6 +516,28 @@ impl Replay {
         self.now = None;
         self.theater = None;
         self.tape.clear();
+    }
+}
+
+/// What is kept of a play that is only played for it to be seen ([`margins::league::restage`]).
+#[derive(Default)]
+pub struct Kept {
+    pub replay: Replay,
+    steps: crate::steps::Steps,
+}
+
+impl margins::league::restage::Tape for Kept {
+    fn sees(&mut self, w: &World, p: &Play) {
+        self.replay.watch(w, p);
+        let all = self.steps.knocks(w);
+        self.replay.hears(&all);
+    }
+    fn moves(&mut self, of: Id, w: &World, to: &dyn Fn(usize, Vec3, Quat) -> (Vec3, Quat)) {
+        for x in self.replay.tape.iter_mut().flat_map(|s| &mut s.at) {
+            if let Some(l) = w.get::<Limb>(x.0).filter(|l| l.of == of) {
+                (x.1, x.2) = to(l.limb as usize, x.1, x.2);
+            }
+        }
     }
 }
 

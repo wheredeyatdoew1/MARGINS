@@ -1174,7 +1174,6 @@ pub fn catches(ns: &[u64], size: (u32, u32), out: &str) -> Result<Vec<String>, S
 pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> Result<Vec<String>, String> {
     margins::plug_in();
     let scenes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
-    let mut field = russet_core::scene::Scene::load(&scenes.join("field.ron").to_string_lossy()).and_then(App::from_scene)?;
     margins::unit::reads(&scenes);
     let mut l = margins::league::League::found(seed);
     (0..3).for_each(|_| drop(l.advance_week()));
@@ -1194,19 +1193,15 @@ pub fn recap(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -> R
     c.asks(crate::recap::Ask::of(&l, id, n, says).ok_or("nothing to see")?, scenes, true);
     c.take(&mut r, true);
     eprintln!("[margins] there after {:?}, {}", t.elapsed(), if c.fails { "it never came to that" } else { "found" });
-    let t = std::time::Instant::now();
-    (0..60).for_each(|_| if !c.there() { c.take(&mut r, true) });
-    eprintln!("[margins] everybody made in {:?}; {:.1} s long", t.elapsed(), c.long());
-    let (eye, px) = (Eye::new(), (size.0 as f32, size.1 as f32));
+    c.begins();
+    eprintln!("[margins] {:.1} s long", c.long());
+    let px = (size.0 as f32, size.1 as f32);
     let mut written = Vec::new();
     for at in ats {
         c.jump(*at as f32 / 100.0);
-        let (mut shapes, mut insets) = (Vec::new(), Vec::new());
+        let mut shapes = Vec::new();
         c.over_it(px, crate::ui::scale(px), false, &mut shapes);
-        if let Some(i) = c.picture(px) {
-            crate::stand::behind(&mut shapes, &mut insets, i);
-        }
-        written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
+        written.extend(c.draw(&mut r, 1.0 / 60.0, |r, app, view| shot(r, app, &f, *at, view, shapes, &[], None, Vec::new())).ok_or("nothing to see")?);
     }
     eprintln!("[margins] validation errors: {}", russet_render::VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed));
     Ok(written)
@@ -1240,6 +1235,8 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
     n.begins(&l, &s, scenes);
     // (998: all of it as it goes, without pictures: when each part comes, and how long anything was waited for.)
     if ats.contains(&998) {
+        // (As in a window.)
+        r.background = true;
         let (t, mut was, mut waited) = (std::time::Instant::now(), usize::MAX, 0.0f32);
         let mut before = std::time::Instant::now();
         let mut slow = 0.0f32;
@@ -1251,10 +1248,12 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
             slow = slow.max(before.elapsed().as_secs_f32());
             // (A picture has to be drawn, however small, for the card to let go of what is old.)
             r.insets = n.picture((64.0, 36.0)).into_iter().collect();
-            r.render(&mut field.world, &eye.view);
+            if n.field().filter(|c| c.runs).and_then(|c| c.draw(&mut r, dt.min(0.1), |r, app, view| r.render(&mut app.world, view))).is_none() {
+                r.render(&mut field.world, &eye.view);
+            }
             waited = waited.max(n.waited());
             let (at, _) = n.stands();
-            if at != was && n.picture(px).is_some() {
+            if at != was && (n.picture(px).is_some() || n.field().is_some_and(|c| c.runs)) {
                 println!("{:6.1} s: part {at} ({:?}), waited {waited:.1} s, slowest step {:.0} ms", t.elapsed().as_secs_f32(), s.items.get(at).map(|i| &i.scene), slow * 1e3);
                 (was, waited, slow) = (at, 0.0, 0.0);
             }
@@ -1273,6 +1272,10 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
         n.over_it(px, crate::ui::scale(px), 46.0 * crate::ui::scale(px), &mut shapes);
         if let Some(i) = n.picture(px) {
             crate::stand::behind(&mut shapes, &mut insets, i);
+        }
+        if let Some(c) = n.field().filter(|c| c.runs) {
+            written.extend(c.draw(&mut r, 1.0 / 60.0, |r, app, view| shot(r, app, &f, *at, view, shapes, &[], None, Vec::new())).ok_or("nothing to see")?);
+            continue;
         }
         written.push(shot(&mut r, &mut field, &f, *at, &eye.view, shapes, &insets, None, Vec::new())?);
     }
