@@ -1554,11 +1554,13 @@ fn a_touchdown_is_celebrated() {
                 let mut app = field(40 + kind as u64, MATCH, 0, 1);
                 from(&mut app, 0, 40.0);
                 let dt = app.world.resource::<russet_core::components::Time>().fixed_dt;
-                // (Somebody has it, on their feet, and for one of them at a run.)
+                // (Somebody has it, on their feet, and for one of them at a run. Nobody of the others is about to run into them:
+                // a hit as they score can still bring them down.)
+                let free = |app: &App, e: Entity, team: u32| { let at = hips(app, [e.index, e.generation]).0; app.world.query_ref::<(Entity, &Athlete)>().filter(|(_, m)| m.team != team).all(|(o, _)| hips(app, [o.index, o.generation]).0.distance(at) > 2.0) };
                 let who = (0..14400).find_map(|_| {
                     frames(&mut app, 1);
                     let p = seat(&app).1;
-                    app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, _)| e)
+                    app.world.query_ref::<(Entity, &Athlete)>().find(|(_, a)| p.phase == play::LIVE && p.clock > 0.5 && a.carries != 0 && a.mode == margins::UP && a.footing > 0.8 && (kind != SLIDE || a.runs[0].hypot(a.runs[1]) > 5.0)).map(|(e, a)| (e, a.team)).filter(|(e, t)| free(&app, *e, *t)).map(|(e, _)| e)
                 });
                 let Some(who) = who else { bad.push(format!("{}: nobody has it", NAMES[kind as usize])); continue };
                 app.world.query::<(Entity, &mut Athlete)>().find(|(e, _)| *e == who).unwrap().1.nature = party::JUST * kind;
