@@ -171,6 +171,14 @@ pub fn ankle(a: &Athlete, k: usize) -> (f32, f32, f32) {
     (x, y + lift, -22.0 * y)
 }
 
+/// How much further apart than under the hips its feet are (m), and how far its knees point outward (of ahead): room for both
+/// legs while they are folded under it or in front of it, side by side again once it stands.
+pub fn apart(a: &Athlete) -> (f32, f32) {
+    const FEET: [[f32; 5]; 2] = [[0.10, 0.12, 0.08, 0.03, 0.0], [0.14, 0.17, 0.12, 0.05, 0.0]];
+    const KNEES: [[f32; 5]; 2] = [[0.25, 0.30, 0.20, 0.08, 0.0], [0.40, 0.55, 0.40, 0.15, 0.0]];
+    (on(a.rises, |i| FEET[route(a)][i]), on(a.rises, |i| KNEES[route(a)][i]))
+}
+
 /// Where a hand of one who still lies there goes, about to get up.
 pub fn braces(a: &Athlete, k: usize, chest: Vec3, front: Vec3) -> Vec3 {
     let ahead = Vec3::new(a.ahead[0], 0.0, a.ahead[1]);

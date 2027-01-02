@@ -44,7 +44,7 @@ impl Hour {
     pub fn look(self) -> LookDef {
         // (Never all the way dark: what lies in them still gets some of the light that throws them.)
         let shadows = ShadowDef { strength: 0.80, ao: 0.62, ao_radius: 0.0, distance: 95.0, softness: 2.2, tall: 110.0, grass: false, ..Default::default() };
-        let clouds = SkyDef { cloud_base: 420.0, cloud_top: 900.0, ..Default::default() };
+        let clouds = SkyDef { cloud_base: 420.0, cloud_top: 900.0, cloud_shade: 0.30, ..Default::default() };
         match self {
             Hour::Day => LookDef {
                 round: true,
