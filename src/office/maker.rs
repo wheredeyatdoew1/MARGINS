@@ -338,16 +338,21 @@ impl Office {
         let by = y + side + 12.0;
         let rows: [Vec<(String, Make, bool)>; 2] = [
             vec![("UNDO".into(), Make::Undo, !it.past.is_empty()), ("REDO".into(), Make::Redo, !it.next.is_empty()), ("DUPLICATE".into(), Make::Copy, some), ("GROUP".into(), Make::Group, many), ("UNGROUP".into(), Make::Loose, together), ("DELETE".into(), Make::Gone, some)],
-            vec![(if self.sure == Some(Do::Make(Make::Afresh)) { "CONFIRM RESET" } else { "RESET LOGO" }.into(), Make::Afresh, true), (format!("BORDER: {}", if it.mark.halo { "ON" } else { "OFF" }), Make::Halo, true), (format!("ZOOM OUT ({:.0}%)", it.zoom * 100.0), Make::Near(-1), it.zoom > 1.0), ("ZOOM IN".into(), Make::Near(1), true)],
+            vec![(if self.sure == Some(Do::Make(Make::Afresh)) { "CONFIRM" } else { "RESET" }.into(), Make::Afresh, true), (format!("BORDER: {}", if it.mark.halo { "ON" } else { "OFF" }), Make::Halo, true), ("ZOOM OUT".into(), Make::Near(-1), it.zoom > 1.0), ("ZOOM IN".into(), Make::Near(1), true)],
         ];
         for (j, row) in rows.into_iter().enumerate() {
             let n = row.len() as f32;
-            let b = if j == 0 { (side - 8.0 * (n - 1.0)) / n } else { (side * 0.72 - 8.0 * n) / n };
+            // (As wide as its word asks for.)
+            let long: Vec<f32> = row.iter().map(|r| p.wide(Face::Bold, 11.5, &r.0)).collect();
+            let air = (if j == 0 { side - 8.0 * (n - 1.0) } else { side * 0.72 - 8.0 * n } - long.iter().sum::<f32>()) / n;
+            let mut next = cx;
             for (i, (word, d, some)) in row.into_iter().enumerate() {
-                let (bx, by, bh) = (cx + i as f32 * (b + 8.0), by + j as f32 * 44.0, if j == 0 { 36.0 } else { 54.0 });
+                let b = long[i] + air;
+                let (bx, by, bh) = (next, by + j as f32 * 44.0, if j == 0 { 36.0 } else { 54.0 });
                 let lit = p.place(Do::Make(d), bx, by, b, bh);
                 p.rect(bx, by, b, bh, if lit { LIT } else { ROW }, 1.0);
-                let size = (11.5 * (b - 10.0) / p.wide(Face::Bold, 11.5, &word)).min(11.5);
+                next += b + 8.0;
+                let size = (11.5 * (b - 6.0) / long[i]).min(11.5);
                 p.center(Face::Bold, size, &word, bx + b * 0.5, by + bh * 0.5, if lit { INK } else if some { BONE } else { LINE });
             }
         }

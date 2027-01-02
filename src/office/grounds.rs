@@ -124,9 +124,9 @@ impl Office {
                 at = chips(p, "IN THE END ZONES", &all, x, at, w, 3);
                 if let Says::Words(t) = &z.says {
                     self.field(p, WORDS, t, x, at - 8.0, w, 42.0);
-                    at += 48.0;
+                    at += 54.0;
                 }
-                at = chips(p, "DIRECTION", &[(lay(Lay::Mirrored(true)), "MIRRORED (BOTH FACE MIDFIELD)".into(), z.mirrored), (lay(Lay::Mirrored(false)), "BOTH THE SAME WAY".into(), !z.mirrored)], x, at, w, 2);
+                at = chips(p, "THE TWO END ZONES ARE", &[(lay(Lay::Mirrored(true)), "MIRRORED".into(), z.mirrored), (lay(Lay::Mirrored(false)), "NOT MIRRORED".into(), !z.mirrored)], x, at, w, 2);
                 if let Says::Design(own) = &z.says {
                     self.choose(p, c, own, true, x, at, w, 196.0);
                     at += 206.0;
@@ -181,7 +181,7 @@ impl Office {
             p.center(Face::Bold, 13.0, word, bx + i as f32 * 118.0 + 55.0, by + 19.0, if lit || own { INK } else { BONE });
         }
         self.foot(p, keys, &[("DRAG", "TURN THE CAMERA"), ("WHEEL", "ZOOM")]);
-        if !self.yard.runs() || self.yard.since() < super::bay::LEAST + super::bay::GOES {
+        if !self.yard.fails() && (!self.yard.runs() || self.yard.since() < super::bay::LEAST + super::bay::GOES) {
             let t = if self.yard.runs() { self.yard.since() + super::bay::LEAST } else { 0.0 };
             self.card(p, c, name(c), "STADIUM", &["FIELD", "STANDS", "CROWD"], self.yard.done(), t);
         }
@@ -214,7 +214,7 @@ impl Office {
             p.rect(cx, cy, cw, ch, if zone { two[0] } else { ROW }, 1.0);
             let (z, from) = (p.k, p.out.len());
             crate::kit::sign(p.out, &Sign::Picture(n.clone()), c, two, "", (cx + cw * 0.5) * z, (cy + ch * 0.5) * z, (cw * if zone { 1.10 } else { 0.94 }) * z);
-            crate::kit::clip(p.out, from, [cx * z, cy * z, cw * z, ch * z]);
+            crate::kit::clip(p.out, from, [cx * z, cy * z, (cx + cw) * z, (cy + ch) * z]);
             if lit || n == own {
                 p.frame(cx, cy, cw, ch, 3.0, if n == own { LIT } else { BONE });
             }

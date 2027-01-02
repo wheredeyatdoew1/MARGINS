@@ -120,7 +120,7 @@ impl Steps {
             let n = (3.0 + hard * hard * if real { 18.0 } else { 30.0 }) as u32;
             for _ in 0..n {
                 let side = Vec3::new(r.range(-1.0, 1.0), 0.0, r.range(-1.0, 1.0));
-                let vel = back * r.range(1.0, 3.2) + side * (0.35 + 0.35 * hard) + Vec3::Y * r.range(0.9, 3.3) * (0.45 + 0.55 * hard);
+                let vel = back * r.range(1.0, 3.2) + side * (0.35 + 0.35 * hard) + Vec3::Y * r.range(1.3, 3.7) * (0.5 + 0.5 * hard);
                 let (size, color) = if real {
                     (r.range(0.006, 0.017), Vec3::new(0.36, 0.25, 0.16) * r.range(0.65, 1.15))
                 } else {

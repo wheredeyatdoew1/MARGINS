@@ -90,6 +90,14 @@ impl Yard {
     pub fn runs(&self) -> bool {
         self.left == Some(0) && self.empty.is_some()
     }
+    /// There is none to be had (and the page has to do without).
+    pub fn fails(&self) -> bool {
+        self.club.is_some() && self.coming.is_none() && self.empty.is_none()
+    }
+    #[cfg(test)]
+    pub fn nowhere() -> Yard {
+        Yard { club: Some(0), ..Yard::default() }
+    }
     /// How much of it is done (0 to 1), and how long it has been there (s).
     pub fn done(&self) -> f32 {
         match (&self.empty, self.left) {

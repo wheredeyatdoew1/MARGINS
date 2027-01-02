@@ -653,7 +653,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let lay = |k: Lay| Do::Lay(k);
             all = vec![
                 vec![Do::Open(Page::Stadium(1))], vec![Do::Sub(1), lay(Lay::Style(2))], vec![Do::Sub(2), lay(Lay::Large(2))], vec![Do::Sub(3), lay(Lay::Fill(2)), lay(Lay::Logos(true))], vec![Do::Sub(4), Do::Slot(0), Do::Tint(20)],
-                vec![Do::Sub(0), lay(Lay::Real(true)), lay(Lay::Cut(6)), lay(Lay::Hour(3))], vec![Do::Sub(3), lay(Lay::Says(4)), lay(Lay::Hour(1))], vec![lay(Lay::Says(5)), Do::Open(Page::Maker(ZONES + 1))], vec![Do::Make(crate::office::Make::Shape(3)), Do::Make(crate::office::Make::Done)],
+                vec![Do::Sub(0), lay(Lay::Real(true)), lay(Lay::Cut(6)), lay(Lay::Hour(3))], vec![Do::Sub(3), lay(Lay::Says(4)), lay(Lay::Hour(1))], vec![lay(Lay::Says(5)), Do::Open(Page::Maker(ZONES + 1))], vec![Do::Make(crate::office::Make::Shape(3)), Do::Make(crate::office::Make::Done)], vec![Do::Sub(2), lay(Lay::Mid(3))],
             ];
         }
         "kit" => all = vec![vec![Do::Open(Page::About(1)), Do::Sub(1)], vec![Do::Vector(0)], vec![Do::Open(Page::Kit(1))], vec![Do::Side(1)], vec![Do::Who(true)], vec![Do::Slot(0), Do::Tint(33)], vec![Do::Back, Do::Back, Do::Open(Page::Kit(1))]],
@@ -683,7 +683,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
                 (0..3).for_each(|_| drop(l.advance_week()));
             }
             let k = std::env::var("MARGINS_CHANNEL").ok().and_then(|k| k.parse().ok()).unwrap_or(1u8);
-            all = vec![vec![Do::Open(crate::office::CHANNELS)], vec![Do::Open(Page::Channel(k)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Chan(Chan::Turn(1, 1))], vec![Do::Chan(Chan::Turn(1, 1)), Do::Chan(Chan::Turn(0, 1)), Do::Chan(Chan::Turn(4, 1))], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Open(Page::Maker(MAKES + k))]];
+            all = vec![vec![Do::Open(crate::office::MEDIA), Do::Sub(crate::office::CHANNELS)], vec![Do::Open(Page::Channel(k)), Do::Sub(0)], vec![Do::Sub(1)], vec![Do::Chan(Chan::Turn(1, 1))], vec![Do::Chan(Chan::Turn(1, 1)), Do::Chan(Chan::Turn(0, 1)), Do::Chan(Chan::Turn(4, 1))], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Sub(4)], vec![Do::Open(Page::Maker(MAKES + k))]];
         }
         // (Every channel's scoreboard, and then its look.)
         "boards" => {
@@ -725,6 +725,7 @@ pub fn pages(weeks: u32, seed: u64, size: (u32, u32), out: &str, only: &[u64]) -
             let k = o.l.as_ref().and_then(|l| l.game(played)).and_then(|g| g.played.as_ref()).and_then(|g| g.snaps.iter().position(margins::ahead::big)).unwrap_or(3) as u16;
             all = vec![vec![Do::Open(Page::Game(played)), Do::Sub(1)], vec![Do::Again(played, k)], vec![Do::Idle], vec![Do::Idle], vec![Do::Again(played, k + 1)], vec![Do::Back]];
         }
+        "media" => all = vec![vec![Do::Open(crate::office::HOME)], vec![Do::Open(crate::office::MEDIA), Do::Sub(crate::office::CHANNELS)], vec![Do::Sub(2)], vec![Do::Sub(3)], vec![Do::Open(Page::Team(4))]],
         "clubs" => all = vec![vec![Do::Open(Page::Tab(0))], vec![Do::Open(Page::Team(4))], vec![Do::Open(Page::Kit(4))]],
         _ => {}
     }

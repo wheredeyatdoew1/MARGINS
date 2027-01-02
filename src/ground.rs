@@ -554,12 +554,93 @@ impl Laid {
             v("ink", "four_of(step(2.5, what), sheet_by(at, vec2<f32>(1.0, 1.0), 0.0, gx, gy), vec4<f32>(0.0, 0.0, 0.0, 0.0))".into()),
         ];
         let color = format!(
-            "mix(mix({}, {}, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * (1.0 - 0.20 * ink.a) * mix(mix({}, {}, abs({} - {})), ink.rgb, ink.a), max(1.0 - grown(w), @{:.2}) * (1.0 - 0.72 * bare * (1.0 - ink.a)))",
+            "mix(mix({}, {}, fbm(p * vec3<f32>(60.0, 1.0, 60.0), 3)), (0.92 + 0.16 * noise(p * vec3<f32>(0.9, 1.0, 0.5))) * (0.80 + 0.40 * fbm(p * vec3<f32>(34.0, 1.0, 34.0), 3)) * (1.0 - 0.20 * ink.a) * mix(mix({}, {}, abs({} - {})), ink.rgb, ink.a), max(1.0 - grown(w), @{:.2}) * (1.0 - 0.50 * bare * (1.0 - ink.a)))",
             hex(soil[0]), hex(soil[1]), hex(g.greens[0]), hex(g.greens[1]), stripes(c.a, c.rings, c.wave), stripes(c.b, 0.0, c.wave), if g.real { 0.25 } else { 0.55 },
         );
         (vars, color)
     }
     pub fn club(&self) -> usize {
         self.club
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Any ground at all.
+    fn some(seed: u64) -> Ground {
+        let mut r = Rng::stream(seed, "a ground");
+        let mut k = |n: usize| (r.next_u64() % n as u64) as u8;
+        let mut g = Ground::first(k(32), seed);
+        g.real = k(2) == 0;
+        g.greens = [[k(255), k(255), k(255)], [k(255), k(255), k(255)]];
+        (g.cut, g.lines, g.rim) = (k(PATTERNS), [k(255), k(255), k(255)], [k(255), k(255), k(255)]);
+        (g.numbers, g.arrows, g.style, g.large) = (k(2) == 0, k(2) == 0, k(LETTERS), k(3));
+        g.mid = match k(3) { 0 => Mid::Nothing, 1 => Mid::Logo, _ => Mid::Letters };
+        g.zone.fill = k(FILLS.len());
+        g.zone.says = match k(5) { 0 => Says::Nothing, 1 => Says::Name, 2 => Says::Town, 3 => Says::Letters, _ => Says::Words("ANYTHING AT ALL".into()) };
+        (g.zone.style, g.zone.logos, g.zone.mirrored) = (k(LETTERS), k(2) == 0, k(2) == 0);
+        g
+    }
+
+    /// Whatever a ground looks like, the card draws it with the shader it has already: only numbers change. And it is kept as
+    /// it is.
+    #[test]
+    fn one_shader_does_for_all_of_them() {
+        let bare = |g: &Ground| {
+            let (vars, color) = Laid { ground: g.clone(), club: 3, file: None, dots: Vec::new() }.turf();
+            let all = vars.into_iter().map(|v| format!("{} = {}\n", v.0, v.1)).collect::<String>() + &color;
+            // (What follows an `@` is a number.)
+            let mut it = all.split('@');
+            let mut out = it.next().unwrap_or_default().to_string();
+            it.for_each(|s| out += &format!("@{}", s.trim_start_matches(|c: char| c.is_ascii_hexdigit() || "#.-".contains(c))));
+            out
+        };
+        let first = bare(&Ground::first(0, 0));
+        assert!(first.contains('@'));
+        for i in 0..300 {
+            let g = some(i);
+            assert_eq!(bare(&g), first, "{g:?}");
+            assert!(serde_json::from_str::<Ground>(&serde_json::to_string(&g).unwrap()).unwrap() == g);
+        }
+        // (And one from before there were any.)
+        assert!(serde_json::from_str::<Ground>("{}").is_ok());
+    }
+
+    /// What is painted lies where it should: both end zones are read from the middle of the field, or both from the same side;
+    /// where nothing is asked for, nothing is.
+    #[test]
+    fn it_is_painted_where_it_should_be() {
+        crate::plug_in();
+        let mut g = Ground::first(3, 1);
+        (g.zone.says, g.zone.fill, g.numbers, g.mid) = (Says::Name, 0, true, Mid::Logo);
+        let at = |l: &Laid, n: usize, side: f32, turned: f32| -> Vec<Option<[f32; 4]>> {
+            (0..n * n).map(|i| {
+                let (u, v) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32);
+                l.paint(side * (GOAL + 0.2 + u * (TEN - 0.4)), turned * (v - 0.5) * 2.0 * (WIDE - 0.5))
+            }).collect()
+        };
+        g.zone.mirrored = true;
+        let l = lays(3, g.clone());
+        assert!(at(&l, 60, 1.0, 1.0) == at(&l, 60, -1.0, -1.0) && at(&l, 60, 1.0, 1.0) != at(&l, 60, -1.0, 1.0));
+        assert!(at(&l, 60, 1.0, 1.0).iter().flatten().count() > 3000);
+        // (The numbers stand where they do on any field, and are there on both sides of it.)
+        let painted = |l: &Laid, x: f32, z: f32| (0..400).filter(|i| l.paint(x - 2.0 + (i % 20) as f32 * 0.2, z - 1.0 + (i / 20) as f32 * 0.1).is_some()).count();
+        for ten in -4..=4 {
+            for s in [-1.0, 1.0] {
+                assert!(painted(&l, ten as f32 * TEN, s * ROW) > 60, "{ten} {s}");
+            }
+        }
+        assert!(painted(&l, 0.0, 0.0) > 60 && painted(&l, 0.5 * TEN, ROW) == 0);
+        g.zone.mirrored = false;
+        let same = lays(3, g.clone());
+        assert!(at(&same, 60, 1.0, 1.0) != at(&same, 60, -1.0, -1.0));
+        // (Read from one side: what is at the back of one is at the front of the other.)
+        let back = |x: f32, z: f32| (same.paint(GOAL + x, z), same.paint(-LONG + x, z));
+        assert!((1..80).all(|i| { let (a, b) = back(i as f32 * 0.11, (i as f32 * 0.37).sin() * 20.0); a == b }));
+        (g.zone.says, g.zone.fill, g.zone.logos, g.numbers, g.mid) = (Says::Nothing, 7, false, false, Mid::Nothing);
+        let none = lays(3, g);
+        assert!((0..4000).all(|i| none.paint((i % 80) as f32 * 1.3 - 52.0, (i / 80) as f32 - 25.0).is_none()));
     }
 }

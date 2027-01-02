@@ -42,8 +42,8 @@ pub use maker::{Hand, Make};
 pub use pages::tells;
 use wardrobe::Wardrobe;
 
-/// The pages one goes to from the list on the left, the first one being the franchise's own; the last two are beside it.
-pub const TABS: [&str; 15] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "TRADES", "CHANNELS", "PLAYOFFS", "MEDIA"];
+/// The pages one goes to from the list on the left, the first one being the franchise's own; the last one is beside it.
+pub const TABS: [&str; 14] = ["HOME", "SETTINGS", "SCHEDULE", "STANDINGS", "LEAGUE", "HISTORY", "ROSTERS", "FRANCHISES", "STAFF", "DRAFT CLASS", "FREE AGENCY", "TRADES", "MEDIA", "PLAYOFFS"];
 pub const HOME: Page = Page::Tab(0);
 pub const SCHEDULE: Page = Page::Tab(2);
 pub const HISTORY: Page = Page::Tab(5);
@@ -51,9 +51,10 @@ pub const FRANCHISES: Page = Page::Tab(7);
 pub const CLASS: Page = Page::Tab(9);
 pub const AGENCY: Page = Page::Tab(10);
 pub const TRADES: Page = Page::Tab(11);
-pub const CHANNELS: Page = Page::Tab(12);
+pub const MEDIA: Page = Page::Tab(12);
 pub const PICTURE: Page = Page::Tab(13);
-pub const MEDIA: Page = Page::Tab(14);
+/// Which of the media's tabs has the channels.
+pub const CHANNELS: u8 = 1;
 /// How many leagues can be kept.
 pub const SLOTS: usize = 3;
 
@@ -1803,10 +1804,10 @@ mod tests {
         (0..3).for_each(|_| drop(l.advance_week()));
         o.l = Some(l);
         let most = margins::league::channels::MOST;
-        o.go(CHANNELS);
+        o.to_channels();
         let n = |o: &Office| o.l.as_ref().unwrap().channels.len();
         while n(&o) < most {
-            o.go(CHANNELS);
+            o.to_channels();
             o.step(0.4);
             o.draw((1920.0, 1080.0), true);
             assert!(o.places.iter().any(|p| p.1 == Do::Chan(Chan::New)));
@@ -1816,7 +1817,7 @@ mod tests {
         let _ = o.act(Do::Chan(Chan::New));
         assert_eq!(n(&o), most);
         for size in [(1920.0, 1080.0), (1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
-            o.go(CHANNELS);
+            o.to_channels();
             o.step(0.4);
             o.draw(size, true);
             assert_eq!(o.places.iter().filter(|p| matches!(p.1, Do::Open(Page::Channel(_)))).count(), most);
@@ -2014,6 +2015,67 @@ mod tests {
         let _ = o.act(Do::Restore);
         let _ = o.act(Do::Restore);
         assert!(club(&o).brand == Default::default() && club(&o).about == Default::default() && shows(&o, "WHF"));
+    }
+
+    /// A club's stadium: everything on the page of it can be pressed in any order, and the club has what was chosen last.
+    #[test]
+    fn a_stadium_is_changed() {
+        use grounds::Lay;
+        use margins::ground::{Ground, Mid, Says};
+        margins::plug_in();
+        let mut o = Office::new();
+        o.slot = usize::MAX;
+        o.l = Some(League::found(5));
+        let see = |o: &mut Office, size: (f32, f32)| { o.step(0.05); assert!(o.draw(size, true).len() > 20); inside(o, size) };
+        let has = |o: &Office| o.l.as_ref().unwrap().ground(5);
+        let first = has(&o);
+        let _ = o.act(Do::Open(Page::Team(5)));
+        see(&mut o, (1600.0, 900.0));
+        assert!(o.places.iter().any(|p| p.1 == Do::Open(Page::Stadium(5))));
+        let _ = o.act(Do::Open(Page::Stadium(5)));
+        // (Until the stadium is there nothing can be pressed; here it never will be.)
+        see(&mut o, (1600.0, 900.0));
+        assert!(!o.places.iter().any(|p| matches!(p.1, Do::Lay(_))));
+        o.yard = crate::yard::Yard::nowhere();
+        for (k, lay) in [(0, Lay::Real(!first.real)), (1, Lay::Numbers(!first.numbers)), (2, Lay::Mid(0)), (3, Lay::Says(4)), (3, Lay::Mirrored(!first.zone.mirrored))] {
+            let _ = o.act(Do::Sub(k));
+            see(&mut o, (1600.0, 900.0));
+            assert!(o.places.iter().any(|p| p.1 == Do::Lay(lay)), "{lay:?}");
+            let _ = o.act(Do::Lay(lay));
+        }
+        let g = has(&o);
+        assert!(g.real != first.real && g.numbers != first.numbers && g.mid == Mid::Nothing && g.zone.mirrored != first.zone.mirrored && matches!(g.zone.says, Says::Words(_)));
+        // (What the end zones say is written there.)
+        let _ = o.act(Do::Named(grounds::WORDS));
+        o.typed("\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}\u{8}HOME\r");
+        assert_eq!(has(&o).zone.says, Says::Words("HOME".into()));
+        // (A colour goes where it was last said to.)
+        let _ = o.act(Do::Sub(4));
+        let _ = o.act(Do::Slot(1));
+        see(&mut o, (1600.0, 900.0));
+        let ink = o.places.iter().find_map(|p| match p.1 { Do::Tint(k) => Some(Do::Tint(k)), _ => None }).unwrap();
+        let _ = o.act(ink);
+        assert!(has(&o).accents[1].is_some() && has(&o).accents[0] == first.accents[0]);
+        // Anything, in any order, in any window.
+        let mut rng = Rng::stream(9, "stadium");
+        for i in 0..700 {
+            see(&mut o, [(1920.0, 1080.0), (1280.0, 720.0), (2560.0, 1080.0), (1024.0, 768.0)][i % 4]);
+            if o.at != Page::Stadium(5) {
+                let _ = o.act(Do::Open(Page::Stadium(5)));
+                o.yard = crate::yard::Yard::nowhere();
+                continue;
+            }
+            let list: Vec<Do> = o.places.iter().map(|p| p.1).filter(|d| !matches!(d, Do::Folder | Do::Import | Do::Make(_))).collect();
+            if !list.is_empty() {
+                let _ = o.act(list[(rng.next_u64() % list.len() as u64) as usize]);
+            }
+        }
+        // And everything is as it was. (Somebody is asked first.)
+        let _ = o.act(Do::Open(Page::Stadium(5)));
+        for _ in 0..2 {
+            let _ = o.act(Do::Reset);
+        }
+        assert!(o.l.as_ref().unwrap().clubs[5].ground.is_none() && has(&o) == first && first == Ground::first(5, o.l.as_ref().unwrap().seed));
     }
 
     /// In the logo maker everything can be pressed in any order, what was done can be undone, and the mouse moves, turns and
