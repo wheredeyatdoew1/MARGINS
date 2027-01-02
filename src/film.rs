@@ -1243,6 +1243,9 @@ pub fn newsroom(seed: u64, k: usize, size: (u32, u32), out: &str, ats: &[u64]) -
             n.step(dt.min(0.1));
             n.take(&mut r, false, px.0 / px.1);
             slow = slow.max(before.elapsed().as_secs_f32());
+            // (A picture has to be drawn, however small, for the card to let go of what is old.)
+            r.insets = n.picture((64.0, 36.0)).into_iter().collect();
+            r.render(&mut field.world, &eye.view);
             waited = waited.max(n.waited());
             let (at, _) = n.stands();
             if at != was && n.picture(px).is_some() {

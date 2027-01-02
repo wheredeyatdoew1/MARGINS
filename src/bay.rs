@@ -532,7 +532,7 @@ impl Bay {
             rest = more;
         }
         use rayon::prelude::*;
-        let done: Vec<Posed> = stand::hands().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(&act, own)).collect());
+        let done: Vec<Posed> = stand::quick().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(&act, own)).collect());
         let there = !m.idx.is_empty() && match self.live {
             None => { self.live = r.add_model(&m); self.live.is_some() }
             Some(old) => r.swap_model(old, &m),

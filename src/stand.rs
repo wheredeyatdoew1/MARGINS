@@ -25,6 +25,15 @@ pub fn hands() -> &'static rayon::ThreadPool {
     &HANDS
 }
 
+/// And two or three more for whatever this very picture needs: they never stand behind something that is being made.
+static QUICK: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
+    let n = std::thread::available_parallelism().map_or(2, |n| n.get() / 3).clamp(2, 4);
+    rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("bends{i}")).build().expect("threads")
+});
+pub fn quick() -> &'static rayon::ThreadPool {
+    &QUICK
+}
+
 /// A number for whatever tells two things apart.
 pub fn key(t: impl std::fmt::Debug) -> u64 {
     format!("{t:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)).max(1)

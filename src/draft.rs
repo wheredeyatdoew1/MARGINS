@@ -257,7 +257,7 @@ pub fn bodies_of(r: &mut Renderer, m: &mut Model, bodies: &mut Option<u32>, acts
         rest = more;
     }
     use rayon::prelude::*;
-    let done: Vec<Posed> = stand::hands().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(act, own)).collect());
+    let done: Vec<Posed> = stand::quick().install(|| jobs.into_par_iter().map(|(a, act, own)| a.bend(act, own)).collect());
     let there = !m.idx.is_empty() && match *bodies {
         None => {
             *bodies = r.add_model(m);
